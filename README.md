@@ -26,3 +26,7 @@ tools/    Disc extraction and analysis helpers
 This project contains **no** copyrighted game code, data, or assets. To use it you need your own legally obtained copy of each game. Do not commit disc images, executables, or extracted assets to this repository.
 
 *Twisted Metal* is a trademark of Sony Interactive Entertainment. This project is not affiliated with or endorsed by Sony.
+
+## License
+
+The NativeTM source code is released under the [MIT License](LICENSE). This license covers only the code in this repository. It does not cover the original games or any of their code, data or assets, which remain the property of their respective owners.
