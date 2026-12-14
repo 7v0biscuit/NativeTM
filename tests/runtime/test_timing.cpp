@@ -130,4 +130,43 @@ TEST(timer_counts_and_wraps) {
     CHECK_EQ(mem_read32(0x1F801110), 1u);      // 4 000 / 2 146
 }
 
+TEST(timer_target_interrupt_repeats) {
+    start(0x401);
+    mem_write32(I_MASK, 1u << 6);
+    mem_write32(0x80040000, 0);
+    mem_write32(0x80040004, 0);
+    mem_write32(0x80040008, HANDLER);
+    bios(0xC0, 0x02, 0, 0x80040000);
+    mem_write32(0x1F801128, 1000);   // timer 2 target
+    mem_write32(0x1F801124, 0x258);  // clock / 8, reset at target, IRQ at target, repeat
+    // One target every 1001 * 8 = 8 008 cycles: about 70 a frame.
+    run_frame();
+    uint32_t calls = mem_read32(COUNTER);
+    CHECK(calls >= 69 && calls <= 71);
+}
+
+TEST(timer_one_shot_interrupt_fires_once) {
+    start(0);
+    mem_write32(0x1F801108, 5000);  // timer 0 target
+    mem_write32(0x1F801104, 0x18);  // system clock, reset at target, IRQ at target, once
+    for (int i = 0; i < 4; ++i) rt_safe_point();
+    CHECK_EQ(mem_read32(I_STAT) >> 4 & 1u, 1u);
+    // "Reached target" shows once in the mode register, then clears.
+    CHECK_EQ(mem_read32(0x1F801104) >> 11 & 1u, 1u);
+    CHECK_EQ(mem_read32(0x1F801104) >> 11 & 1u, 0u);
+    mem_write32(I_STAT, ~(1u << 4));
+    for (int i = 0; i < 20; ++i) rt_safe_point();  // passes the target several more times
+    CHECK_EQ(mem_read32(I_STAT) >> 4 & 1u, 0u);
+}
+
+TEST(timer_overflow_interrupt) {
+    start(0);
+    mem_write32(0x1F801114, 0x60);  // timer 1, system clock, IRQ at 0xFFFF, repeat
+    for (int i = 0; i < 30; ++i) rt_safe_point();  // 60 000 cycles: not yet
+    CHECK_EQ(mem_read32(I_STAT) >> 5 & 1u, 0u);
+    for (int i = 0; i < 4; ++i) rt_safe_point();
+    CHECK_EQ(mem_read32(I_STAT) >> 5 & 1u, 1u);
+    CHECK_EQ(mem_read32(0x1F801114) >> 12 & 1u, 1u);
+}
+
 int main() { return run_all_tests(); }

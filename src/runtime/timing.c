@@ -33,8 +33,12 @@ typedef struct {
     uint32_t mode, target;
     uint64_t base;   /* cycle count when the counter was last zeroed */
     uint32_t start;  /* counter value at base */
+    uint32_t flags;  /* reached target (bit 11) / 0xFFFF (bit 12), cleared on read */
+    int fired;       /* a one-shot timer has raised its interrupt */
 } Timer;
 static Timer s_timers[3];
+
+static void timers_advance(uint64_t from, uint64_t to);
 
 void timing_reset(void) {
     s_cycles = 0;
@@ -113,6 +117,7 @@ static void deliver(void) {
 /* ---- time ------------------------------------------------------------- */
 
 static void advance(uint64_t n) {
+    timers_advance(s_cycles, s_cycles + n);
     s_cycles += n;
     cdrom_update();
     sio_update();
@@ -153,12 +158,50 @@ static uint32_t timer_value(int n) {
     return (uint32_t)(ticks & 0xFFFF);
 }
 
+static uint64_t timer_ticks(const Timer* t, int n, uint64_t cycles) {
+    return t->start + (cycles - t->base) / timer_divisor(n, t->mode);
+}
+
+/* How many times a counter counting ticks reached value v when it repeats
+   every `period` ticks, over ticks (a, b]. */
+static uint64_t reached(uint64_t a, uint64_t b, uint64_t v, uint64_t period) {
+    uint64_t hb = b >= v ? (b - v) / period + 1 : 0;
+    uint64_t ha = a >= v ? (a - v) / period + 1 : 0;
+    return hb - ha;
+}
+
+/* Sets the reached flags and raises the timer interrupts for (from, to]. */
+static void timers_advance(uint64_t from, uint64_t to) {
+    for (int n = 0; n < 3; ++n) {
+        Timer* t = &s_timers[n];
+        uint64_t a = timer_ticks(t, n, from), b = timer_ticks(t, n, to);
+        if (a == b) continue;
+        int reset_at_target = (t->mode & 8) != 0;
+        uint64_t period = reset_at_target ? (uint64_t)t->target + 1 : 0x10000;
+        uint64_t hit_target = reached(a, b, t->target, period);
+        uint64_t hit_max = reset_at_target && t->target != 0xFFFF ? 0 : reached(a, b, 0xFFFF, period);
+        if (hit_target) t->flags |= 1u << 11;
+        if (hit_max) t->flags |= 1u << 12;
+        int want = ((t->mode & 0x10) && hit_target) || ((t->mode & 0x20) && hit_max);
+        if (want && ((t->mode & 0x40) || !t->fired)) {
+            t->fired = 1;
+            irq_raise(IRQ_TIMER0 + n);
+        }
+    }
+}
+
 uint32_t timer_read(uint32_t addr) {
     int n = (int)((addr >> 4) & 3);
     if (n > 2) return 0;
     switch (addr & 0xC) {
         case 0x0: rt_safe_point(); return timer_value(n);
-        case 0x4: return s_timers[n].mode;
+        case 0x4: {
+            /* Bit 10: no interrupt being requested (the line is active low,
+               and the pulse is too short for a game to see). */
+            uint32_t v = s_timers[n].mode | s_timers[n].flags | 0x400;
+            s_timers[n].flags = 0;
+            return v;
+        }
         case 0x8: return s_timers[n].target;
         default: return 0;
     }
@@ -169,8 +212,17 @@ void timer_write(uint32_t addr, uint32_t v) {
     if (n > 2) return;
     Timer* t = &s_timers[n];
     switch (addr & 0xC) {
-        case 0x0: t->start = v & 0xFFFF; t->base = s_cycles; break;
-        case 0x4: t->mode = v & 0x3FF; t->start = 0; t->base = s_cycles; break;
+        case 0x0:
+            t->start = v & 0xFFFF;
+            t->base = s_cycles;
+            break;
+        case 0x4:
+            t->mode = v & 0x3FF;
+            t->start = 0;
+            t->base = s_cycles;
+            t->flags = 0;
+            t->fired = 0;
+            break;
         case 0x8: t->target = v & 0xFFFF; break;
         default: break;
     }
