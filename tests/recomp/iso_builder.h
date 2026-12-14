@@ -25,6 +25,20 @@ public:
         return out;
     }
 
+    // 2352-byte raw sectors, Mode 1 (data directly after the 16-byte header).
+    std::vector<uint8_t> build_raw_mode1() {
+        layout();
+        std::vector<uint8_t> out;
+        for (size_t lba = 0; lba < sectors_.size(); ++lba) {
+            uint8_t raw[2352] = {};
+            std::memset(raw + 1, 0xFF, 10);
+            raw[15] = 1;
+            std::memcpy(raw + 16, sectors_[lba].data(), 2048);
+            out.insert(out.end(), raw, raw + 2352);
+        }
+        return out;
+    }
+
     // 2352-byte raw sectors, Mode 2 (XA) like a PlayStation disc.
     std::vector<uint8_t> build_raw_mode2() {
         layout();

@@ -102,6 +102,14 @@ TEST(extracts_raw_bin_without_cue) {
     check_extracted(dir / "out");
 }
 
+TEST(extracts_raw_mode1_bin_through_cue) {
+    fs::path dir = fresh_dir("mode1");
+    write_file(dir / "disc.bin", sample_disc().build_raw_mode1());
+    write_file(dir / "disc.cue", text("FILE \"disc.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n"));
+    CHECK_EQ(extract_disc((dir / "disc.cue").string(), (dir / "out").string()), 0);
+    check_extracted(dir / "out");
+}
+
 TEST(writes_form2_files_as_raw_sectors) {
     IsoBuilder b = sample_disc();
     b.add("MOVIE.STR", pattern(2048 * 3, 4), true);
