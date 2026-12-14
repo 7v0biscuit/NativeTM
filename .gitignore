@@ -1,0 +1,35 @@
+# Game data: never commit copyrighted content
+*.iso
+*.bin
+*.cue
+*.img
+*.chd
+*.pbp
+*.ecm
+*.mdf
+*.mds
+SLUS_*
+SCUS_*
+SCES_*
+SLES_*
+extracted/
+assets/
+
+# Build output
+build/
+out/
+*.o
+*.obj
+*.exe
+*.dll
+*.so
+*.dylib
+*.a
+*.lib
+*.pdb
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
