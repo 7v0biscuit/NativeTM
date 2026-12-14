@@ -5,8 +5,8 @@
      --headless          no window (the only mode until the window arrives)
      --frames N          stop after N frames
      --dump DIR          save every frame as DIR/frame_0001.bmp, ...
-     --renderer NAME     vulkan or software; without it, Vulkan where available,
-                         otherwise software
+     --renderer NAME     dx12, vulkan or software; without it, the first that
+                         works of Direct3D 12 (Windows), Vulkan, software
      --scale N           internal resolution, 1-8 times the console's (default 4)
      --true-colour on|off  keep 8-bit colour instead of the console's 5 bits
                          (default: on above 1x) */
@@ -20,6 +20,9 @@
 #include "psx_runtime.h"
 #ifdef NATIVETM_HAVE_VULKAN
 #include "vk_renderer.h"
+#endif
+#ifdef NATIVETM_HAVE_D3D12
+#include "dx_renderer.h"
 #endif
 
 static long s_frame_limit;
@@ -50,7 +53,7 @@ static void on_frame(void) {
 
 static int usage(const char* prog) {
     fprintf(stderr,
-            "usage: %s [--headless] [--frames N] [--dump DIR] [--renderer vulkan|software] [--scale 1-8]\n"
+            "usage: %s [--headless] [--frames N] [--dump DIR] [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] <extracted-disc-folder | executable>\n",
             prog);
     return 2;
@@ -103,6 +106,17 @@ static int boot_path_from_folder(const char* dir, char* out, size_t cap) {
 /* Creates the chosen renderer, or prints why it cannot and returns NULL. */
 static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
     if (strcmp(name, "software") == 0) return soft_renderer_create(gpu_vram());
+#ifdef NATIVETM_HAVE_D3D12
+    if (strcmp(name, "dx12") == 0) {
+        GpuBackend* b = dx_renderer_create(gpu_vram(), scale, true_colour);
+        if (!b) {
+            printf("[nativetm] Direct3D 12 is not available on this machine (try --renderer vulkan or software)\n");
+            return NULL;
+        }
+        printf("[nativetm] Direct3D 12 renderer on %s at %dx\n", dx_renderer_device_name(b), scale);
+        return b;
+    }
+#endif
 #ifdef NATIVETM_HAVE_VULKAN
     if (strcmp(name, "vulkan") == 0) {
         GpuBackend* b = vk_renderer_create(gpu_vram(), scale, true_colour);
@@ -113,21 +127,25 @@ static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
         printf("[nativetm] Vulkan renderer on %s at %dx\n", vk_renderer_device_name(b), scale);
         return b;
     }
-#else
+#endif
     (void)scale;
     (void)true_colour;
-#endif
     printf("[nativetm] renderer '%s' is not available in this build\n", name);
     return NULL;
 }
 
 int main(int argc, char** argv) {
     const char* input = NULL;
-#ifdef NATIVETM_HAVE_VULKAN
-    const char* renderer = "vulkan";
-#else
-    const char* renderer = "software";
+    /* Tried in this order when --renderer is not given. */
+    static const char* const defaults[] = {
+#ifdef NATIVETM_HAVE_D3D12
+        "dx12",
 #endif
+#ifdef NATIVETM_HAVE_VULKAN
+        "vulkan",
+#endif
+        "software"};
+    const char* renderer = defaults[0];
     int scale = 4, true_colour = -1, renderer_chosen = 0;
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -144,8 +162,9 @@ int main(int argc, char** argv) {
         } else if (strcmp(a, "--renderer") == 0 && i + 1 < argc) {
             renderer = argv[++i];
             renderer_chosen = 1;
-            if (strcmp(renderer, "software") != 0 && strcmp(renderer, "vulkan") != 0) {
-                fprintf(stderr, "[nativetm] unknown renderer '%s' (use vulkan or software)\n", renderer);
+            if (strcmp(renderer, "software") != 0 && strcmp(renderer, "vulkan") != 0 &&
+                strcmp(renderer, "dx12") != 0) {
+                fprintf(stderr, "[nativetm] unknown renderer '%s' (use dx12, vulkan or software)\n", renderer);
                 return 2;
             }
         } else if (strcmp(a, "--scale") == 0 && i + 1 < argc) {
@@ -198,9 +217,13 @@ int main(int argc, char** argv) {
     free(exe);
     if (true_colour < 0) true_colour = scale > 1;
     GpuBackend* backend = make_renderer(renderer, scale, true_colour);
-    if (!backend && !renderer_chosen && strcmp(renderer, "software") != 0) {
-        printf("[nativetm] using the software renderer\n");
-        backend = make_renderer("software", 1, 0);
+    for (size_t i = 1; !backend && !renderer_chosen && i < sizeof(defaults) / sizeof(defaults[0]); ++i) {
+        if (strcmp(defaults[i], "software") == 0) {
+            printf("[nativetm] using the software renderer\n");
+            backend = make_renderer("software", 1, 0);
+        } else {
+            backend = make_renderer(defaults[i], scale, true_colour);
+        }
     }
     if (!backend) return 1;
     gpu_init(backend);

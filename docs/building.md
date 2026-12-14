@@ -15,6 +15,11 @@ ever committed.
   glslang). No Vulkan SDK is needed. Turn it off with `-DNATIVETM_VULKAN=OFF`.
   To run the Vulkan tests without a graphics card on Linux, install Mesa's
   software driver (`mesa-vulkan-drivers`).
+- For the Direct3D 12 renderer (Windows only): nothing beyond Visual Studio's
+  Windows SDK, which provides `fxc.exe` for the shaders. Turn it off with
+  `-DNATIVETM_D3D12=OFF`. Set `NATIVETM_D3D12_WARP=1` to let it use
+  Microsoft's software device (WARP) when there is no graphics card; the
+  tests do this in CI.
 
 ## 1. Build the tools
 
@@ -76,9 +81,9 @@ build/games/tm1/nativetm-tm1 extracted/tm1
 
 | Option | Meaning |
 |--------|---------|
-| `--renderer vulkan` / `software` | Which renderer draws the game. Without it, Vulkan is used where available, otherwise software. Asking for `vulkan` on a machine without it exits with "Vulkan is not available on this machine". |
-| `--scale 1`–`8` | Internal resolution as a multiple of the console's (default 4). Vulkan only. |
-| `--true-colour on` / `off` | Keep full 8-bit colour instead of the console's 5 bits per channel (default: on above 1×). Vulkan only. |
+| `--renderer dx12` / `vulkan` / `software` | Which renderer draws the game. Without it, the first that works of Direct3D 12 (Windows only), Vulkan and software is used. Asking for one the machine lacks exits with "Direct3D 12 is not available on this machine" or "Vulkan is not available on this machine". |
+| `--scale 1`–`8` | Internal resolution as a multiple of the console's (default 4). Direct3D 12 and Vulkan. |
+| `--true-colour on` / `off` | Keep full 8-bit colour instead of the console's 5 bits per channel (default: on above 1×). Direct3D 12 and Vulkan. |
 | `--headless` | No window (currently the only mode). |
 | `--frames N` | Stop after N frames. |
 | `--dump DIR` | Save each frame as `DIR/frame_0001.bmp`, ... at the console's resolution. |
@@ -86,8 +91,8 @@ build/games/tm1/nativetm-tm1 extracted/tm1
 ## Current state
 
 The toolchain is complete: extraction, recompilation, and a runtime the
-generated code links against, with a GPU that draws through Vulkan or in
-software. **The game does not run yet.** Sound (SPU), CD streaming, controllers
+generated code links against, with a GPU that draws through Direct3D 12,
+Vulkan or in software. **The game does not run yet.** Sound (SPU), CD streaming, controllers
 and the GTE (3D maths) are stubs that log what the game asks for, the first
 time it asks, and there is no window yet (use `--dump`). Those logs show what
 to build next.

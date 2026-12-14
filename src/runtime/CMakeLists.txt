@@ -16,3 +16,8 @@ if(NATIVETM_VULKAN)
   target_link_libraries(nativetm_runtime PUBLIC nativetm_gpu_vulkan)
   target_compile_definitions(nativetm_runtime PUBLIC NATIVETM_HAVE_VULKAN=1)
 endif()
+if(NATIVETM_D3D12)
+  # ... and --renderer dx12, the first choice on Windows.
+  target_link_libraries(nativetm_runtime PUBLIC nativetm_gpu_d3d12)
+  target_compile_definitions(nativetm_runtime PUBLIC NATIVETM_HAVE_D3D12=1)
+endif()

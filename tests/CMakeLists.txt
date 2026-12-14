@@ -144,9 +144,27 @@ if(NATIVETM_VULKAN)
   add_test(NAME vulkan_frame_shows_rectangle
            COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:display_test> -DEXE=${display_exe}
                    -DCHECK=$<TARGET_FILE:check_bmp> -DDIR=${CMAKE_CURRENT_BINARY_DIR}/vulkan_dump
-                   -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/vulkan_frame.cmake)
+                   -DRENDERER=vulkan -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/backend_frame.cmake)
   set_tests_properties(vulkan_frame_shows_rectangle PROPERTIES
                        SKIP_REGULAR_EXPRESSION "Vulkan is not available on this machine")
+endif()
+
+# The same with Direct3D 12 (CI uses the WARP software device), and the
+# default order falling through to a working renderer when Direct3D 12 has no
+# device: the environment clears NATIVETM_D3D12_WARP, so a runner without a
+# graphics card moves on to Vulkan or software and still draws the frame.
+if(NATIVETM_D3D12)
+  add_test(NAME dx12_frame_shows_rectangle
+           COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:display_test> -DEXE=${display_exe}
+                   -DCHECK=$<TARGET_FILE:check_bmp> -DDIR=${CMAKE_CURRENT_BINARY_DIR}/dx12_dump
+                   -DRENDERER=dx12 -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/backend_frame.cmake)
+  set_tests_properties(dx12_frame_shows_rectangle PROPERTIES
+                       SKIP_REGULAR_EXPRESSION "Direct3D 12 is not available on this machine")
+  add_test(NAME launcher_falls_back
+           COMMAND display_test --headless --frames 2 ${display_exe})
+  set_tests_properties(launcher_falls_back PROPERTIES
+                       ENVIRONMENT "NATIVETM_D3D12_WARP=0"
+                       PASS_REGULAR_EXPRESSION "stopped after 2 frames")
 endif()
 
 if(NATIVETM_VULKAN)
