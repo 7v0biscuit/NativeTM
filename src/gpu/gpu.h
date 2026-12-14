@@ -1,0 +1,37 @@
+/* PlayStation GPU front end: VRAM, state, and the GP0/GP1 command ports. */
+#ifndef NATIVETM_GPU_H
+#define NATIVETM_GPU_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define GPU_VRAM_WIDTH 1024
+#define GPU_VRAM_HEIGHT 512
+
+typedef struct GpuBackend GpuBackend;
+
+typedef struct {
+    int x, y;          /* top-left of the displayed area in VRAM */
+    int width, height; /* in pixels */
+    int depth24;       /* 24-bit colour (movies) instead of 15-bit */
+    int enabled;
+} GpuDisplay;
+
+/* backend may be NULL: drawing commands are then decoded but not drawn. */
+void gpu_init(GpuBackend* backend);
+void gpu_reset(void);
+void gpu_gp0_write(uint32_t word);
+void gpu_gp1_write(uint32_t word);
+uint32_t gpu_read(void);   /* GPUREAD */
+uint32_t gpu_status(void); /* GPUSTAT */
+uint16_t* gpu_vram(void);  /* 1024x512, row-major */
+GpuDisplay gpu_display(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

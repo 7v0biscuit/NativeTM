@@ -18,6 +18,7 @@ else()
 endif()
 
 add_subdirectory(tools/recomp)
+add_subdirectory(src/gpu)
 add_subdirectory(src/runtime)
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(NativeTMGame)
