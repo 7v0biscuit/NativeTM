@@ -1,0 +1,36 @@
+/* The game window (SDL3): shows each finished frame scaled to a 4:3 picture. */
+#ifndef NATIVETM_WINDOW_H
+#define NATIVETM_WINDOW_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct { int x, y, w, h; } WindowRect;
+
+/* Window size when it opens (a 4:3 picture, three times 320x240). */
+#define WINDOW_DEFAULT_W 960
+#define WINDOW_DEFAULT_H 720
+
+/* The largest 4:3 rectangle centred in a win_w x win_h window. */
+WindowRect window_fit(int win_w, int win_h);
+
+/* The functions below exist when the build has window support (SDL3). */
+
+/* 0, or -1 after printing why the window cannot open. */
+int window_open(int fullscreen, int filter_linear);
+/* Shows one frame of 8-bit RGB pixels (any size) in the picture rectangle. */
+void window_present(const uint8_t* rgb, int w, int h);
+/* Handles pending window events; 1 when the user closed the window. */
+int window_poll(void);
+/* Saves what the window shows as a 24-bit BMP. 0 on success. */
+int window_screenshot(const char* bmp_path);
+void window_close(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
