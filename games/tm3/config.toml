@@ -1,0 +1,20 @@
+# NativeTM recompiler settings for Twisted Metal III (PlayStation, 1998).
+# Paths are relative to this file.
+
+[game]
+name = "Twisted Metal III"
+# Folder written by `nativetm-recomp extract <your disc> extracted/tm3`.
+extracted_dir = "../../extracted/tm3"
+# The boot executable is read from SYSTEM.CNF. Set it here to override:
+# executable = "NAME_OF.EXE"
+
+[output]
+dir = "../../generated/tm3"
+
+[functions]
+# Extra function entry points, for code only reached through function pointers
+# that the recompiler could not find on its own. The runtime prints the address
+# of any such function it needs ("no recompiled function at ...").
+entries = []
+# Functions replaced by a logging stub.
+skip = []

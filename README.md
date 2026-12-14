@@ -8,7 +8,7 @@ A native recompilation project for the PlayStation *Twisted Metal* series. The g
 |------|----------|--------|
 | Twisted Metal | PS1 | Toolchain ready (extract + recompile); runtime in progress |
 | Twisted Metal 2 | PS1 | Toolchain ready (extract + recompile); runtime in progress |
-| Twisted Metal III | PS1 | Not started |
+| Twisted Metal III | PS1 | Toolchain ready (extract + recompile); runtime in progress |
 | Twisted Metal 4 | PS1 | Not started |
 | Twisted Metal: Small Brawl | PS1 | Not started |
 
@@ -31,7 +31,7 @@ build/tools/recomp/nativetm-recomp recompile games/tm1/config.toml
 cmake -B build && cmake --build build --target nativetm-tm1
 ```
 
-For Twisted Metal 2, use `extracted/tm2`, `games/tm2/config.toml` and `nativetm-tm2`.
+For Twisted Metal 2 or III, use `tm2` or `tm3` in place of `tm1` (folders, config and executable name).
 
 See [docs/building.md](docs/building.md) for details.
 

@@ -28,6 +28,7 @@ tests use small synthetic MIPS programs, so they need no game files.
 |------|------------------------|--------|------------|
 | Twisted Metal | `tm1` | `games/tm1/config.toml` | `nativetm-tm1` |
 | Twisted Metal 2 | `tm2` | `games/tm2/config.toml` | `nativetm-tm2` |
+| Twisted Metal III | `tm3` | `games/tm3/config.toml` | `nativetm-tm3` |
 
 The steps below use Twisted Metal (`tm1`). For another game, swap in its folder
 name everywhere.

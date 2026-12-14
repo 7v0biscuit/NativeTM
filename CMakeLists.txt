@@ -23,6 +23,7 @@ list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(NativeTMGame)
 add_subdirectory(games/tm1)
 add_subdirectory(games/tm2)
+add_subdirectory(games/tm3)
 
 option(NATIVETM_BUILD_TESTS "Build NativeTM tests" ON)
 
