@@ -80,6 +80,14 @@ void rt_swc2(CPUContext* ctx, int reg, uint32_t addr);
 int rt_precise_lookup(uint32_t addr, uint32_t word, int32_t* x16, int32_t* y16);
 void rt_precise_reset(void);
 
+/* ---- CD-ROM ---- */
+struct PsxDisc;
+/* The disc in the drive (see disc_c.h), or NULL for none. */
+void cdrom_insert(struct PsxDisc* disc);
+/* Streamed XA audio sectors and CD audio sectors, for the sound stage. */
+extern void (*rt_xa_sector_hook)(const uint8_t sector[2352]);
+extern void (*rt_cdda_sector_hook)(const uint8_t sector[2352]);
+
 /* ---- Time and interrupts ---- */
 /* The context interrupt handlers run on (the game's main context). */
 void rt_set_context(CPUContext* ctx);

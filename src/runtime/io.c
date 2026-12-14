@@ -13,11 +13,17 @@ void io_reset(void) {
     dma_reset();
     irq_reset();
     timing_reset();
+    cdrom_reset();
     gpu_init(gpu_backend());
 }
 
 uint32_t io_read(uint32_t phys, int width) {
     uint32_t reg = phys & ~3u;
+    if (reg == 0x1F801800u) {
+        uint32_t v = 0;
+        for (int i = 0; i < width; ++i) v |= (uint32_t)cdrom_read((int)((phys + (uint32_t)i) & 3)) << (8 * i);
+        return v;
+    }
     if (reg == 0x1F801070u) {
         rt_safe_point(); /* games poll I_STAT while waiting */
         return irq_read(reg);
@@ -38,6 +44,10 @@ uint32_t io_read(uint32_t phys, int width) {
 
 void io_write(uint32_t phys, uint32_t value, int width) {
     uint32_t reg = phys & ~3u;
+    if (reg == 0x1F801800u) {
+        for (int i = 0; i < width; ++i) cdrom_write((int)((phys + (uint32_t)i) & 3), (uint8_t)(value >> (8 * i)));
+        return;
+    }
     if (reg == 0x1F801070u || reg == 0x1F801074u) { irq_write(reg, value); return; }
     if (reg >= 0x1F801080u && reg < 0x1F801100u) { dma_write(reg, value); return; }
     if (reg >= 0x1F801100u && reg < 0x1F801130u) { timer_write(reg, value); return; }

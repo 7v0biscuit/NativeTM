@@ -1,4 +1,4 @@
-/* DMA controller: channel 2 (GPU) and channel 6 (ordering-table clear).
+/* DMA controller: channel 2 (GPU), 3 (CD-ROM) and 6 (ordering-table clear).
    Transfers run to completion as soon as they are started. */
 #include <string.h>
 
@@ -85,8 +85,17 @@ static void run_otc(void) {
         ram_wr(addr, i == n - 1 ? 0x00FFFFFFu : ((addr - 4) & 0x1FFFFF));
 }
 
+/* CD-ROM to RAM: the data queue, word by word. */
+static void run_cdrom(void) {
+    uint32_t n = block_words(3);
+    uint32_t addr = s_madr[3];
+    for (uint32_t i = 0; i < n; ++i, addr += 4) ram_wr(addr, cdrom_data_word());
+    s_madr[3] = addr & 0xFFFFFF;
+}
+
 static void start(int ch) {
     if (ch == 2) run_gpu();
+    else if (ch == 3) run_cdrom();
     else if (ch == 6) run_otc();
     else rt_log_once("DMA channel %u started (not emulated)", (uint32_t)ch);
     finish(ch);

@@ -34,6 +34,13 @@ void timer_write(uint32_t addr, uint32_t v);
 int timing_bios_b0(CPUContext* ctx, uint32_t fn);
 int timing_bios_c0(CPUContext* ctx, uint32_t fn);
 
+/* CD-ROM controller (0x1F801800-0x1F801803, cdrom.c). */
+void cdrom_reset(void);
+uint8_t cdrom_read(int reg);
+void cdrom_write(int reg, uint8_t v);
+void cdrom_update(void); /* delivers due responses and sectors */
+uint32_t cdrom_data_word(void); /* four bytes of the data queue, for DMA 3 */
+
 #ifdef __cplusplus
 }
 #endif

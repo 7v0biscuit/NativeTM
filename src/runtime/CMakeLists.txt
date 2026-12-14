@@ -7,11 +7,12 @@ add_library(nativetm_runtime STATIC
   bios.c
   cop.c
   precise.c
+  cdrom.c
   dispatch.c
   log.c
 )
 target_include_directories(nativetm_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(nativetm_runtime PUBLIC nativetm_gte nativetm_gpu)
+target_link_libraries(nativetm_runtime PUBLIC nativetm_gte nativetm_gpu nativetm_disc)
 if(NATIVETM_VULKAN)
   # The game launcher (main_game.c, built into each game) offers --renderer vulkan.
   target_link_libraries(nativetm_runtime PUBLIC nativetm_gpu_vulkan)

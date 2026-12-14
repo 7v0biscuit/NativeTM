@@ -1,0 +1,444 @@
+/* CD-ROM controller (0x1F801800-0x1F801803), from the public hardware
+   documentation: the index register, parameter and response queues, the
+   sector buffer, interrupt flags and enable, and the commands the games' CD
+   library sends. Responses are delivered as CD-ROM interrupts after delays
+   measured in CPU cycles; the controller holds one interrupt at a time and
+   later responses and sectors wait for the game to acknowledge it. */
+#include <string.h>
+
+#include "disc_c.h"
+#include "psx_io.h"
+#include "psx_runtime.h"
+
+#define CYCLES_PER_SECOND 33868800u
+#define DELAY_ACK 25000u     /* first response */
+#define DELAY_SECOND 30000u  /* second response */
+#define DELAY_SEEK 100000u
+#define MAX_PENDING 8
+
+void (*rt_xa_sector_hook)(const uint8_t sector[2352]);
+void (*rt_cdda_sector_hook)(const uint8_t sector[2352]);
+
+typedef struct {
+    uint64_t due;
+    uint8_t intr;
+    uint8_t bytes[12];
+    int n;
+} Pending;
+
+static PsxDisc* s_disc;
+static int s_index;
+static uint8_t s_param[16];
+static int s_param_n;
+static uint8_t s_resp[16];
+static int s_resp_n, s_resp_pos;
+static uint8_t s_data[2352];
+static int s_data_n, s_data_pos;
+static uint8_t s_sector[2352]; /* the last data sector read */
+static int s_sector_valid;
+static uint8_t s_ienable, s_iflag;
+static uint8_t s_mode;
+static uint8_t s_filter_file, s_filter_chan;
+static uint32_t s_setloc;
+static int s_setloc_pending;
+static uint32_t s_pos;
+static int s_motor, s_reading, s_playing, s_busy;
+static uint32_t s_play_count;
+static uint64_t s_next_sector;
+static uint8_t s_header[8];
+static int s_header_valid;
+static Pending s_q[MAX_PENDING];
+static int s_qn;
+
+static uint8_t bcd(uint32_t v) { return (uint8_t)((v / 10) << 4 | (v % 10)); }
+static uint32_t unbcd(uint8_t v) { return (uint32_t)(v >> 4) * 10 + (v & 15); }
+
+static uint8_t stat(void) {
+    if (!s_disc) return 0x10; /* shell open: no disc */
+    uint8_t s = 0;
+    if (s_motor) s |= 0x02;
+    if (s_reading) s |= 0x20;
+    if (s_playing) s |= 0x80;
+    return s;
+}
+
+static uint32_t sector_period(void) {
+    return CYCLES_PER_SECOND / ((s_mode & 0x80) ? 150u : 75u);
+}
+
+static void queue(uint32_t delay, uint8_t intr, const uint8_t* bytes, int n) {
+    if (s_qn == MAX_PENDING) {
+        rt_log_once("CD-ROM response queue full (%u)", (uint32_t)MAX_PENDING);
+        return;
+    }
+    uint64_t base = rt_cycles();
+    if (s_qn && s_q[s_qn - 1].due > base) base = s_q[s_qn - 1].due;
+    Pending* p = &s_q[s_qn++];
+    p->due = base + delay;
+    p->intr = intr;
+    p->n = n > 12 ? 12 : n;
+    memcpy(p->bytes, bytes, (size_t)p->n);
+}
+
+static void queue_stat(uint32_t delay, uint8_t intr) {
+    uint8_t s = stat();
+    queue(delay, intr, &s, 1);
+}
+
+static void queue_error(uint8_t code) {
+    uint8_t b[2] = {(uint8_t)(stat() | 1), code};
+    queue(DELAY_ACK, 5, b, 2);
+}
+
+static void raise(uint8_t intr, const uint8_t* bytes, int n) {
+    memcpy(s_resp, bytes, (size_t)n);
+    s_resp_n = n;
+    s_resp_pos = 0;
+    s_iflag = intr;
+    if (s_iflag & s_ienable & 0x1F) irq_raise(IRQ_CDROM);
+}
+
+void cdrom_insert(PsxDisc* disc) {
+    s_disc = disc;
+    cdrom_reset();
+}
+
+void cdrom_reset(void) {
+    s_index = 0;
+    s_param_n = s_resp_n = s_resp_pos = s_data_n = s_data_pos = 0;
+    s_sector_valid = s_header_valid = 0;
+    s_ienable = s_iflag = 0;
+    s_mode = 0;
+    s_filter_file = s_filter_chan = 0;
+    s_setloc = 0;
+    s_setloc_pending = 0;
+    s_pos = 0;
+    s_motor = s_disc != NULL;
+    s_reading = s_playing = s_busy = 0;
+    s_qn = 0;
+}
+
+/* The track holding s_pos (1-based), or 0 before the first. */
+static int track_of(uint32_t lba) {
+    int n = s_disc ? psx_disc_track_count(s_disc) : 0, t = 0;
+    for (int i = 1; i <= n; ++i)
+        if (psx_disc_track_start(s_disc, i) <= lba) t = i;
+    return t;
+}
+
+static void start_motion(int reading) {
+    if (s_setloc_pending) {
+        s_pos = s_setloc;
+        s_setloc_pending = 0;
+    }
+    s_reading = reading;
+    s_playing = !reading;
+    s_motor = 1;
+    s_play_count = 0;
+    s_next_sector = rt_cycles() + DELAY_ACK + DELAY_SEEK + sector_period();
+}
+
+static void command(uint8_t cmd) {
+    const uint8_t* p = s_param;
+    int np = s_param_n;
+    s_param_n = 0;
+    s_resp_n = s_resp_pos = 0;
+    s_busy = 1;
+    if (!s_disc && cmd != 0x01 && cmd != 0x0A && cmd != 0x19 && cmd != 0x1A && cmd != 0x0E && cmd != 0x0B &&
+        cmd != 0x0C && cmd != 0x0D && cmd != 0x0F && cmd != 0x02) {
+        queue_error(0x80); /* no disc */
+        return;
+    }
+    switch (cmd) {
+        case 0x01: queue_stat(DELAY_ACK, 3); break; /* Getstat */
+        case 0x02:                                  /* Setloc */
+            if (np < 3) { queue_error(0x20); break; }
+            s_setloc = (unbcd(p[0]) * 60 + unbcd(p[1])) * 75 + unbcd(p[2]);
+            s_setloc = s_setloc >= 150 ? s_setloc - 150 : 0;
+            s_setloc_pending = 1;
+            queue_stat(DELAY_ACK, 3);
+            break;
+        case 0x03: /* Play */
+            if (np >= 1 && p[0]) {
+                int t = (int)unbcd(p[0]);
+                if (t >= 1 && t <= psx_disc_track_count(s_disc)) {
+                    s_setloc = psx_disc_track_start(s_disc, t);
+                    s_setloc_pending = 1;
+                }
+            }
+            start_motion(0);
+            queue_stat(DELAY_ACK, 3);
+            break;
+        case 0x04: /* Forward */
+        case 0x05: /* Backward */
+            s_pos = cmd == 0x04 ? s_pos + 75 : (s_pos >= 75 ? s_pos - 75 : 0);
+            queue_stat(DELAY_ACK, 3);
+            break;
+        case 0x06: /* ReadN */
+        case 0x1B: /* ReadS */
+            start_motion(1);
+            queue_stat(DELAY_ACK, 3);
+            break;
+        case 0x07: /* MotorOn */
+            queue_stat(DELAY_ACK, 3);
+            s_motor = 1;
+            queue_stat(DELAY_SECOND, 2);
+            break;
+        case 0x08: /* Stop */
+            s_reading = s_playing = 0;
+            queue_stat(DELAY_ACK, 3);
+            s_motor = 0;
+            queue_stat(DELAY_SECOND, 2);
+            break;
+        case 0x09: /* Pause */
+            queue_stat(DELAY_ACK, 3);
+            s_reading = s_playing = 0;
+            queue_stat(DELAY_SECOND, 2);
+            break;
+        case 0x0A: /* Init */
+            s_mode = 0x20;
+            s_reading = s_playing = 0;
+            queue_stat(DELAY_ACK, 3);
+            s_motor = s_disc != NULL;
+            queue_stat(DELAY_SECOND, 2);
+            break;
+        case 0x0B: /* Mute */
+        case 0x0C: /* Demute */
+            queue_stat(DELAY_ACK, 3);
+            break;
+        case 0x0D: /* Setfilter */
+            if (np >= 2) {
+                s_filter_file = p[0];
+                s_filter_chan = p[1];
+            }
+            queue_stat(DELAY_ACK, 3);
+            break;
+        case 0x0E: /* Setmode */
+            if (np >= 1) s_mode = p[0];
+            queue_stat(DELAY_ACK, 3);
+            break;
+        case 0x0F: { /* Getparam */
+            uint8_t b[5] = {stat(), s_mode, 0, s_filter_file, s_filter_chan};
+            queue(DELAY_ACK, 3, b, 5);
+            break;
+        }
+        case 0x10: /* GetlocL */
+            if (!s_header_valid) { queue_error(0x80); break; }
+            queue(DELAY_ACK, 3, s_header, 8);
+            break;
+        case 0x11: { /* GetlocP */
+            int t = track_of(s_pos);
+            uint32_t rel = t ? s_pos - psx_disc_track_start(s_disc, t) : s_pos;
+            uint32_t abs = s_pos + 150;
+            uint8_t b[8] = {bcd((uint32_t)t), 0x01, bcd(rel / 75 / 60), bcd(rel / 75 % 60), bcd(rel % 75),
+                            bcd(abs / 75 / 60), bcd(abs / 75 % 60), bcd(abs % 75)};
+            queue(DELAY_ACK, 3, b, 8);
+            break;
+        }
+        case 0x12: /* SetSession */
+            queue_stat(DELAY_ACK, 3);
+            queue_stat(DELAY_SECOND, 2);
+            break;
+        case 0x13: { /* GetTN */
+            uint8_t b[3] = {stat(), 0x01, bcd((uint32_t)psx_disc_track_count(s_disc))};
+            queue(DELAY_ACK, 3, b, 3);
+            break;
+        }
+        case 0x14: { /* GetTD */
+            int t = np >= 1 ? (int)unbcd(p[0]) : 0;
+            if (t > psx_disc_track_count(s_disc)) { queue_error(0x10); break; }
+            uint32_t lba = t == 0 ? psx_disc_sector_count(s_disc) : psx_disc_track_start(s_disc, t);
+            uint32_t abs = lba + 150;
+            uint8_t b[3] = {stat(), bcd(abs / 75 / 60), bcd(abs / 75 % 60)};
+            queue(DELAY_ACK, 3, b, 3);
+            break;
+        }
+        case 0x15: /* SeekL */
+        case 0x16: /* SeekP */
+            s_reading = s_playing = 0;
+            if (s_setloc_pending) {
+                s_pos = s_setloc;
+                s_setloc_pending = 0;
+            }
+            s_motor = 1;
+            queue_stat(DELAY_ACK, 3);
+            /* SeekL leaves the sector header readable with GetlocL. */
+            if (cmd == 0x15) {
+                uint8_t raw[2352];
+                if (psx_disc_read_raw(s_disc, s_pos, raw)) {
+                    memcpy(s_header, raw + 12, 8);
+                    s_header_valid = 1;
+                }
+            }
+            queue_stat(DELAY_SEEK, 2);
+            break;
+        case 0x19: /* Test */
+            if (np >= 1 && p[0] == 0x20) {
+                static const uint8_t version[4] = {0x94, 0x09, 0x19, 0xC0};
+                queue(DELAY_ACK, 3, version, 4);
+            } else {
+                queue_error(0x10);
+            }
+            break;
+        case 0x1A: /* GetID */
+            queue_stat(DELAY_ACK, 3);
+            if (!s_disc) {
+                uint8_t b[8] = {0x08, 0x40, 0, 0, 0, 0, 0, 0};
+                queue(DELAY_SECOND, 5, b, 8);
+            } else {
+                uint8_t raw[2352];
+                char region = 'A';
+                if (psx_disc_read_raw(s_disc, 4, raw)) {
+                    const char* text = (const char*)raw + 24;
+                    for (int i = 0; i + 4 <= 2048 - 24; ++i) {
+                        if (!memcmp(text + i, "Euro", 4)) { region = 'E'; break; }
+                        if (!memcmp(text + i, "Inc.", 4)) { region = 'I'; break; }
+                    }
+                }
+                uint8_t b[8] = {stat(), 0x00, 0x20, 0x00, 'S', 'C', 'E', (uint8_t)region};
+                queue(DELAY_SECOND, 2, b, 8);
+            }
+            break;
+        case 0x1C: /* Reset */
+            s_reading = s_playing = 0;
+            queue_stat(DELAY_ACK, 3);
+            break;
+        case 0x1E: /* ReadTOC */
+            queue_stat(DELAY_ACK, 3);
+            queue_stat(DELAY_SEEK, 2);
+            break;
+        default:
+            rt_log_once("CD-ROM command %02X not supported", (uint32_t)cmd);
+            queue_error(0x40);
+            break;
+    }
+}
+
+/* One sector of a read: XA audio goes to the sound hook, data raises INT1. */
+static void read_sector(void) {
+    uint8_t raw[2352];
+    if (!psx_disc_read_raw(s_disc, s_pos, raw)) {
+        s_reading = 0;
+        queue_error(0x04);
+        return;
+    }
+    s_pos++;
+    uint8_t submode = raw[18];
+    int xa_audio = raw[15] == 2 && (submode & 0x24) == 0x24;
+    if ((s_mode & 0x40) && xa_audio) {
+        int pass = !(s_mode & 0x08) || (raw[16] == s_filter_file && raw[17] == s_filter_chan);
+        if (pass && rt_xa_sector_hook) rt_xa_sector_hook(raw);
+        return; /* streamed audio never reaches the data buffer */
+    }
+    memcpy(s_sector, raw, sizeof(raw));
+    s_sector_valid = 1;
+    memcpy(s_header, raw + 12, 8);
+    s_header_valid = 1;
+    uint8_t s = stat();
+    raise(1, &s, 1);
+}
+
+/* One sector of CD audio playback: position, reports and auto-pause. */
+static void play_sector(void) {
+    uint8_t raw[2352];
+    int track = track_of(s_pos);
+    int tracks = psx_disc_track_count(s_disc);
+    uint32_t end = track < tracks ? psx_disc_track_start(s_disc, track + 1) : psx_disc_sector_count(s_disc);
+    if (s_pos >= end) {
+        if (s_mode & 0x02) { /* auto-pause at the end of the track */
+            s_playing = 0;
+            uint8_t s = stat();
+            raise(4, &s, 1);
+        } else if (s_pos >= psx_disc_sector_count(s_disc)) {
+            s_playing = 0;
+            uint8_t s = stat();
+            raise(4, &s, 1);
+        }
+        if (!s_playing) return;
+    }
+    if (rt_cdda_sector_hook && psx_disc_read_raw(s_disc, s_pos, raw)) rt_cdda_sector_hook(raw);
+    s_pos++;
+    if ((s_mode & 0x04) && ++s_play_count % 10 == 0) { /* report */
+        int t = track_of(s_pos);
+        uint32_t rel = t ? s_pos - psx_disc_track_start(s_disc, t) : s_pos;
+        uint8_t b[8] = {stat(), bcd((uint32_t)t), 0x01, bcd(rel / 75 / 60), bcd(rel / 75 % 60), bcd(rel % 75), 0, 0};
+        raise(1, b, 8);
+    }
+}
+
+void cdrom_update(void) {
+    uint64_t now = rt_cycles();
+    if (s_iflag & 0x1F) return; /* waiting for the game to acknowledge */
+    if (s_qn && s_q[0].due <= now) {
+        Pending p = s_q[0];
+        memmove(s_q, s_q + 1, sizeof(Pending) * (size_t)(s_qn - 1));
+        s_qn--;
+        if (p.intr == 3 || p.intr == 5) s_busy = 0;
+        raise(p.intr, p.bytes, p.n);
+        return;
+    }
+    if ((s_reading || s_playing) && s_disc && now >= s_next_sector) {
+        s_next_sector += sector_period();
+        if (s_next_sector < now) s_next_sector = now; /* the game kept us waiting */
+        if (s_reading) read_sector();
+        else play_sector();
+    }
+}
+
+uint8_t cdrom_read(int reg) {
+    switch (reg) {
+        case 0: {
+            uint8_t s = (uint8_t)s_index;
+            if (s_param_n == 0) s |= 0x08;
+            if (s_param_n < 16) s |= 0x10;
+            if (s_resp_pos < s_resp_n) s |= 0x20;
+            if (s_data_pos < s_data_n) s |= 0x40;
+            if (s_busy) s |= 0x80;
+            return s;
+        }
+        case 1:
+            return s_resp_pos < s_resp_n ? s_resp[s_resp_pos++] : 0;
+        case 2:
+            return s_data_pos < s_data_n ? s_data[s_data_pos++] : 0;
+        default:
+            if (s_index & 1) return (uint8_t)(0xE0 | s_iflag);
+            return (uint8_t)(0xE0 | s_ienable);
+    }
+}
+
+void cdrom_write(int reg, uint8_t v) {
+    if (reg == 0) {
+        s_index = v & 3;
+        return;
+    }
+    switch (reg * 4 + s_index) {
+        case 1 * 4 + 0: command(v); break;
+        case 2 * 4 + 0:
+            if (s_param_n < 16) s_param[s_param_n++] = v;
+            break;
+        case 3 * 4 + 0: /* request: load the sector buffer into the data queue */
+            if (v & 0x80) {
+                if (s_data_pos >= s_data_n && s_sector_valid) {
+                    int whole = (s_mode & 0x20) != 0;
+                    s_data_n = whole ? 0x924 : 0x800;
+                    memcpy(s_data, s_sector + (whole ? 12 : 24), (size_t)s_data_n);
+                    s_data_pos = 0;
+                }
+            } else {
+                s_data_n = s_data_pos = 0;
+            }
+            break;
+        case 2 * 4 + 1: s_ienable = v & 0x1F; break;
+        case 3 * 4 + 1:
+            s_iflag &= (uint8_t)~(v & 0x1F);
+            if (v & 0x40) s_param_n = 0;
+            break;
+        default: break; /* audio volume and sound map: the sound stage */
+    }
+}
+
+uint32_t cdrom_data_word(void) {
+    uint32_t w = 0;
+    for (int i = 0; i < 4; ++i) w |= (uint32_t)cdrom_read(2) << (8 * i);
+    return w;
+}
