@@ -22,6 +22,9 @@ int window_open(int fullscreen, int filter_linear) {
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
     s_window = SDL_CreateWindow("NativeTM", WINDOW_DEFAULT_W, WINDOW_DEFAULT_H, flags);
     if (s_window) s_renderer = SDL_CreateRenderer(s_window, NULL);
+    /* No usable GPU drawing API (e.g. a machine without OpenGL behind SDL's
+       offscreen driver): SDL's own software drawing still shows the picture. */
+    if (s_window && !s_renderer) s_renderer = SDL_CreateRenderer(s_window, SDL_SOFTWARE_RENDERER);
     if (!s_window || !s_renderer) {
         printf("[nativetm] cannot open a window: %s (use --headless)\n", SDL_GetError());
         window_close();

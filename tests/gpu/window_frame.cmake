@@ -5,6 +5,8 @@
 # Variables: LAUNCHER, EXE, CHECK, SHOT, RENDERER.
 file(REMOVE ${SHOT})
 set(ENV{SDL_VIDEODRIVER} offscreen)
+# The offscreen driver has no GPU behind it; SDL's software drawing presents.
+set(ENV{SDL_RENDER_DRIVER} software)
 execute_process(
   COMMAND ${LAUNCHER} --renderer ${RENDERER} --scale 2 --true-colour off --frames 2 --screenshot ${SHOT} ${EXE}
   OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
