@@ -17,6 +17,8 @@ else()
   add_compile_options(-Wall -Wextra)
 endif()
 
+add_subdirectory(tools/recomp)
+
 option(NATIVETM_BUILD_TESTS "Build NativeTM tests" ON)
 
 if(NATIVETM_BUILD_TESTS)
