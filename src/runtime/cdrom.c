@@ -9,6 +9,7 @@
 #include "disc_c.h"
 #include "psx_io.h"
 #include "psx_runtime.h"
+#include "spu_internal.h"
 
 #define CYCLES_PER_SECOND 33868800u
 #define DELAY_ACK 25000u     /* first response */
@@ -328,6 +329,7 @@ static void read_sector(void) {
     if ((s_mode & 0x40) && xa_audio) {
         int pass = !(s_mode & 0x08) || (raw[16] == s_filter_file && raw[17] == s_filter_chan);
         if (pass && rt_xa_sector_hook) rt_xa_sector_hook(raw);
+        if (pass) spu_cd_xa(raw);
         return; /* streamed audio never reaches the data buffer */
     }
     memcpy(s_sector, raw, sizeof(raw));
@@ -356,7 +358,10 @@ static void play_sector(void) {
         }
         if (!s_playing) return;
     }
-    if (rt_cdda_sector_hook && psx_disc_read_raw(s_disc, s_pos, raw)) rt_cdda_sector_hook(raw);
+    if (psx_disc_read_raw(s_disc, s_pos, raw)) {
+        if (rt_cdda_sector_hook) rt_cdda_sector_hook(raw);
+        spu_cd_cdda(raw);
+    }
     s_pos++;
     if ((s_mode & 0x04) && ++s_play_count % 10 == 0) { /* report */
         int t = track_of(s_pos);

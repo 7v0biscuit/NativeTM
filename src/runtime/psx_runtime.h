@@ -109,6 +109,10 @@ void rt_set_pad(int port, const RtPad* pad);
    in slot 0 or 1, or removes it (NULL). Returns 0 on success. */
 int rt_memcard_attach(int slot, const char* path);
 
+/* ---- Sound ---- */
+/* Takes up to `frames` stereo 44 100 Hz samples the game has produced. */
+size_t rt_audio_read(int16_t* out, size_t frames);
+
 /* ---- CD-ROM ---- */
 struct PsxDisc;
 /* The disc in the drive (see disc_c.h), or NULL for none. */

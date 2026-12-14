@@ -41,6 +41,14 @@ void cdrom_write(int reg, uint8_t v);
 void cdrom_update(void); /* delivers due responses and sectors */
 uint32_t cdrom_data_word(void); /* four bytes of the data queue, for DMA 3 */
 
+/* Sound chip (0x1F801C00-0x1F801FFF, spu.c); offsets from 0x1F801C00. */
+void spu_reset(void);
+uint16_t spu_read16(uint32_t off);
+void spu_write16(uint32_t off, uint16_t v);
+void spu_update(void); /* produces the samples due by now */
+void spu_dma_write(uint32_t word);
+uint32_t spu_dma_read(void);
+
 /* Controller and memory card port (0x1F801040-0x1F80104F, sio.c). */
 void sio_reset(void);
 uint32_t sio_read(uint32_t phys, int width);

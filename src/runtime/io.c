@@ -15,12 +15,19 @@ void io_reset(void) {
     timing_reset();
     cdrom_reset();
     sio_reset();
+    spu_reset();
     gpu_init(gpu_backend());
 }
 
 uint32_t io_read(uint32_t phys, int width) {
     uint32_t reg = phys & ~3u;
     if (phys >= 0x1F801040u && phys < 0x1F801050u) return sio_read(phys, width);
+    if (phys >= 0x1F801C00u && phys < 0x1F802000u) {
+        uint32_t off = phys - 0x1F801C00u, v = spu_read16(off & ~1u);
+        if (width == 4) v |= (uint32_t)spu_read16((off & ~1u) + 2) << 16;
+        else if (width == 1 && (off & 1)) v >>= 8;
+        return width == 1 ? (v & 0xFF) : v;
+    }
     if (reg == 0x1F801800u) {
         uint32_t v = 0;
         for (int i = 0; i < width; ++i) v |= (uint32_t)cdrom_read((int)((phys + (uint32_t)i) & 3)) << (8 * i);
@@ -48,6 +55,12 @@ void io_write(uint32_t phys, uint32_t value, int width) {
     uint32_t reg = phys & ~3u;
     if (phys >= 0x1F801040u && phys < 0x1F801050u) {
         sio_write(phys, value, width);
+        return;
+    }
+    if (phys >= 0x1F801C00u && phys < 0x1F802000u) {
+        uint32_t off = phys - 0x1F801C00u;
+        spu_write16(off & ~1u, (uint16_t)value);
+        if (width == 4) spu_write16((off & ~1u) + 2, (uint16_t)(value >> 16));
         return;
     }
     if (reg == 0x1F801800u) {

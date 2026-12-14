@@ -1,4 +1,4 @@
-/* DMA controller: channel 2 (GPU), 3 (CD-ROM) and 6 (ordering-table clear).
+/* DMA controller: channel 2 (GPU), 3 (CD-ROM), 4 (SPU) and 6 (ordering-table clear).
    Transfers run to completion as soon as they are started. */
 #include <string.h>
 
@@ -93,9 +93,21 @@ static void run_cdrom(void) {
     s_madr[3] = addr & 0xFFFFFF;
 }
 
+/* Sound RAM: to the SPU (CHCR bit 0) or back. */
+static void run_spu(void) {
+    uint32_t n = block_words(4);
+    uint32_t addr = s_madr[4];
+    for (uint32_t i = 0; i < n; ++i, addr += 4) {
+        if (s_chcr[4] & 1) spu_dma_write(ram_rd(addr));
+        else ram_wr(addr, spu_dma_read());
+    }
+    s_madr[4] = addr & 0xFFFFFF;
+}
+
 static void start(int ch) {
     if (ch == 2) run_gpu();
     else if (ch == 3) run_cdrom();
+    else if (ch == 4) run_spu();
     else if (ch == 6) run_otc();
     else rt_log_once("DMA channel %u started (not emulated)", (uint32_t)ch);
     finish(ch);
