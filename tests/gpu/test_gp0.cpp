@@ -110,6 +110,18 @@ TEST(vram_copy_moves_pixels) {
     CHECK_EQ(rec.copies, 1);
 }
 
+TEST(overlapping_copy_does_not_smear) {
+    start();
+    for (int y = 0; y < 3; ++y) gpu_vram()[y * 1024] = uint16_t(0x10 + y);
+    gpu_gp0_write(0x80000000);
+    gpu_gp0_write(xy(0, 0));
+    gpu_gp0_write(xy(0, 1));  // one row down, overlapping
+    gpu_gp0_write(xy(1, 3));
+    CHECK_EQ(int(px(0, 1)), 0x10);
+    CHECK_EQ(int(px(0, 2)), 0x11);
+    CHECK_EQ(int(px(0, 3)), 0x12);
+}
+
 TEST(fill_and_upload_wrap_at_edges) {
     start();
     gpu_gp0_write(0x02FFFFFF);

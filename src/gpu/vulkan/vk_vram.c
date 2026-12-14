@@ -1,0 +1,498 @@
+/* VRAM on the graphics card: images, uploads, fills, copies and read-back. */
+#include <stdlib.h>
+#include <string.h>
+
+#include "vk_internal.h"
+#include "shaders/downscale_ps.h"
+#include "shaders/fullscreen_vs.h"
+#include "shaders/upload_ps.h"
+
+#define STAGING_BYTES (4u * 1024u * 1024u)
+
+/* ---- resource helpers ------------------------------------------------- */
+
+static int make_buffer(VkRenderer* r, VkDeviceSize size, VkBufferUsageFlags usage, VkHostBuffer* b) {
+    VkDevice d = r->ctx.device;
+    VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bi.size = size;
+    bi.usage = usage;
+    if (vkCreateBuffer(d, &bi, NULL, &b->buf) != VK_SUCCESS) return -1;
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(d, b->buf, &req);
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = vkctx_memory_type(&r->ctx, req.memoryTypeBits,
+                                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (ai.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(d, &ai, NULL, &b->mem) != VK_SUCCESS) return -1;
+    if (vkBindBufferMemory(d, b->buf, b->mem, 0) != VK_SUCCESS) return -1;
+    if (vkMapMemory(d, b->mem, 0, VK_WHOLE_SIZE, 0, &b->map) != VK_SUCCESS) return -1;
+    b->size = size;
+    return 0;
+}
+
+static void free_buffer(VkRenderer* r, VkHostBuffer* b) {
+    if (b->buf) vkDestroyBuffer(r->ctx.device, b->buf, NULL);
+    if (b->mem) vkFreeMemory(r->ctx.device, b->mem, NULL);
+    memset(b, 0, sizeof(*b));
+}
+
+static int make_image(VkRenderer* r, uint32_t w, uint32_t h, VkFormat fmt, VkImageUsageFlags usage, VkImg* im) {
+    VkDevice d = r->ctx.device;
+    VkImageCreateInfo ii = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ii.imageType = VK_IMAGE_TYPE_2D;
+    ii.format = fmt;
+    ii.extent.width = w;
+    ii.extent.height = h;
+    ii.extent.depth = 1;
+    ii.mipLevels = 1;
+    ii.arrayLayers = 1;
+    ii.samples = VK_SAMPLE_COUNT_1_BIT;
+    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ii.usage = usage;
+    ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (vkCreateImage(d, &ii, NULL, &im->img) != VK_SUCCESS) return -1;
+    VkMemoryRequirements req;
+    vkGetImageMemoryRequirements(d, im->img, &req);
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = vkctx_memory_type(&r->ctx, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (ai.memoryTypeIndex == UINT32_MAX)
+        ai.memoryTypeIndex = vkctx_memory_type(&r->ctx, req.memoryTypeBits, 0);
+    if (vkAllocateMemory(d, &ai, NULL, &im->mem) != VK_SUCCESS) return -1;
+    if (vkBindImageMemory(d, im->img, im->mem, 0) != VK_SUCCESS) return -1;
+    VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vi.image = im->img;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = fmt;
+    vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    vi.subresourceRange.levelCount = 1;
+    vi.subresourceRange.layerCount = 1;
+    return vkCreateImageView(d, &vi, NULL, &im->view) == VK_SUCCESS ? 0 : -1;
+}
+
+static void free_image(VkRenderer* r, VkImg* im) {
+    VkDevice d = r->ctx.device;
+    if (im->view) vkDestroyImageView(d, im->view, NULL);
+    if (im->img) vkDestroyImage(d, im->img, NULL);
+    if (im->mem) vkFreeMemory(d, im->mem, NULL);
+    memset(im, 0, sizeof(*im));
+}
+
+static VkShaderModule make_shader(VkRenderer* r, const uint32_t* code, size_t bytes) {
+    VkShaderModuleCreateInfo si = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    si.codeSize = bytes;
+    si.pCode = code;
+    VkShaderModule m = VK_NULL_HANDLE;
+    vkCreateShaderModule(r->ctx.device, &si, NULL, &m);
+    return m;
+}
+
+static VkFramebuffer make_fb(VkRenderer* r, VkImageView view, uint32_t w, uint32_t h) {
+    VkFramebufferCreateInfo fi = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+    fi.renderPass = r->pass;
+    fi.attachmentCount = 1;
+    fi.pAttachments = &view;
+    fi.width = w;
+    fi.height = h;
+    fi.layers = 1;
+    VkFramebuffer fb = VK_NULL_HANDLE;
+    vkCreateFramebuffer(r->ctx.device, &fi, NULL, &fb);
+    return fb;
+}
+
+/* A full-screen pass: fullscreen VS + `ps`, one sampled image at binding 0,
+   a uint push constant (the scale) for the fragment stage. */
+static int make_blit_pass(VkRenderer* r, const uint32_t* ps, size_t ps_bytes, VkImageView src, VkBlitPass* bp) {
+    VkDevice d = r->ctx.device;
+    VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
+    VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    li.bindingCount = 1;
+    li.pBindings = &b;
+    if (vkCreateDescriptorSetLayout(d, &li, NULL, &bp->dsl) != VK_SUCCESS) return -1;
+    VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    ai.descriptorPool = r->dpool;
+    ai.descriptorSetCount = 1;
+    ai.pSetLayouts = &bp->dsl;
+    if (vkAllocateDescriptorSets(d, &ai, &bp->set) != VK_SUCCESS) return -1;
+    VkDescriptorImageInfo ii = {VK_NULL_HANDLE, src, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    w.dstSet = bp->set;
+    w.descriptorCount = 1;
+    w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    w.pImageInfo = &ii;
+    vkUpdateDescriptorSets(d, 1, &w, 0, NULL);
+
+    VkPushConstantRange pcr = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 4};
+    VkPipelineLayoutCreateInfo pli = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    pli.setLayoutCount = 1;
+    pli.pSetLayouts = &bp->dsl;
+    pli.pushConstantRangeCount = 1;
+    pli.pPushConstantRanges = &pcr;
+    if (vkCreatePipelineLayout(d, &pli, NULL, &bp->layout) != VK_SUCCESS) return -1;
+
+    VkShaderModule vs = make_shader(r, fullscreen_vs, sizeof(fullscreen_vs));
+    VkShaderModule fs = make_shader(r, ps, ps_bytes);
+    VkPipelineShaderStageCreateInfo st[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO},
+                                             {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}};
+    st[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    st[0].module = vs;
+    st[0].pName = "vs_main";
+    st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    st[1].module = fs;
+    st[1].pName = "ps_main";
+    VkPipelineVertexInputStateCreateInfo vin = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo ia = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo vp = {VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    vp.viewportCount = 1;
+    vp.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo rs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    rs.cullMode = VK_CULL_MODE_NONE;
+    rs.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo ms = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineColorBlendAttachmentState cba = {0};
+    cba.colorWriteMask = 0xF;
+    VkPipelineColorBlendStateCreateInfo cb = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    cb.attachmentCount = 1;
+    cb.pAttachments = &cba;
+    VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo ds = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    ds.dynamicStateCount = 2;
+    ds.pDynamicStates = dyn;
+    VkGraphicsPipelineCreateInfo pi = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    pi.stageCount = 2;
+    pi.pStages = st;
+    pi.pVertexInputState = &vin;
+    pi.pInputAssemblyState = &ia;
+    pi.pViewportState = &vp;
+    pi.pRasterizationState = &rs;
+    pi.pMultisampleState = &ms;
+    pi.pColorBlendState = &cb;
+    pi.pDynamicState = &ds;
+    pi.layout = bp->layout;
+    pi.renderPass = r->pass;
+    VkResult res = vkCreateGraphicsPipelines(d, VK_NULL_HANDLE, 1, &pi, NULL, &bp->pipe);
+    vkDestroyShaderModule(d, vs, NULL);
+    vkDestroyShaderModule(d, fs, NULL);
+    return res == VK_SUCCESS ? 0 : -1;
+}
+
+static void free_blit_pass(VkRenderer* r, VkBlitPass* bp) {
+    VkDevice d = r->ctx.device;
+    if (bp->pipe) vkDestroyPipeline(d, bp->pipe, NULL);
+    if (bp->layout) vkDestroyPipelineLayout(d, bp->layout, NULL);
+    if (bp->dsl) vkDestroyDescriptorSetLayout(d, bp->dsl, NULL);
+    memset(bp, 0, sizeof(*bp));
+}
+
+/* ---- creation --------------------------------------------------------- */
+
+int vkr_vram_create(VkRenderer* r) {
+    VkDevice d = r->ctx.device;
+    const VkFormat rgba = VK_FORMAT_R8G8B8A8_UNORM;
+    VkImageUsageFlags all = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                            VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (make_image(r, r->width, r->height, rgba, all, &r->vram) ||
+        make_image(r, r->width, r->height, rgba, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                                                     VK_IMAGE_USAGE_TRANSFER_SRC_BIT, &r->sample) ||
+        make_image(r, 1024, 512, VK_FORMAT_R16_UINT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                   &r->native) ||
+        make_image(r, 1024, 512, rgba, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                   &r->down))
+        return -1;
+
+    VkAttachmentDescription at = {0};
+    at.format = rgba;
+    at.samples = VK_SAMPLE_COUNT_1_BIT;
+    at.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    at.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    at.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    at.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    at.initialLayout = VK_IMAGE_LAYOUT_GENERAL;
+    at.finalLayout = VK_IMAGE_LAYOUT_GENERAL;
+    VkAttachmentReference ref = {0, VK_IMAGE_LAYOUT_GENERAL};
+    VkSubpassDescription sp = {0};
+    sp.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    sp.colorAttachmentCount = 1;
+    sp.pColorAttachments = &ref;
+    VkRenderPassCreateInfo rp = {VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+    rp.attachmentCount = 1;
+    rp.pAttachments = &at;
+    rp.subpassCount = 1;
+    rp.pSubpasses = &sp;
+    if (vkCreateRenderPass(d, &rp, NULL, &r->pass) != VK_SUCCESS) return -1;
+    r->vram_fb = make_fb(r, r->vram.view, r->width, r->height);
+    r->down_fb = make_fb(r, r->down.view, 1024, 512);
+    if (!r->vram_fb || !r->down_fb) return -1;
+
+    VkDescriptorPoolSize ps = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 16};
+    VkDescriptorPoolCreateInfo dp = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+    dp.maxSets = 8;
+    dp.poolSizeCount = 1;
+    dp.pPoolSizes = &ps;
+    if (vkCreateDescriptorPool(d, &dp, NULL, &r->dpool) != VK_SUCCESS) return -1;
+    if (make_blit_pass(r, upload_ps, sizeof(upload_ps), r->native.view, &r->upload) ||
+        make_blit_pass(r, downscale_ps, sizeof(downscale_ps), r->vram.view, &r->downscale))
+        return -1;
+    if (make_buffer(r, STAGING_BYTES, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &r->staging) ||
+        make_buffer(r, 1024u * 512u * 4u, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &r->readback))
+        return -1;
+
+    /* Move every image to GENERAL and clear VRAM to zero, like the 1x copy. */
+    vkctx_begin(&r->ctx);
+    VkImageMemoryBarrier ib[4];
+    VkImage imgs[4] = {r->vram.img, r->sample.img, r->native.img, r->down.img};
+    for (int i = 0; i < 4; ++i) {
+        VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+        b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.image = imgs[i];
+        b.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        b.subresourceRange.levelCount = 1;
+        b.subresourceRange.layerCount = 1;
+        ib[i] = b;
+    }
+    vkCmdPipelineBarrier(r->ctx.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL,
+                         0, NULL, 4, ib);
+    VkClearColorValue zero = {{0}};
+    VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdClearColorImage(r->ctx.cmd, r->vram.img, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
+    vkCmdClearColorImage(r->ctx.cmd, r->sample.img, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
+    vkr_barrier(r);
+    return vkr_flush(r);
+}
+
+void vkr_vram_destroy(VkRenderer* r) {
+    VkDevice d = r->ctx.device;
+    if (!d) return;
+    vkDeviceWaitIdle(d);
+    free_blit_pass(r, &r->upload);
+    free_blit_pass(r, &r->downscale);
+    if (r->dpool) vkDestroyDescriptorPool(d, r->dpool, NULL);
+    if (r->vram_fb) vkDestroyFramebuffer(d, r->vram_fb, NULL);
+    if (r->down_fb) vkDestroyFramebuffer(d, r->down_fb, NULL);
+    if (r->pass) vkDestroyRenderPass(d, r->pass, NULL);
+    free_image(r, &r->vram);
+    free_image(r, &r->sample);
+    free_image(r, &r->native);
+    free_image(r, &r->down);
+    free_buffer(r, &r->staging);
+    free_buffer(r, &r->readback);
+}
+
+/* ---- command helpers -------------------------------------------------- */
+
+void vkr_barrier(VkRenderer* r) {
+    VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    mb.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+    mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+    vkCmdPipelineBarrier(r->ctx.cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb,
+                         0, NULL, 0, NULL);
+}
+
+void vkr_begin_pass(VkRenderer* r, VkFramebuffer fb) {
+    if (r->current_fb == fb) return;
+    vkr_end_pass(r);
+    vkctx_begin(&r->ctx);
+    VkRenderPassBeginInfo bi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    bi.renderPass = r->pass;
+    bi.framebuffer = fb;
+    int full = fb == r->vram_fb;
+    bi.renderArea.extent.width = full ? r->width : 1024;
+    bi.renderArea.extent.height = full ? r->height : 512;
+    vkCmdBeginRenderPass(r->ctx.cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
+    VkViewport vp = {0, 0, (float)bi.renderArea.extent.width, (float)bi.renderArea.extent.height, 0, 1};
+    vkCmdSetViewport(r->ctx.cmd, 0, 1, &vp);
+    r->current_fb = fb;
+}
+
+void vkr_end_pass(VkRenderer* r) {
+    if (!r->current_fb) return;
+    vkCmdEndRenderPass(r->ctx.cmd);
+    r->current_fb = VK_NULL_HANDLE;
+    vkr_barrier(r);
+}
+
+int vkr_flush(VkRenderer* r) {
+    vkr_end_pass(r);
+    int rc = vkctx_submit(&r->ctx);
+    r->staging_used = 0;
+    return rc;
+}
+
+void vkr_scissor(VkRenderer* r, int x, int y, int w, int h) {
+    VkRect2D sc = {{x, y}, {(uint32_t)w, (uint32_t)h}};
+    vkCmdSetScissor(r->ctx.cmd, 0, 1, &sc);
+}
+
+int vkr_split(int x, int y, int w, int h, VkRect1x out[4]) {
+    int n = 0;
+    x &= 1023;
+    y &= 511;
+    int w0 = w < 1024 - x ? w : 1024 - x, h0 = h < 512 - y ? h : 512 - y;
+    int xs[2][2] = {{x, w0}, {0, w - w0}}, ys[2][2] = {{y, h0}, {0, h - h0}};
+    for (int j = 0; j < 2; ++j)
+        for (int i = 0; i < 2; ++i)
+            if (xs[i][1] > 0 && ys[j][1] > 0) out[n++] = (VkRect1x){xs[i][0], ys[j][0], xs[i][1], ys[j][1]};
+    return n;
+}
+
+static VkImageCopy scaled_copy(const VkRenderer* r, int sx, int sy, int dx, int dy, int w, int h) {
+    int s = r->scale;
+    VkImageCopy c = {0};
+    c.srcSubresource.aspectMask = c.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    c.srcSubresource.layerCount = c.dstSubresource.layerCount = 1;
+    c.srcOffset = (VkOffset3D){sx * s, sy * s, 0};
+    c.dstOffset = (VkOffset3D){dx * s, dy * s, 0};
+    c.extent = (VkExtent3D){(uint32_t)(w * s), (uint32_t)(h * s), 1};
+    return c;
+}
+
+/* ---- GpuBackend hooks ------------------------------------------------- */
+
+void vkr_fill(void* self, int x, int y, int w, int h, uint16_t colour) {
+    VkRenderer* r = (VkRenderer*)self;
+    VkRect1x pieces[4];
+    int n = vkr_split(x, y, w, h, pieces);
+    vkr_begin_pass(r, r->vram_fb);
+    VkClearAttachment ca = {VK_IMAGE_ASPECT_COLOR_BIT, 0, {{{0}}}};
+    ca.clearValue.color.float32[0] = (float)(colour & 31) / 31.0f;
+    ca.clearValue.color.float32[1] = (float)((colour >> 5) & 31) / 31.0f;
+    ca.clearValue.color.float32[2] = (float)((colour >> 10) & 31) / 31.0f;
+    ca.clearValue.color.float32[3] = (colour & 0x8000) ? 1.0f : 0.0f;
+    VkClearRect cr[4];
+    for (int i = 0; i < n; ++i) {
+        int s = r->scale;
+        cr[i].rect.offset = (VkOffset2D){pieces[i].x * s, pieces[i].y * s};
+        cr[i].rect.extent = (VkExtent2D){(uint32_t)(pieces[i].w * s), (uint32_t)(pieces[i].h * s)};
+        cr[i].baseArrayLayer = 0;
+        cr[i].layerCount = 1;
+    }
+    vkCmdClearAttachments(r->ctx.cmd, 1, &ca, (uint32_t)n, cr);
+}
+
+/* Copies go through the sample image: every source piece is copied there
+   (at its own position, which only makes that copy fresher), then every
+   piece goes to its destination, so overlapping copies move intact. */
+void vkr_copy(void* self, int sx, int sy, int dx, int dy, int w, int h) {
+    VkRenderer* r = (VkRenderer*)self;
+    int cx[4] = {0, w, 0, 0}, nx = 2, cy[4] = {0, h, 0, 0}, ny = 2;
+    /* Break points where the source or destination crosses an edge. */
+    int bxs[2] = {1024 - sx, 1024 - dx}, bys[2] = {512 - sy, 512 - dy};
+    for (int k = 0; k < 2; ++k) {
+        if (bxs[k] > 0 && bxs[k] < w) cx[nx++] = bxs[k];
+        if (bys[k] > 0 && bys[k] < h) cy[ny++] = bys[k];
+    }
+    for (int i = 1; i < nx; ++i)
+        for (int j = i; j > 0 && cx[j] < cx[j - 1]; --j) { int t = cx[j]; cx[j] = cx[j - 1]; cx[j - 1] = t; }
+    for (int i = 1; i < ny; ++i)
+        for (int j = i; j > 0 && cy[j] < cy[j - 1]; --j) { int t = cy[j]; cy[j] = cy[j - 1]; cy[j - 1] = t; }
+    VkImageCopy to_sample[9], to_vram[9];
+    int n = 0;
+    for (int i = 0; i + 1 < nx; ++i) {
+        for (int j = 0; j + 1 < ny; ++j) {
+            int ox = cx[i], oy = cy[j], pw = cx[i + 1] - ox, ph = cy[j + 1] - oy;
+            if (pw <= 0 || ph <= 0) continue;
+            int psx = (sx + ox) & 1023, psy = (sy + oy) & 511, pdx = (dx + ox) & 1023, pdy = (dy + oy) & 511;
+            to_sample[n] = scaled_copy(r, psx, psy, psx, psy, pw, ph);
+            to_vram[n] = scaled_copy(r, psx, psy, pdx, pdy, pw, ph);
+            ++n;
+        }
+    }
+    vkr_end_pass(r);
+    vkctx_begin(&r->ctx);
+    vkCmdCopyImage(r->ctx.cmd, r->vram.img, VK_IMAGE_LAYOUT_GENERAL, r->sample.img, VK_IMAGE_LAYOUT_GENERAL,
+                   (uint32_t)n, to_sample);
+    vkr_barrier(r);
+    vkCmdCopyImage(r->ctx.cmd, r->sample.img, VK_IMAGE_LAYOUT_GENERAL, r->vram.img, VK_IMAGE_LAYOUT_GENERAL,
+                   (uint32_t)n, to_vram);
+    vkr_barrier(r);
+}
+
+void vkr_write(void* self, int x, int y, int w, int h) {
+    VkRenderer* r = (VkRenderer*)self;
+    VkRect1x pieces[4];
+    int n = vkr_split(x, y, w, h, pieces);
+    VkDeviceSize need = 0;
+    for (int i = 0; i < n; ++i) need += (VkDeviceSize)pieces[i].w * (VkDeviceSize)pieces[i].h * 2;
+    if (r->staging_used + need > r->staging.size) vkr_flush(r);
+    vkr_end_pass(r);
+    vkctx_begin(&r->ctx);
+    VkBufferImageCopy regions[4];
+    for (int i = 0; i < n; ++i) {
+        const VkRect1x* p = &pieces[i];
+        uint8_t* dst = (uint8_t*)r->staging.map + r->staging_used;
+        for (int row = 0; row < p->h; ++row)
+            memcpy(dst + (size_t)row * (size_t)p->w * 2, r->vram1x + (p->y + row) * 1024 + p->x, (size_t)p->w * 2);
+        VkBufferImageCopy c = {0};
+        c.bufferOffset = r->staging_used;
+        c.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        c.imageSubresource.layerCount = 1;
+        c.imageOffset = (VkOffset3D){p->x, p->y, 0};
+        c.imageExtent = (VkExtent3D){(uint32_t)p->w, (uint32_t)p->h, 1};
+        regions[i] = c;
+        r->staging_used += (VkDeviceSize)p->w * (VkDeviceSize)p->h * 2;
+        r->staging_used = (r->staging_used + 3) & ~(VkDeviceSize)3;
+    }
+    vkCmdCopyBufferToImage(r->ctx.cmd, r->staging.buf, r->native.img, VK_IMAGE_LAYOUT_GENERAL, (uint32_t)n, regions);
+    vkr_barrier(r);
+    vkr_begin_pass(r, r->vram_fb);
+    vkCmdBindPipeline(r->ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->upload.pipe);
+    vkCmdBindDescriptorSets(r->ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->upload.layout, 0, 1, &r->upload.set, 0,
+                            NULL);
+    uint32_t scale = (uint32_t)r->scale;
+    vkCmdPushConstants(r->ctx.cmd, r->upload.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 4, &scale);
+    for (int i = 0; i < n; ++i) {
+        int s = r->scale;
+        vkr_scissor(r, pieces[i].x * s, pieces[i].y * s, pieces[i].w * s, pieces[i].h * s);
+        vkCmdDraw(r->ctx.cmd, 3, 1, 0, 0);
+    }
+}
+
+void vkr_sync_read(void* self, int x, int y, int w, int h) {
+    VkRenderer* r = (VkRenderer*)self;
+    VkRect1x pieces[4];
+    int n = vkr_split(x, y, w, h, pieces);
+    vkr_begin_pass(r, r->down_fb);
+    vkCmdBindPipeline(r->ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->downscale.pipe);
+    vkCmdBindDescriptorSets(r->ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->downscale.layout, 0, 1,
+                            &r->downscale.set, 0, NULL);
+    uint32_t scale = (uint32_t)r->scale;
+    vkCmdPushConstants(r->ctx.cmd, r->downscale.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 4, &scale);
+    for (int i = 0; i < n; ++i) {
+        vkr_scissor(r, pieces[i].x, pieces[i].y, pieces[i].w, pieces[i].h);
+        vkCmdDraw(r->ctx.cmd, 3, 1, 0, 0);
+    }
+    vkr_end_pass(r);
+    VkBufferImageCopy regions[4];
+    for (int i = 0; i < n; ++i) {
+        VkBufferImageCopy c = {0};
+        c.bufferOffset = ((VkDeviceSize)pieces[i].y * 1024 + (VkDeviceSize)pieces[i].x) * 4;
+        c.bufferRowLength = 1024;
+        c.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        c.imageSubresource.layerCount = 1;
+        c.imageOffset = (VkOffset3D){pieces[i].x, pieces[i].y, 0};
+        c.imageExtent = (VkExtent3D){(uint32_t)pieces[i].w, (uint32_t)pieces[i].h, 1};
+        regions[i] = c;
+    }
+    vkCmdCopyImageToBuffer(r->ctx.cmd, r->down.img, VK_IMAGE_LAYOUT_GENERAL, r->readback.buf, (uint32_t)n, regions);
+    vkr_barrier(r);
+    if (vkr_flush(r) != 0) return;
+    const uint8_t* src = (const uint8_t*)r->readback.map;
+    for (int i = 0; i < n; ++i) {
+        for (int row = 0; row < pieces[i].h; ++row) {
+            int py = pieces[i].y + row;
+            for (int col = 0; col < pieces[i].w; ++col) {
+                int px = pieces[i].x + col;
+                const uint8_t* p = src + ((size_t)py * 1024 + (size_t)px) * 4;
+                uint16_t v = (uint16_t)(((p[0] * 31 + 127) / 255) | (((p[1] * 31 + 127) / 255) << 5) |
+                                        (((p[2] * 31 + 127) / 255) << 10) | (p[3] >= 128 ? 0x8000 : 0));
+                r->vram1x[py * 1024 + px] = v;
+            }
+        }
+    }
+}

@@ -135,8 +135,20 @@ add_test(NAME launcher_rejects_unknown_renderer COMMAND display_test --renderer 
 set_tests_properties(launcher_rejects_unknown_renderer PROPERTIES WILL_FAIL TRUE)
 
 if(NATIVETM_VULKAN)
-  add_executable(test_vk_renderer gpu/test_vk_renderer.cpp)
-  target_link_libraries(test_vk_renderer PRIVATE nativetm_gpu_vulkan)
-  add_test(NAME vk_renderer COMMAND test_vk_renderer)
-  set_tests_properties(vk_renderer PROPERTIES SKIP_RETURN_CODE 77)
+  foreach(t vk_renderer vk_vram)
+    add_executable(test_${t} gpu/test_${t}.cpp)
+    target_link_libraries(test_${t} PRIVATE nativetm_gpu_vulkan)
+    add_test(NAME ${t} COMMAND test_${t})
+    set_tests_properties(${t} PROPERTIES SKIP_RETURN_CODE 77)
+  endforeach()
+endif()
+
+# Every compiled Vulkan shader must pass the SPIR-V validator (when installed).
+if(NATIVETM_VULKAN)
+  find_program(NATIVETM_SPIRV_VAL spirv-val)
+  if(NATIVETM_SPIRV_VAL)
+    add_test(NAME vk_shaders_valid
+             COMMAND ${CMAKE_COMMAND} -DVAL=${NATIVETM_SPIRV_VAL} -DDIR=${PROJECT_BINARY_DIR}/src/gpu/vulkan/shaders
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/validate_spirv.cmake)
+  endif()
 endif()

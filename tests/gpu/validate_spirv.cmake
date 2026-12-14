@@ -1,0 +1,11 @@
+# cmake -DVAL=<spirv-val> -DDIR=<folder of .spv files> -P validate_spirv.cmake
+file(GLOB shaders ${DIR}/*.spv)
+if(NOT shaders)
+  message(FATAL_ERROR "no shaders found in ${DIR}")
+endif()
+foreach(s ${shaders})
+  execute_process(COMMAND ${VAL} --target-env vulkan1.1 ${s} RESULT_VARIABLE rc)
+  if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "${s} is not valid SPIR-V for Vulkan 1.1")
+  endif()
+endforeach()

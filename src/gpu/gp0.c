@@ -119,11 +119,13 @@ static void do_copy(const uint32_t* w) {
     int sx = (int)(w[1] & 0x3FF), sy = (int)((w[1] >> 16) & 0x1FF);
     int dx = (int)(w[2] & 0x3FF), dy = (int)((w[2] >> 16) & 0x1FF);
     int width = xfer_w(w[3]), height = xfer_h(w[3]);
-    static uint16_t row[GPU_VRAM_WIDTH];
-    for (int j = 0; j < height; ++j) {
-        for (int i = 0; i < width; ++i) row[i] = VRAM_AT(sx + i, sy + j);
-        for (int i = 0; i < width; ++i) put_masked(dx + i, dy + j, row[i]);
-    }
+    /* The whole source is read before anything is written, so overlapping
+       copies move the rectangle intact (GPU backends copy the same way). */
+    static uint16_t buf[GPU_VRAM_WIDTH * GPU_VRAM_HEIGHT];
+    for (int j = 0; j < height; ++j)
+        for (int i = 0; i < width; ++i) buf[j * width + i] = VRAM_AT(sx + i, sy + j);
+    for (int j = 0; j < height; ++j)
+        for (int i = 0; i < width; ++i) put_masked(dx + i, dy + j, buf[j * width + i]);
     if (g_gpu.backend && g_gpu.backend->copy)
         g_gpu.backend->copy(g_gpu.backend->self, sx, sy, dx, dy, width, height);
 }

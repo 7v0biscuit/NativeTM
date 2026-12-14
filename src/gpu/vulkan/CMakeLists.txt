@@ -21,13 +21,21 @@ foreach(dep vulkan_headers volk)
   endif()
 endforeach()
 
+include(EmbedSpirv)
+set(shaders "")
+nativetm_embed_spirv(shaders ${CMAKE_CURRENT_SOURCE_DIR}/shaders/fullscreen.hlsl vert vs_main fullscreen_vs)
+nativetm_embed_spirv(shaders ${CMAKE_CURRENT_SOURCE_DIR}/shaders/upload.hlsl frag ps_main upload_ps)
+nativetm_embed_spirv(shaders ${CMAKE_CURRENT_SOURCE_DIR}/shaders/downscale.hlsl frag ps_main downscale_ps)
+
 add_library(nativetm_gpu_vulkan STATIC
   vk_renderer.c
   vk_context.c
+  vk_vram.c
+  ${shaders}
   ${volk_SOURCE_DIR}/volk.c)
 target_include_directories(nativetm_gpu_vulkan
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
-  PRIVATE ${vulkan_headers_SOURCE_DIR}/include ${volk_SOURCE_DIR})
+  PRIVATE ${vulkan_headers_SOURCE_DIR}/include ${volk_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 target_compile_definitions(nativetm_gpu_vulkan PRIVATE VK_NO_PROTOTYPES)
 target_link_libraries(nativetm_gpu_vulkan PUBLIC nativetm_gpu PRIVATE ${CMAKE_DL_LIBS})
 if(NOT MSVC)

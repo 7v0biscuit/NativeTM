@@ -1,5 +1,6 @@
 #include <string.h>
 
+#include "backend.h"
 #include "gpu_internal.h"
 
 GpuState g_gpu;
@@ -22,6 +23,10 @@ void gpu_reset(void) {
 }
 
 GpuBackend* gpu_backend(void) { return g_gpu.backend; }
+
+void gpu_sync_vram(int x, int y, int w, int h) {
+    if (g_gpu.backend && g_gpu.backend->sync_read) g_gpu.backend->sync_read(g_gpu.backend->self, x, y, w, h);
+}
 
 uint16_t* gpu_vram(void) { return g_vram; }
 

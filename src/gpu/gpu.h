@@ -24,6 +24,9 @@ typedef struct {
 void gpu_init(GpuBackend* backend);
 void gpu_reset(void);
 GpuBackend* gpu_backend(void); /* the backend passed to gpu_init */
+/* Brings the 1x VRAM copy up to date from the backend for a region (wrapping
+   at the edges), e.g. before saving a frame. */
+void gpu_sync_vram(int x, int y, int w, int h);
 void gpu_gp0_write(uint32_t word);
 void gpu_gp1_write(uint32_t word);
 uint32_t gpu_read(void);   /* GPUREAD */

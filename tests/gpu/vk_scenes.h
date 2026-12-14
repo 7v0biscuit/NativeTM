@@ -32,11 +32,14 @@ inline int compare_vram(const uint16_t* want, const uint16_t* got, int tolerance
     int bad = 0;
     for (int i = 0; i < 1024 * 512; ++i) {
         uint16_t a = want[i], b = got[i];
-        if ((a ^ b) & 0x8000) { ++bad; continue; }
-        for (int s = 0; s < 15; s += 5) {
+        bool differs = ((a ^ b) & 0x8000) != 0;
+        for (int s = 0; s < 15 && !differs; s += 5) {
             int d = int((a >> s) & 31) - int((b >> s) & 31);
-            if (d < -tolerance || d > tolerance) { ++bad; break; }
+            differs = d < -tolerance || d > tolerance;
         }
+        if (!differs) continue;
+        if (bad < 3) std::printf("  (%d,%d): want %04X got %04X\n", i % 1024, i / 1024, a, b);
+        ++bad;
     }
     return bad;
 }

@@ -2,15 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "vk_context.h"
-#include "vk_renderer.h"
-
-typedef struct {
-    GpuBackend base;
-    VkCtx ctx;
-    uint16_t* vram1x;
-    int scale, true_colour;
-} VkRenderer;
+#include "vk_internal.h"
 
 GpuBackend* vk_renderer_create(uint16_t* vram, int scale, int true_colour) {
     if (scale < 1 || scale > 8 || !vram) return NULL;
@@ -28,13 +20,27 @@ GpuBackend* vk_renderer_create(uint16_t* vram, int scale, int true_colour) {
     r->vram1x = vram;
     r->scale = scale;
     r->true_colour = true_colour;
+    r->width = 1024u * (uint32_t)scale;
+    r->height = 512u * (uint32_t)scale;
+    if (vkr_vram_create(r) != 0) {
+        vkr_vram_destroy(r);
+        vkctx_destroy(&r->ctx);
+        free(r);
+        return NULL;
+    }
     r->base.self = r;
+    r->base.fill = vkr_fill;
+    r->base.copy = vkr_copy;
+    r->base.write = vkr_write;
+    r->base.sync_read = vkr_sync_read;
     return &r->base;
 }
 
 void vk_renderer_destroy(GpuBackend* backend) {
     if (!backend) return;
     VkRenderer* r = (VkRenderer*)backend->self;
+    vkr_flush(r);
+    vkr_vram_destroy(r);
     vkctx_destroy(&r->ctx);
     free(r);
 }

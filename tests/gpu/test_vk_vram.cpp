@@ -1,0 +1,102 @@
+// VRAM on the graphics card: uploads, fills, copies and read-back must give
+// exactly what the front end computed in its 1x copy, at 1x and 4x.
+#include <functional>
+
+#include "../testing.h"
+#include "vk_scenes.h"
+
+namespace {
+uint32_t xy(int x, int y) { return (uint32_t(y & 0xFFFF) << 16) | uint32_t(x & 0xFFFF); }
+
+void upload(int x, int y, int w, int h, std::function<uint16_t(int, int)> pixel) {
+    gpu_gp0_write(0xA0000000);
+    gpu_gp0_write(xy(x, y));
+    gpu_gp0_write(xy(w, h));
+    int n = w * h;
+    for (int i = 0; i < n; i += 2) {
+        uint32_t lo = pixel(i % w, i / w);
+        uint32_t hi = i + 1 < n ? pixel((i + 1) % w, (i + 1) / w) : 0;
+        gpu_gp0_write(lo | (hi << 16));
+    }
+}
+
+uint16_t pattern(int x, int y) { return uint16_t((x * 7 + y * 131) ^ (x << 9)); }
+
+// Runs `scene` on the Vulkan backend at each scale, then wipes the 1x copy,
+// reads the whole VRAM back from the card and compares with what the front
+// end had computed.
+void check_exact(const std::function<void()>& scene) {
+    for (int scale : {1, 4}) {
+        GpuBackend* b = vk_or_skip(scale);
+        gpu_init(b);
+        scene();
+        auto want = vram_snapshot();
+        for (int i = 0; i < 1024 * 512; ++i) gpu_vram()[i] = 0x2BAD;
+        gpu_sync_vram(0, 0, 1024, 512);
+        int bad = compare_vram(want.data(), gpu_vram(), 0);
+        if (bad) std::printf("  scale %d: %d pixels differ\n", scale, bad);
+        CHECK_EQ(bad, 0);
+        gpu_init(nullptr);
+        vk_renderer_destroy(b);
+    }
+}
+}  // namespace
+
+TEST(upload_then_read_back_exact) {
+    check_exact([] {
+        upload(100, 50, 64, 32, pattern);
+        upload(1000, 500, 40, 20, pattern);  // wraps both edges
+    });
+}
+
+TEST(fill_rect_exact) {
+    check_exact([] {
+        gpu_gp0_write(0x02123456);
+        gpu_gp0_write(xy(32, 16));
+        gpu_gp0_write(xy(100, 40));
+        gpu_gp0_write(0x02FFFFFF);
+        gpu_gp0_write(xy(1008, 508));  // wraps both edges
+        gpu_gp0_write(xy(32, 8));
+    });
+}
+
+TEST(copy_moves_pixels) {
+    check_exact([] {
+        upload(0, 0, 64, 64, pattern);
+        gpu_gp0_write(0x80000000);
+        gpu_gp0_write(xy(0, 0));
+        gpu_gp0_write(xy(300, 200));
+        gpu_gp0_write(xy(64, 64));
+    });
+}
+
+TEST(copy_wraps_and_overlaps) {
+    check_exact([] {
+        upload(0, 0, 128, 64, pattern);
+        upload(1000, 0, 24, 64, pattern);
+        gpu_gp0_write(0x80000000);  // overlapping: shift right and down by 8
+        gpu_gp0_write(xy(0, 0));
+        gpu_gp0_write(xy(8, 8));
+        gpu_gp0_write(xy(128, 64));
+        gpu_gp0_write(0x80000000);  // source and destination both wrap
+        gpu_gp0_write(xy(1000, 500));
+        gpu_gp0_write(xy(1010, 0));
+        gpu_gp0_write(xy(40, 30));
+    });
+}
+
+TEST(read_back_only_touches_region) {
+    GpuBackend* b = vk_or_skip(2);
+    gpu_init(b);
+    upload(0, 0, 32, 32, pattern);
+    for (int i = 0; i < 1024 * 512; ++i) gpu_vram()[i] = 0x2BAD;
+    gpu_sync_vram(8, 8, 4, 4);
+    CHECK_EQ(int(gpu_vram()[8 * 1024 + 8]), int(pattern(8, 8)));
+    CHECK_EQ(int(gpu_vram()[11 * 1024 + 11]), int(pattern(11, 11)));
+    CHECK_EQ(int(gpu_vram()[7 * 1024 + 8]), 0x2BAD);
+    CHECK_EQ(int(gpu_vram()[8 * 1024 + 12]), 0x2BAD);
+    gpu_init(nullptr);
+    vk_renderer_destroy(b);
+}
+
+int main() { return run_all_tests(); }
