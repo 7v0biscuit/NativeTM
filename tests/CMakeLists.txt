@@ -91,8 +91,45 @@ set_tests_properties(launcher_reads_system_cnf PROPERTIES PASS_REGULAR_EXPRESSIO
 add_test(NAME launcher_rejects_missing_file COMMAND launcher_test ${CMAKE_CURRENT_BINARY_DIR}/nope.exe)
 set_tests_properties(launcher_rejects_missing_file PROPERTIES WILL_FAIL TRUE)
 
-foreach(t gpu_state gp0 soft_renderer)
+foreach(t gpu_state gp0 soft_renderer frame)
   add_executable(test_${t} gpu/test_${t}.cpp)
   target_link_libraries(test_${t} PRIVATE nativetm_gpu)
   add_test(NAME ${t} COMMAND test_${t})
 endforeach()
+
+# Headless launcher: a program that draws a rectangle through a DMA linked
+# list every frame; the second dumped frame must show it.
+set(display_exe ${CMAKE_CURRENT_BINARY_DIR}/e2e/display.exe)
+set(display_gen ${CMAKE_CURRENT_BINARY_DIR}/e2e/display_gen)
+add_custom_command(
+  OUTPUT ${display_exe}
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/e2e
+  COMMAND make_test_exes display ${display_exe}
+  DEPENDS make_test_exes
+  COMMENT "Building test program display")
+add_custom_command(
+  OUTPUT ${display_gen}/recomp_all.c
+  BYPRODUCTS ${display_gen}/recomp.h ${display_gen}/recomp_funcs.c ${display_gen}/recomp_code_000.c
+  COMMAND nativetm-recomp recompile --exe ${display_exe} --out ${display_gen}
+  DEPENDS nativetm-recomp ${display_exe}
+  COMMENT "Recompiling test program display")
+add_executable(display_test ${PROJECT_SOURCE_DIR}/src/runtime/main_game.c ${display_gen}/recomp_all.c)
+target_include_directories(display_test PRIVATE ${display_gen})
+target_link_libraries(display_test PRIVATE nativetm_runtime)
+if(NOT MSVC)
+  target_compile_options(display_test PRIVATE -Wno-unused-label)
+endif()
+add_executable(check_bmp gpu/check_bmp.cpp)
+
+set(headless_dump ${CMAKE_CURRENT_BINARY_DIR}/headless_dump)
+add_test(NAME headless_clean COMMAND ${CMAKE_COMMAND} -E remove_directory ${headless_dump})
+set_tests_properties(headless_clean PROPERTIES FIXTURES_SETUP headless_clean)
+add_test(NAME headless_run COMMAND display_test --headless --frames 2 --dump ${headless_dump}/nested ${display_exe})
+set_tests_properties(headless_run PROPERTIES FIXTURES_REQUIRED headless_clean FIXTURES_SETUP headless_frames
+                     PASS_REGULAR_EXPRESSION "stopped after 2 frames")
+add_test(NAME headless_frame_shows_rectangle
+         COMMAND check_bmp ${headless_dump}/nested/frame_0002.bmp 120 95 00FF00 100 80 00FF00 139 109 00FF00
+                 99 80 000000 140 95 000000 10 10 000000)
+set_tests_properties(headless_frame_shows_rectangle PROPERTIES FIXTURES_REQUIRED headless_frames)
+add_test(NAME launcher_rejects_unknown_renderer COMMAND display_test --renderer vulkan ${display_exe})
+set_tests_properties(launcher_rejects_unknown_renderer PROPERTIES WILL_FAIL TRUE)

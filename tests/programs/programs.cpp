@@ -310,6 +310,44 @@ void bios(Prog& p) {
     a.word(0x00006665);  // "ef"
 }
 
+// Draws through the GPU in a VSync loop and never returns (used by the
+// headless launcher test, not the interpreter comparison): clears the screen
+// to black, then a green 40x30 rectangle at (100,80), via a DMA linked list.
+void display(Prog& p) {
+    Asm& a = p.a;
+    const uint32_t list = kData;
+    a.li(T0, 0x1F801814);  // GP1
+    const uint32_t gp1[] = {0x00000000, 0x08000001, 0x05000000, 0x03000000};
+    for (uint32_t w : gp1) { a.li(T1, w); a.sw(T1, 0, T0); }
+    a.li(T0, 0x1F801810);  // GP0
+    const uint32_t env[] = {0xE3000000, 0xE4000000 | (239u << 10) | 319u, 0xE5000000};
+    for (uint32_t w : env) { a.li(T1, w); a.sw(T1, 0, T0); }
+    const uint32_t words[] = {
+        (3u << 24) | ((list + 0x10) & 0xFFFFFF), 0x02000000, 0, (240u << 16) | 320u,
+        (3u << 24) | 0xFFFFFF, 0x6000F800, (80u << 16) | 100u, (30u << 16) | 40u,
+    };
+    a.li(T0, list);
+    for (int i = 0; i < 8; ++i) { a.li(T1, words[i]); a.sw(T1, 4 * i, T0); }
+    a.li(T2, 0x1F8010A0);  // DMA channel 2
+    a.li(T3, 0x1F801070);  // I_STAT
+    a.label("frame");
+    a.li(T1, list);
+    a.sw(T1, 0, T2);
+    a.sw(ZERO, 4, T2);
+    a.li(T1, 0x01000401);  // linked list, from RAM, start
+    a.sw(T1, 8, T2);
+    a.label("wait");
+    a.lw(T1, 0, T3);
+    a.nop();
+    a.andi(T1, T1, 1);
+    a.beq(T1, ZERO, "wait");
+    a.nop();
+    a.li(T1, 0xFFFFFFFE);  // acknowledge VBlank
+    a.sw(T1, 0, T3);
+    a.j("frame");
+    a.nop();
+}
+
 }  // namespace
 
 std::vector<std::string> program_names() { return {"alu", "branches", "memory", "calls", "indirect", "bios"}; }
@@ -322,6 +360,7 @@ bool build_program(const std::string& name, ExeSpec& out) {
     else if (name == "calls") calls(p);
     else if (name == "indirect") indirect(p);
     else if (name == "bios") bios(p);
+    else if (name == "display") display(p);
     else return false;
     out = ExeSpec{};
     out.words = p.a.finish();

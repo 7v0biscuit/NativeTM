@@ -1,11 +1,49 @@
-/* Launcher for a recompiled game: nativetm-<game> <extracted-disc-folder | executable>
+/* Launcher for a recompiled game:
+     nativetm-<game> [options] <extracted-disc-folder | executable>
    Loads the original executable's data into guest memory and runs the
-   recompiled entry function. */
+   recompiled entry function. Options:
+     --headless          no window (the only mode until the window arrives)
+     --frames N          stop after N frames
+     --dump DIR          save every frame as DIR/frame_0001.bmp, ...
+     --renderer NAME     software (vulkan and dx12 are not available yet) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "backend.h"
+#include "frame.h"
+#include "gpu.h"
 #include "psx_runtime.h"
+
+static long s_frame_limit;
+static const char* s_dump_dir;
+static long s_frame;
+static uint8_t s_rgb[GPU_FRAME_MAX_BYTES];
+
+/* Called on every VBlank: dump the frame, stop when the limit is reached. */
+static void on_frame(void) {
+    ++s_frame;
+    if (s_dump_dir) {
+        int w = 0, h = 0;
+        char path[4200];
+        snprintf(path, sizeof(path), "%s/frame_%04ld.bmp", s_dump_dir, s_frame);
+        if (gpu_frame_rgb(s_rgb, &w, &h) != 0 || bmp_write(path, s_rgb, w, h) != 0)
+            fprintf(stderr, "[nativetm] cannot write %s\n", path);
+    }
+    if (s_frame_limit > 0 && s_frame >= s_frame_limit) {
+        printf("[nativetm] stopped after %ld frames\n", s_frame);
+        fflush(stdout);
+        exit(0);
+    }
+}
+
+static int usage(const char* prog) {
+    fprintf(stderr,
+            "usage: %s [--headless] [--frames N] [--dump DIR] [--renderer software] "
+            "<extracted-disc-folder | executable>\n",
+            prog);
+    return 2;
+}
 
 static uint8_t* read_all(const char* path, size_t* size) {
     FILE* f = fopen(path, "rb");
@@ -52,13 +90,41 @@ static int boot_path_from_folder(const char* dir, char* out, size_t cap) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        fprintf(stderr, "usage: %s <extracted-disc-folder | executable>\n", argv[0]);
-        return 2;
+    const char* input = NULL;
+    for (int i = 1; i < argc; ++i) {
+        const char* a = argv[i];
+        if (strcmp(a, "--headless") == 0) continue;
+        if (strcmp(a, "--frames") == 0 && i + 1 < argc) {
+            char* end = NULL;
+            s_frame_limit = strtol(argv[++i], &end, 10);
+            if (!end || *end || s_frame_limit <= 0) {
+                fprintf(stderr, "[nativetm] --frames needs a positive number\n");
+                return 2;
+            }
+        } else if (strcmp(a, "--dump") == 0 && i + 1 < argc) {
+            s_dump_dir = argv[++i];
+        } else if (strcmp(a, "--renderer") == 0 && i + 1 < argc) {
+            const char* r = argv[++i];
+            if (strcmp(r, "software") != 0) {
+                fprintf(stderr, "[nativetm] renderer '%s' is not available yet (use software)\n", r);
+                return 2;
+            }
+        } else if (a[0] == '-' && a[1] == '-') {
+            return usage(argv[0]);
+        } else if (!input) {
+            input = a;
+        } else {
+            return usage(argv[0]);
+        }
+    }
+    if (!input) return usage(argv[0]);
+    if (s_dump_dir && make_dirs(s_dump_dir) != 0) {
+        fprintf(stderr, "[nativetm] cannot create %s\n", s_dump_dir);
+        return 1;
     }
     char exe_path[4096];
-    if (!boot_path_from_folder(argv[1], exe_path, sizeof(exe_path)))
-        snprintf(exe_path, sizeof(exe_path), "%s", argv[1]);
+    if (!boot_path_from_folder(input, exe_path, sizeof(exe_path)))
+        snprintf(exe_path, sizeof(exe_path), "%s", input);
     printf("[nativetm] loading %s\n", exe_path);
 
     size_t size = 0;
@@ -75,6 +141,9 @@ int main(int argc, char** argv) {
         return 1;
     }
     free(exe);
+    gpu_init(soft_renderer_create(gpu_vram()));
+    rt_set_context(&ctx);
+    rt_frame_hook = on_frame;
     if (ctx.pc != recomp_entry_pc) {
         fprintf(stderr,
                 "[nativetm] %s starts at %08X but the code was recompiled from an executable starting at %08X.\n"
