@@ -23,9 +23,9 @@ jobs:
           git checkout --detach FETCH_HEAD
       # Linux runs the Vulkan tests on Mesa's software driver (lavapipe) and
       # compiles shaders with the packaged glslang.
-      - name: Install Vulkan driver and shader compiler
+      - name: Install Vulkan driver, shader compiler and X11 headers
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers glslang-tools
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers glslang-tools libx11-dev libxext-dev
       - name: Configure
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
