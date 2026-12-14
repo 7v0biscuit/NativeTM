@@ -15,6 +15,8 @@
 #define F_DITHER 16u
 #define F_SET_MASK 32u
 #define F_CHECK_MASK 64u
+#define F_OPAQUE_PART 1024u  // textured semi pass 1: texels without bit 15
+#define F_SEMI_PART 2048u    // textured semi pass 2: texels with bit 15
 
 // The shaders read VRAM through this copy, which the backend keeps fresh for
 // every texture page and CLUT a primitive samples.
@@ -78,8 +80,36 @@ uint fetch_texel(float2 uv, uint page, uint clut, uint window) {
     return load16(base + int2(u, v), sub);
 }
 
+// The PlayStation's semi-transparency on channels of `bits` bits: B is the
+// pixel already there, F the new one.
+int3 blend(int3 b, int3 f, uint mode, int top) {
+    int3 o;
+    if (mode == 0u) o = (b + f) / 2;
+    else if (mode == 1u) o = b + f;
+    else if (mode == 2u) o = b - f;
+    else o = b + f / 4;
+    return clamp(o, 0, top);
+}
+
+// Final colour. In the blended pass of a semi-transparent primitive the pixel
+// under it is read from sample_vram (the backend copied it there) and blended
+// exactly as the console does. q holds 5-bit channels, or 8-bit ones in true
+// colour.
+float4 finish(int3 q, float mask, uint flags, int2 fb) {
+    bool blended = (flags & F_SEMI) && !(flags & F_OPAQUE_PART);
+    int top = true_colour != 0u ? 255 : 31;
+    if (blended) {
+        float4 d = sample_vram.Load(int3(fb, 0));
+        int3 b = int3(round(d.rgb * float(top)));
+        q = blend(b, q, (flags >> 8) & 3u, top);
+    }
+    return float4(float3(q) / float(top), mask);
+}
+
 float4 ps_main(VsOut i) : SV_Target {
     uint flags = i.info.z;
+    // Mask check: the backend copied this primitive's area to sample_vram.
+    if ((flags & F_CHECK_MASK) && sample_vram.Load(int3(int2(i.pos.xy), 0)).a >= 0.5) discard;
     int3 c = int3(floor(i.colour + 0.001));
     float mask = (flags & F_SET_MASK) ? 1.0 : 0.0;
     uint2 n = uint2(i.pos.xy) / scale;
@@ -88,16 +118,16 @@ float4 ps_main(VsOut i) : SV_Target {
     if (flags & F_TEXTURED) {
         uint t = fetch_texel(i.uv, i.info.x & 0xFFFFu, i.info.x >> 16, i.info.y);
         if (t == 0u) discard;
+        if ((flags & F_OPAQUE_PART) && (t & 0x8000u)) discard;
+        if ((flags & F_SEMI_PART) && !(t & 0x8000u)) discard;
         if (t & 0x8000u) mask = 1.0;
         int3 t5 = int3(t & 31u, (t >> 5) & 31u, (t >> 10) & 31u);
-        if (flags & F_RAW) return float4(float3(t5) / 31.0, mask);
+        if (flags & F_RAW) return finish(true_colour != 0u ? t5 * 8 : t5, mask, flags, int2(i.pos.xy));
         int3 m = t5 * c / 16;  // (t5 * 8) * c / 128, in 8-bit units
-        if (true_colour != 0u) return float4(float3(clamp(m, 0, 255)) / 255.0, mask);
-        return float4(float3(clamp(m + d, 0, 255) >> 3) / 31.0, mask);
+        if (true_colour != 0u) return finish(clamp(m, 0, 255), mask, flags, int2(i.pos.xy));
+        return finish(clamp(m + d, 0, 255) >> 3, mask, flags, int2(i.pos.xy));
     }
 
-    if (true_colour != 0u)
-        return float4(float3(clamp(c, 0, 255)) / 255.0, mask);
-    int3 q = clamp(c + d, 0, 255) >> 3;
-    return float4(float3(q) / 31.0, mask);
+    if (true_colour != 0u) return finish(clamp(c, 0, 255), mask, flags, int2(i.pos.xy));
+    return finish(clamp(c + d, 0, 255) >> 3, mask, flags, int2(i.pos.xy));
 }

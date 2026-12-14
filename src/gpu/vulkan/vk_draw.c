@@ -1,5 +1,6 @@
 /* Drawing: primitives become vertices in a batch; a batch is drawn when its
    scissor or pipeline changes, or before any other VRAM operation. */
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -8,6 +9,11 @@
 #include "shaders/draw_vs.h"
 
 #define MAX_VERTICES 65535u
+
+/* Extra vertex flags (bits above GpuDrawState flags and semi mode) selecting
+   which texels a pass of a textured semi-transparent primitive draws. */
+#define F_OPAQUE_PART (1u << 10) /* texels without bit 15 */
+#define F_SEMI_PART (1u << 11)   /* texels with bit 15 */
 
 typedef struct {
     float x, y;
@@ -18,6 +24,8 @@ typedef struct {
     uint32_t flags;  /* GpuDrawState flags */
 } VkVertex;
 
+/* Blending is done in the shader (exact console arithmetic), so the
+   pipeline only writes. */
 static int make_pipeline(VkRenderer* r, VkPipeline* out) {
     VkDevice d = r->ctx.device;
     VkShaderModuleCreateInfo si = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
@@ -188,51 +196,83 @@ static uint32_t pages_read(const GpuDrawState* st) {
     return bits;
 }
 
-/* Copies the given pages from VRAM into the sample image. */
-static void refresh_pages(VkRenderer* r, uint32_t bits) {
+/* Copies native rectangles (inside VRAM) from VRAM into the sample image.
+   Pending draws are emitted first so the copy sees them. */
+static void copy_to_sample(VkRenderer* r, const VkRect1x* rects, uint32_t n) {
     vkd_emit(r);
     vkr_end_pass(r);
     vkctx_begin(&r->ctx);
     VkImageCopy c[32];
-    uint32_t n = 0;
     int s = r->scale;
-    for (int i = 0; i < 32; ++i) {
-        if (!(bits & (1u << i))) continue;
+    for (uint32_t i = 0; i < n; ++i) {
         VkImageCopy cp = {0};
         cp.srcSubresource.aspectMask = cp.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         cp.srcSubresource.layerCount = cp.dstSubresource.layerCount = 1;
-        cp.srcOffset = cp.dstOffset = (VkOffset3D){(i % 16) * 64 * s, (i / 16) * 256 * s, 0};
-        cp.extent = (VkExtent3D){(uint32_t)(64 * s), (uint32_t)(256 * s), 1};
-        c[n++] = cp;
+        cp.srcOffset = cp.dstOffset = (VkOffset3D){rects[i].x * s, rects[i].y * s, 0};
+        cp.extent = (VkExtent3D){(uint32_t)(rects[i].w * s), (uint32_t)(rects[i].h * s), 1};
+        c[i] = cp;
     }
     vkCmdCopyImage(r->ctx.cmd, r->vram.img, VK_IMAGE_LAYOUT_GENERAL, r->sample.img, VK_IMAGE_LAYOUT_GENERAL, n, c);
     vkr_barrier(r);
+}
+
+/* Copies the given pages from VRAM into the sample image. */
+static void refresh_pages(VkRenderer* r, uint32_t bits) {
+    VkRect1x rects[32];
+    uint32_t n = 0;
+    for (int i = 0; i < 32; ++i)
+        if (bits & (1u << i)) rects[n++] = (VkRect1x){(i % 16) * 64, (i / 16) * 256, 64, 256};
+    copy_to_sample(r, rects, n);
     r->dirty_pages &= ~bits;
 }
 
-/* Reserves n vertices in a batch for `st`; NULL when nothing would be drawn.
-   (x0, y0)-(x1, y1) bounds the primitive in native pixels. */
-static VkVertex* reserve(VkRenderer* r, const GpuDrawState* st, uint32_t n, float x0, float y0, float x1, float y1) {
-    if (st->clip_x1 < st->clip_x0 || st->clip_y1 < st->clip_y0) return NULL;
-    uint32_t stale = pages_read(st) & r->dirty_pages;
-    if (stale) refresh_pages(r, stale);
-    {
-        int ax = (int)x0, ay = (int)y0, bx = (int)x1 + 1, by = (int)y1 + 1;
-        if (ax < st->clip_x0) ax = st->clip_x0;
-        if (ay < st->clip_y0) ay = st->clip_y0;
-        if (bx > st->clip_x1 + 1) bx = st->clip_x1 + 1;
-        if (by > st->clip_y1 + 1) by = st->clip_y1 + 1;
-        vkd_mark_dirty(r, ax, ay, bx - ax, by - ay);
-    }
+/* Appends one pass of a primitive to the batch. A batch breaks when the
+   scissor changes. A pass that reads the pixels under it (mask check, or the
+   blended pass of semi-transparency) is drawn alone, after the area it covers
+   is copied to the sample image, where the shader reads them. */
+static void put(VkRenderer* r, const GpuDrawState* st, int reads_dest, uint32_t extra, const VkVertex* v,
+                uint32_t n, const VkRect1x* box) {
     VkRect1x clip = {st->clip_x0, st->clip_y0, st->clip_x1 - st->clip_x0 + 1, st->clip_y1 - st->clip_y0 + 1};
-    if (memcmp(&clip, &r->batch_clip, sizeof(clip)) != 0) {
+    if (memcmp(&clip, &r->batch_clip, sizeof(clip)) != 0 || reads_dest || r->batch_alone) {
         vkd_emit(r);
         r->batch_clip = clip;
+        r->batch_alone = reads_dest;
     }
+    if (reads_dest) copy_to_sample(r, box, 1);
     if (r->vertex_count + n > MAX_VERTICES) vkr_flush(r);
-    VkVertex* v = (VkVertex*)r->vertices.map + r->vertex_count;
+    VkVertex* o = (VkVertex*)r->vertices.map + r->vertex_count;
+    for (uint32_t i = 0; i < n; ++i) {
+        o[i] = v[i];
+        o[i].flags |= extra;
+    }
     r->vertex_count += n;
-    return v;
+}
+
+/* Queues a primitive of n vertices bounded by (x0, y0)-(x1, y1) in native
+   pixels: refreshes the texture pages it reads, marks the pages it writes,
+   and splits semi-transparent textured primitives into an opaque pass for
+   texels without bit 15 and a blended pass for texels with it. */
+static void draw_prim(VkRenderer* r, const GpuDrawState* st, const VkVertex* v, uint32_t n, float x0, float y0,
+                      float x1, float y1) {
+    if (st->clip_x1 < st->clip_x0 || st->clip_y1 < st->clip_y0) return;
+    int ax = (int)floorf(x0), ay = (int)floorf(y0), bx = (int)floorf(x1) + 1, by = (int)floorf(y1) + 1;
+    if (ax < st->clip_x0) ax = st->clip_x0;
+    if (ay < st->clip_y0) ay = st->clip_y0;
+    if (bx > st->clip_x1 + 1) bx = st->clip_x1 + 1;
+    if (by > st->clip_y1 + 1) by = st->clip_y1 + 1;
+    if (bx <= ax || by <= ay) return;
+    VkRect1x box = {ax, ay, bx - ax, by - ay};
+    uint32_t stale = pages_read(st) & r->dirty_pages;
+    if (stale) refresh_pages(r, stale);
+    vkd_mark_dirty(r, box.x, box.y, box.w, box.h);
+    int check = (st->flags & GPU_CHECK_MASK) != 0;
+    if (!(st->flags & GPU_SEMI)) {
+        put(r, st, check, 0, v, n, &box);
+        return;
+    }
+    int textured = (st->flags & GPU_TEXTURED) != 0;
+    if (textured) put(r, st, check, F_OPAQUE_PART, v, n, &box);
+    put(r, st, 1, textured ? F_SEMI_PART : 0, v, n, &box);
 }
 
 static VkVertex make(const GpuDrawState* st, float x, float y, int cr, int cg, int cb, float u, float vv) {
@@ -254,14 +294,14 @@ static VkVertex make(const GpuDrawState* st, float x, float y, int cr, int cg, i
 /* Two triangles covering [x, x+w) x [y, y+h) with flat colour. */
 static void quad(VkRenderer* r, const GpuDrawState* st, float x, float y, float w, float h, int cr, int cg, int cb,
                  float u, float v) {
-    VkVertex* o = reserve(r, st, 6, x, y, x + w, y + h);
-    if (!o) return;
+    VkVertex o[6];
     o[0] = make(st, x, y, cr, cg, cb, u, v);
     o[1] = make(st, x + w, y, cr, cg, cb, u + w, v);
     o[2] = make(st, x, y + h, cr, cg, cb, u, v + h);
     o[3] = o[1];
     o[4] = make(st, x + w, y + h, cr, cg, cb, u + w, v + h);
     o[5] = o[2];
+    draw_prim(r, st, o, 6, x, y, x + w - 1, y + h - 1);
 }
 
 void vkd_triangle(void* self, const GpuDrawState* st, const GpuVertex v[3]) {
@@ -273,10 +313,10 @@ void vkd_triangle(void* self, const GpuDrawState* st, const GpuVertex v[3]) {
         if (v[i].y < y0) y0 = (float)v[i].y;
         if (v[i].y > y1) y1 = (float)v[i].y;
     }
-    VkVertex* o = reserve(r, st, 3, x0 / 16.0f, y0 / 16.0f, x1 / 16.0f, y1 / 16.0f);
-    if (!o) return;
+    VkVertex o[3];
     for (int i = 0; i < 3; ++i)
         o[i] = make(st, (float)v[i].x / 16.0f, (float)v[i].y / 16.0f, v[i].r, v[i].g, v[i].b, v[i].u, v[i].v);
+    draw_prim(r, st, o, 3, x0 / 16.0f, y0 / 16.0f, x1 / 16.0f, y1 / 16.0f);
 }
 
 void vkd_rect(void* self, const GpuDrawState* st, int x, int y, int w, int h, const GpuVertex* tl) {

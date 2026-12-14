@@ -17,6 +17,10 @@ extern "C" {
 GpuBackend* vk_renderer_create(uint16_t* vram, int scale, int true_colour);
 void vk_renderer_destroy(GpuBackend* backend);
 const char* vk_renderer_device_name(GpuBackend* backend);
+/* Copies a rectangle of the scaled VRAM image (scaled pixels) into `rgba`,
+   4 bytes per pixel, rows packed. Returns 0, or -1 when it does not fit the
+   read-back buffer or the device fails. For full-resolution frame dumps. */
+int vk_renderer_read_scaled(GpuBackend* backend, int x, int y, int w, int h, uint8_t* rgba);
 
 #ifdef __cplusplus
 }

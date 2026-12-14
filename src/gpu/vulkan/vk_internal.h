@@ -34,6 +34,8 @@ typedef struct VkRenderer {
     uint16_t* vram1x;
     int scale, true_colour;
     uint32_t width, height; /* scaled VRAM size */
+    VkFormat vram_fmt;      /* A1R5G5B5 (console colour) or A2B10G10R10 */
+    int vram_bpp;           /* bytes per pixel of vram_fmt */
 
     VkImg vram;    /* scaled VRAM, RGBA8, alpha = mask bit; GENERAL layout */
     VkImg sample;  /* copy of vram the shaders read (hazards, copies) */
@@ -53,7 +55,8 @@ typedef struct VkRenderer {
     VkHostBuffer vertices;
     uint32_t vertex_count, batch_start;
     VkRect1x batch_clip;
-    int draw_bound; /* pipeline and buffers bound in the current pass */
+    int batch_alone; /* pending batch reads the pixels under it (drawn alone) */
+    int draw_bound;  /* pipeline, descriptor set and buffers bound in the current pass */
     uint32_t dirty_pages; /* 64x256 pages written since the sample copy was made */
 
     VkHostBuffer staging; /* upload ring, reset at each submit */

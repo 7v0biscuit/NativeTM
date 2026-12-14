@@ -190,7 +190,19 @@ static void free_blit_pass(VkRenderer* r, VkBlitPass* bp) {
 
 int vkr_vram_create(VkRenderer* r) {
     VkDevice d = r->ctx.device;
-    const VkFormat rgba = VK_FORMAT_R8G8B8A8_UNORM;
+    /* Console colour draws into the console's own 5-5-5-1 format, so every
+       blend result is rounded back to 5 bits as the PlayStation does. True
+       colour (or a driver that cannot blend 5-5-5-1) uses 10 bits per
+       channel, where 5-bit values are still exact (1023 = 31 * 33). Alpha,
+       or the 1-bit channel, holds the mask bit. */
+    const VkFormatFeatureFlags need = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+                                      VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+    VkFormatProperties fp;
+    vkGetPhysicalDeviceFormatProperties(r->ctx.physical, VK_FORMAT_A1R5G5B5_UNORM_PACK16, &fp);
+    int five = !r->true_colour && (fp.optimalTilingFeatures & need) == need;
+    r->vram_fmt = five ? VK_FORMAT_A1R5G5B5_UNORM_PACK16 : VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+    r->vram_bpp = five ? 2 : 4;
+    const VkFormat rgba = r->vram_fmt;
     VkImageUsageFlags all = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                             VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     if (make_image(r, r->width, r->height, rgba, all, &r->vram) ||
@@ -462,6 +474,65 @@ void vkr_write(void* self, int x, int y, int w, int h) {
     }
 }
 
+/* A 10-bit channel as 5 and 8 bits, rounded to nearest. */
+static uint32_t to5(uint32_t c) { return (c * 31 + 511) / 1023; }
+static uint8_t to8(uint32_t c) { return (uint8_t)((c * 255 + 511) / 1023); }
+
+/* One pixel of vram_fmt from `p` as 5-bit channels and a mask flag. */
+static void unpack(const VkRenderer* r, const uint8_t* p, uint32_t c5[3], int* mask) {
+    if (r->vram_bpp == 2) {
+        uint16_t v;
+        memcpy(&v, p, 2);
+        c5[0] = (v >> 10) & 31;
+        c5[1] = (v >> 5) & 31;
+        c5[2] = v & 31;
+        *mask = v >> 15;
+        return;
+    }
+    uint32_t v;
+    memcpy(&v, p, 4);
+    c5[0] = to5(v & 1023);
+    c5[1] = to5((v >> 10) & 1023);
+    c5[2] = to5((v >> 20) & 1023);
+    *mask = (v >> 30) >= 2;
+}
+
+int vk_renderer_read_scaled(GpuBackend* backend, int x, int y, int w, int h, uint8_t* rgba) {
+    VkRenderer* r = (VkRenderer*)backend->self;
+    if (w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > (int)r->width || y + h > (int)r->height) return -1;
+    if ((VkDeviceSize)w * (VkDeviceSize)h * 4 > r->readback.size) return -1;
+    vkd_emit(r);
+    vkr_end_pass(r);
+    vkctx_begin(&r->ctx);
+    VkBufferImageCopy c = {0};
+    c.bufferRowLength = (uint32_t)w;
+    c.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    c.imageSubresource.layerCount = 1;
+    c.imageOffset = (VkOffset3D){x, y, 0};
+    c.imageExtent = (VkExtent3D){(uint32_t)w, (uint32_t)h, 1};
+    vkCmdCopyImageToBuffer(r->ctx.cmd, r->vram.img, VK_IMAGE_LAYOUT_GENERAL, r->readback.buf, 1, &c);
+    vkr_barrier(r);
+    if (vkr_flush(r) != 0) return -1;
+    const uint8_t* src = (const uint8_t*)r->readback.map;
+    for (size_t i = 0; i < (size_t)w * (size_t)h; ++i) {
+        if (r->vram_bpp == 2) {
+            uint32_t c5[3];
+            int mask;
+            unpack(r, src + i * 2, c5, &mask);
+            for (int k = 0; k < 3; ++k) rgba[i * 4 + k] = (uint8_t)((c5[k] * 255 + 15) / 31);
+            rgba[i * 4 + 3] = mask ? 255 : 0;
+            continue;
+        }
+        uint32_t p;
+        memcpy(&p, src + i * 4, 4);
+        rgba[i * 4 + 0] = to8(p & 1023);
+        rgba[i * 4 + 1] = to8((p >> 10) & 1023);
+        rgba[i * 4 + 2] = to8((p >> 20) & 1023);
+        rgba[i * 4 + 3] = (p >> 30) >= 2 ? 255 : 0;
+    }
+    return 0;
+}
+
 void vkr_sync_read(void* self, int x, int y, int w, int h) {
     VkRenderer* r = (VkRenderer*)self;
     VkRect1x pieces[4];
@@ -481,7 +552,7 @@ void vkr_sync_read(void* self, int x, int y, int w, int h) {
     VkBufferImageCopy regions[4];
     for (int i = 0; i < n; ++i) {
         VkBufferImageCopy c = {0};
-        c.bufferOffset = ((VkDeviceSize)pieces[i].y * 1024 + (VkDeviceSize)pieces[i].x) * 4;
+        c.bufferOffset = ((VkDeviceSize)pieces[i].y * 1024 + (VkDeviceSize)pieces[i].x) * (VkDeviceSize)r->vram_bpp;
         c.bufferRowLength = 1024;
         c.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         c.imageSubresource.layerCount = 1;
@@ -498,9 +569,10 @@ void vkr_sync_read(void* self, int x, int y, int w, int h) {
             int py = pieces[i].y + row;
             for (int col = 0; col < pieces[i].w; ++col) {
                 int px = pieces[i].x + col;
-                const uint8_t* p = src + ((size_t)py * 1024 + (size_t)px) * 4;
-                uint16_t v = (uint16_t)(((p[0] * 31 + 127) / 255) | (((p[1] * 31 + 127) / 255) << 5) |
-                                        (((p[2] * 31 + 127) / 255) << 10) | (p[3] >= 128 ? 0x8000 : 0));
+                uint32_t c5[3];
+                int mask;
+                unpack(r, src + ((size_t)py * 1024 + (size_t)px) * (size_t)r->vram_bpp, c5, &mask);
+                uint16_t v = (uint16_t)(c5[0] | (c5[1] << 5) | (c5[2] << 10) | (mask ? 0x8000 : 0));
                 r->vram1x[py * 1024 + px] = v;
             }
         }
