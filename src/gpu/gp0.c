@@ -145,6 +145,18 @@ static void upload_word(uint32_t word) {
     }
 }
 
+/* The GPU skips triangles more than 1023 pixels wide or 511 tall. */
+static int oversized(const GpuVertex* v) {
+    int minx = v[0].x, maxx = v[0].x, miny = v[0].y, maxy = v[0].y;
+    for (int i = 1; i < 3; ++i) {
+        if (v[i].x < minx) minx = v[i].x;
+        if (v[i].x > maxx) maxx = v[i].x;
+        if (v[i].y < miny) miny = v[i].y;
+        if (v[i].y > maxy) maxy = v[i].y;
+    }
+    return maxx - minx > 1023 * 16 || maxy - miny > 511 * 16;
+}
+
 static void do_polygon(const uint32_t* w) {
     uint32_t c = w[0] >> 24;
     int n = (c & 0x08) ? 4 : 3;
@@ -171,8 +183,8 @@ static void do_polygon(const uint32_t* w) {
     if (raw) s.flags |= GPU_RAW;
     if (shaded) s.flags |= GPU_GOURAUD;
     if (!g_gpu.backend || !g_gpu.backend->triangle) return;
-    g_gpu.backend->triangle(g_gpu.backend->self, &s, v);
-    if (n == 4) g_gpu.backend->triangle(g_gpu.backend->self, &s, v + 1);
+    for (int t = 0; t + 3 <= n; ++t)
+        if (!oversized(v + t)) g_gpu.backend->triangle(g_gpu.backend->self, &s, v + t);
 }
 
 static void emit_line(uint32_t cmd, const GpuVertex* a, const GpuVertex* b) {

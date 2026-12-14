@@ -52,6 +52,9 @@ struct GpuBackend {
     void (*sync_read)(void* self, int x, int y, int w, int h);
 };
 
+/* Software renderer drawing straight into the front end's 1x VRAM. */
+GpuBackend* soft_renderer_create(uint16_t* vram);
+
 #ifdef __cplusplus
 }
 #endif
