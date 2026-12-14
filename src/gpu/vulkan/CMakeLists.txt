@@ -39,7 +39,7 @@ add_library(nativetm_gpu_vulkan STATIC
   ${volk_SOURCE_DIR}/volk.c)
 target_include_directories(nativetm_gpu_vulkan
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
-  PRIVATE ${vulkan_headers_SOURCE_DIR}/include ${volk_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+  PRIVATE ${vulkan_headers_SOURCE_DIR}/include ${volk_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 target_compile_definitions(nativetm_gpu_vulkan PRIVATE VK_NO_PROTOTYPES)
 target_link_libraries(nativetm_gpu_vulkan PUBLIC nativetm_gpu nativetm_gpu_hw PRIVATE ${CMAKE_DL_LIBS})
 if(NOT MSVC)

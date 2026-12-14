@@ -36,7 +36,7 @@ function(nativetm_embed_spirv list_var hlsl stage entry name)
     COMMAND ${CMAKE_COMMAND} -E make_directory ${dir}
     COMMAND ${NATIVETM_GLSLANG} -D -DNATIVETM_SPIRV -V -S ${stage} -e ${entry} -o ${spv} ${hlsl}
     COMMAND ${CMAKE_COMMAND} -DIN=${spv} -DOUT=${hdr} -DNAME=${name} -P ${NATIVETM_EMBED_SCRIPT}
-    DEPENDS ${hlsl} ${CMAKE_CURRENT_LIST_DIR}/../src/gpu/hw/shaders/bindings.hlsli ${NATIVETM_EMBED_SCRIPT} ${NATIVETM_GLSLANG_DEP}
+    DEPENDS ${hlsl} ${PROJECT_SOURCE_DIR}/src/gpu/hw/shaders/bindings.hlsli ${NATIVETM_EMBED_SCRIPT} ${NATIVETM_GLSLANG_DEP}
     COMMENT "Compiling shader ${name}")
   set(${list_var} ${${list_var}} ${hdr} PARENT_SCOPE)
 endfunction()

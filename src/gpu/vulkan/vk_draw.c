@@ -28,8 +28,8 @@ static int make_pipeline(VkRenderer* r, VkPipeline* out) {
     st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
     st[1].module = fs;
     st[1].pName = "ps_main";
-    HwVertexInputBindingDescription bind = {0, sizeof(HwVertex), VK_VERTEX_INPUT_RATE_VERTEX};
-    HwVertexInputAttributeDescription attr[4] = {
+    VkVertexInputBindingDescription bind = {0, sizeof(HwVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription attr[4] = {
         {0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(HwVertex, x)},
         {1, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(HwVertex, r)},
         {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(HwVertex, u)},
@@ -76,6 +76,10 @@ static int make_pipeline(VkRenderer* r, VkPipeline* out) {
     vkDestroyShaderModule(d, fs, NULL);
     return res == VK_SUCCESS ? 0 : -1;
 }
+
+static void op_draw(void* self, uint32_t first, uint32_t count, const HwRect* c);
+static void op_copy_to_sample(void* self, const HwRect* rects, uint32_t n);
+static void op_flush(void* self);
 
 int vkd_create(VkRenderer* r) {
     VkDevice d = r->ctx.device;

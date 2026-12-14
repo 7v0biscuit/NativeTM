@@ -3,6 +3,8 @@
 #include <functional>
 
 #include "../testing.h"
+#include <vector>
+
 #include "hw_scenes.h"
 
 namespace {
@@ -95,6 +97,29 @@ TEST(read_back_only_touches_region) {
     CHECK_EQ(int(gpu_vram()[11 * 1024 + 11]), int(pattern(11, 11)));
     CHECK_EQ(int(gpu_vram()[7 * 1024 + 8]), 0x2BAD);
     CHECK_EQ(int(gpu_vram()[8 * 1024 + 12]), 0x2BAD);
+    gpu_init(nullptr);
+    HW_DESTROY(b);
+}
+
+TEST(read_scaled_odd_width) {
+    // Partial reads (48 and 1000 pixels wide, a few rows) must equal the same
+    // pixels taken from full-width reads: Direct3D 12 pads rows to 256 bytes.
+    GpuBackend* b = hw_or_skip(4);
+    gpu_init(b);
+    upload(0, 0, 300, 4, pattern);
+    const int W = 4096;
+    std::vector<uint8_t> full(size_t(W) * 4 * 4);
+    for (int row = 0; row < 4; ++row) CHECK(HW_READ_SCALED(b, 0, row, W, 1, full.data() + size_t(row) * W * 4) == 0);
+    const int cases[2][4] = {{12, 1, 48, 3}, {8, 0, 1000, 4}};
+    for (const auto& c : cases) {
+        std::vector<uint8_t> part(size_t(c[2]) * c[3] * 4);
+        CHECK(HW_READ_SCALED(b, c[0], c[1], c[2], c[3], part.data()) == 0);
+        int bad = 0;
+        for (int y = 0; y < c[3]; ++y)
+            for (int x = 0; x < c[2] * 4; ++x)
+                bad += part[(size_t(y) * c[2]) * 4 + x] != full[(size_t(c[1] + y) * W + c[0]) * 4 + x];
+        CHECK_EQ(bad, 0);
+    }
     gpu_init(nullptr);
     HW_DESTROY(b);
 }
