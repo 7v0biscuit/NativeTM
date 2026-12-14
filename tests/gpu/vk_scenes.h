@@ -3,8 +3,10 @@
 #pragma once
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <vector>
 
+#include "../testing.h"
 #include "backend.h"
 #include "gpu.h"
 #include "vk_renderer.h"
@@ -46,4 +48,41 @@ inline int compare_vram(const uint16_t* want, const uint16_t* got, int tolerance
 
 inline std::vector<uint16_t> vram_snapshot() {
     return std::vector<uint16_t>(gpu_vram(), gpu_vram() + 1024 * 512);
+}
+
+inline uint32_t gp_xy(int x, int y) { return (uint32_t(y & 0xFFFF) << 16) | uint32_t(x & 0xFFFF); }
+
+// Full draw area and no offset.
+inline void full_area() {
+    gpu_gp0_write(0xE3000000);
+    gpu_gp0_write(0xE4000000 | (511u << 10) | 1023u);
+    gpu_gp0_write(0xE5000000);
+}
+
+// Draws `scene` with the software renderer and with Vulkan at each scale, and
+// checks the plan's rule: every pixel within 1 step per 5-bit channel, and at
+// most 0.5% of the drawn pixels different at all.
+inline void check_matches_soft(const std::function<void()>& scene, std::initializer_list<int> scales = {1, 4},
+                               int true_colour = 0) {
+    gpu_init(soft_renderer_create(gpu_vram()));
+    scene();
+    auto want = vram_snapshot();
+    int drawn = 0;
+    for (uint16_t p : want) drawn += p != 0;
+    for (int scale : scales) {
+        GpuBackend* b = vk_or_skip(scale, true_colour);
+        gpu_init(b);
+        scene();
+        for (int i = 0; i < 1024 * 512; ++i) gpu_vram()[i] = 0x2BAD;
+        gpu_sync_vram(0, 0, 1024, 512);
+        int far = compare_vram(want.data(), gpu_vram(), 1);
+        int any = compare_vram(want.data(), gpu_vram(), 0);
+        int allowed = drawn / 200;
+        if (far || any > allowed)
+            std::printf("  scale %d: %d of %d drawn pixels differ (%d by more than 1 step)\n", scale, any, drawn, far);
+        if (far != 0 || any > allowed)
+            testing::fail(__FILE__, __LINE__, "scene does not match the software renderer at " + std::to_string(scale) + "x");
+        gpu_init(nullptr);
+        vk_renderer_destroy(b);
+    }
 }

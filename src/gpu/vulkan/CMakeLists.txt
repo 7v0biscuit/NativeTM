@@ -26,11 +26,14 @@ set(shaders "")
 nativetm_embed_spirv(shaders ${CMAKE_CURRENT_SOURCE_DIR}/shaders/fullscreen.hlsl vert vs_main fullscreen_vs)
 nativetm_embed_spirv(shaders ${CMAKE_CURRENT_SOURCE_DIR}/shaders/upload.hlsl frag ps_main upload_ps)
 nativetm_embed_spirv(shaders ${CMAKE_CURRENT_SOURCE_DIR}/shaders/downscale.hlsl frag ps_main downscale_ps)
+nativetm_embed_spirv(shaders ${CMAKE_CURRENT_SOURCE_DIR}/shaders/draw.hlsl vert vs_main draw_vs)
+nativetm_embed_spirv(shaders ${CMAKE_CURRENT_SOURCE_DIR}/shaders/draw.hlsl frag ps_main draw_ps)
 
 add_library(nativetm_gpu_vulkan STATIC
   vk_renderer.c
   vk_context.c
   vk_vram.c
+  vk_draw.c
   ${shaders}
   ${volk_SOURCE_DIR}/volk.c)
 target_include_directories(nativetm_gpu_vulkan

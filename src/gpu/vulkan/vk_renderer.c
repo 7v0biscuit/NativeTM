@@ -22,13 +22,17 @@ GpuBackend* vk_renderer_create(uint16_t* vram, int scale, int true_colour) {
     r->true_colour = true_colour;
     r->width = 1024u * (uint32_t)scale;
     r->height = 512u * (uint32_t)scale;
-    if (vkr_vram_create(r) != 0) {
+    if (vkr_vram_create(r) != 0 || vkd_create(r) != 0) {
+        vkd_destroy(r);
         vkr_vram_destroy(r);
         vkctx_destroy(&r->ctx);
         free(r);
         return NULL;
     }
     r->base.self = r;
+    r->base.triangle = vkd_triangle;
+    r->base.rect = vkd_rect;
+    r->base.line = vkd_line;
     r->base.fill = vkr_fill;
     r->base.copy = vkr_copy;
     r->base.write = vkr_write;
@@ -40,6 +44,7 @@ void vk_renderer_destroy(GpuBackend* backend) {
     if (!backend) return;
     VkRenderer* r = (VkRenderer*)backend->self;
     vkr_flush(r);
+    vkd_destroy(r);
     vkr_vram_destroy(r);
     vkctx_destroy(&r->ctx);
     free(r);

@@ -305,6 +305,7 @@ void vkr_begin_pass(VkRenderer* r, VkFramebuffer fb) {
     bi.renderArea.extent.width = full ? r->width : 1024;
     bi.renderArea.extent.height = full ? r->height : 512;
     vkCmdBeginRenderPass(r->ctx.cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
+    r->draw_bound = 0;
     VkViewport vp = {0, 0, (float)bi.renderArea.extent.width, (float)bi.renderArea.extent.height, 0, 1};
     vkCmdSetViewport(r->ctx.cmd, 0, 1, &vp);
     r->current_fb = fb;
@@ -318,9 +319,11 @@ void vkr_end_pass(VkRenderer* r) {
 }
 
 int vkr_flush(VkRenderer* r) {
+    vkd_emit(r);
     vkr_end_pass(r);
     int rc = vkctx_submit(&r->ctx);
     r->staging_used = 0;
+    r->vertex_count = r->batch_start = 0;
     return rc;
 }
 
@@ -358,6 +361,7 @@ void vkr_fill(void* self, int x, int y, int w, int h, uint16_t colour) {
     VkRenderer* r = (VkRenderer*)self;
     VkRect1x pieces[4];
     int n = vkr_split(x, y, w, h, pieces);
+    vkd_emit(r);
     vkr_begin_pass(r, r->vram_fb);
     VkClearAttachment ca = {VK_IMAGE_ASPECT_COLOR_BIT, 0, {{{0}}}};
     ca.clearValue.color.float32[0] = (float)(colour & 31) / 31.0f;
@@ -393,6 +397,7 @@ void vkr_copy(void* self, int sx, int sy, int dx, int dy, int w, int h) {
         for (int j = i; j > 0 && cy[j] < cy[j - 1]; --j) { int t = cy[j]; cy[j] = cy[j - 1]; cy[j - 1] = t; }
     VkImageCopy to_sample[9], to_vram[9];
     int n = 0;
+    vkd_emit(r);
     for (int i = 0; i + 1 < nx; ++i) {
         for (int j = 0; j + 1 < ny; ++j) {
             int ox = cx[i], oy = cy[j], pw = cx[i + 1] - ox, ph = cy[j + 1] - oy;
@@ -419,6 +424,7 @@ void vkr_write(void* self, int x, int y, int w, int h) {
     int n = vkr_split(x, y, w, h, pieces);
     VkDeviceSize need = 0;
     for (int i = 0; i < n; ++i) need += (VkDeviceSize)pieces[i].w * (VkDeviceSize)pieces[i].h * 2;
+    vkd_emit(r);
     if (r->staging_used + need > r->staging.size) vkr_flush(r);
     vkr_end_pass(r);
     vkctx_begin(&r->ctx);
@@ -457,6 +463,7 @@ void vkr_sync_read(void* self, int x, int y, int w, int h) {
     VkRenderer* r = (VkRenderer*)self;
     VkRect1x pieces[4];
     int n = vkr_split(x, y, w, h, pieces);
+    vkd_emit(r);
     vkr_begin_pass(r, r->down_fb);
     vkCmdBindPipeline(r->ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->downscale.pipe);
     vkCmdBindDescriptorSets(r->ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->downscale.layout, 0, 1,

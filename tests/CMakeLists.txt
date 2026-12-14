@@ -135,7 +135,7 @@ add_test(NAME launcher_rejects_unknown_renderer COMMAND display_test --renderer 
 set_tests_properties(launcher_rejects_unknown_renderer PROPERTIES WILL_FAIL TRUE)
 
 if(NATIVETM_VULKAN)
-  foreach(t vk_renderer vk_vram)
+  foreach(t vk_renderer vk_vram vk_draw)
     add_executable(test_${t} gpu/test_${t}.cpp)
     target_link_libraries(test_${t} PRIVATE nativetm_gpu_vulkan)
     add_test(NAME ${t} COMMAND test_${t})

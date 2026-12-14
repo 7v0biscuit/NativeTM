@@ -45,6 +45,16 @@ typedef struct VkRenderer {
     VkDescriptorPool dpool;
     VkBlitPass upload, downscale;
 
+    /* Drawing (vk_draw.c). */
+    VkDescriptorSetLayout draw_dsl;
+    VkDescriptorSet draw_set;
+    VkPipelineLayout draw_layout;
+    VkPipeline draw_pipe;
+    VkHostBuffer vertices;
+    uint32_t vertex_count, batch_start;
+    VkRect1x batch_clip;
+    int draw_bound; /* pipeline and buffers bound in the current pass */
+
     VkHostBuffer staging; /* upload ring, reset at each submit */
     VkDeviceSize staging_used;
     VkHostBuffer readback;
@@ -63,6 +73,15 @@ void vkr_scissor(VkRenderer* r, int x, int y, int w, int h); /* scaled pixels */
 /* Splits a rectangle that may run past the right/bottom edge of 1x VRAM into
    up to four pieces inside it. Returns the count. */
 int vkr_split(int x, int y, int w, int h, VkRect1x out[4]);
+
+/* Drawing. vkd_emit draws pending vertices; call it before any other
+   operation on VRAM so the order is kept. */
+int vkd_create(VkRenderer* r);
+void vkd_destroy(VkRenderer* r);
+void vkd_emit(VkRenderer* r);
+void vkd_triangle(void* self, const GpuDrawState* st, const GpuVertex v[3]);
+void vkd_rect(void* self, const GpuDrawState* st, int x, int y, int w, int h, const GpuVertex* tl);
+void vkd_line(void* self, const GpuDrawState* st, const GpuVertex v[2]);
 
 /* GpuBackend VRAM hooks. */
 void vkr_fill(void* self, int x, int y, int w, int h, uint16_t colour);

@@ -1,0 +1,244 @@
+/* Drawing: primitives become vertices in a batch; a batch is drawn when its
+   scissor or pipeline changes, or before any other VRAM operation. */
+#include <stdlib.h>
+#include <string.h>
+
+#include "vk_internal.h"
+#include "shaders/draw_ps.h"
+#include "shaders/draw_vs.h"
+
+#define MAX_VERTICES 65535u
+
+typedef struct {
+    float x, y;
+    uint8_t r, g, b, a;
+    float u, v;
+    uint32_t tex;    /* texpage | clut << 16 */
+    uint32_t window; /* E2 bits */
+    uint32_t flags;  /* GpuDrawState flags */
+} VkVertex;
+
+static int make_pipeline(VkRenderer* r, VkPipeline* out) {
+    VkDevice d = r->ctx.device;
+    VkShaderModuleCreateInfo si = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    VkShaderModule vs = VK_NULL_HANDLE, fs = VK_NULL_HANDLE;
+    si.codeSize = sizeof(draw_vs);
+    si.pCode = draw_vs;
+    vkCreateShaderModule(d, &si, NULL, &vs);
+    si.codeSize = sizeof(draw_ps);
+    si.pCode = draw_ps;
+    vkCreateShaderModule(d, &si, NULL, &fs);
+    VkPipelineShaderStageCreateInfo st[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO},
+                                             {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}};
+    st[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    st[0].module = vs;
+    st[0].pName = "vs_main";
+    st[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    st[1].module = fs;
+    st[1].pName = "ps_main";
+    VkVertexInputBindingDescription bind = {0, sizeof(VkVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    VkVertexInputAttributeDescription attr[4] = {
+        {0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(VkVertex, x)},
+        {1, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(VkVertex, r)},
+        {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(VkVertex, u)},
+        {3, 0, VK_FORMAT_R32G32B32_UINT, offsetof(VkVertex, tex)},
+    };
+    VkPipelineVertexInputStateCreateInfo vin = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    vin.vertexBindingDescriptionCount = 1;
+    vin.pVertexBindingDescriptions = &bind;
+    vin.vertexAttributeDescriptionCount = 4;
+    vin.pVertexAttributeDescriptions = attr;
+    VkPipelineInputAssemblyStateCreateInfo ia = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo vp = {VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    vp.viewportCount = 1;
+    vp.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo rs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    rs.cullMode = VK_CULL_MODE_NONE;
+    rs.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo ms = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineColorBlendAttachmentState cba = {0};
+    cba.colorWriteMask = 0xF;
+    VkPipelineColorBlendStateCreateInfo cb = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    cb.attachmentCount = 1;
+    cb.pAttachments = &cba;
+    VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo ds = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    ds.dynamicStateCount = 2;
+    ds.pDynamicStates = dyn;
+    VkGraphicsPipelineCreateInfo pi = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    pi.stageCount = 2;
+    pi.pStages = st;
+    pi.pVertexInputState = &vin;
+    pi.pInputAssemblyState = &ia;
+    pi.pViewportState = &vp;
+    pi.pRasterizationState = &rs;
+    pi.pMultisampleState = &ms;
+    pi.pColorBlendState = &cb;
+    pi.pDynamicState = &ds;
+    pi.layout = r->draw_layout;
+    pi.renderPass = r->pass;
+    VkResult res = vkCreateGraphicsPipelines(d, VK_NULL_HANDLE, 1, &pi, NULL, out);
+    vkDestroyShaderModule(d, vs, NULL);
+    vkDestroyShaderModule(d, fs, NULL);
+    return res == VK_SUCCESS ? 0 : -1;
+}
+
+int vkd_create(VkRenderer* r) {
+    VkDevice d = r->ctx.device;
+    VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
+    VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    li.bindingCount = 1;
+    li.pBindings = &b;
+    if (vkCreateDescriptorSetLayout(d, &li, NULL, &r->draw_dsl) != VK_SUCCESS) return -1;
+    VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    ai.descriptorPool = r->dpool;
+    ai.descriptorSetCount = 1;
+    ai.pSetLayouts = &r->draw_dsl;
+    if (vkAllocateDescriptorSets(d, &ai, &r->draw_set) != VK_SUCCESS) return -1;
+    VkDescriptorImageInfo ii = {VK_NULL_HANDLE, r->sample.view, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    w.dstSet = r->draw_set;
+    w.descriptorCount = 1;
+    w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    w.pImageInfo = &ii;
+    vkUpdateDescriptorSets(d, 1, &w, 0, NULL);
+    VkPushConstantRange pcr = {VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 8};
+    VkPipelineLayoutCreateInfo pli = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    pli.setLayoutCount = 1;
+    pli.pSetLayouts = &r->draw_dsl;
+    pli.pushConstantRangeCount = 1;
+    pli.pPushConstantRanges = &pcr;
+    if (vkCreatePipelineLayout(d, &pli, NULL, &r->draw_layout) != VK_SUCCESS) return -1;
+    if (make_pipeline(r, &r->draw_pipe)) return -1;
+    VkHostBuffer* vb = &r->vertices;
+    VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bi.size = (VkDeviceSize)MAX_VERTICES * sizeof(VkVertex);
+    bi.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    if (vkCreateBuffer(d, &bi, NULL, &vb->buf) != VK_SUCCESS) return -1;
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(d, vb->buf, &req);
+    VkMemoryAllocateInfo mi = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    mi.allocationSize = req.size;
+    mi.memoryTypeIndex = vkctx_memory_type(&r->ctx, req.memoryTypeBits,
+                                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (mi.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(d, &mi, NULL, &vb->mem) != VK_SUCCESS) return -1;
+    if (vkBindBufferMemory(d, vb->buf, vb->mem, 0) != VK_SUCCESS) return -1;
+    if (vkMapMemory(d, vb->mem, 0, VK_WHOLE_SIZE, 0, &vb->map) != VK_SUCCESS) return -1;
+    vb->size = bi.size;
+    return 0;
+}
+
+void vkd_destroy(VkRenderer* r) {
+    VkDevice d = r->ctx.device;
+    if (!d) return;
+    vkDeviceWaitIdle(d);
+    if (r->draw_pipe) vkDestroyPipeline(d, r->draw_pipe, NULL);
+    if (r->draw_layout) vkDestroyPipelineLayout(d, r->draw_layout, NULL);
+    if (r->draw_dsl) vkDestroyDescriptorSetLayout(d, r->draw_dsl, NULL);
+    if (r->vertices.buf) vkDestroyBuffer(d, r->vertices.buf, NULL);
+    if (r->vertices.mem) vkFreeMemory(d, r->vertices.mem, NULL);
+}
+
+/* Draws the pending vertices of the current batch. */
+void vkd_emit(VkRenderer* r) {
+    if (r->vertex_count == r->batch_start) return;
+    vkr_begin_pass(r, r->vram_fb);
+    VkCommandBuffer cmd = r->ctx.cmd;
+    if (!r->draw_bound) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->draw_pipe);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->draw_layout, 0, 1, &r->draw_set, 0, NULL);
+        uint32_t pc[2] = {(uint32_t)r->scale, (uint32_t)r->true_colour};
+        vkCmdPushConstants(cmd, r->draw_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 8, pc);
+        VkDeviceSize off = 0;
+        vkCmdBindVertexBuffers(cmd, 0, 1, &r->vertices.buf, &off);
+        r->draw_bound = 1;
+    }
+    const VkRect1x* c = &r->batch_clip;
+    int s = r->scale;
+    vkr_scissor(r, c->x * s, c->y * s, c->w * s, c->h * s);
+    vkCmdDraw(cmd, r->vertex_count - r->batch_start, 1, r->batch_start, 0);
+    r->batch_start = r->vertex_count;
+}
+
+/* Reserves n vertices in a batch for `st`; NULL when nothing would be drawn. */
+static VkVertex* reserve(VkRenderer* r, const GpuDrawState* st, uint32_t n) {
+    if (st->clip_x1 < st->clip_x0 || st->clip_y1 < st->clip_y0) return NULL;
+    VkRect1x clip = {st->clip_x0, st->clip_y0, st->clip_x1 - st->clip_x0 + 1, st->clip_y1 - st->clip_y0 + 1};
+    if (memcmp(&clip, &r->batch_clip, sizeof(clip)) != 0) {
+        vkd_emit(r);
+        r->batch_clip = clip;
+    }
+    if (r->vertex_count + n > MAX_VERTICES) vkr_flush(r);
+    VkVertex* v = (VkVertex*)r->vertices.map + r->vertex_count;
+    r->vertex_count += n;
+    return v;
+}
+
+static VkVertex make(const GpuDrawState* st, float x, float y, int cr, int cg, int cb, float u, float vv) {
+    VkVertex v;
+    v.x = x;
+    v.y = y;
+    v.r = (uint8_t)cr;
+    v.g = (uint8_t)cg;
+    v.b = (uint8_t)cb;
+    v.a = 0;
+    v.u = u;
+    v.v = vv;
+    v.tex = (uint32_t)st->texpage | ((uint32_t)st->clut << 16);
+    v.window = st->texwindow;
+    v.flags = (uint32_t)st->flags | ((uint32_t)st->semi_mode << 8);
+    return v;
+}
+
+/* Two triangles covering [x, x+w) x [y, y+h) with flat colour. */
+static void quad(VkRenderer* r, const GpuDrawState* st, float x, float y, float w, float h, int cr, int cg, int cb,
+                 float u, float v) {
+    VkVertex* o = reserve(r, st, 6);
+    if (!o) return;
+    o[0] = make(st, x, y, cr, cg, cb, u, v);
+    o[1] = make(st, x + w, y, cr, cg, cb, u + w, v);
+    o[2] = make(st, x, y + h, cr, cg, cb, u, v + h);
+    o[3] = o[1];
+    o[4] = make(st, x + w, y + h, cr, cg, cb, u + w, v + h);
+    o[5] = o[2];
+}
+
+void vkd_triangle(void* self, const GpuDrawState* st, const GpuVertex v[3]) {
+    VkRenderer* r = (VkRenderer*)self;
+    VkVertex* o = reserve(r, st, 3);
+    if (!o) return;
+    for (int i = 0; i < 3; ++i)
+        o[i] = make(st, (float)v[i].x / 16.0f, (float)v[i].y / 16.0f, v[i].r, v[i].g, v[i].b, v[i].u, v[i].v);
+}
+
+void vkd_rect(void* self, const GpuDrawState* st, int x, int y, int w, int h, const GpuVertex* tl) {
+    VkRenderer* r = (VkRenderer*)self;
+    if (w <= 0 || h <= 0) return;
+    quad(r, st, (float)x, (float)y, (float)w, (float)h, tl->r, tl->g, tl->b, tl->u, tl->v);
+}
+
+/* Lines are stepped exactly like the software renderer and drawn as 1x1
+   squares, so every pixel matches. */
+void vkd_line(void* self, const GpuDrawState* st, const GpuVertex v[2]) {
+    VkRenderer* r = (VkRenderer*)self;
+    int ax = v[0].x >> 4, ay = v[0].y >> 4, bx = v[1].x >> 4, by = v[1].y >> 4;
+    int dx = bx - ax, dy = by - ay;
+    if (abs(dx) > 1023 || abs(dy) > 511) return;
+    int steps = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+    int gouraud = (st->flags & GPU_GOURAUD) != 0;
+    for (int i = 0; i <= steps; ++i) {
+        int x = ax, y = ay, cr = v[0].r, cg = v[0].g, cb = v[0].b;
+        if (steps) {
+            x = ax + (2 * dx * i + (dx >= 0 ? steps : -steps)) / (2 * steps);
+            y = ay + (2 * dy * i + (dy >= 0 ? steps : -steps)) / (2 * steps);
+            if (gouraud) {
+                cr = v[0].r + (v[1].r - v[0].r) * i / steps;
+                cg = v[0].g + (v[1].g - v[0].g) * i / steps;
+                cb = v[0].b + (v[1].b - v[0].b) * i / steps;
+            }
+        }
+        quad(r, st, (float)x, (float)y, 1.0f, 1.0f, cr, cg, cb, 0.0f, 0.0f);
+    }
+}
