@@ -37,8 +37,9 @@ tried on.
 ## Non-goals (for this project)
 
 - Widescreen (needs per-game changes to the game's own camera code).
-- Fixing polygon wobble / texture swim (PGXP-style precision): it needs the GTE,
-  which is not implemented yet.
+- Fixing polygon wobble / texture swim (PGXP-style precision): done in the
+  GTE project that follows this one. The renderer's vertex format carries
+  positions with sub-pixel precision from the start so that fix can feed it.
 - GTE maths, sound, CD streaming, controllers: separate projects.
 - OpenGL, Metal.
 
