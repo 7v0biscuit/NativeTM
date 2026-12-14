@@ -29,3 +29,32 @@ add_test(NAME cli_without_arguments_fails COMMAND nativetm-recomp)
 set_tests_properties(cli_without_arguments_fails PROPERTIES WILL_FAIL TRUE)
 add_test(NAME cli_missing_exe_fails COMMAND nativetm-recomp recompile --exe does-not-exist --out ${CMAKE_CURRENT_BINARY_DIR}/cli_out)
 set_tests_properties(cli_missing_exe_fails PROPERTIES WILL_FAIL TRUE)
+
+# End-to-end: build each synthetic program, recompile it, and compare the
+# recompiled code against the reference interpreter.
+add_executable(make_test_exes programs/make_test_exes.cpp programs/programs.cpp)
+
+set(NATIVETM_E2E_PROGRAMS alu branches memory calls indirect bios)
+foreach(prog ${NATIVETM_E2E_PROGRAMS})
+  set(exe ${CMAKE_CURRENT_BINARY_DIR}/e2e/${prog}.exe)
+  set(gen ${CMAKE_CURRENT_BINARY_DIR}/e2e/${prog}_gen)
+  add_custom_command(
+    OUTPUT ${exe}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/e2e
+    COMMAND make_test_exes ${prog} ${exe}
+    DEPENDS make_test_exes
+    COMMENT "Building test program ${prog}")
+  add_custom_command(
+    OUTPUT ${gen}/recomp_all.c
+    BYPRODUCTS ${gen}/recomp.h ${gen}/recomp_funcs.c ${gen}/recomp_code_000.c
+    COMMAND nativetm-recomp recompile --exe ${exe} --out ${gen}
+    DEPENDS nativetm-recomp ${exe}
+    COMMENT "Recompiling test program ${prog}")
+  add_executable(e2e_${prog} e2e/compare_main.c ${gen}/recomp_all.c)
+  target_include_directories(e2e_${prog} PRIVATE ${gen})
+  target_link_libraries(e2e_${prog} PRIVATE nativetm_ref_interp nativetm_runtime)
+  if(NOT MSVC)
+    target_compile_options(e2e_${prog} PRIVATE -Wno-unused-label)
+  endif()
+  add_test(NAME e2e_${prog} COMMAND e2e_${prog} ${exe})
+endforeach()
