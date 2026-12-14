@@ -21,6 +21,8 @@ void gpu_reset(void) {
     gpu_gp0_reset();
 }
 
+GpuBackend* gpu_backend(void) { return g_gpu.backend; }
+
 uint16_t* gpu_vram(void) { return g_vram; }
 
 void gpu_gp0_write(uint32_t word) { gpu_gp0_word(word); }

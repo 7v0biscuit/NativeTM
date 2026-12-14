@@ -83,7 +83,7 @@ TEST(scratchpad_is_separate_memory) {
 
 TEST(gpustat_reports_ready) {
     mem_reset();
-    CHECK_EQ(mem_read32(0x1F801814), 0x1C000000u);
+    CHECK_EQ(mem_read32(0x1F801814) & 0x14000000u, 0x14000000u);  // ready for commands and DMA
 }
 
 TEST(loads_exe_into_ram) {

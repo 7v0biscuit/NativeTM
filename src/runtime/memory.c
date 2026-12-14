@@ -1,37 +1,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "psx_io.h"
 #include "psx_runtime.h"
 
 static uint8_t g_ram[PSX_RAM_SIZE];
 static uint8_t g_scratch[PSX_SCRATCH_SIZE];
-static uint8_t g_io[PSX_IO_SIZE];
 
 void mem_reset(void) {
     memset(g_ram, 0, sizeof(g_ram));
     memset(g_scratch, 0, sizeof(g_scratch));
-    memset(g_io, 0, sizeof(g_io));
+    io_reset();
 }
 
 uint8_t* mem_ram(void) { return g_ram; }
-
-/* Values hardware registers report when read, for registers the game polls. */
-static uint32_t io_read(uint32_t phys, int width) {
-    switch (phys) {
-        case 0x1F801814: return 0x1C000000u; /* GPUSTAT: ready for commands/DMA */
-        default: break;
-    }
-    rt_log_once("unhandled I/O read at %08X", phys);
-    uint32_t off = phys - PSX_IO_BASE;
-    uint32_t v = 0;
-    memcpy(&v, g_io + off, (size_t)width);
-    return v;
-}
-
-static void io_write(uint32_t phys, uint32_t value, int width) {
-    rt_log_once("unhandled I/O write at %08X", phys);
-    memcpy(g_io + (phys - PSX_IO_BASE), &value, (size_t)width);
-}
 
 /* Returns a host pointer for plain memory, or NULL for I/O and unmapped space. */
 static uint8_t* host_ptr(uint32_t addr, uint32_t* phys_out) {

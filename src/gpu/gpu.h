@@ -23,6 +23,7 @@ typedef struct {
 /* backend may be NULL: drawing commands are then decoded but not drawn. */
 void gpu_init(GpuBackend* backend);
 void gpu_reset(void);
+GpuBackend* gpu_backend(void); /* the backend passed to gpu_init */
 void gpu_gp0_write(uint32_t word);
 void gpu_gp1_write(uint32_t word);
 uint32_t gpu_read(void);   /* GPUREAD */

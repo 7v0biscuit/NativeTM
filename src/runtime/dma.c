@@ -1,0 +1,129 @@
+/* DMA controller: channel 2 (GPU) and channel 6 (ordering-table clear).
+   Transfers run to completion as soon as they are started. */
+#include <string.h>
+
+#include "gpu.h"
+#include "psx_io.h"
+#include "psx_runtime.h"
+
+#define DMA_BASE 0x1F801080u
+#define LIST_GUARD 0x40000
+
+static uint32_t s_madr[7], s_bcr[7], s_chcr[7];
+static uint32_t s_dpcr = 0x07654321u, s_dicr;
+
+void dma_reset(void) {
+    memset(s_madr, 0, sizeof(s_madr));
+    memset(s_bcr, 0, sizeof(s_bcr));
+    memset(s_chcr, 0, sizeof(s_chcr));
+    s_dpcr = 0x07654321u;
+    s_dicr = 0;
+}
+
+static uint32_t ram_rd(uint32_t a) {
+    uint32_t v;
+    memcpy(&v, mem_ram() + (a & 0x1FFFFC), 4);
+    return v;
+}
+static void ram_wr(uint32_t a, uint32_t v) { memcpy(mem_ram() + (a & 0x1FFFFC), &v, 4); }
+
+/* Bit 31: force (15) or master enable (23) with a flagged, enabled channel. */
+static void update_master(void) {
+    uint32_t flags = (s_dicr >> 24) & 0x7F, enables = (s_dicr >> 16) & 0x7F;
+    int was = (s_dicr >> 31) & 1;
+    int now = ((s_dicr >> 15) & 1) || (((s_dicr >> 23) & 1) && (flags & enables));
+    s_dicr = (s_dicr & 0x7FFFFFFFu) | ((uint32_t)now << 31);
+    if (now && !was) irq_raise(IRQ_DMA);
+}
+
+static void finish(int ch) {
+    s_chcr[ch] &= ~((1u << 24) | (1u << 28));
+    if (s_dicr & (1u << (16 + ch))) s_dicr |= 1u << (24 + ch);
+    update_master();
+}
+
+static uint32_t block_words(int ch) {
+    uint32_t bcr = s_bcr[ch];
+    uint32_t mode = (s_chcr[ch] >> 9) & 3;
+    uint32_t size = bcr & 0xFFFF;
+    if (size == 0) size = 0x10000;
+    if (mode == 0) return size;
+    uint32_t blocks = bcr >> 16;
+    return blocks * size;
+}
+
+static void run_gpu(void) {
+    uint32_t chcr = s_chcr[2];
+    uint32_t mode = (chcr >> 9) & 3;
+    if (mode == 2) {
+        uint32_t addr = s_madr[2] & 0x1FFFFC;
+        for (int guard = 0; guard < LIST_GUARD; ++guard) {
+            uint32_t header = ram_rd(addr);
+            uint32_t count = header >> 24;
+            for (uint32_t i = 0; i < count; ++i) gpu_gp0_write(ram_rd(addr + 4 + 4 * i));
+            if (header & 0x800000) break;
+            addr = header & 0x1FFFFC;
+        }
+        s_madr[2] = 0x00FFFFFF;
+        return;
+    }
+    uint32_t n = block_words(2);
+    uint32_t addr = s_madr[2];
+    int step = (chcr & 2) ? -4 : 4;
+    for (uint32_t i = 0; i < n; ++i, addr += (uint32_t)step) {
+        if (chcr & 1) gpu_gp0_write(ram_rd(addr));
+        else ram_wr(addr, gpu_read());
+    }
+    s_madr[2] = addr & 0xFFFFFF;
+}
+
+static void run_otc(void) {
+    uint32_t n = s_bcr[6] & 0xFFFF;
+    if (n == 0) n = 0x10000;
+    uint32_t addr = s_madr[6] & 0x1FFFFC;
+    for (uint32_t i = 0; i < n; ++i, addr -= 4)
+        ram_wr(addr, i == n - 1 ? 0x00FFFFFFu : ((addr - 4) & 0x1FFFFF));
+}
+
+static void start(int ch) {
+    if (ch == 2) run_gpu();
+    else if (ch == 6) run_otc();
+    else rt_log_once("DMA channel %u started (not emulated)", (uint32_t)ch);
+    finish(ch);
+}
+
+uint32_t dma_read(uint32_t addr) {
+    uint32_t off = addr - DMA_BASE;
+    if (addr == 0x1F8010F0u) return s_dpcr;
+    if (addr == 0x1F8010F4u) return s_dicr;
+    int ch = (int)(off >> 4);
+    if (ch > 6) return 0;
+    switch (off & 0xC) {
+        case 0x0: return s_madr[ch];
+        case 0x4: return s_bcr[ch];
+        case 0x8: return s_chcr[ch];
+        default: return 0;
+    }
+}
+
+void dma_write(uint32_t addr, uint32_t v) {
+    uint32_t off = addr - DMA_BASE;
+    if (addr == 0x1F8010F0u) { s_dpcr = v; return; }
+    if (addr == 0x1F8010F4u) {
+        uint32_t ack = v & 0x7F000000u;
+        s_dicr = (s_dicr & 0x7F000000u & ~ack) | (v & 0x00FF803Fu);
+        update_master();
+        return;
+    }
+    int ch = (int)(off >> 4);
+    if (ch > 6) return;
+    switch (off & 0xC) {
+        case 0x0: s_madr[ch] = v & 0xFFFFFF; break;
+        case 0x4: s_bcr[ch] = v; break;
+        case 0x8:
+            s_chcr[ch] = v;
+            if (v & (1u << 24)) start(ch);
+            break;
+        default: break;
+    }
+}
