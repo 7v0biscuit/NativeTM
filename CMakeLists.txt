@@ -24,6 +24,7 @@ include(NativeTMGame)
 add_subdirectory(games/tm1)
 add_subdirectory(games/tm2)
 add_subdirectory(games/tm3)
+add_subdirectory(games/tm4)
 
 option(NATIVETM_BUILD_TESTS "Build NativeTM tests" ON)
 
