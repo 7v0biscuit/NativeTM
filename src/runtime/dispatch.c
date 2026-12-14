@@ -1,0 +1,47 @@
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "psx_runtime.h"
+
+void rt_call_indirect(CPUContext* ctx, uint32_t target) {
+    uint32_t vec = target & 0x1FFFFFFFu;
+    if (vec == 0xA0 || vec == 0xB0 || vec == 0xC0) {
+        rt_bios_call(ctx, vec);
+        return;
+    }
+    RecompFunc fn = recomp_lookup(target);
+    if (!fn) fn = recomp_lookup((target & 0x1FFFFFFFu) | 0x80000000u);
+    if (!fn) {
+        fprintf(stderr, "[nativetm] no recompiled function at %08X (add it as an entry in the game config)\n",
+                target);
+        abort();
+    }
+    fn(ctx);
+}
+
+void rt_syscall(CPUContext* ctx, uint32_t pc) {
+    /* a0 selects the function: 1 = EnterCriticalSection, 2 = ExitCriticalSection. */
+    switch (ctx->r[4]) {
+        case 1:
+            ctx->r[2] = 1;
+            break;
+        case 2:
+            break;
+        default:
+            rt_log_once("unhandled syscall, a0 = %u", ctx->r[4]);
+            break;
+    }
+    (void)pc;
+}
+
+void rt_break(CPUContext* ctx, uint32_t pc, uint32_t code) {
+    (void)ctx;
+    (void)code;
+    rt_log_once("break instruction reached at %08X", pc);
+}
+
+void rt_invalid(CPUContext* ctx, uint32_t pc, uint32_t raw) {
+    (void)ctx;
+    fprintf(stderr, "[nativetm] invalid instruction %08X at %08X\n", raw, pc);
+    abort();
+}

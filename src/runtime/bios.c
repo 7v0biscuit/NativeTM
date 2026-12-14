@@ -1,0 +1,164 @@
+/* High-level replacements for the BIOS functions games call through the
+   0xA0/0xB0/0xC0 vectors. Function number is in t1, arguments in a0-a3. */
+#include <stdio.h>
+#include <string.h>
+
+#include "psx_runtime.h"
+
+#define A0 4
+#define A1 5
+#define A2 6
+#define V0 2
+#define T1 9
+#define SP 29
+
+static uint32_t guest_strlen(uint32_t s) {
+    uint32_t n = 0;
+    while (mem_read8(s + n)) ++n;
+    return n;
+}
+
+/* Argument i of a variadic guest call (O32 ABI: a0-a3, then the stack). */
+static uint32_t arg(CPUContext* ctx, int i) {
+    if (i < 4) return ctx->r[A0 + i];
+    return mem_read32(ctx->r[SP] + 4u * (uint32_t)i);
+}
+
+static void append(char* out, size_t cap, size_t* len, const char* s, size_t n) {
+    size_t i;
+    for (i = 0; i < n; ++i) {
+        if (*len + 1 < cap) out[*len] = s[i];
+        ++*len;
+    }
+}
+
+size_t rt_bios_format(CPUContext* ctx, char* out, size_t cap) {
+    uint32_t fmt = ctx->r[A0];
+    int next = 1;
+    size_t len = 0;
+    for (;;) {
+        char c = (char)mem_read8(fmt++);
+        if (!c) break;
+        if (c != '%') {
+            append(out, cap, &len, &c, 1);
+            continue;
+        }
+        char spec[16] = "%";
+        size_t sl = 1;
+        for (;;) {
+            c = (char)mem_read8(fmt++);
+            if (!c) break;
+            if (sl < sizeof(spec) - 2) spec[sl++] = c;
+            if (strchr("diuxXcsp%", c)) break;
+        }
+        if (!c) break;
+        spec[sl] = 0;
+        char buf[256];
+        int n = 0;
+        if (c == '%') {
+            n = snprintf(buf, sizeof(buf), "%%");
+        } else if (c == 's') {
+            char str[200];
+            uint32_t p = arg(ctx, next++), i = 0;
+            while (i + 1 < sizeof(str) && (str[i] = (char)mem_read8(p + i)) != 0) ++i;
+            str[i] = 0;
+            n = snprintf(buf, sizeof(buf), spec, str);
+        } else if (c == 'c') {
+            n = snprintf(buf, sizeof(buf), spec, (int)(arg(ctx, next++) & 0xFF));
+        } else if (c == 'd' || c == 'i') {
+            n = snprintf(buf, sizeof(buf), spec, (int)arg(ctx, next++));
+        } else if (c == 'p') {
+            n = snprintf(buf, sizeof(buf), "%08x", arg(ctx, next++));
+        } else {
+            n = snprintf(buf, sizeof(buf), spec, (unsigned)arg(ctx, next++));
+        }
+        if (n > 0) append(out, cap, &len, buf, (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1);
+    }
+    if (cap) out[len < cap ? len : cap - 1] = 0;
+    return len;
+}
+
+static void bios_a0(CPUContext* ctx, uint32_t fn) {
+    uint32_t a0 = ctx->r[A0], a1 = ctx->r[A1], a2 = ctx->r[A2], i;
+    switch (fn) {
+        case 0x17: { /* strcmp */
+            for (i = 0;; ++i) {
+                uint8_t x = mem_read8(a0 + i), y = mem_read8(a1 + i);
+                if (x != y || !x) {
+                    ctx->r[V0] = (uint32_t)((int)x - (int)y);
+                    break;
+                }
+            }
+            break;
+        }
+        case 0x19: /* strcpy */
+            for (i = 0;; ++i) {
+                uint8_t x = mem_read8(a1 + i);
+                mem_write8(a0 + i, x);
+                if (!x) break;
+            }
+            ctx->r[V0] = a0;
+            break;
+        case 0x1B: /* strlen */
+            ctx->r[V0] = guest_strlen(a0);
+            break;
+        case 0x28: /* bzero */
+            for (i = 0; i < a1; ++i) mem_write8(a0 + i, 0);
+            ctx->r[V0] = a0;
+            break;
+        case 0x2A: /* memcpy */
+            for (i = 0; i < a2; ++i) mem_write8(a0 + i, mem_read8(a1 + i));
+            ctx->r[V0] = a0;
+            break;
+        case 0x2B: /* memset */
+            for (i = 0; i < a2; ++i) mem_write8(a0 + i, (uint8_t)a1);
+            ctx->r[V0] = a0;
+            break;
+        case 0x3C: /* putchar */
+            putchar((int)(a0 & 0xFF));
+            ctx->r[V0] = a0;
+            break;
+        case 0x3F: { /* printf */
+            char out[1024];
+            size_t n = rt_bios_format(ctx, out, sizeof(out));
+            fputs(out, stdout);
+            ctx->r[V0] = (uint32_t)n;
+            break;
+        }
+        default:
+            rt_log_once("BIOS function A0:%02X not implemented", fn);
+            ctx->r[V0] = 0;
+            break;
+    }
+}
+
+static void bios_b0(CPUContext* ctx, uint32_t fn) {
+    uint32_t a0 = ctx->r[A0], i;
+    switch (fn) {
+        case 0x3D: /* putchar */
+            putchar((int)(a0 & 0xFF));
+            ctx->r[V0] = a0;
+            break;
+        case 0x3F: /* puts */
+            for (i = 0; mem_read8(a0 + i); ++i) putchar(mem_read8(a0 + i));
+            putchar('\n');
+            ctx->r[V0] = 0;
+            break;
+        default:
+            rt_log_once("BIOS function B0:%02X not implemented", fn);
+            ctx->r[V0] = 0;
+            break;
+    }
+}
+
+void rt_bios_call(CPUContext* ctx, uint32_t table) {
+    uint32_t fn = ctx->r[T1] & 0xFF;
+    switch (table) {
+        case 0xA0: bios_a0(ctx, fn); break;
+        case 0xB0: bios_b0(ctx, fn); break;
+        default:
+            rt_log_once("BIOS function C0:%02X not implemented", fn);
+            ctx->r[V0] = 0;
+            break;
+    }
+}

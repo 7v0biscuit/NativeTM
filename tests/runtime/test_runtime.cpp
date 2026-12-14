@@ -1,0 +1,193 @@
+#include <cstring>
+#include <string>
+
+#include "../recomp/exe_builder.h"
+#include "../testing.h"
+#include "psx_cpu_ops.h"
+#include "psx_runtime.h"
+
+// The runtime looks up recompiled functions through recomp_lookup, which the
+// generated code normally provides. Tests provide their own.
+static void set_v0_99(CPUContext* ctx) { ctx->r[2] = 99; }
+extern "C" RecompFunc recomp_lookup(uint32_t addr) { return addr == 0x80010000 ? set_v0_99 : nullptr; }
+extern "C" const uint32_t recomp_entry_pc = 0x80010000;
+
+static void put_string(uint32_t addr, const char* s) {
+    for (size_t i = 0; i <= std::strlen(s); ++i) mem_write8(addr + static_cast<uint32_t>(i), static_cast<uint8_t>(s[i]));
+}
+
+TEST(div_by_zero_matches_r3000) {
+    CPUContext c{};
+    rt_div(&c, 7, 0);
+    CHECK_EQ(c.lo, 0xFFFFFFFFu);
+    CHECK_EQ(c.hi, 7u);
+    rt_div(&c, 0xFFFFFFF9u, 0);  // -7 / 0
+    CHECK_EQ(c.lo, 1u);
+    CHECK_EQ(c.hi, 0xFFFFFFF9u);
+    rt_divu(&c, 5, 0);
+    CHECK_EQ(c.lo, 0xFFFFFFFFu);
+    CHECK_EQ(c.hi, 5u);
+}
+
+TEST(div_overflow_and_signs) {
+    CPUContext c{};
+    rt_div(&c, 0x80000000u, 0xFFFFFFFFu);
+    CHECK_EQ(c.lo, 0x80000000u);
+    CHECK_EQ(c.hi, 0u);
+    rt_div(&c, 0xFFFFFFF9u, 2);  // -7 / 2
+    CHECK_EQ(c.lo, 0xFFFFFFFDu);
+    CHECK_EQ(c.hi, 0xFFFFFFFFu);
+    rt_divu(&c, 0xFFFFFFFFu, 16);
+    CHECK_EQ(c.lo, 0x0FFFFFFFu);
+    CHECK_EQ(c.hi, 15u);
+}
+
+TEST(lwl_lwr_read_unaligned_words) {
+    mem_reset();
+    for (uint32_t i = 0; i < 8; ++i) mem_write8(0x80000100 + i, static_cast<uint8_t>(i * 0x11));
+    CHECK_EQ(rt_lwr(0xAABBCCDDu, 0x80000101), 0xAA332211u);
+    CHECK_EQ(rt_lwl(0xAABBCCDDu, 0x80000101), 0x1100CCDDu);
+    uint32_t v = rt_lwl(0, 0x80000104);  // lwl rt, 3(base) with base = 0x80000101
+    v = rt_lwr(v, 0x80000101);
+    CHECK_EQ(v, 0x44332211u);
+    CHECK_EQ(rt_lwr(0xAABBCCDDu, 0x80000100), 0x33221100u);
+    CHECK_EQ(rt_lwl(0xAABBCCDDu, 0x80000103), 0x33221100u);
+}
+
+TEST(swl_swr_write_unaligned_words) {
+    mem_reset();
+    for (uint32_t i = 0; i < 8; ++i) mem_write8(0x80000200 + i, 0x55);
+    rt_swr(0xDEADBEEFu, 0x80000201);
+    rt_swl(0xDEADBEEFu, 0x80000204);
+    const uint8_t expect[8] = {0x55, 0xEF, 0xBE, 0xAD, 0xDE, 0x55, 0x55, 0x55};
+    for (uint32_t i = 0; i < 8; ++i) CHECK_EQ(int(mem_read8(0x80000200 + i)), int(expect[i]));
+}
+
+TEST(ram_is_mirrored_across_segments) {
+    mem_reset();
+    mem_write32(0x80000010, 0x12345678);
+    CHECK_EQ(mem_read32(0x00000010), 0x12345678u);
+    CHECK_EQ(mem_read32(0xA0000010), 0x12345678u);
+    CHECK_EQ(mem_read32(0x80200010), 0x12345678u);
+    CHECK_EQ(mem_read16(0x80000012), 0x1234u);
+    CHECK_EQ(int(mem_read8(0x80000010)), 0x78);
+    CHECK_EQ(mem_ram()[0x10], 0x78);
+}
+
+TEST(scratchpad_is_separate_memory) {
+    mem_reset();
+    mem_write32(0x1F800004, 0xCAFEBABE);
+    CHECK_EQ(mem_read32(0x1F800004), 0xCAFEBABEu);
+    CHECK_EQ(mem_read32(0x00000004), 0u);
+}
+
+TEST(gpustat_reports_ready) {
+    mem_reset();
+    CHECK_EQ(mem_read32(0x1F801814), 0x1C000000u);
+}
+
+TEST(loads_exe_into_ram) {
+    mem_reset();
+    mem_write32(0x80030000, 0xFFFFFFFF);  // BSS must be cleared
+    ExeSpec s;
+    s.pc0 = 0x80010004;
+    s.gp0 = 0x80040000;
+    s.b_addr = 0x80030000;
+    s.b_size = 16;
+    s.words = {0x11111111, 0x22222222};
+    auto f = build_exe(s);
+    CPUContext c{};
+    CHECK_EQ(mem_load_exe(f.data(), f.size(), &c), 0);
+    CHECK_EQ(mem_read32(0x80010004), 0x22222222u);
+    CHECK_EQ(mem_read32(0x80030000), 0u);
+    CHECK_EQ(c.pc, 0x80010004u);
+    CHECK_EQ(c.r[28], 0x80040000u);
+    CHECK_EQ(c.r[29], 0x801FFF00u);
+    CHECK_EQ(c.r[30], 0x801FFF00u);
+}
+
+TEST(exe_without_stack_uses_default) {
+    ExeSpec s;
+    s.s_addr = 0;
+    s.words = {0};
+    auto f = build_exe(s);
+    CPUContext c{};
+    CHECK_EQ(mem_load_exe(f.data(), f.size(), &c), 0);
+    CHECK_EQ(c.r[29], 0x801FFFF0u);
+}
+
+TEST(rejects_invalid_exe) {
+    std::vector<uint8_t> junk(0x900, 0);
+    CPUContext c{};
+    CHECK(mem_load_exe(junk.data(), junk.size(), &c) != 0);
+}
+
+TEST(bios_strlen_and_memcpy) {
+    mem_reset();
+    CPUContext c{};
+    put_string(0x80001000, "twisted");
+    c.r[4] = 0x80001000;
+    c.r[9] = 0x1B;
+    rt_bios_call(&c, 0xA0);
+    CHECK_EQ(c.r[2], 7u);
+    c.r[4] = 0x80002000;
+    c.r[5] = 0x80001000;
+    c.r[6] = 8;
+    c.r[9] = 0x2A;
+    rt_bios_call(&c, 0xA0);
+    CHECK_EQ(c.r[2], 0x80002000u);
+    CHECK_EQ(int(mem_read8(0x80002006)), int('d'));
+}
+
+TEST(bios_printf_formats_guest_arguments) {
+    mem_reset();
+    CPUContext c{};
+    put_string(0x80001000, "%d|%5x|%s|%c|%%|%-3d|%08X");
+    put_string(0x80001100, "hi");
+    c.r[29] = 0x80003000;
+    c.r[4] = 0x80001000;
+    c.r[5] = static_cast<uint32_t>(-42);
+    c.r[6] = 0xBEEF;
+    c.r[7] = 0x80001100;
+    mem_write32(0x80003010, 'Z');
+    mem_write32(0x80003014, 7);
+    mem_write32(0x80003018, 0xABC);
+    char out[128];
+    rt_bios_format(&c, out, sizeof(out));
+    CHECK_EQ(std::string(out), std::string("-42| beef|hi|Z|%|7  |00000ABC"));
+}
+
+TEST(unimplemented_bios_call_returns_zero) {
+    CPUContext c{};
+    c.r[2] = 5;
+    c.r[9] = 0x7F;
+    rt_bios_call(&c, 0xB0);
+    CHECK_EQ(c.r[2], 0u);
+}
+
+TEST(indirect_calls_dispatch_to_functions_and_bios) {
+    mem_reset();
+    CPUContext c{};
+    rt_call_indirect(&c, 0x80010000);
+    CHECK_EQ(c.r[2], 99u);
+    put_string(0x80001000, "abc");
+    c.r[4] = 0x80001000;
+    c.r[9] = 0x1B;
+    rt_call_indirect(&c, 0xA0);
+    CHECK_EQ(c.r[2], 3u);
+}
+
+TEST(coprocessor_registers_round_trip) {
+    CPUContext c{};
+    rt_mtc0(&c, 12, 0x40000401);
+    CHECK_EQ(rt_mfc0(&c, 12), 0x40000401u);
+    rt_mtc2(&c, 9, 0x1234);
+    CHECK_EQ(rt_mfc2(&c, 9), 0x1234u);
+    rt_ctc2(&c, 24, 0x5678);
+    CHECK_EQ(rt_cfc2(&c, 24), 0x5678u);
+    c.cop0[12] = 0x0000003C;  // rfe pops the interrupt/mode stack
+    rt_rfe(&c);
+    CHECK_EQ(c.cop0[12], 0x0000003Fu);
+}
+
+int main() { return run_all_tests(); }

@@ -1,0 +1,80 @@
+/* NativeTM runtime: the environment recompiled PlayStation code runs in. */
+#ifndef NATIVETM_PSX_RUNTIME_H
+#define NATIVETM_PSX_RUNTIME_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Guest CPU state. r[0] is always zero; generated code never writes it. */
+typedef struct CPUContext {
+    uint32_t r[32];
+    uint32_t hi, lo;
+    uint32_t pc;
+    uint32_t cop0[32];
+    uint32_t gte_data[32];
+    uint32_t gte_ctrl[32];
+} CPUContext;
+
+typedef void (*RecompFunc)(CPUContext* ctx);
+
+/* Provided by the generated code. */
+RecompFunc recomp_lookup(uint32_t addr);
+extern const uint32_t recomp_entry_pc;
+
+/* ---- Memory ---- */
+#define PSX_RAM_SIZE        0x200000u
+#define PSX_SCRATCH_BASE    0x1F800000u
+#define PSX_SCRATCH_SIZE    0x400u
+#define PSX_IO_BASE         0x1F801000u
+#define PSX_IO_SIZE         0x2000u
+#define PSX_BIOS_BASE       0x1FC00000u
+#define PSX_BIOS_SIZE       0x80000u
+#define PSX_DEFAULT_SP      0x801FFFF0u
+
+void mem_reset(void);
+uint8_t mem_read8(uint32_t addr);
+uint16_t mem_read16(uint32_t addr);
+uint32_t mem_read32(uint32_t addr);
+void mem_write8(uint32_t addr, uint8_t value);
+void mem_write16(uint32_t addr, uint16_t value);
+void mem_write32(uint32_t addr, uint32_t value);
+uint8_t* mem_ram(void);
+/* Loads a PS-X EXE into guest RAM and sets pc, gp, sp and fp.
+   Returns 0 on success, nonzero if the data is not a valid executable. */
+int mem_load_exe(const uint8_t* data, size_t size, CPUContext* ctx);
+
+/* ---- Control flow ---- */
+/* Calls the guest code at target: a recompiled function or a BIOS vector. */
+void rt_call_indirect(CPUContext* ctx, uint32_t target);
+/* BIOS function call through vector 0xA0, 0xB0 or 0xC0; function number in t1. */
+void rt_bios_call(CPUContext* ctx, uint32_t table);
+/* Formats the guest printf call in a0.. into out (used by BIOS printf). */
+size_t rt_bios_format(CPUContext* ctx, char* out, size_t cap);
+void rt_syscall(CPUContext* ctx, uint32_t pc);
+void rt_break(CPUContext* ctx, uint32_t pc, uint32_t code);
+/* Unrecognised instruction: reports and aborts. */
+void rt_invalid(CPUContext* ctx, uint32_t pc, uint32_t raw);
+
+/* ---- Coprocessors ---- */
+uint32_t rt_mfc0(CPUContext* ctx, int reg);
+void rt_mtc0(CPUContext* ctx, int reg, uint32_t value);
+void rt_rfe(CPUContext* ctx);
+uint32_t rt_mfc2(CPUContext* ctx, int reg);
+void rt_mtc2(CPUContext* ctx, int reg, uint32_t value);
+uint32_t rt_cfc2(CPUContext* ctx, int reg);
+void rt_ctc2(CPUContext* ctx, int reg, uint32_t value);
+void rt_gte_command(CPUContext* ctx, uint32_t raw);
+
+/* ---- Logging ---- */
+/* Prints "[nativetm] <fmt % value>" the first time a (fmt, value) pair is seen. */
+void rt_log_once(const char* fmt, uint32_t value);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

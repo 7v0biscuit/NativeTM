@@ -18,6 +18,7 @@ else()
 endif()
 
 add_subdirectory(tools/recomp)
+add_subdirectory(src/runtime)
 
 option(NATIVETM_BUILD_TESTS "Build NativeTM tests" ON)
 
