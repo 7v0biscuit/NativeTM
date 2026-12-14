@@ -258,6 +258,15 @@ TEST(faster_cpu_charges_loops_less_time) {
     rt_set_cpu_speed(1);
 }
 
+TEST(waiting_loops_keep_the_consoles_timing_at_any_cpu_speed) {
+    start(0);
+    rt_set_cpu_speed(4);
+    uint64_t before = rt_cycles();
+    for (int i = 0; i < 1000; ++i) rt_wait_tick(4);
+    CHECK_EQ(rt_cycles() - before, 4000u);  // as at 1x: two safe points
+    rt_set_cpu_speed(1);
+}
+
 TEST(change_clear_rcnt_returns_previous_setting) {
     start(0);
     CHECK_EQ(bios(0xC0, 0x0A, 2, 0), 1u);

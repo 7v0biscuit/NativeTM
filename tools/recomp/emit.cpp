@@ -97,10 +97,27 @@ private:
 
     // A jump back inside the function closes a loop: charge the loop's
     // length in cycles first, so loops that wait on interrupts let time pass.
+    // A loop with no stores only reads and compares: it is waiting for
+    // something, and keeps the console's timing whatever the CPU speed, so
+    // waits that count their passes still last as long as on the console.
     std::string go_charged(const Insn& i) const {
         if (!inside(i.target) || i.target > i.pc) return go(i.target);
         uint32_t cycles = (i.pc - i.target) / 4 + 2;
-        return "{ rt_loop_tick(" + std::to_string(cycles) + "u); " + go(i.target) + " }";
+        const char* tick = stores_between(i.target, i.pc + 4) ? "rt_loop_tick(" : "rt_wait_tick(";
+        return std::string("{ ") + tick + std::to_string(cycles) + "u); " + go(i.target) + " }";
+    }
+
+    // Whether [from, to] (the delay slot included) holds a store to memory.
+    bool stores_between(uint32_t from, uint32_t to) const {
+        for (uint32_t a = from; a <= to; a += 4) {
+            switch (insn_at(a).op) {
+                case Op::SB: case Op::SH: case Op::SWL: case Op::SW: case Op::SWR: case Op::SWC2:
+                    return true;
+                default:
+                    break;
+            }
+        }
+        return false;
     }
 
     std::string condition(const Insn& i) const {

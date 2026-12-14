@@ -147,6 +147,10 @@ static inline void rt_loop_tick(uint32_t cycles) {
         rt_safe_point();
     }
 }
+/* The same for a loop that only reads (a wait): charged at the console's
+   speed whatever the CPU speed, so waits that count passes keep their length. */
+extern uint32_t rt_cpu_speed;
+static inline void rt_wait_tick(uint32_t cycles) { rt_loop_tick(cycles * rt_cpu_speed); }
 /* Called once per VBlank (the launcher presents a frame here). */
 extern void (*rt_frame_hook)(void);
 
