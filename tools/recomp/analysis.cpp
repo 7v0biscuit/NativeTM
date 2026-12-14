@@ -9,6 +9,8 @@
 namespace {
 
 constexpr uint32_t kJrRa = 0x03E00008;
+constexpr uint32_t kSwRaA0 = 0xAC9F0000;  // sw ra, 0(a0)
+constexpr uint32_t kSwSpA0 = 0xAC9D0004;  // sw sp, 4(a0)
 
 class Discovery {
 public:
@@ -26,7 +28,7 @@ public:
                 pending_.pop_back();
                 ends_[s] = trace(s);
             }
-            if (!scan_gaps()) break;
+            if (!scan_gaps() && !scan_resumes()) break;
         }
     }
 
@@ -38,6 +40,9 @@ public:
             if (next != starts_.end()) end = std::min(end, *next);
             out.push_back({*it, std::max(end, *it + 4)});
         }
+        // Resume points overlap the function they sit in; that one stays whole.
+        for (uint32_t r : resumes_) out.push_back({r, std::max(ends_.at(r), r + 4)});
+        std::sort(out.begin(), out.end(), [](const Function& x, const Function& y) { return x.start < y.start; });
         return out;
     }
 
@@ -89,6 +94,33 @@ private:
     }
 
     bool is_covered(uint32_t a) const { return covered_[(a - exe_.t_addr) / 4]; }
+
+    // setjmp: stores ra, then sp, into the buffer a0 points to.
+    bool is_setjmp(uint32_t s) const {
+        if (!exe_.contains(s) || exe_.word_at(s) != kSwRaA0) return false;
+        for (uint32_t a = s + 4; a < s + 64 && exe_.contains(a); a += 4)
+            if (exe_.word_at(a) == kSwSpA0) return true;
+        return false;
+    }
+
+    // The instruction after each call to setjmp is where longjmp and the
+    // kernel's custom interrupt exit (HookEntryInt) resume, with v0 != 0.
+    // Each gets its own function, overlapping the one it sits in.
+    bool scan_resumes() {
+        std::set<uint32_t> jmps;
+        for (uint32_t st : starts_)
+            if (is_setjmp(st)) jmps.insert(st);
+        bool found = false;
+        for (uint32_t a = exe_.t_addr; exe_.contains(a); a += 4) {
+            Insn i = decode(exe_.word_at(a), a);
+            if (i.op != Op::JAL || !jmps.count(i.target)) continue;
+            uint32_t r = a + 8;
+            if (!exe_.contains(r) || starts_.count(r) || !resumes_.insert(r).second) continue;
+            ends_[r] = trace(r);
+            found = true;
+        }
+        return found || !pending_.empty();
+    }
 
     // Whether code at start looks like a real function: every instruction
     // reachable from it decodes, and some path returns with jr ra.
@@ -154,6 +186,7 @@ private:
 
     const PsxExe& exe_;
     std::set<uint32_t> starts_;
+    std::set<uint32_t> resumes_;  // setjmp resume points (see scan_resumes)
     std::vector<uint32_t> pending_;
     std::map<uint32_t, uint32_t> ends_;
     std::vector<bool> covered_;  // one flag per text word: inside a traced function

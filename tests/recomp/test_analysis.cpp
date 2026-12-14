@@ -118,6 +118,34 @@ TEST(finds_function_reached_through_a_data_pointer) {
     CHECK(has(fs, kBase + 8, kBase + 16));
 }
 
+TEST(code_after_a_setjmp_call_is_also_an_entry) {
+    // The kernel's custom interrupt exit (HookEntryInt) and longjmp resume
+    // just after the call to setjmp, so that address needs its own function.
+    Asm a(kBase);
+    a.addiu(SP, SP, -8);
+    a.sw(RA, 4, SP);
+    a.jal("setjmp");
+    a.nop();
+    a.beq(V0, ZERO, "skip");  // kBase + 16: where a resumed setjmp lands
+    a.nop();
+    a.addiu(V1, ZERO, 5);
+    a.label("skip");
+    a.lw(RA, 4, SP);
+    a.jr(RA);
+    a.addiu(SP, SP, 8);
+    a.label("setjmp");  // kBase + 40
+    a.sw(RA, 0, A0);
+    a.sw(SP, 4, A0);
+    a.sw(S0, 12, A0);
+    a.jr(RA);
+    a.addu(V0, ZERO, ZERO);
+    auto fs = discover_functions(make_exe(a), {});
+    CHECK_EQ(fs.size(), size_t(3));
+    CHECK(has(fs, kBase, kBase + 40));       // the caller stays whole
+    CHECK(has(fs, kBase + 16, kBase + 40));  // the resume point
+    CHECK(has(fs, kBase + 40, kBase + 60));
+}
+
 TEST(jump_before_start_is_a_tail_call) {
     Asm a(kBase);
     a.label("first");

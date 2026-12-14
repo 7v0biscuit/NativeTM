@@ -99,6 +99,7 @@ static void run_hook(void) {
     for (int i = 0; i < 8; ++i) s_ctx->r[16 + i] = mem_read32(b + 12 + 4u * (uint32_t)i);
     s_ctx->r[28] = mem_read32(b + 44);
     s_ctx->r[31] = 0;
+    s_ctx->r[2] = 1; /* as if setjmp returned again */
     s_in_hook = 1;
     if (setjmp(s_hook_exit) == 0) rt_call_indirect(s_ctx, mem_read32(b));
     s_in_hook = 0;

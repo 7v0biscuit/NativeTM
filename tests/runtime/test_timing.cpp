@@ -18,6 +18,7 @@ const uint32_t HOOK = 0x80021000;
 void hook(CPUContext* c) {
     mem_write32(COUNTER + 4, mem_read32(COUNTER + 4) + 1);
     mem_write32(COUNTER + 8, c->r[29]);
+    mem_write32(COUNTER + 16, c->r[2]);  // setjmp's "came back" value
     mem_write32(0x1F801070, ~1u);
     c->r[9] = 0x17;
     rt_bios_call(c, 0xB0);                // ReturnFromException: does not return
@@ -196,6 +197,7 @@ TEST(hook_entry_int_runs_the_games_dispatcher) {
     run_frame();
     CHECK_EQ(mem_read32(COUNTER + 4), 1u);
     CHECK_EQ(mem_read32(COUNTER + 8), 0x801FE000u);
+    CHECK_EQ(mem_read32(COUNTER + 16), 1u);
     CHECK_EQ(mem_read32(COUNTER + 12), 0u);  // ReturnFromException left the hook
     for (int i = 1; i < 32; ++i) CHECK_EQ(ctx.r[i], 0x2000u + i);
     run_frame();
