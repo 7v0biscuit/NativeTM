@@ -1,0 +1,142 @@
+#include "config.h"
+
+#include <cctype>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+#include "disc.h"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+std::string trim(const std::string& s) {
+    size_t a = s.find_first_not_of(" \t\r\n");
+    if (a == std::string::npos) return "";
+    size_t b = s.find_last_not_of(" \t\r\n");
+    return s.substr(a, b - a + 1);
+}
+
+std::string strip_comment(const std::string& line) {
+    bool in_string = false;
+    for (size_t i = 0; i < line.size(); ++i) {
+        if (line[i] == '"') in_string = !in_string;
+        if (line[i] == '#' && !in_string) return line.substr(0, i);
+    }
+    return line;
+}
+
+bool parse_int(const std::string& text, uint32_t& out) {
+    std::string t = trim(text);
+    if (t.empty()) return false;
+    try {
+        size_t used = 0;
+        unsigned long long v = std::stoull(t, &used, 0);
+        if (used != t.size() || v > 0xFFFFFFFFull) return false;
+        out = static_cast<uint32_t>(v);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool parse_string(const std::string& text, std::string& out) {
+    std::string t = trim(text);
+    if (t.size() < 2 || t.front() != '"' || t.back() != '"') return false;
+    out = t.substr(1, t.size() - 2);
+    return true;
+}
+
+bool parse_list(const std::string& text, std::vector<uint32_t>& out) {
+    std::string t = trim(text);
+    if (t.size() < 2 || t.front() != '[' || t.back() != ']') return false;
+    out.clear();
+    std::stringstream ss(t.substr(1, t.size() - 2));
+    std::string item;
+    while (std::getline(ss, item, ',')) {
+        if (trim(item).empty()) continue;
+        uint32_t v;
+        if (!parse_int(item, v)) return false;
+        out.push_back(v);
+    }
+    return true;
+}
+
+}  // namespace
+
+bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
+    std::ifstream f(path);
+    if (!f) {
+        err = "cannot open config " + path;
+        return false;
+    }
+    fs::path base = fs::path(path).parent_path();
+    auto resolve = [&](const std::string& p) { return (base / fs::path(p)).lexically_normal().string(); };
+    out = RecompConfig{};
+    std::string executable;
+    std::string section;
+    std::string line;
+    int line_no = 0;
+    while (std::getline(f, line)) {
+        ++line_no;
+        std::string t = trim(strip_comment(line));
+        if (t.empty()) continue;
+        auto where = [&]() { return path + ":" + std::to_string(line_no) + ": "; };
+        if (t.front() == '[' && t.back() == ']' && t.find('=') == std::string::npos) {
+            section = trim(t.substr(1, t.size() - 2));
+            continue;
+        }
+        size_t eq = t.find('=');
+        if (eq == std::string::npos) {
+            err = where() + "expected key = value";
+            return false;
+        }
+        std::string key = section + "." + trim(t.substr(0, eq));
+        std::string value = trim(t.substr(eq + 1));
+        // Lists may continue over several lines until the closing bracket.
+        while (!value.empty() && value.front() == '[' && value.back() != ']') {
+            if (!std::getline(f, line)) break;
+            ++line_no;
+            value += " " + trim(strip_comment(line));
+        }
+        bool ok = true;
+        std::string s;
+        if (key == "game.name") ok = parse_string(value, out.name);
+        else if (key == "game.extracted_dir") ok = parse_string(value, s) && (out.extracted_dir = resolve(s), true);
+        else if (key == "game.executable") ok = parse_string(value, executable);
+        else if (key == "output.dir") ok = parse_string(value, s) && (out.output_dir = resolve(s), true);
+        else if (key == "functions.entries") ok = parse_list(value, out.entries);
+        else if (key == "functions.skip") ok = parse_list(value, out.skip);
+        else {
+            err = where() + "unknown setting '" + key + "'";
+            return false;
+        }
+        if (!ok) {
+            err = where() + "bad value for '" + key + "': " + value;
+            return false;
+        }
+    }
+    if (!executable.empty()) out.exe_path = (fs::path(out.extracted_dir) / executable).lexically_normal().string();
+    return true;
+}
+
+bool resolve_exe_path(RecompConfig& cfg, std::string& err) {
+    if (!cfg.exe_path.empty()) return true;
+    fs::path cnf = fs::path(cfg.extracted_dir) / "SYSTEM.CNF";
+    std::ifstream f(cnf);
+    if (!f) {
+        err = "cannot read " + cnf.string() +
+              " - run `nativetm-recomp extract <your disc> " + cfg.extracted_dir + "` first";
+        return false;
+    }
+    std::stringstream ss;
+    ss << f.rdbuf();
+    std::string boot = boot_exe_from_system_cnf(ss.str());
+    if (boot.empty()) {
+        err = cnf.string() + " has no BOOT line; set game.executable in the config";
+        return false;
+    }
+    cfg.exe_path = (fs::path(cfg.extracted_dir) / boot).lexically_normal().string();
+    return true;
+}

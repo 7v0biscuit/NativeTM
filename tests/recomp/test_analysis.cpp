@@ -1,0 +1,131 @@
+#include "../programs/asm.h"
+#include "../testing.h"
+#include "analysis.h"
+#include "exe.h"
+#include "exe_builder.h"
+
+namespace {
+constexpr uint32_t kBase = 0x80010000;
+
+PsxExe make_exe(Asm& a) {
+    ExeSpec s;
+    s.words = a.finish();
+    PsxExe exe;
+    std::string err;
+    parse_psx_exe(build_exe(s), exe, err);
+    return exe;
+}
+
+bool has(const std::vector<Function>& fs, uint32_t start, uint32_t end) {
+    for (auto& f : fs)
+        if (f.start == start && f.end == end) return true;
+    return false;
+}
+}  // namespace
+
+TEST(follows_jal_to_second_function) {
+    Asm a(kBase);
+    a.jal("f");
+    a.nop();
+    a.jr(RA);
+    a.nop();
+    a.label("f");
+    a.jr(RA);
+    a.addiu(V0, ZERO, 1);
+    auto exe = make_exe(a);
+    auto fs = discover_functions(exe, {});
+    CHECK_EQ(fs.size(), size_t(2));
+    CHECK(has(fs, kBase, kBase + 16));
+    CHECK(has(fs, kBase + 16, kBase + 24));
+}
+
+TEST(backward_jump_stays_in_function) {
+    Asm a(kBase);
+    a.addiu(T0, ZERO, 3);
+    a.label("loop");
+    a.addiu(T0, T0, -1);
+    a.beq(T0, ZERO, "done");
+    a.nop();
+    a.j("loop");
+    a.nop();
+    a.label("done");
+    a.jr(RA);
+    a.nop();
+    auto exe = make_exe(a);
+    auto fs = discover_functions(exe, {});
+    CHECK_EQ(fs.size(), size_t(1));
+    CHECK(has(fs, kBase, kBase + 32));
+}
+
+TEST(forward_branch_extends_function) {
+    Asm a(kBase);
+    a.beq(A0, ZERO, "far");
+    a.nop();
+    a.jr(RA);
+    a.nop();
+    a.label("far");
+    a.jr(RA);
+    a.addiu(V0, ZERO, 1);
+    auto fs = discover_functions(make_exe(a), {});
+    CHECK_EQ(fs.size(), size_t(1));
+    CHECK(has(fs, kBase, kBase + 24));
+}
+
+TEST(finds_uncalled_function_by_prologue) {
+    Asm a(kBase);
+    a.jr(RA);
+    a.nop();
+    a.label("g");
+    a.addiu(SP, SP, -8);
+    a.sw(RA, 4, SP);
+    a.lw(RA, 4, SP);
+    a.jr(RA);
+    a.addiu(SP, SP, 8);
+    auto fs = discover_functions(make_exe(a), {});
+    CHECK_EQ(fs.size(), size_t(2));
+    CHECK(has(fs, kBase + 8, kBase + 28));
+}
+
+TEST(uses_extra_entries) {
+    Asm a(kBase);
+    a.jr(RA);
+    a.nop();
+    a.label("h");  // no prologue, only reachable through a pointer
+    a.jr(RA);
+    a.addiu(V0, ZERO, 7);
+    auto exe = make_exe(a);
+    CHECK_EQ(discover_functions(exe, {}).size(), size_t(1));
+    auto fs = discover_functions(exe, {kBase + 8});
+    CHECK(has(fs, kBase + 8, kBase + 16));
+}
+
+TEST(jump_before_start_is_a_tail_call) {
+    Asm a(kBase);
+    a.label("first");
+    a.jr(RA);
+    a.addiu(V0, ZERO, 1);
+    a.label("entry");
+    a.j("first");
+    a.nop();
+    ExeSpec s;
+    s.pc0 = kBase + 8;
+    s.words = a.finish();
+    PsxExe exe;
+    std::string err;
+    parse_psx_exe(build_exe(s), exe, err);
+    auto fs = discover_functions(exe, {});
+    CHECK(has(fs, kBase, kBase + 8));
+    CHECK(has(fs, kBase + 8, kBase + 16));
+}
+
+TEST(stops_at_invalid_instructions) {
+    Asm a(kBase);
+    a.addiu(V0, ZERO, 1);
+    a.word(0xFC000000);  // not an instruction
+    a.word(0xFC000000);
+    auto fs = discover_functions(make_exe(a), {});
+    CHECK_EQ(fs.size(), size_t(1));
+    CHECK(has(fs, kBase, kBase + 8));
+}
+
+int main() { return run_all_tests(); }

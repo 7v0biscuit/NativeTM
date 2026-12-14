@@ -1,0 +1,90 @@
+#include <filesystem>
+#include <fstream>
+
+#include "../testing.h"
+#include "config.h"
+
+namespace fs = std::filesystem;
+
+namespace {
+fs::path write_config(const std::string& name, const std::string& body) {
+    fs::path dir = fs::temp_directory_path() / ("nativetm_cfg_" + name);
+    fs::remove_all(dir);
+    fs::create_directories(dir / "games" / "x");
+    fs::path p = dir / "games" / "x" / "config.toml";
+    std::ofstream(p) << body;
+    return p;
+}
+}  // namespace
+
+TEST(parses_sections_strings_and_hex_lists) {
+    auto p = write_config("full",
+        "# NativeTM game config\n"
+        "[game]\n"
+        "name = \"Test Game\"   # trailing comment\n"
+        "extracted_dir = \"../../extracted/x\"\n"
+        "executable = \"MAIN.EXE\"\n"
+        "\n"
+        "[output]\n"
+        "dir = \"../../generated/x\"\n"
+        "\n"
+        "[functions]\n"
+        "entries = [0x80010000, 0x80020010,\n"
+        "           2148007936]\n"
+        "skip = []\n");
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(p.string(), c, err));
+    CHECK_EQ(c.name, std::string("Test Game"));
+    fs::path root = p.parent_path().parent_path().parent_path();
+    CHECK(fs::path(c.extracted_dir).lexically_normal() == (root / "extracted" / "x").lexically_normal());
+    CHECK(fs::path(c.exe_path).lexically_normal() == (root / "extracted" / "x" / "MAIN.EXE").lexically_normal());
+    CHECK(fs::path(c.output_dir).lexically_normal() == (root / "generated" / "x").lexically_normal());
+    CHECK_EQ(c.entries.size(), size_t(3));
+    if (c.entries.size() == 3) {
+        CHECK_EQ(c.entries[0], 0x80010000u);
+        CHECK_EQ(c.entries[1], 0x80020010u);
+        CHECK_EQ(c.entries[2], 0x80080000u);
+    }
+    CHECK(c.skip.empty());
+}
+
+TEST(finds_executable_through_system_cnf) {
+    auto p = write_config("cnf", "[game]\nextracted_dir = \"disc\"\n[output]\ndir = \"out\"\n");
+    fs::path disc = p.parent_path() / "disc";
+    fs::create_directories(disc);
+    std::ofstream(disc / "SYSTEM.CNF") << "BOOT = cdrom:\\ABC_123.45;1\r\n";
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(p.string(), c, err));
+    CHECK(c.exe_path.empty());
+    CHECK(resolve_exe_path(c, err));
+    CHECK(fs::path(c.exe_path).lexically_normal() == (disc / "ABC_123.45").lexically_normal());
+}
+
+TEST(reports_missing_system_cnf) {
+    auto p = write_config("nocnf", "[game]\nextracted_dir = \"nowhere\"\n[output]\ndir = \"out\"\n");
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(p.string(), c, err));
+    CHECK(!resolve_exe_path(c, err));
+    CHECK(err.find("extract") != std::string::npos);
+}
+
+TEST(rejects_unknown_keys_and_bad_values) {
+    RecompConfig c;
+    std::string err;
+    CHECK(!load_config(write_config("typo", "[game]\nextracted_dri = \"x\"\n").string(), c, err));
+    CHECK(err.find("extracted_dri") != std::string::npos);
+    CHECK(!load_config(write_config("badnum", "[functions]\nentries = [0xZZ]\n").string(), c, err));
+    CHECK(!load_config(write_config("noeq", "[game]\nname\n").string(), c, err));
+}
+
+TEST(missing_file_is_an_error) {
+    RecompConfig c;
+    std::string err;
+    CHECK(!load_config("/nonexistent/config.toml", c, err));
+    CHECK(!err.empty());
+}
+
+int main() { return run_all_tests(); }

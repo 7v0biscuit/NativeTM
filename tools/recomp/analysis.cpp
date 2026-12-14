@@ -1,0 +1,123 @@
+#include "analysis.h"
+
+#include <algorithm>
+#include <map>
+#include <set>
+
+#include "mips.h"
+
+namespace {
+
+constexpr uint32_t kJrRa = 0x03E00008;
+
+class Discovery {
+public:
+    explicit Discovery(const PsxExe& exe) : exe_(exe), covered_(exe.text.size() / 4, false) {}
+
+    void add(uint32_t addr) {
+        if (addr % 4 != 0 || !exe_.contains(addr)) return;
+        if (starts_.insert(addr).second) pending_.push_back(addr);
+    }
+
+    void run() {
+        for (;;) {
+            while (!pending_.empty()) {
+                uint32_t s = pending_.back();
+                pending_.pop_back();
+                ends_[s] = trace(s);
+            }
+            if (!scan_gaps()) break;
+        }
+    }
+
+    std::vector<Function> result() const {
+        std::vector<Function> out;
+        for (auto it = starts_.begin(); it != starts_.end(); ++it) {
+            uint32_t end = ends_.at(*it);
+            auto next = std::next(it);
+            if (next != starts_.end()) end = std::min(end, *next);
+            out.push_back({*it, std::max(end, *it + 4)});
+        }
+        return out;
+    }
+
+private:
+    // Returns the end (exclusive) of the code reachable from start.
+    uint32_t trace(uint32_t start) {
+        std::set<uint32_t> seen;
+        std::vector<uint32_t> work{start};
+        uint32_t last = start;
+        while (!work.empty()) {
+            uint32_t a = work.back();
+            work.pop_back();
+            while (exe_.contains(a) && seen.insert(a).second) {
+                last = std::max(last, a);
+                Insn i = decode(exe_.word_at(a), a);
+                if (i.op == Op::INVALID) break;  // data: stop this path
+                if (!has_delay_slot(i.op)) {
+                    a += 4;
+                    continue;
+                }
+                if (exe_.contains(a + 4)) {
+                    seen.insert(a + 4);
+                    last = std::max(last, a + 4);
+                }
+                if (i.op == Op::BLTZAL || i.op == Op::BGEZAL || i.op == Op::JAL) {
+                    add(i.target);  // a call: execution continues after it
+                    a += 8;
+                } else if (is_branch(i.op)) {
+                    if (i.target >= start) work.push_back(i.target);
+                    a += 8;
+                } else if (i.op == Op::J) {
+                    if (i.target > start && !starts_.count(i.target) && exe_.contains(i.target)) {
+                        work.push_back(i.target);
+                    } else {
+                        add(i.target);  // tail call into another function
+                    }
+                    break;
+                } else if (i.op == Op::JALR) {
+                    a += 8;
+                } else {
+                    break;  // JR
+                }
+            }
+        }
+        for (uint32_t a = start; a <= last; a += 4) covered_[(a - exe_.t_addr) / 4] = true;
+        return last + 4;
+    }
+
+    bool is_covered(uint32_t a) const { return covered_[(a - exe_.t_addr) / 4]; }
+
+    // Looks for "addiu sp, sp, -N" prologues in code no function reached.
+    bool scan_gaps() {
+        bool found = false;
+        for (uint32_t a = exe_.t_addr; exe_.contains(a); a += 4) {
+            if (starts_.count(a) || is_covered(a)) continue;
+            Insn i = decode(exe_.word_at(a), a);
+            if (i.op != Op::ADDIU || i.rs != 29 || i.rt != 29 || i.simm >= 0) continue;
+            bool after_return = a >= exe_.t_addr + 8 && exe_.word_at(a - 8) == kJrRa;
+            bool after_padding = a == exe_.t_addr || exe_.word_at(a - 4) == 0;
+            if (after_return || after_padding) {
+                add(a);
+                found = true;
+            }
+        }
+        return found;
+    }
+
+    const PsxExe& exe_;
+    std::set<uint32_t> starts_;
+    std::vector<uint32_t> pending_;
+    std::map<uint32_t, uint32_t> ends_;
+    std::vector<bool> covered_;  // one flag per text word: inside a traced function
+};
+
+}  // namespace
+
+std::vector<Function> discover_functions(const PsxExe& exe, const std::vector<uint32_t>& extra_entries) {
+    Discovery d(exe);
+    d.add(exe.pc0);
+    for (uint32_t e : extra_entries) d.add(e);
+    d.run();
+    return d.result();
+}
