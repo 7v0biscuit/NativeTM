@@ -20,7 +20,8 @@
      --precise-vertices on|off  draw 3D vertices at the GTE's unrounded
                          positions instead of whole pixels, which stops
                          polygons wobbling (default: on for Direct3D 12 and
-                         Vulkan above 1x; not available in software) */
+                         Vulkan above 1x; not available in software)
+     --dump-audio FILE   save everything the game played as a WAV file */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +31,7 @@
 #include "gpu.h"
 #include "disc_c.h"
 #include "psx_runtime.h"
+#include "wav.h"
 #ifdef NATIVETM_HAVE_VULKAN
 #include "vk_renderer.h"
 #endif
@@ -43,6 +45,7 @@
 static long s_frame_limit;
 static const char* s_dump_dir;
 static long s_frame;
+static WavFile* s_wav;
 static uint8_t s_rgb[GPU_FRAME_MAX_BYTES];
 
 #ifdef NATIVETM_HAVE_WINDOW
@@ -90,11 +93,15 @@ static void stop(int code) {
             fprintf(stderr, "[nativetm] cannot write %s\n", s_screenshot);
         window_close();
     }
+    if (s_wav && wav_close(s_wav) != 0) fprintf(stderr, "[nativetm] cannot finish the sound file\n");
+    s_wav = NULL;
     fflush(stdout);
     exit(code);
 }
 #else
 static void stop(int code) {
+    if (s_wav && wav_close(s_wav) != 0) fprintf(stderr, "[nativetm] cannot finish the sound file\n");
+    s_wav = NULL;
     fflush(stdout);
     exit(code);
 }
@@ -103,6 +110,19 @@ static void stop(int code) {
 /* Called on every VBlank: dump the frame, stop when the limit is reached. */
 static void on_frame(void) {
     ++s_frame;
+    /* Everything the sound chip produced since the last frame. */
+    static int16_t audio[4096 * 2];
+    size_t got;
+    while ((got = rt_audio_read(audio, 4096)) > 0) {
+        if (s_wav && wav_write(s_wav, audio, got) != 0) {
+            fprintf(stderr, "[nativetm] cannot write the sound file\n");
+            wav_close(s_wav);
+            s_wav = NULL;
+        }
+#ifdef NATIVETM_HAVE_WINDOW
+        if (s_window_open) window_audio_push(audio, (int)got);
+#endif
+    }
 #ifdef NATIVETM_HAVE_WINDOW
     if (s_window_open) {
         int w = 0, h = 0;
@@ -142,7 +162,7 @@ static int usage(const char* prog) {
             "usage: %s [--headless] [--fullscreen] [--filter nearest|bilinear] [--screenshot FILE]\n"
             "       [--frames N] [--dump DIR] [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off]\n"
-            "       [--memcard1 FILE|none] [--memcard2 FILE|none]\n"
+            "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
             "       <extracted-disc-folder | executable>\n",
             prog);
     return 2;
@@ -290,6 +310,7 @@ int main(int argc, char** argv) {
     const char* memcards[2] = {"memcard1.mcd", "memcard2.mcd"};
     int headless = 0, fullscreen = 0, filter_linear = 0;
     const char* screenshot = NULL;
+    const char* audio_path = NULL;
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         if (strcmp(a, "--headless") == 0) {
@@ -321,6 +342,8 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "[nativetm] --frames needs a positive number\n");
                 return 2;
             }
+        } else if (strcmp(a, "--dump-audio") == 0 && i + 1 < argc) {
+            audio_path = argv[++i];
         } else if (strcmp(a, "--dump") == 0 && i + 1 < argc) {
             s_dump_dir = argv[++i];
         } else if (strcmp(a, "--renderer") == 0 && i + 1 < argc) {
@@ -369,6 +392,14 @@ int main(int argc, char** argv) {
     if (s_dump_dir && make_dirs(s_dump_dir) != 0) {
         fprintf(stderr, "[nativetm] cannot create %s\n", s_dump_dir);
         return 1;
+    }
+    if (audio_path) {
+        s_wav = wav_open(audio_path, 44100, 2);
+        if (!s_wav) {
+            fprintf(stderr, "[nativetm] cannot write %s\n", audio_path);
+            return 1;
+        }
+        printf("[nativetm] saving sound to %s\n", audio_path);
     }
     char exe_path[4096];
     size_t size = 0;

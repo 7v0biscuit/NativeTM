@@ -10,6 +10,7 @@
 #include "../testing.h"
 #include "disc_c.h"
 #include "psx_runtime.h"
+#include "spu_internal.h"
 
 extern "C" RecompFunc recomp_lookup(uint32_t) { return nullptr; }
 extern "C" const uint32_t recomp_entry_pc = 0x80010000;
@@ -139,6 +140,71 @@ std::vector<uint8_t> read_fifo(int n) {
     return v;
 }
 }  // namespace
+
+namespace {
+// Feeds one CD audio sector of constant (l, r) and returns the first mixed
+// stereo frame the sound chip outputs after it.
+std::pair<int, int> cd_audio_through(int16_t l, int16_t r) {
+    mem_write16(0x1F801DAA, 0xC001);  // sound chip on, unmuted, CD audio in
+    mem_write16(0x1F801D80, 0x3FFF);
+    mem_write16(0x1F801D82, 0x3FFF);
+    mem_write16(0x1F801DB0, 0x7FFF);
+    mem_write16(0x1F801DB2, 0x7FFF);
+    // Play out whatever an earlier sector left queued, then discard it.
+    int16_t drain[4096 * 2];
+    uint64_t until = rt_cycles() + 768 * 700;
+    while (rt_cycles() < until) {
+        rt_safe_point();
+        while (rt_audio_read(drain, 4096) > 0) {}
+    }
+    uint8_t sector[2352];
+    for (int i = 0; i < 588; ++i) {
+        std::memcpy(sector + i * 4, &l, 2);
+        std::memcpy(sector + i * 4 + 2, &r, 2);
+    }
+    spu_cd_cdda(sector);
+    uint64_t target = rt_cycles() + 768 * 40;
+    while (rt_cycles() < target) rt_safe_point();
+    int16_t out[4096 * 2];
+    size_t n = rt_audio_read(out, 4096);
+    CHECK(n > 20);
+    return {out[20 * 2], out[20 * 2 + 1]};
+}
+}  // namespace
+
+TEST(cd_audio_volume_matrix_routes_left_and_right) {
+    start();
+    auto plain = cd_audio_through(8000, 0);
+    CHECK(plain.first > 3000);
+    CHECK_EQ(plain.second, 0);
+    // Left to right only: LL 0, LR 0x80, then apply.
+    cd_w(2, 2, 0x00);
+    cd_w(3, 2, 0x80);
+    cd_w(1, 3, 0x80);
+    cd_w(2, 3, 0x00);
+    cd_w(3, 3, 0x20);
+    auto swapped = cd_audio_through(8000, 0);
+    CHECK_EQ(swapped.first, 0);
+    CHECK(swapped.second > 3000);
+    // Pending values do nothing until applied.
+    cd_w(2, 2, 0x80);
+    cd_w(3, 2, 0x00);
+    auto still = cd_audio_through(8000, 0);
+    CHECK_EQ(still.first, 0);
+}
+
+TEST(mute_command_silences_cd_audio) {
+    start();
+    command(0x0B);  // Mute
+    expect_int(3);
+    auto muted = cd_audio_through(8000, 8000);
+    CHECK_EQ(muted.first, 0);
+    CHECK_EQ(muted.second, 0);
+    command(0x0C);  // Demute
+    expect_int(3);
+    auto back = cd_audio_through(8000, 8000);
+    CHECK(back.first > 3000);
+}
 
 TEST(status_register_reports_empty_queues) {
     start();

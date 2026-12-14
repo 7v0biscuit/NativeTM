@@ -61,6 +61,8 @@ static int16_t s_cd[CD_FRAMES * 2];
 static uint32_t s_cd_head, s_cd_tail;
 static int16_t s_xa_hist[2][2];
 static int16_t s_xa_prev[2];
+static uint8_t s_cdv[4] = {0x80, 0, 0, 0x80}; /* LL, LR, RL, RR */
+static int s_cd_mute, s_xa_mute, s_pushing_xa;
 static uint32_t s_xa_frac;
 static int16_t s_gauss[256][4];
 
@@ -299,7 +301,24 @@ static void reverb(int32_t in_l, int32_t in_r) {
 
 /* ---- CD audio input ---------------------------------------------------- */
 
-static void cd_push(int16_t l, int16_t r) {
+void spu_cd_set_volume(uint8_t ll, uint8_t lr, uint8_t rl, uint8_t rr) {
+    s_cdv[0] = ll;
+    s_cdv[1] = lr;
+    s_cdv[2] = rl;
+    s_cdv[3] = rr;
+}
+
+void spu_cd_set_mute(int all, int xa) {
+    s_cd_mute = all;
+    s_xa_mute = xa;
+}
+
+static void cd_push(int16_t in_l, int16_t in_r) {
+    int16_t l = 0, r = 0;
+    if (!s_cd_mute && !(s_pushing_xa && s_xa_mute)) {
+        l = clamp16((in_l * s_cdv[0] + in_r * s_cdv[2]) >> 7);
+        r = clamp16((in_l * s_cdv[1] + in_r * s_cdv[3]) >> 7);
+    }
     uint32_t next = (s_cd_head + 1) % CD_FRAMES;
     if (next == s_cd_tail) return; /* full: drop (the game reads faster than real time) */
     s_cd[s_cd_head * 2] = l;
@@ -332,7 +351,16 @@ static void xa_unit(const uint8_t* portion, int unit, int bits8, int16_t hist[2]
     }
 }
 
+static int spu_cd_xa_decode(const uint8_t sector[2352]);
+
 int spu_cd_xa(const uint8_t sector[2352]) {
+    s_pushing_xa = 1;
+    int produced = spu_cd_xa_decode(sector);
+    s_pushing_xa = 0;
+    return produced;
+}
+
+static int spu_cd_xa_decode(const uint8_t sector[2352]) {
     uint8_t coding = sector[19];
     int stereo = coding & 1, half = (coding >> 2) & 1, bits8 = ((coding >> 4) & 3) == 1;
     uint32_t rate = half ? 18900 : 37800;
@@ -470,6 +498,8 @@ void spu_reset(void) {
     s_next_sample = rt_cycles() + CYCLES_PER_SAMPLE;
     s_out_head = s_out_tail = 0;
     s_cd_head = s_cd_tail = 0;
+    spu_cd_set_volume(0x80, 0, 0, 0x80);
+    spu_cd_set_mute(0, 0);
     memset(s_xa_hist, 0, sizeof(s_xa_hist));
     memset(s_xa_prev, 0, sizeof(s_xa_prev));
     s_xa_frac = 0;

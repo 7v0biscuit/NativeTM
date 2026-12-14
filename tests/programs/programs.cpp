@@ -1,5 +1,7 @@
 #include "programs.h"
 
+#include <utility>
+
 #include "asm.h"
 
 namespace {
@@ -328,6 +330,17 @@ void display(Prog& p) {
     };
     a.li(T0, list);
     for (int i = 0; i < 8; ++i) { a.li(T1, words[i]); a.sw(T1, 4 * i, T0); }
+    // A looping square-wave tone on sound voice 0.
+    a.li(T0, 0x1F801C00);
+    const uint16_t tone[] = {0x0704, 0x7777, 0x7777, 0x7777, 0x8877, 0x8888, 0x8888, 0x8888};
+    const std::pair<uint32_t, uint16_t> spu_setup[] = {
+        {0x1AA, 0xC000}, {0x180, 0x3FFF}, {0x182, 0x3FFF}, {0x1A6, 0x1000 / 8}};
+    for (auto& r : spu_setup) { a.li(T1, r.second); a.sh(T1, int32_t(r.first), T0); }
+    for (uint16_t h : tone) { a.li(T1, h); a.sh(T1, 0x1A8, T0); }
+    const std::pair<uint32_t, uint16_t> voice[] = {
+        {0x1AA, 0xC010}, {0x1AA, 0xC000}, {0x000, 0x3FFF}, {0x002, 0x3FFF}, {0x004, 0x0800},
+        {0x006, 0x1000 / 8}, {0x008, 0x00FF}, {0x00A, 0x0000}, {0x188, 0x0001}};
+    for (auto& r : voice) { a.li(T1, r.second); a.sh(T1, int32_t(r.first), T0); }
     a.li(T2, 0x1F8010A0);  // DMA channel 2
     a.li(T3, 0x1F801070);  // I_STAT
     a.label("frame");

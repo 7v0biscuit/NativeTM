@@ -32,6 +32,9 @@ add_test(NAME pad COMMAND test_pad)
 add_executable(test_spu runtime/test_spu.cpp)
 target_link_libraries(test_spu PRIVATE nativetm_runtime)
 add_test(NAME spu COMMAND test_spu)
+add_executable(test_wav runtime/test_wav.cpp)
+target_link_libraries(test_wav PRIVATE nativetm_runtime)
+add_test(NAME wav COMMAND test_wav)
 add_executable(test_timing runtime/test_timing.cpp)
 target_link_libraries(test_timing PRIVATE nativetm_runtime)
 add_test(NAME timing COMMAND test_timing)
@@ -148,6 +151,7 @@ if(NOT MSVC)
   target_compile_options(display_test PRIVATE -Wno-unused-label)
 endif()
 add_executable(check_bmp gpu/check_bmp.cpp)
+add_executable(check_wav gpu/check_wav.cpp)
 
 set(headless_dump ${CMAKE_CURRENT_BINARY_DIR}/headless_dump)
 # Unrounded vertex positions: on by default only for hardware renderers above 1x.
@@ -161,6 +165,16 @@ add_test(NAME launcher_memory_cards
                  --memcard1 ${CMAKE_CURRENT_BINARY_DIR}/card_one.mcd --memcard2 none ${display_exe})
 set_tests_properties(launcher_memory_cards PROPERTIES
                      PASS_REGULAR_EXPRESSION "memory card 1: [^\n]*card_one.mcd[^\n]*\n[^\n]*memory card 2: none")
+# Sound: the test program plays a looping tone; --dump-audio saves it.
+add_test(NAME launcher_dump_audio
+         COMMAND display_test --headless --renderer software --frames 60
+                 --dump-audio ${CMAKE_CURRENT_BINARY_DIR}/tone.wav ${display_exe})
+set_tests_properties(launcher_dump_audio PROPERTIES FIXTURES_SETUP tone_wav PASS_REGULAR_EXPRESSION "saving sound to")
+add_test(NAME launcher_dump_audio_has_tone COMMAND check_wav ${CMAKE_CURRENT_BINARY_DIR}/tone.wav 0.9 1000)
+set_tests_properties(launcher_dump_audio_has_tone PROPERTIES FIXTURES_REQUIRED tone_wav)
+add_test(NAME launcher_rejects_unwritable_audio
+         COMMAND display_test --headless --frames 1 --dump-audio ${CMAKE_CURRENT_BINARY_DIR}/no/such/dir/x.wav ${display_exe})
+set_tests_properties(launcher_rejects_unwritable_audio PROPERTIES WILL_FAIL TRUE)
 add_test(NAME launcher_rejects_bad_precise COMMAND display_test --precise-vertices maybe ${display_exe})
 set_tests_properties(launcher_rejects_bad_precise PROPERTIES WILL_FAIL TRUE)
 add_test(NAME headless_clean COMMAND ${CMAKE_COMMAND} -E remove_directory ${headless_dump})

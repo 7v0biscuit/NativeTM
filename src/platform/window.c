@@ -15,6 +15,10 @@ static SDL_Renderer* s_renderer;
 static SDL_Texture* s_texture;
 static int s_tex_w, s_tex_h, s_linear;
 static SDL_Gamepad* s_gamepads[2];
+static SDL_AudioStream* s_audio;
+
+#define AUDIO_RATE 44100
+#define AUDIO_MAX_QUEUED (AUDIO_RATE / 4 * 4) /* bytes: a quarter second */
 
 static void add_gamepad(SDL_JoystickID id) {
     for (int i = 0; i < 2; ++i)
@@ -52,6 +56,12 @@ int window_open(int fullscreen, int filter_linear) {
         return -1;
     }
     s_linear = filter_linear;
+    /* Sound is optional: a machine with no audio device still plays. */
+    SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, AUDIO_RATE};
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO))
+        s_audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+    if (s_audio) SDL_ResumeAudioStreamDevice(s_audio);
+    else printf("[nativetm] no sound output: %s\n", SDL_GetError());
     return 0;
 }
 
@@ -144,7 +154,15 @@ void window_pads(WindowPad out[2]) {
     out[0].connected = 1;
 }
 
+void window_audio_push(const int16_t* samples, int frames) {
+    if (!s_audio || frames <= 0) return;
+    if (SDL_GetAudioStreamQueued(s_audio) > AUDIO_MAX_QUEUED) return;
+    SDL_PutAudioStreamData(s_audio, samples, frames * 4);
+}
+
 void window_close(void) {
+    if (s_audio) SDL_DestroyAudioStream(s_audio);
+    s_audio = NULL;
     for (int i = 0; i < 2; ++i) {
         if (s_gamepads[i]) SDL_CloseGamepad(s_gamepads[i]);
         s_gamepads[i] = NULL;

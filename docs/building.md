@@ -104,15 +104,21 @@ machine; never add it to the repository.
 | `--screenshot FILE` | Save what the window shows as a BMP when the run stops. |
 | `--frames N` | Stop after N frames. |
 | `--dump DIR` | Save each frame as `DIR/frame_0001.bmp`, ... at the console's resolution. |
+| `--dump-audio FILE` | Save everything the game played (44100 Hz stereo, 16-bit) as a WAV file. |
 
 ## Current state
 
 The toolchain is complete: extraction, recompilation, and a runtime the
-generated code links against, with a GPU that draws through Direct3D 12,
-Vulkan or in software. **The game does not run yet.** Sound (SPU), CD streaming, controllers
-and the GTE (3D maths) are stubs that log what the game asks for, the first
-time it asks. Frames show in a window, or with `--dump` as images. Those logs show what
-to build next.
+generated code links against. The runtime emulates the console hardware the
+games use: the GPU (drawn through Direct3D 12, Vulkan or in software), the
+GTE (3D maths), the CD-ROM drive (data, XA streaming and CD audio), the
+controllers and memory cards, and the sound chip. Sound plays through your
+default audio device when the game has a window; `--dump-audio` also saves
+it. Full-motion video (the MDEC decoder) is not emulated yet.
+
+Everything is tested with small synthetic programs and discs. **No game has
+been run on a real disc yet**, so expect a game to stop at the first thing
+it needs that is missing or wrong; the runtime logs what that is.
 
 When the runtime reports `no recompiled function at XXXXXXXX`, the game called
 code the recompiler could not find on its own (usually a function only reached

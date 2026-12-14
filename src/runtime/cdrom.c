@@ -40,6 +40,9 @@ static int s_sector_valid;
 static uint8_t s_ienable, s_iflag;
 static uint8_t s_mode;
 static uint8_t s_filter_file, s_filter_chan;
+/* Audio volume matrix being set (LL, LR, RL, RR) until the game applies it. */
+static uint8_t s_vol_pending[4] = {0x80, 0, 0, 0x80};
+static int s_muted, s_xa_muted;
 static uint32_t s_setloc;
 static int s_setloc_pending;
 static uint32_t s_pos;
@@ -111,6 +114,9 @@ void cdrom_reset(void) {
     s_ienable = s_iflag = 0;
     s_mode = 0;
     s_filter_file = s_filter_chan = 0;
+    s_vol_pending[0] = s_vol_pending[3] = 0x80;
+    s_vol_pending[1] = s_vol_pending[2] = 0;
+    s_muted = s_xa_muted = 0;
     s_setloc = 0;
     s_setloc_pending = 0;
     s_pos = 0;
@@ -205,6 +211,8 @@ static void command(uint8_t cmd) {
             break;
         case 0x0B: /* Mute */
         case 0x0C: /* Demute */
+            s_muted = cmd == 0x0B;
+            spu_cd_set_mute(s_muted, s_xa_muted);
             queue_stat(DELAY_ACK, 3);
             break;
         case 0x0D: /* Setfilter */
@@ -438,7 +446,16 @@ void cdrom_write(int reg, uint8_t v) {
             s_iflag &= (uint8_t)~(v & 0x1F);
             if (v & 0x40) s_param_n = 0;
             break;
-        default: break; /* audio volume and sound map: the sound stage */
+        case 2 * 4 + 2: s_vol_pending[0] = v; break; /* left to left */
+        case 3 * 4 + 2: s_vol_pending[1] = v; break; /* left to right */
+        case 1 * 4 + 3: s_vol_pending[3] = v; break; /* right to right */
+        case 2 * 4 + 3: s_vol_pending[2] = v; break; /* right to left */
+        case 3 * 4 + 3:                              /* apply, XA mute */
+            s_xa_muted = v & 1;
+            if (v & 0x20) spu_cd_set_volume(s_vol_pending[0], s_vol_pending[1], s_vol_pending[2], s_vol_pending[3]);
+            spu_cd_set_mute(s_muted, s_xa_muted);
+            break;
+        default: break; /* sound map (bank 1, register 3): unused here */
     }
 }
 

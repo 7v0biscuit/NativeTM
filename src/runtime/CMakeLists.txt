@@ -10,6 +10,7 @@ add_library(nativetm_runtime STATIC
   cdrom.c
   sio.c
   spu.c
+  wav.c
   dispatch.c
   log.c
 )

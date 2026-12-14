@@ -29,6 +29,11 @@ int window_poll(void);
 int window_screenshot(const char* bmp_path);
 void window_close(void);
 
+/* Plays interleaved 44100 Hz stereo samples through the default output.
+   Sound is optional: with no audio device this does nothing. Keeps at most
+   a quarter of a second queued, dropping the rest, so sound can't lag. */
+void window_audio_push(const int16_t* samples, int frames);
+
 /* What one controller port is doing, from the host's gamepads and keyboard
    (buttons as in pad_map.h, sticks 0x80 = centre). */
 typedef struct {

@@ -15,6 +15,7 @@ and the frame-rate work also need changes per game.
 3. CD access and streaming
 4. Controllers
 5. Sound (after this, Twisted Metal should be playable)
+   - Then MDEC (full-motion video decoding)
 6. Widescreen, game by game
 7. 240 fps, game by game
 8. Mod support (ask what kind of mods first)

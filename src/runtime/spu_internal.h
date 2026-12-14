@@ -25,6 +25,11 @@ uint16_t spu_ram_read16(uint32_t addr);
    XA-ADPCM sector (returns the number of 44 100 Hz frames it produced). */
 void spu_cd_cdda(const uint8_t sector[2352]);
 int spu_cd_xa(const uint8_t sector[2352]);
+/* The CD controller's audio volume matrix (0x80 = full, LL/RR 0x80 and the
+   cross terms 0 by default) and its mutes: `all` silences every CD audio
+   source, `xa` only the streamed XA-ADPCM sectors. */
+void spu_cd_set_volume(uint8_t ll, uint8_t lr, uint8_t rl, uint8_t rr);
+void spu_cd_set_mute(int all, int xa);
 
 #ifdef __cplusplus
 }
