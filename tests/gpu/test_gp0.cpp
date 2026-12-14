@@ -1,0 +1,191 @@
+#include <vector>
+
+#include "../testing.h"
+#include "backend.h"
+#include "gpu.h"
+
+namespace {
+struct Recorder {
+    int triangles = 0, rects = 0, lines = 0, fills = 0, copies = 0, writes = 0, syncs = 0;
+    std::vector<GpuVertex> line_points;
+    GpuDrawState last{};
+    int rx = 0, ry = 0, rw = 0, rh = 0;
+};
+Recorder rec;
+
+GpuBackend recorder_backend() {
+    GpuBackend b{};
+    b.self = &rec;
+    b.triangle = [](void* s, const GpuDrawState* st, const GpuVertex*) {
+        static_cast<Recorder*>(s)->triangles++;
+        static_cast<Recorder*>(s)->last = *st;
+    };
+    b.rect = [](void* s, const GpuDrawState* st, int x, int y, int w, int h, const GpuVertex*) {
+        auto* r = static_cast<Recorder*>(s);
+        r->rects++;
+        r->last = *st;
+        r->rx = x; r->ry = y; r->rw = w; r->rh = h;
+    };
+    b.line = [](void* s, const GpuDrawState*, const GpuVertex v[2]) {
+        auto* r = static_cast<Recorder*>(s);
+        r->lines++;
+        r->line_points.push_back(v[0]);
+        r->line_points.push_back(v[1]);
+    };
+    b.fill = [](void* s, int, int, int, int, uint16_t) { static_cast<Recorder*>(s)->fills++; };
+    b.copy = [](void* s, int, int, int, int, int, int) { static_cast<Recorder*>(s)->copies++; };
+    b.write = [](void* s, int, int, int, int) { static_cast<Recorder*>(s)->writes++; };
+    b.sync_read = [](void* s, int, int, int, int) { static_cast<Recorder*>(s)->syncs++; };
+    return b;
+}
+GpuBackend g_backend = recorder_backend();
+
+void start() {
+    rec = Recorder{};
+    gpu_init(&g_backend);
+}
+uint16_t px(int x, int y) { return gpu_vram()[(y & 511) * 1024 + (x & 1023)]; }
+uint32_t xy(int x, int y) { return (uint32_t(y & 0xFFFF) << 16) | uint32_t(x & 0xFFFF); }
+}  // namespace
+
+TEST(fill_rect_rounds_to_16) {
+    start();
+    gpu_gp0_write(0x020000FF);  // red
+    gpu_gp0_write(xy(20, 10));  // x rounds down to 16
+    gpu_gp0_write(xy(5, 2));    // width rounds up to 16
+    CHECK_EQ(int(px(16, 10)), 0x001F);
+    CHECK_EQ(int(px(31, 11)), 0x001F);
+    CHECK_EQ(int(px(32, 10)), 0);
+    CHECK_EQ(int(px(15, 10)), 0);
+    CHECK_EQ(int(px(16, 12)), 0);
+    CHECK_EQ(rec.fills, 1);
+}
+
+TEST(cpu_to_vram_then_read_back) {
+    start();
+    gpu_gp0_write(0xA0000000);
+    gpu_gp0_write(xy(100, 50));
+    gpu_gp0_write(xy(3, 2));  // 6 pixels = 3 words
+    gpu_gp0_write(0x22221111);
+    gpu_gp0_write(0x44443333);
+    gpu_gp0_write(0x66665555);
+    CHECK_EQ(int(px(100, 50)), 0x1111);
+    CHECK_EQ(int(px(102, 50)), 0x3333);
+    CHECK_EQ(int(px(100, 51)), 0x4444);
+    CHECK_EQ(int(px(102, 51)), 0x6666);
+    CHECK_EQ(rec.writes, 1);
+    gpu_gp0_write(0xC0000000);
+    gpu_gp0_write(xy(100, 50));
+    gpu_gp0_write(xy(3, 2));
+    CHECK((gpu_status() & (1u << 27)) != 0);
+    CHECK_EQ(gpu_read(), 0x22221111u);
+    CHECK_EQ(gpu_read(), 0x44443333u);
+    CHECK_EQ(gpu_read(), 0x66665555u);
+    CHECK((gpu_status() & (1u << 27)) == 0);
+    CHECK_EQ(rec.syncs, 1);
+}
+
+TEST(upload_respects_mask_bits) {
+    start();
+    gpu_vram()[0] = 0x8000;      // protected by its mask bit
+    gpu_gp0_write(0xE6000003);   // set mask on write, check mask
+    gpu_gp0_write(0xA0000000);
+    gpu_gp0_write(xy(0, 0));
+    gpu_gp0_write(xy(2, 1));
+    gpu_gp0_write(0x00020001);
+    CHECK_EQ(int(px(0, 0)), 0x8000);
+    CHECK_EQ(int(px(1, 0)), 0x8002);
+}
+
+TEST(vram_copy_moves_pixels) {
+    start();
+    gpu_vram()[10 * 1024 + 10] = 0x1234;
+    gpu_vram()[11 * 1024 + 11] = 0x5678;
+    gpu_gp0_write(0x80000000);
+    gpu_gp0_write(xy(10, 10));
+    gpu_gp0_write(xy(500, 300));
+    gpu_gp0_write(xy(2, 2));
+    CHECK_EQ(int(px(500, 300)), 0x1234);
+    CHECK_EQ(int(px(501, 301)), 0x5678);
+    CHECK_EQ(rec.copies, 1);
+}
+
+TEST(fill_and_upload_wrap_at_edges) {
+    start();
+    gpu_gp0_write(0x02FFFFFF);
+    gpu_gp0_write(xy(1008, 510));
+    gpu_gp0_write(xy(32, 4));  // 16 past the right edge, 2 past the bottom
+    CHECK_EQ(int(px(1023, 511)), 0x7FFF);
+    CHECK_EQ(int(px(0, 0)), 0x7FFF);
+    CHECK_EQ(int(px(15, 1)), 0x7FFF);
+    CHECK_EQ(int(px(16, 0)), 0);
+    gpu_gp0_write(0xA0000000);
+    gpu_gp0_write(xy(1023, 511));
+    gpu_gp0_write(xy(2, 2));
+    gpu_gp0_write(0x0BBB0AAA);
+    gpu_gp0_write(0x0DDD0CCC);
+    CHECK_EQ(int(px(1023, 511)), 0x0AAA);
+    CHECK_EQ(int(px(0, 511)), 0x0BBB);
+    CHECK_EQ(int(px(1023, 0)), 0x0CCC);
+    CHECK_EQ(int(px(0, 0)), 0x0DDD);
+}
+
+TEST(environment_commands_set_state) {
+    start();
+    gpu_gp0_write(0xE2000000 | (3u << 15) | (2u << 10) | (5u << 5) | 4u);
+    gpu_gp0_write(0xE3000000 | (20u << 10) | 10u);
+    gpu_gp0_write(0xE4000000 | (220u << 10) | 300u);
+    gpu_gp0_write(0xE5000000 | ((uint32_t(-5) & 0x7FF) << 11) | 100u);
+    gpu_gp0_write(0xE6000001);
+    gpu_gp0_write(0x60FF0000);  // rect, variable size
+    gpu_gp0_write(xy(1, 2));
+    gpu_gp0_write(xy(8, 4));
+    CHECK_EQ(rec.rects, 1);
+    CHECK_EQ(rec.rx, 101);
+    CHECK_EQ(rec.ry, -3);
+    CHECK_EQ(rec.rw, 8);
+    CHECK_EQ(rec.rh, 4);
+    CHECK_EQ(rec.last.texwindow, (3u << 15) | (2u << 10) | (5u << 5) | 4u);
+    CHECK_EQ(int(rec.last.clip_x0), 10);
+    CHECK_EQ(int(rec.last.clip_y0), 20);
+    CHECK_EQ(int(rec.last.clip_x1), 300);
+    CHECK_EQ(int(rec.last.clip_y1), 220);
+    CHECK((rec.last.flags & GPU_SET_MASK) != 0);
+    CHECK((rec.last.flags & GPU_CHECK_MASK) == 0);
+}
+
+TEST(polygon_packets_and_quads) {
+    start();
+    gpu_gp0_write(0x28FFFFFF);  // flat quad: 4 vertices -> 2 triangles
+    for (int i = 0; i < 4; ++i) gpu_gp0_write(xy(i, i));
+    CHECK_EQ(rec.triangles, 2);
+    gpu_gp0_write(0x3C808080);  // shaded textured quad: 12 words after the command
+    gpu_gp0_write(xy(0, 0));
+    gpu_gp0_write(0x12340000);  // clut in the top half
+    for (int i = 0; i < 3; ++i) {
+        gpu_gp0_write(0x00808080);
+        gpu_gp0_write(xy(i + 1, 0));
+        gpu_gp0_write(i == 0 ? 0x00950000u : 0u);  // texpage on the second vertex
+    }
+    CHECK_EQ(rec.triangles, 4);
+    CHECK((rec.last.flags & GPU_TEXTURED) != 0);
+    CHECK((rec.last.flags & GPU_GOURAUD) != 0);
+    CHECK_EQ(int(rec.last.clut), 0x1234);
+    CHECK_EQ(int(rec.last.texpage & 0x1FF), 0x95);
+}
+
+TEST(polyline_terminator_ends_packet) {
+    start();
+    gpu_gp0_write(0x48FFFFFF);  // flat polyline
+    gpu_gp0_write(xy(0, 0));
+    gpu_gp0_write(xy(10, 0));
+    gpu_gp0_write(xy(10, 10));
+    gpu_gp0_write(0x55555555);  // terminator
+    CHECK_EQ(rec.lines, 2);
+    gpu_gp0_write(0x02000000);  // the next packet is parsed normally (a fill)
+    gpu_gp0_write(xy(0, 0));
+    gpu_gp0_write(xy(16, 1));
+    CHECK_EQ(rec.fills, 1);
+}
+
+int main() { return run_all_tests(); }
