@@ -67,6 +67,18 @@ void dxr_scissor(DxRenderer* r, int x, int y, int w, int h); /* target pixels */
 ID3D12PipelineState* dxr_make_pso(DxRenderer* r, const void* vs, size_t vs_bytes, const void* ps, size_t ps_bytes,
                                   const D3D12_INPUT_ELEMENT_DESC* layout, UINT layout_n);
 
+ID3D12Resource* dxr_make_buffer(DxRenderer* r, UINT64 size, D3D12_HEAP_TYPE type, D3D12_RESOURCE_STATES state);
+/* Copies w x h native pixels from (sx, sy) of src to (dx, dy) of dst, scaled;
+   both must already be in their copy states. */
+void dxr_copy_region(DxRenderer* r, DxTex* dst, int dx, int dy, DxTex* src, int sx, int sy, int w, int h);
+
+/* Drawing: pipeline and vertex buffer; primitives go through r->batch. */
+int dxd_create(DxRenderer* r);
+void dxd_destroy(DxRenderer* r);
+void dxd_triangle(void* self, const GpuDrawState* st, const GpuVertex v[3]);
+void dxd_rect(void* self, const GpuDrawState* st, int x, int y, int w, int h, const GpuVertex* tl);
+void dxd_line(void* self, const GpuDrawState* st, const GpuVertex v[2]);
+
 /* GpuBackend VRAM hooks. */
 void dxr_fill(void* self, int x, int y, int w, int h, uint16_t colour);
 void dxr_copy(void* self, int sx, int sy, int dx, int dy, int w, int h);

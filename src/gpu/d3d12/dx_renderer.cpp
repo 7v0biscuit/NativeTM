@@ -17,6 +17,7 @@ void dx_transition(DxRenderer* r, DxTex* t, D3D12_RESOURCE_STATES to) {
 
 static void destroy(DxRenderer* r) {
     if (r->ctx.device) dxr_flush(r);
+    dxd_destroy(r);
     dxr_vram_destroy(r);
     dxctx_destroy(&r->ctx);
     delete r;
@@ -34,14 +35,14 @@ extern "C" GpuBackend* dx_renderer_create(uint16_t* vram, int scale, int true_co
     r->true_colour = true_colour;
     r->width = 1024u * (UINT)scale;
     r->height = 512u * (UINT)scale;
-    /* Primitives arrive in Task 4's draw code; until then nothing is batched. */
-    HwBatchOps ops = {r, nullptr, nullptr, nullptr};
-    hw_batch_init(&r->batch, nullptr, 0, ops);
-    if (dxr_vram_create(r) != 0) {
+    if (dxr_vram_create(r) != 0 || dxd_create(r) != 0) {
         destroy(r);
         return nullptr;
     }
     r->base.self = r;
+    r->base.triangle = dxd_triangle;
+    r->base.rect = dxd_rect;
+    r->base.line = dxd_line;
     r->base.fill = dxr_fill;
     r->base.copy = dxr_copy;
     r->base.write = dxr_write;

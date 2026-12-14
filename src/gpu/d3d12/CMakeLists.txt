@@ -18,6 +18,7 @@ add_library(nativetm_gpu_d3d12 STATIC
   dx_context.cpp
   dx_renderer.cpp
   dx_vram.cpp
+  dx_draw.cpp
   ${shaders}
 )
 target_include_directories(nativetm_gpu_d3d12

@@ -33,7 +33,7 @@ static int make_texture(DxRenderer* r, UINT w, UINT h, DXGI_FORMAT fmt, D3D12_RE
     return 0;
 }
 
-static ID3D12Resource* make_buffer(DxRenderer* r, UINT64 size, D3D12_HEAP_TYPE type, D3D12_RESOURCE_STATES state) {
+ID3D12Resource* dxr_make_buffer(DxRenderer* r, UINT64 size, D3D12_HEAP_TYPE type, D3D12_RESOURCE_STATES state) {
     D3D12_HEAP_PROPERTIES hp = {};
     hp.Type = type;
     D3D12_RESOURCE_DESC d = {};
@@ -178,11 +178,11 @@ int dxr_vram_create(DxRenderer* r) {
     if (!r->upload_pso || !r->downscale_pso) return -1;
 
     r->staging_size = STAGING_BYTES;
-    r->staging = make_buffer(r, r->staging_size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+    r->staging = dxr_make_buffer(r, r->staging_size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
     /* A full 1x read-back, or a scaled one of up to 1024 x 512 pixels with
        its rows padded to the 256-byte pitch. */
     r->readback_size = 1024ull * 512 * 4 + 512ull * D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
-    r->readback = make_buffer(r, r->readback_size, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
+    r->readback = dxr_make_buffer(r, r->readback_size, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
     if (!r->staging || !r->readback) return -1;
     D3D12_RANGE none = {0, 0};
     if (FAILED(r->staging->Map(0, &none, (void**)&r->staging_map))) return -1;
@@ -284,7 +284,7 @@ void dxr_fill(void* self, int x, int y, int w, int h, uint16_t colour) {
     hw_mark_dirty(&r->batch, x, y, w, h);
 }
 
-static void copy_region(DxRenderer* r, DxTex* dst, int dx, int dy, DxTex* src, int sx, int sy, int w, int h) {
+void dxr_copy_region(DxRenderer* r, DxTex* dst, int dx, int dy, DxTex* src, int sx, int sy, int w, int h) {
     int s = r->scale;
     D3D12_TEXTURE_COPY_LOCATION d = {}, c = {};
     d.pResource = dst->res;
@@ -308,12 +308,12 @@ void dxr_copy(void* self, int sx, int sy, int dx, int dy, int w, int h) {
     dx_transition(r, &r->vram, D3D12_RESOURCE_STATE_COPY_SOURCE);
     dx_transition(r, &r->sample, D3D12_RESOURCE_STATE_COPY_DEST);
     for (int i = 0; i < n; ++i)
-        copy_region(r, &r->sample, pieces[i].sx, pieces[i].sy, &r->vram, pieces[i].sx, pieces[i].sy, pieces[i].w,
+        dxr_copy_region(r, &r->sample, pieces[i].sx, pieces[i].sy, &r->vram, pieces[i].sx, pieces[i].sy, pieces[i].w,
                     pieces[i].h);
     dx_transition(r, &r->sample, D3D12_RESOURCE_STATE_COPY_SOURCE);
     dx_transition(r, &r->vram, D3D12_RESOURCE_STATE_COPY_DEST);
     for (int i = 0; i < n; ++i)
-        copy_region(r, &r->vram, pieces[i].dx, pieces[i].dy, &r->sample, pieces[i].sx, pieces[i].sy, pieces[i].w,
+        dxr_copy_region(r, &r->vram, pieces[i].dx, pieces[i].dy, &r->sample, pieces[i].sx, pieces[i].sy, pieces[i].w,
                     pieces[i].h);
     hw_mark_dirty(&r->batch, dx, dy, w, h);
 }
