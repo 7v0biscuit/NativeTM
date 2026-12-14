@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "gte.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -15,8 +17,7 @@ typedef struct CPUContext {
     uint32_t hi, lo;
     uint32_t pc;
     uint32_t cop0[32];
-    uint32_t gte_data[32];
-    uint32_t gte_ctrl[32];
+    Gte gte; /* coprocessor 2 */
 } CPUContext;
 
 typedef void (*RecompFunc)(CPUContext* ctx);

@@ -207,3 +207,10 @@ if(NATIVETM_VULKAN)
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/validate_spirv.cmake)
   endif()
 endif()
+
+# The GTE (3D maths chip).
+foreach(t regs)
+  add_executable(test_gte_${t} gte/test_gte_${t}.cpp)
+  target_link_libraries(test_gte_${t} PRIVATE nativetm_gte)
+  add_test(NAME gte_${t} COMMAND test_gte_${t})
+endforeach()
