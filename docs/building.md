@@ -84,6 +84,7 @@ build/games/tm1/nativetm-tm1 extracted/tm1
 | `--renderer dx12` / `vulkan` / `software` | Which renderer draws the game. Without it, the first that works of Direct3D 12 (Windows only), Vulkan and software is used. Asking for one the machine lacks exits with "Direct3D 12 is not available on this machine" or "Vulkan is not available on this machine". |
 | `--scale 1`–`8` | Internal resolution as a multiple of the console's (default 4). Direct3D 12 and Vulkan. |
 | `--true-colour on` / `off` | Keep full 8-bit colour instead of the console's 5 bits per channel (default: on above 1×). Direct3D 12 and Vulkan. |
+| `--precise-vertices on` / `off` | Draw 3D vertices at the 3D maths chip's unrounded positions instead of whole pixels, which stops polygons wobbling as they move (default: on for Direct3D 12 and Vulkan above 1×; the software renderer always uses whole pixels). |
 | `--headless` | No window (currently the only mode). |
 | `--frames N` | Stop after N frames. |
 | `--dump DIR` | Save each frame as `DIR/frame_0001.bmp`, ... at the console's resolution. |
