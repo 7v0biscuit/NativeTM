@@ -22,6 +22,16 @@ ctest --test-dir build
 This builds `nativetm-recomp` (in `build/tools/recomp/`) and runs the tests. The
 tests use small synthetic MIPS programs, so they need no game files.
 
+## Supported games
+
+| Game | Folder name (`<game>`) | Config | Executable |
+|------|------------------------|--------|------------|
+| Twisted Metal | `tm1` | `games/tm1/config.toml` | `nativetm-tm1` |
+| Twisted Metal 2 | `tm2` | `games/tm2/config.toml` | `nativetm-tm2` |
+
+The steps below use Twisted Metal (`tm1`). For another game, swap in its folder
+name everywhere.
+
 ## 2. Extract your disc
 
 Point the extractor at your disc image. It accepts a `.cue` (with its `.bin`), a
@@ -64,5 +74,12 @@ next.
 
 When the runtime reports `no recompiled function at XXXXXXXX`, the game called
 code the recompiler could not find on its own (usually a function only reached
-through a pointer). Add that address to `entries` in `games/tm1/config.toml` and
-recompile.
+through a pointer). Add that address to `entries` in the game's
+`games/<game>/config.toml` and recompile.
+
+## Adding another game
+
+Each game needs a folder under `games/` with a `config.toml` (copy one and change
+the folder names in it) and a one-line `CMakeLists.txt` calling
+`nativetm_add_game(<game> "<title>")`, plus an `add_subdirectory` line in the
+top-level `CMakeLists.txt`.
