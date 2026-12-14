@@ -87,4 +87,17 @@ TEST(missing_file_is_an_error) {
     CHECK(!err.empty());
 }
 
+TEST(parses_code_patches) {
+    auto p = write_config("patches",
+        "[patches]\n"
+        "# address, replacement word\n"
+        "code = [0x800FFA58, 0x24030000]\n");
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(p.string(), c, err));
+    CHECK_EQ(c.code_patches.size(), size_t(2));
+    CHECK_EQ(c.code_patches[0], 0x800FFA58u);
+    CHECK_EQ(c.code_patches[1], 0x24030000u);
+}
+
 int main() { return run_all_tests(); }

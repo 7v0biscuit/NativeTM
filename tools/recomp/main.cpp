@@ -34,7 +34,7 @@ bool parse_address(const char* s, uint32_t& out) {
 }
 
 int recompile(const std::string& exe_path, const std::string& out_dir, const std::vector<uint32_t>& entries,
-              const std::vector<uint32_t>& skip) {
+              const std::vector<uint32_t>& skip, const std::vector<uint32_t>& patches) {
     std::string err;
     std::vector<uint8_t> data;
     PsxExe exe;
@@ -42,6 +42,11 @@ int recompile(const std::string& exe_path, const std::string& out_dir, const std
         std::fprintf(stderr, "recompile: %s: %s\n", exe_path.c_str(), err.c_str());
         return 1;
     }
+    if (!apply_code_patches(exe, patches, err)) {
+        std::fprintf(stderr, "recompile: %s\n", err.c_str());
+        return 1;
+    }
+    if (!patches.empty()) std::printf("Applied %zu code patches\n", patches.size() / 2);
     std::vector<Function> functions = discover_functions(exe, entries);
     EmitOptions options;
     options.skip = skip;
@@ -66,7 +71,7 @@ int cmd_recompile(int argc, char** argv) {
             std::fprintf(stderr, "recompile: %s does not set output.dir\n", argv[2]);
             return 1;
         }
-        return recompile(cfg.exe_path, cfg.output_dir, cfg.entries, cfg.skip);
+        return recompile(cfg.exe_path, cfg.output_dir, cfg.entries, cfg.skip, cfg.code_patches);
     }
     std::string exe, out;
     std::vector<uint32_t> entries;
@@ -87,7 +92,7 @@ int cmd_recompile(int argc, char** argv) {
         }
     }
     if (exe.empty() || out.empty()) return usage();
-    return recompile(exe, out, entries, {});
+    return recompile(exe, out, entries, {}, {});
 }
 
 }  // namespace
