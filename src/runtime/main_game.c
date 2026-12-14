@@ -14,6 +14,9 @@
      --scale N           internal resolution, 1-8 times the console's (default 4)
      --true-colour on|off  keep 8-bit colour instead of the console's 5 bits
                          (default: on above 1x)
+     --memcard1 FILE, --memcard2 FILE  memory card files (default memcard1.mcd
+                         and memcard2.mcd here; created formatted if missing;
+                         "none" for an empty slot)
      --precise-vertices on|off  draw 3D vertices at the GTE's unrounded
                          positions instead of whole pixels, which stops
                          polygons wobbling (default: on for Direct3D 12 and
@@ -109,6 +112,12 @@ static void on_frame(void) {
             printf("[nativetm] window closed\n");
             stop(0);
         }
+        WindowPad pads[2];
+        window_pads(pads);
+        for (int i = 0; i < 2; ++i) {
+            RtPad p = {pads[i].connected, pads[i].buttons, pads[i].rx, pads[i].ry, pads[i].lx, pads[i].ly};
+            rt_set_pad(i, &p);
+        }
     }
 #endif
     if (s_dump_dir) {
@@ -133,6 +142,7 @@ static int usage(const char* prog) {
             "usage: %s [--headless] [--fullscreen] [--filter nearest|bilinear] [--screenshot FILE]\n"
             "       [--frames N] [--dump DIR] [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off]\n"
+            "       [--memcard1 FILE|none] [--memcard2 FILE|none]\n"
             "       <extracted-disc-folder | executable>\n",
             prog);
     return 2;
@@ -277,6 +287,7 @@ int main(int argc, char** argv) {
         "software"};
     const char* renderer = defaults[0];
     int scale = 4, true_colour = -1, renderer_chosen = 0, precise = -1;
+    const char* memcards[2] = {"memcard1.mcd", "memcard2.mcd"};
     int headless = 0, fullscreen = 0, filter_linear = 0;
     const char* screenshot = NULL;
     for (int i = 1; i < argc; ++i) {
@@ -328,6 +339,8 @@ int main(int argc, char** argv) {
                 return 2;
             }
             scale = (int)v;
+        } else if ((strcmp(a, "--memcard1") == 0 || strcmp(a, "--memcard2") == 0) && i + 1 < argc) {
+            memcards[a[9] - '1'] = argv[++i];
         } else if (strcmp(a, "--precise-vertices") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
             if (strcmp(v, "on") == 0) precise = 1;
@@ -399,6 +412,11 @@ int main(int argc, char** argv) {
     }
     free(exe);
     cdrom_insert(disc);
+    for (int i = 0; i < 2; ++i) {
+        const char* card = strcmp(memcards[i], "none") == 0 ? NULL : memcards[i];
+        if (rt_memcard_attach(i, card) != 0) card = NULL;
+        printf("[nativetm] memory card %d: %s\n", i + 1, card ? card : "none");
+    }
     if (true_colour < 0) true_colour = scale > 1;
     GpuBackend* backend = make_renderer(renderer, scale, true_colour);
     for (size_t i = 1; !backend && !renderer_chosen && i < sizeof(defaults) / sizeof(defaults[0]); ++i) {

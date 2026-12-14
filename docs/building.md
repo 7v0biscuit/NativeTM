@@ -97,6 +97,7 @@ machine; never add it to the repository.
 | `--scale 1`–`8` | Internal resolution as a multiple of the console's (default 4). Direct3D 12 and Vulkan. |
 | `--true-colour on` / `off` | Keep full 8-bit colour instead of the console's 5 bits per channel (default: on above 1×). Direct3D 12 and Vulkan. |
 | `--precise-vertices on` / `off` | Draw 3D vertices at the 3D maths chip's unrounded positions instead of whole pixels, which stops polygons wobbling as they move (default: on for Direct3D 12 and Vulkan above 1×; the software renderer always uses whole pixels). |
+| `--memcard1 FILE` / `--memcard2 FILE` | Memory card files for the two slots (default `memcard1.mcd` and `memcard2.mcd` in the current folder; created and formatted if missing; `none` leaves a slot empty). |
 | `--headless` | No window: for tests and servers. Without it the game opens a window (SDL3) showing the picture at 4:3, scaled to fit. |
 | `--fullscreen` | Open the window full screen. |
 | `--filter nearest` / `bilinear` | How the picture is scaled to the window (default nearest: sharp pixels). |
@@ -124,3 +125,15 @@ Each game needs a folder under `games/` with a `config.toml` (copy one and chang
 the folder names in it) and a one-line `CMakeLists.txt` calling
 `nativetm_add_game(<game> "<title>")`, plus an `add_subdirectory` line in the
 top-level `CMakeLists.txt`.
+
+### Controls
+
+Any gamepad SDL recognises works; the first goes to port 1 and the second to
+port 2. Buttons are matched by position: bottom Cross, right Circle, left
+Square, top Triangle; shoulders L1/R1, triggers L2/R2, Back is Select, stick
+clicks are L3/R3, and the sticks are the analog sticks (for games that switch
+the controller to analog).
+
+The keyboard drives port 1 as well: arrow keys for the D-pad, Z Cross,
+X Circle, A Square, S Triangle, Q L1, W R1, 1 L2, 2 R2, Enter Start and
+Right Shift Select.

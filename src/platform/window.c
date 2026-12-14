@@ -7,15 +7,36 @@
 #include <SDL3/SDL.h>
 
 #include "frame.h"
+#include "pad_map.h"
 #include "window.h"
 
 static SDL_Window* s_window;
 static SDL_Renderer* s_renderer;
 static SDL_Texture* s_texture;
 static int s_tex_w, s_tex_h, s_linear;
+static SDL_Gamepad* s_gamepads[2];
+
+static void add_gamepad(SDL_JoystickID id) {
+    for (int i = 0; i < 2; ++i)
+        if (s_gamepads[i] && SDL_GetGamepadID(s_gamepads[i]) == id) return;
+    for (int i = 0; i < 2; ++i) {
+        if (s_gamepads[i]) continue;
+        s_gamepads[i] = SDL_OpenGamepad(id);
+        if (s_gamepads[i]) printf("[nativetm] controller %d: %s\n", i + 1, SDL_GetGamepadName(s_gamepads[i]));
+        return;
+    }
+}
+
+static void remove_gamepad(SDL_JoystickID id) {
+    for (int i = 0; i < 2; ++i) {
+        if (!s_gamepads[i] || SDL_GetGamepadID(s_gamepads[i]) != id) continue;
+        SDL_CloseGamepad(s_gamepads[i]);
+        s_gamepads[i] = NULL;
+    }
+}
 
 int window_open(int fullscreen, int filter_linear) {
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         printf("[nativetm] cannot open a window: %s (use --headless)\n", SDL_GetError());
         return -1;
     }
@@ -65,8 +86,11 @@ void window_present(const uint8_t* rgb, int w, int h) {
 int window_poll(void) {
     SDL_Event e;
     int closed = 0;
-    while (SDL_PollEvent(&e))
+    while (SDL_PollEvent(&e)) {
         if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) closed = 1;
+        else if (e.type == SDL_EVENT_GAMEPAD_ADDED) add_gamepad(e.gdevice.which);
+        else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) remove_gamepad(e.gdevice.which);
+    }
     return closed;
 }
 
@@ -92,7 +116,39 @@ int window_screenshot(const char* bmp_path) {
     return rc;
 }
 
+void window_pads(WindowPad out[2]) {
+    for (int i = 0; i < 2; ++i) {
+        WindowPad* p = &out[i];
+        p->connected = 0;
+        p->buttons = 0;
+        p->lx = p->ly = p->rx = p->ry = 0x80;
+        SDL_Gamepad* g = s_gamepads[i];
+        if (g) {
+            uint8_t b[PAD_GP_COUNT];
+            for (int k = 0; k < PAD_GP_COUNT; ++k) b[k] = SDL_GetGamepadButton(g, (SDL_GamepadButton)k) ? 1 : 0;
+            p->buttons = pad_buttons_from_gamepad(b, SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
+                                                  SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+            p->lx = pad_axis_byte(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX));
+            p->ly = pad_axis_byte(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY));
+            p->rx = pad_axis_byte(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTX));
+            p->ry = pad_axis_byte(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTY));
+            p->connected = 1;
+        }
+    }
+    /* The keyboard always drives port 1. */
+    int n = 0;
+    const bool* keys = SDL_GetKeyboardState(&n);
+    uint8_t k[PAD_KEY_COUNT] = {0};
+    for (int i = 0; i < n && i < PAD_KEY_COUNT; ++i) k[i] = keys[i] ? 1 : 0;
+    out[0].buttons |= pad_buttons_from_keys(k);
+    out[0].connected = 1;
+}
+
 void window_close(void) {
+    for (int i = 0; i < 2; ++i) {
+        if (s_gamepads[i]) SDL_CloseGamepad(s_gamepads[i]);
+        s_gamepads[i] = NULL;
+    }
     if (s_texture) SDL_DestroyTexture(s_texture);
     if (s_renderer) SDL_DestroyRenderer(s_renderer);
     if (s_window) SDL_DestroyWindow(s_window);

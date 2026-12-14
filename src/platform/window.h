@@ -29,6 +29,16 @@ int window_poll(void);
 int window_screenshot(const char* bmp_path);
 void window_close(void);
 
+/* What one controller port is doing, from the host's gamepads and keyboard
+   (buttons as in pad_map.h, sticks 0x80 = centre). */
+typedef struct {
+    int connected;
+    uint16_t buttons;
+    uint8_t lx, ly, rx, ry;
+} WindowPad;
+/* Port 1: the keyboard and the first gamepad; port 2: the second gamepad. */
+void window_pads(WindowPad out[2]);
+
 #ifdef __cplusplus
 }
 #endif

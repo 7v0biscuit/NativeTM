@@ -152,6 +152,12 @@ add_test(NAME precise_off_for_software COMMAND display_test --headless --rendere
 set_tests_properties(precise_off_for_software PROPERTIES PASS_REGULAR_EXPRESSION "precise vertices off")
 add_test(NAME precise_forced_off_with_software COMMAND display_test --headless --renderer software --precise-vertices on --frames 1 ${display_exe})
 set_tests_properties(precise_forced_off_with_software PROPERTIES PASS_REGULAR_EXPRESSION "precise vertices need a hardware renderer")
+# Memory cards: files the launcher creates (formatted) and keeps.
+add_test(NAME launcher_memory_cards
+         COMMAND display_test --headless --renderer software --frames 1
+                 --memcard1 ${CMAKE_CURRENT_BINARY_DIR}/card_one.mcd --memcard2 none ${display_exe})
+set_tests_properties(launcher_memory_cards PROPERTIES
+                     PASS_REGULAR_EXPRESSION "memory card 1: [^\n]*card_one.mcd[^\n]*\n[^\n]*memory card 2: none")
 add_test(NAME launcher_rejects_bad_precise COMMAND display_test --precise-vertices maybe ${display_exe})
 set_tests_properties(launcher_rejects_bad_precise PROPERTIES WILL_FAIL TRUE)
 add_test(NAME headless_clean COMMAND ${CMAKE_COMMAND} -E remove_directory ${headless_dump})
@@ -243,6 +249,9 @@ endif()
 add_executable(test_window platform/test_window.cpp)
 target_link_libraries(test_window PRIVATE nativetm_window_fit)
 add_test(NAME window_fit COMMAND test_window)
+add_executable(test_pad_map platform/test_pad_map.cpp)
+target_link_libraries(test_pad_map PRIVATE nativetm_window_fit)
+add_test(NAME pad_map COMMAND test_pad_map)
 
 # The window (SDL3): the picture is drawn by each renderer into a 4:3 window.
 if(NATIVETM_WINDOW)
@@ -254,8 +263,13 @@ if(NATIVETM_WINDOW)
              COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:display_test> -DEXE=${display_exe}
                      -DCHECK=$<TARGET_FILE:check_bmp> -DSHOT=${CMAKE_CURRENT_BINARY_DIR}/window_${r}.bmp
                      -DRENDERER=${r} -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/window_frame.cmake)
-    set_tests_properties(window_shows_rectangle_${r} PROPERTIES
-                         SKIP_REGULAR_EXPRESSION "is not available on this machine")
+    # macOS's CI machines cannot open even SDL's offscreen window (it needs
+    # OpenGL there); the window is only checked where it can open.
+    set(skip "is not available on this machine")
+    if(APPLE)
+      set(skip "${skip};cannot open a window")
+    endif()
+    set_tests_properties(window_shows_rectangle_${r} PROPERTIES SKIP_REGULAR_EXPRESSION "${skip}")
   endforeach()
 endif()
 add_test(NAME launcher_rejects_bad_filter COMMAND display_test --filter smooth ${display_exe})
