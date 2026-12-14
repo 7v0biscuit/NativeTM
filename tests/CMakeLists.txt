@@ -13,6 +13,10 @@ foreach(t exe mips disc config analysis emit)
   add_test(NAME recomp_${t} COMMAND test_recomp_${t})
 endforeach()
 
+add_executable(test_disc_tracks disc/test_disc_tracks.cpp)
+target_link_libraries(test_disc_tracks PRIVATE nativetm_disc)
+add_test(NAME disc_tracks COMMAND test_disc_tracks)
+
 add_executable(test_runtime runtime/test_runtime.cpp)
 target_link_libraries(test_runtime PRIVATE nativetm_runtime)
 add_test(NAME runtime COMMAND test_runtime)

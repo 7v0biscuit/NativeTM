@@ -30,21 +30,38 @@ uint32_t le32(const uint8_t* p) {
     return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
 }
 
-// Parses a cue sheet: returns the first FILE's path and track 1's sector size.
-bool parse_cue(const fs::path& cue, fs::path& bin, uint32_t& sector_size, std::string& err) {
+uint8_t bcd(uint32_t v) { return static_cast<uint8_t>((v / 10) << 4 | (v % 10)); }
+
+// "mm:ss:ff" -> sectors, or -1.
+long parse_msf(const std::string& t) {
+    unsigned m = 0, s = 0, f = 0;
+    if (std::sscanf(t.c_str(), "%u:%u:%u", &m, &s, &f) != 3) return -1;
+    return static_cast<long>((m * 60 + s) * 75 + f);
+}
+
+struct CueTrack {
+    int number = 0;
+    bool audio = false;
+    uint32_t sector_size = 2352;
+    long index0 = -1, index1 = -1, pregap = 0;
+};
+struct CueFile {
+    fs::path path;
+    std::vector<CueTrack> tracks;
+};
+
+bool parse_cue(const fs::path& cue, std::vector<CueFile>& files, std::string& err) {
     std::ifstream f(cue);
     if (!f) {
         err = "cannot open " + cue.string();
         return false;
     }
     std::string line;
-    bool have_file = false;
-    sector_size = 0;
     while (std::getline(f, line)) {
         std::string t = trim(line);
         std::string up = t;
         for (auto& c : up) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        if (!have_file && up.rfind("FILE", 0) == 0) {
+        if (up.rfind("FILE", 0) == 0) {
             size_t q1 = t.find('"');
             size_t q2 = t.rfind('"');
             std::string name;
@@ -54,18 +71,47 @@ bool parse_cue(const fs::path& cue, fs::path& bin, uint32_t& sector_size, std::s
                 std::istringstream ss(t.substr(4));
                 ss >> name;
             }
-            bin = cue.parent_path() / name;
-            have_file = true;
-        } else if (have_file && sector_size == 0 && up.rfind("TRACK", 0) == 0) {
-            if (up.find("/2352") != std::string::npos) sector_size = 2352;
-            else if (up.find("MODE1/2048") != std::string::npos) sector_size = 2048;
+            files.push_back({cue.parent_path() / name, {}});
+        } else if (up.rfind("TRACK", 0) == 0) {
+            if (files.empty()) {
+                err = "cue sheet has a TRACK before any FILE";
+                return false;
+            }
+            CueTrack tr;
+            tr.number = std::atoi(t.c_str() + 5);
+            if (up.find("AUDIO") != std::string::npos) tr.audio = true;
+            else if (up.find("/2352") != std::string::npos) tr.sector_size = 2352;
+            else if (up.find("MODE1/2048") != std::string::npos) tr.sector_size = 2048;
             else {
                 err = "unsupported track mode in cue sheet: " + t;
                 return false;
             }
+            files.back().tracks.push_back(tr);
+        } else if (up.rfind("INDEX", 0) == 0 || up.rfind("PREGAP", 0) == 0) {
+            if (files.empty() || files.back().tracks.empty()) continue;
+            CueTrack& tr = files.back().tracks.back();
+            std::istringstream ss(t);
+            std::string word, a, b;
+            ss >> word >> a >> b;
+            if (up.rfind("PREGAP", 0) == 0) {
+                tr.pregap = std::max(0L, parse_msf(a));
+            } else {
+                long at = parse_msf(b);
+                if (std::atoi(a.c_str()) == 0) tr.index0 = at;
+                else if (std::atoi(a.c_str()) == 1) tr.index1 = at;
+            }
         }
     }
-    if (!have_file || sector_size == 0) {
+    size_t tracks = 0;
+    for (auto& cf : files) {
+        for (auto& tr : cf.tracks)
+            if (tr.index1 < 0) {
+                err = "track " + std::to_string(tr.number) + " has no INDEX 01";
+                return false;
+            }
+        tracks += cf.tracks.size();
+    }
+    if (tracks == 0) {
         err = "cue sheet has no FILE/TRACK entry";
         return false;
     }
@@ -76,56 +122,100 @@ bool parse_cue(const fs::path& cue, fs::path& bin, uint32_t& sector_size, std::s
 
 std::unique_ptr<DiscImage> DiscImage::open(const std::string& path, std::string& err) {
     fs::path p(path);
-    fs::path data_path = p;
-    uint32_t sector_size = 0;
+    std::vector<CueFile> cue;
     std::string ext = lower(p.extension().string());
     if (ext == ".cue") {
-        if (!parse_cue(p, data_path, sector_size, err)) return nullptr;
-    }
-    std::error_code ec;
-    auto size = fs::file_size(data_path, ec);
-    if (ec) {
-        err = "cannot open " + data_path.string();
-        return nullptr;
+        if (!parse_cue(p, cue, err)) return nullptr;
+    } else {
+        cue.push_back({p, {}});
+        CueTrack t;
+        t.number = 1;
+        t.index1 = 0;
+        t.sector_size = 0;  // detected below
+        cue.back().tracks.push_back(t);
     }
     auto disc = std::unique_ptr<DiscImage>(new DiscImage());
-    disc->file_.open(data_path, std::ios::binary);
-    if (!disc->file_) {
-        err = "cannot open " + data_path.string();
-        return nullptr;
-    }
-    if (sector_size == 0) {
-        uint8_t head[12] = {};
-        disc->file_.read(reinterpret_cast<char*>(head), 12);
-        disc->file_.clear();
-        bool sync = std::memcmp(head, kSync, 12) == 0;
-        if (ext != ".iso" && size % 2352 == 0 && sync) sector_size = 2352;
-        else if (size % 2048 == 0) sector_size = 2048;
-        else {
-            err = data_path.string() + " is neither 2352- nor 2048-byte sectors";
+    uint32_t lba = 0;
+    for (auto& cf : cue) {
+        std::error_code ec;
+        auto size = fs::file_size(cf.path, ec);
+        auto file = std::make_unique<std::ifstream>(cf.path, std::ios::binary);
+        if (ec || !*file) {
+            err = "cannot open " + cf.path.string();
             return nullptr;
         }
+        uint32_t sector_size = cf.tracks.empty() ? 2352 : cf.tracks.front().sector_size;
+        if (sector_size == 0) {
+            uint8_t head[12] = {};
+            file->read(reinterpret_cast<char*>(head), 12);
+            file->clear();
+            bool sync = std::memcmp(head, kSync, 12) == 0;
+            if (ext != ".iso" && size % 2352 == 0 && sync) sector_size = 2352;
+            else if (size % 2048 == 0) sector_size = 2048;
+            else {
+                err = cf.path.string() + " is neither 2352- nor 2048-byte sectors";
+                return nullptr;
+            }
+        }
+        size_t fi = disc->files_.size();
+        disc->files_.push_back(std::move(file));
+        disc->sector_sizes_.push_back(sector_size);
+        uint32_t file_sectors = static_cast<uint32_t>(size / sector_size);
+        uint32_t cursor = 0;  // sector within the file
+        auto flush = [&](uint32_t end) {
+            end = std::min(end, file_sectors);
+            if (end <= cursor) return;
+            disc->spans_.push_back({fi, lba, end - cursor, uint64_t(cursor) * sector_size});
+            lba += end - cursor;
+            cursor = end;
+        };
+        for (size_t j = 0; j < cf.tracks.size(); ++j) {
+            const CueTrack& tr = cf.tracks[j];
+            uint32_t begin = j == 0 ? 0 : static_cast<uint32_t>(tr.index0 >= 0 ? tr.index0 : tr.index1);
+            flush(begin);
+            lba += static_cast<uint32_t>(tr.pregap);
+            DiscTrack dt;
+            dt.number = tr.number;
+            dt.audio = tr.audio;
+            dt.start = lba + (static_cast<uint32_t>(tr.index1) - begin);
+            disc->tracks_.push_back(dt);
+        }
+        flush(file_sectors);
     }
-    disc->sector_size_ = sector_size;
-    disc->sector_count_ = static_cast<uint32_t>(size / sector_size);
+    disc->sector_count_ = lba;
     return disc;
 }
 
 bool DiscImage::read_raw(uint32_t lba, uint8_t out[2352]) {
-    if (!raw() || lba >= sector_count_) return false;
-    file_.seekg(static_cast<std::streamoff>(lba) * 2352);
-    file_.read(reinterpret_cast<char*>(out), 2352);
-    return static_cast<bool>(file_);
+    if (lba >= sector_count_) return false;
+    for (const Span& s : spans_) {
+        if (lba < s.lba || lba >= s.lba + s.count) continue;
+        uint32_t size = sector_sizes_[s.file];
+        std::ifstream& f = *files_[s.file];
+        f.clear();
+        f.seekg(static_cast<std::streamoff>(s.offset + uint64_t(lba - s.lba) * size));
+        if (size == 2352) {
+            f.read(reinterpret_cast<char*>(out), 2352);
+            return static_cast<bool>(f);
+        }
+        // A 2048-byte sector: present it as Mode 2 Form 1.
+        std::memset(out, 0, 2352);
+        std::memcpy(out, kSync, 12);
+        uint32_t abs = lba + 150;
+        out[12] = bcd(abs / 75 / 60);
+        out[13] = bcd(abs / 75 % 60);
+        out[14] = bcd(abs % 75);
+        out[15] = 2;
+        out[18] = out[22] = 0x08;
+        f.read(reinterpret_cast<char*>(out + 24), 2048);
+        return static_cast<bool>(f);
+    }
+    std::memset(out, 0, 2352);  // a pregap that no file stores
+    return true;
 }
 
 bool DiscImage::read_sector(uint32_t lba, uint8_t out[2048], bool* form2) {
     if (form2) *form2 = false;
-    if (lba >= sector_count_) return false;
-    if (!raw()) {
-        file_.seekg(static_cast<std::streamoff>(lba) * 2048);
-        file_.read(reinterpret_cast<char*>(out), 2048);
-        return static_cast<bool>(file_);
-    }
     uint8_t buf[2352];
     if (!read_raw(lba, buf)) return false;
     size_t offset = 16;  // Mode 1

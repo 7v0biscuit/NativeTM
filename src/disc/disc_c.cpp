@@ -1,0 +1,68 @@
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "disc.h"
+#include "disc_c.h"
+
+struct PsxDisc {
+    std::unique_ptr<DiscImage> image;
+    std::vector<DiscFile> files;
+    bool listed = false;
+};
+
+static std::string upper(std::string s) {
+    for (auto& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return s;
+}
+
+PsxDisc* psx_disc_open(const char* path, char* err, size_t err_cap) {
+    std::string e;
+    auto image = DiscImage::open(path, e);
+    if (!image) {
+        if (err && err_cap) std::snprintf(err, err_cap, "%s", e.c_str());
+        return nullptr;
+    }
+    PsxDisc* d = new PsxDisc();
+    d->image = std::move(image);
+    return d;
+}
+
+void psx_disc_close(PsxDisc* disc) { delete disc; }
+
+int psx_disc_read_raw(PsxDisc* disc, uint32_t lba, uint8_t out[2352]) {
+    return disc->image->read_raw(lba, out) ? 1 : 0;
+}
+
+uint32_t psx_disc_sector_count(const PsxDisc* disc) { return disc->image->sector_count(); }
+int psx_disc_track_count(const PsxDisc* disc) { return disc->image->track_count(); }
+
+uint32_t psx_disc_track_start(const PsxDisc* disc, int track) {
+    if (track < 1 || track > disc->image->track_count()) return 0;
+    return disc->image->track(track).start;
+}
+
+int psx_disc_track_audio(const PsxDisc* disc, int track) {
+    if (track < 1 || track > disc->image->track_count()) return 0;
+    return disc->image->track(track).audio ? 1 : 0;
+}
+
+int psx_disc_find_file(PsxDisc* disc, const char* path, uint32_t* lba, uint32_t* size) {
+    if (!disc->listed) {
+        std::string e;
+        disc->listed = true;
+        if (!list_files(*disc->image, disc->files, e)) disc->files.clear();
+    }
+    std::string want = upper(path);
+    while (!want.empty() && (want.front() == '/' || want.front() == '\\')) want.erase(want.begin());
+    std::replace(want.begin(), want.end(), '\\', '/');
+    for (const auto& f : disc->files) {
+        if (upper(f.path) != want) continue;
+        *lba = f.lba;
+        *size = f.size;
+        return 1;
+    }
+    return 0;
+}
