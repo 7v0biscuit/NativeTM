@@ -131,13 +131,16 @@ TEST(write_to_stdout_returns_the_length) {
 TEST(outdated_pad_start_writes_inverted_buttons_each_frame) {
     start();
     const uint32_t dest = 0x80060000;
-    RtPad pad{1, RT_PAD_CROSS, 0x80, 0x80, 0x80, 0x80};
+    RtPad pad{1, RT_PAD_CROSS | RT_PAD_START, 0x80, 0x80, 0x80, 0x80};
     rt_set_pad(0, &pad);
     mem_write32(dest, 0);
     call(0xB0, 0x15, 0x20000001, dest);  // OutdatedPadInitAndStart
     uint64_t end = rt_cycles() + 564480 + 4000;
     while (rt_cycles() < end) rt_safe_point();
-    CHECK_EQ(mem_read32(dest) & 0xFFFFu, uint32_t(~RT_PAD_CROSS & 0xFFFF));
+    // The old library's layout has the packet's two button bytes swapped:
+    // cross is 0x0040 and start 0x0800.
+    CHECK_EQ(mem_read32(dest) & 0xFFFFu, uint32_t(~(0x0040u | 0x0800u) & 0xFFFF));
+    CHECK_EQ(mem_read32(dest) >> 16, 0xFFFFu);  // nothing in port 2
     CHECK_EQ(call(0xB0, 0x16), mem_read32(dest));  // OutdatedPadGetButtons
 }
 

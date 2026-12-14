@@ -46,7 +46,7 @@ static uint8_t s_buf[128], s_sum, s_prev;
 static uint32_t s_bios_buf[2];
 static int s_bios_active;
 /* OutdatedPadInitAndStart: a word that gets both pads' inverted buttons
-   (port 1 in the low half) every frame. */
+   (port 1 in the low half, each in the old library's byte order) every frame. */
 static uint32_t s_old_dest;
 
 void rt_set_pad(int port, const RtPad* pad) {
@@ -366,6 +366,8 @@ static uint32_t old_buttons(void) {
     uint32_t v = 0;
     for (int i = 0; i < 2; ++i) {
         uint16_t b = s_pads[i].state.connected ? (uint16_t)~s_pads[i].state.buttons : 0xFFFF;
+        /* The packet's first button byte goes in the high half. */
+        b = (uint16_t)((b << 8) | (b >> 8));
         v |= (uint32_t)b << (16 * i);
     }
     return v;
