@@ -24,6 +24,16 @@ uint32_t irq_read(uint32_t addr);
 void irq_write(uint32_t addr, uint32_t v);
 uint32_t irq_pending(void); /* I_STAT & I_MASK */
 
+/* Time, root counters (0x1F801100-0x1F80112F) and the BIOS functions that
+   depend on them (events, interrupt handler queues). The bios_* functions
+   return 0 for function numbers they do not handle. */
+typedef struct CPUContext CPUContext;
+void timing_reset(void);
+uint32_t timer_read(uint32_t addr);
+void timer_write(uint32_t addr, uint32_t v);
+int timing_bios_b0(CPUContext* ctx, uint32_t fn);
+int timing_bios_c0(CPUContext* ctx, uint32_t fn);
+
 #ifdef __cplusplus
 }
 #endif

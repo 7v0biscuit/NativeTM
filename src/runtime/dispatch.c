@@ -37,10 +37,12 @@ void rt_jr_external(CPUContext* ctx, uint32_t target) {
 void rt_syscall(CPUContext* ctx, uint32_t pc) {
     /* a0 selects the function: 1 = EnterCriticalSection, 2 = ExitCriticalSection. */
     switch (ctx->r[4]) {
-        case 1:
-            ctx->r[2] = 1;
+        case 1: /* EnterCriticalSection: disable interrupts, report whether they were on */
+            ctx->r[2] = (ctx->cop0[12] & 0x401u) == 0x401u;
+            ctx->cop0[12] &= ~0x401u;
             break;
-        case 2:
+        case 2: /* ExitCriticalSection */
+            ctx->cop0[12] |= 0x401u;
             break;
         default:
             rt_log_once("unhandled syscall, a0 = %u", ctx->r[4]);

@@ -12,15 +12,24 @@ void io_reset(void) {
     memset(s_io, 0, sizeof(s_io));
     dma_reset();
     irq_reset();
+    timing_reset();
     gpu_init(gpu_backend());
 }
 
 uint32_t io_read(uint32_t phys, int width) {
     uint32_t reg = phys & ~3u;
-    if (reg == 0x1F801070u || reg == 0x1F801074u) return irq_read(reg);
+    if (reg == 0x1F801070u) {
+        rt_safe_point(); /* games poll I_STAT while waiting */
+        return irq_read(reg);
+    }
+    if (reg == 0x1F801074u) return irq_read(reg);
+    if (reg >= 0x1F801100u && reg < 0x1F801130u) return timer_read(reg);
     if (reg >= 0x1F801080u && reg < 0x1F801100u) return dma_read(reg);
     if (reg == 0x1F801810u) return gpu_read();
-    if (reg == 0x1F801814u) return gpu_status();
+    if (reg == 0x1F801814u) {
+        rt_safe_point();
+        return gpu_status();
+    }
     rt_log_once("unhandled I/O read at %08X", phys);
     uint32_t v = 0;
     memcpy(&v, s_io + (phys - PSX_IO_BASE), (size_t)width);
@@ -31,6 +40,7 @@ void io_write(uint32_t phys, uint32_t value, int width) {
     uint32_t reg = phys & ~3u;
     if (reg == 0x1F801070u || reg == 0x1F801074u) { irq_write(reg, value); return; }
     if (reg >= 0x1F801080u && reg < 0x1F801100u) { dma_write(reg, value); return; }
+    if (reg >= 0x1F801100u && reg < 0x1F801130u) { timer_write(reg, value); return; }
     if (reg == 0x1F801810u) { gpu_gp0_write(value); return; }
     if (reg == 0x1F801814u) { gpu_gp1_write(value); return; }
     rt_log_once("unhandled I/O write at %08X", phys);

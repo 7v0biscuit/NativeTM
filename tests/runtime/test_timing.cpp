@@ -1,0 +1,133 @@
+#include "../testing.h"
+#include "psx_runtime.h"
+
+namespace {
+const uint32_t I_STAT = 0x1F801070, I_MASK = 0x1F801074;
+const uint32_t COUNTER = 0x80030000;
+const uint32_t HANDLER = 0x80020000;
+
+// A guest interrupt handler: counts calls and clobbers registers.
+void handler(CPUContext* c) {
+    mem_write32(COUNTER, mem_read32(COUNTER) + 1);
+    for (int i = 1; i < 32; ++i) c->r[i] = 0xDEAD0000u + i;
+    c->r[2] = 0;
+}
+int frames = 0;
+void count_frame() { ++frames; }
+
+CPUContext ctx;
+
+void start(uint32_t sr) {
+    mem_reset();
+    ctx = CPUContext{};
+    ctx.cop0[12] = sr;
+    rt_set_context(&ctx);
+    frames = 0;
+    rt_frame_hook = count_frame;
+}
+uint32_t bios(uint32_t table, uint32_t fn, uint32_t a0 = 0, uint32_t a1 = 0, uint32_t a2 = 0, uint32_t a3 = 0) {
+    ctx.r[9] = fn;
+    ctx.r[4] = a0; ctx.r[5] = a1; ctx.r[6] = a2; ctx.r[7] = a3;
+    rt_bios_call(&ctx, table);
+    return ctx.r[2];
+}
+void run_frame() {
+    uint64_t end = rt_cycles() + 564480;
+    while (rt_cycles() < end) rt_safe_point();
+}
+}  // namespace
+
+extern "C" RecompFunc recomp_lookup(uint32_t addr) { return addr == HANDLER ? handler : nullptr; }
+extern "C" const uint32_t recomp_entry_pc = 0x80010000;
+
+TEST(vblank_raised_every_frame) {
+    start(0);
+    for (int i = 0; i < 281; ++i) rt_safe_point();  // 562 000 cycles
+    CHECK_EQ(mem_read32(I_STAT) & 1u, 0u);           // this read is a safe point too: 564 000
+    CHECK_EQ(frames, 0);
+    rt_safe_point();
+    CHECK_EQ(frames, 1);
+    CHECK_EQ(mem_read32(I_STAT) & 1u, 1u);
+    run_frame();
+    CHECK_EQ(frames, 2);
+}
+
+TEST(irq_ack_clears_bits) {
+    start(0);
+    run_frame();
+    CHECK_EQ(mem_read32(I_STAT) & 1u, 1u);
+    mem_write32(I_STAT, ~1u);
+    CHECK_EQ(mem_read32(I_STAT) & 1u, 0u);
+    mem_write32(I_MASK, 0x0D);
+    CHECK_EQ(mem_read32(I_MASK), 0x0Du);
+}
+
+TEST(handler_runs_on_vblank_and_context_restored) {
+    start(0x401);
+    mem_write32(I_MASK, 1);
+    mem_write32(0x80040000, 0);        // next
+    mem_write32(0x80040004, 0);        // func2
+    mem_write32(0x80040008, HANDLER);  // func1
+    bios(0xC0, 0x02, 0, 0x80040000);   // SysEnqIntRP(0, element)
+    for (int i = 1; i < 32; ++i) ctx.r[i] = 0x1000u + i;
+    run_frame();
+    CHECK_EQ(mem_read32(COUNTER), 1u);
+    for (int i = 1; i < 32; ++i) CHECK_EQ(ctx.r[i], 0x1000u + i);
+    CHECK_EQ(mem_read32(I_STAT) & 1u, 0u);  // acknowledged after the handlers ran
+    // Interrupts disabled in SR: the handler does not run.
+    ctx.cop0[12] = 0;
+    run_frame();
+    CHECK_EQ(mem_read32(COUNTER), 1u);
+    // Removed from the queue: it no longer runs.
+    ctx.cop0[12] = 0x401;
+    mem_write32(I_STAT, 0);
+    bios(0xC0, 0x03, 0, 0x80040000);
+    run_frame();
+    CHECK_EQ(mem_read32(COUNTER), 1u);
+}
+
+TEST(test_event_reports_vblank) {
+    start(0x401);
+    uint32_t ev = bios(0xB0, 0x08, 0xF2000003, 2, 0x2000, 0);  // OpenEvent
+    CHECK((ev >> 24) == 0xF1);
+    bios(0xB0, 0x0C, ev);                                      // EnableEvent
+    CHECK_EQ(bios(0xB0, 0x0B, ev), 0u);                        // TestEvent
+    run_frame();
+    CHECK_EQ(bios(0xB0, 0x0B, ev), 1u);
+    CHECK_EQ(bios(0xB0, 0x0B, ev), 0u);
+    bios(0xB0, 0x09, ev);                                      // CloseEvent
+}
+
+TEST(wait_event_returns_after_vblank) {
+    start(0);  // interrupts off
+    uint32_t ev = bios(0xB0, 0x08, 0xF2000003, 2, 0x2000, 0);
+    bios(0xB0, 0x0C, ev);
+    uint64_t before = rt_cycles();
+    CHECK_EQ(bios(0xB0, 0x0A, ev), 1u);  // WaitEvent
+    CHECK(rt_cycles() > before);
+    CHECK(rt_cycles() - before <= 564480 + 4000);
+    // A disabled event returns at once.
+    bios(0xB0, 0x0D, ev);
+    before = rt_cycles();
+    CHECK_EQ(bios(0xB0, 0x0A, ev), 0u);
+    CHECK(rt_cycles() - before < 564480);
+    // An event nothing fires gives up instead of hanging.
+    uint32_t cd = bios(0xB0, 0x08, 0xF0000003, 0x10, 0x2000, 0);
+    bios(0xB0, 0x0C, cd);
+    CHECK_EQ(bios(0xB0, 0x0A, cd), 0u);
+}
+
+TEST(timer_counts_and_wraps) {
+    start(0);
+    mem_write32(0x1F801104, 0);                // timer 0: system clock, no wrap
+    CHECK_EQ(mem_read32(0x1F801100), 2000u);   // each read is a safe point (2 000 cycles)
+    CHECK_EQ(mem_read32(0x1F801100), 4000u);
+    mem_write32(0x1F801128, 100);              // timer 2 target
+    mem_write32(0x1F801124, 0x208);            // clock / 8, wrap at target
+    CHECK_EQ(mem_read32(0x1F801120), 250u % 101u);
+    mem_write32(0x1F801114, 0x100);            // timer 1: hblank
+    CHECK_EQ(mem_read32(0x1F801110), 0u);
+    CHECK_EQ(mem_read32(0x1F801110), 1u);      // 4 000 / 2 146
+}
+
+int main() { return run_all_tests(); }

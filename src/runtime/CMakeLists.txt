@@ -3,6 +3,7 @@ add_library(nativetm_runtime STATIC
   io.c
   dma.c
   irq.c
+  timing.c
   bios.c
   cop.c
   dispatch.c

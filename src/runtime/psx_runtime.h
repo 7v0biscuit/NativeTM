@@ -73,6 +73,17 @@ uint32_t rt_cfc2(CPUContext* ctx, int reg);
 void rt_ctc2(CPUContext* ctx, int reg, uint32_t value);
 void rt_gte_command(CPUContext* ctx, uint32_t raw);
 
+/* ---- Time and interrupts ---- */
+/* The context interrupt handlers run on (the game's main context). */
+void rt_set_context(CPUContext* ctx);
+/* CPU cycles since reset (33 868 800 per second). */
+uint64_t rt_cycles(void);
+/* Advances time by 2 000 cycles, raises VBlank each frame and delivers
+   pending interrupts. Called on I_STAT/GPUSTAT/timer reads and BIOS calls. */
+void rt_safe_point(void);
+/* Called once per VBlank (the launcher presents a frame here). */
+extern void (*rt_frame_hook)(void);
+
 /* ---- Logging ---- */
 /* Prints "[nativetm] <fmt % value>" the first time a (fmt, value) pair is seen. */
 void rt_log_once(const char* fmt, uint32_t value);

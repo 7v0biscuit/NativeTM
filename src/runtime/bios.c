@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "psx_io.h"
 #include "psx_runtime.h"
 
 #define A0 4
@@ -153,10 +154,14 @@ static void bios_b0(CPUContext* ctx, uint32_t fn) {
 
 void rt_bios_call(CPUContext* ctx, uint32_t table) {
     uint32_t fn = ctx->r[T1] & 0xFF;
+    rt_safe_point();
     switch (table) {
         case 0xA0: bios_a0(ctx, fn); break;
-        case 0xB0: bios_b0(ctx, fn); break;
+        case 0xB0:
+            if (!timing_bios_b0(ctx, fn)) bios_b0(ctx, fn);
+            break;
         default:
+            if (timing_bios_c0(ctx, fn)) break;
             rt_log_once("BIOS function C0:%02X not implemented", fn);
             ctx->r[V0] = 0;
             break;

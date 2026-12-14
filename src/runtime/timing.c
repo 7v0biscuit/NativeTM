@@ -1,0 +1,256 @@
+/* Deterministic time: a cycle counter advanced at safe points, VBlank every
+ * frame, the root counters (timers), interrupt delivery to the handlers the
+ * game queued with SysEnqIntRP, and the BIOS event objects. */
+#include <string.h>
+
+#include "psx_io.h"
+#include "psx_runtime.h"
+
+#define CYCLES_PER_STEP 2000u
+#define CYCLES_PER_FRAME 564480u
+#define CYCLES_PER_HBLANK 2146u
+#define MAX_EVENTS 32
+#define WAIT_EVENT_FRAMES 600 /* give up after 10 seconds of guest time */
+#define HANDLER_SP 0x8000FF00u /* kernel RAM, unused with a high-level BIOS */
+
+void (*rt_frame_hook)(void);
+
+static CPUContext* s_ctx;
+static uint64_t s_cycles, s_next_vblank;
+static int s_in_irq;
+
+/* Interrupt handler queues (SysEnqIntRP): head address per priority. */
+static uint32_t s_queue[4];
+
+typedef struct {
+    uint32_t cls, spec, mode, func;
+    int status; /* 0 free, 1 disabled, 2 enabled, 4 ready */
+    int callback_pending;
+} Event;
+static Event s_events[MAX_EVENTS];
+
+typedef struct {
+    uint32_t mode, target;
+    uint64_t base;   /* cycle count when the counter was last zeroed */
+    uint32_t start;  /* counter value at base */
+} Timer;
+static Timer s_timers[3];
+
+void timing_reset(void) {
+    s_cycles = 0;
+    s_next_vblank = CYCLES_PER_FRAME;
+    s_in_irq = 0;
+    memset(s_queue, 0, sizeof(s_queue));
+    memset(s_events, 0, sizeof(s_events));
+    memset(s_timers, 0, sizeof(s_timers));
+}
+
+void rt_set_context(CPUContext* ctx) { s_ctx = ctx; }
+uint64_t rt_cycles(void) { return s_cycles; }
+
+/* ---- events ------------------------------------------------------------ */
+
+static void fire_events(uint32_t cls) {
+    for (int i = 0; i < MAX_EVENTS; ++i) {
+        Event* e = &s_events[i];
+        if (e->status != 2 || e->cls != cls) continue;
+        if (e->mode == 0x1000) {
+            if (e->func) e->callback_pending = 1;
+        } else {
+            e->status = 4;
+        }
+    }
+}
+
+static Event* event_from_handle(uint32_t h) {
+    if ((h >> 24) != 0xF1 || (h & 0xFFFF) >= MAX_EVENTS) return NULL;
+    Event* e = &s_events[h & 0xFFFF];
+    return e->status ? e : NULL;
+}
+
+/* ---- interrupt delivery ----------------------------------------------- */
+
+static void call_guest(uint32_t func) {
+    s_ctx->r[29] = HANDLER_SP;
+    s_ctx->r[31] = 0;
+    rt_call_indirect(s_ctx, func);
+}
+
+static void deliver(void) {
+    if (!s_ctx || s_in_irq) return;
+    uint32_t sr = s_ctx->cop0[12];
+    int enabled = (sr & 1) && (sr & 0x400);
+    int callbacks = 0;
+    for (int i = 0; i < MAX_EVENTS; ++i) callbacks |= s_events[i].callback_pending;
+    uint32_t pending = irq_pending();
+    if (!enabled || (!pending && !callbacks)) return;
+
+    CPUContext saved = *s_ctx;
+    s_in_irq = 1;
+    for (int pri = 0; pri < 4 && pending; ++pri) {
+        uint32_t el = s_queue[pri];
+        for (int guard = 0; el && guard < 64; ++guard) {
+            uint32_t next = mem_read32(el), func2 = mem_read32(el + 4), func1 = mem_read32(el + 8);
+            if (func1) {
+                call_guest(func1);
+                if (s_ctx->r[2] && func2) call_guest(func2);
+            }
+            el = next;
+        }
+    }
+    for (int i = 0; i < MAX_EVENTS; ++i) {
+        if (!s_events[i].callback_pending) continue;
+        s_events[i].callback_pending = 0;
+        call_guest(s_events[i].func);
+    }
+    /* What the handlers left unacknowledged, the BIOS acknowledges, so an
+       interrupt is delivered once per edge. */
+    irq_write(0x1F801070u, ~pending);
+    s_in_irq = 0;
+    *s_ctx = saved;
+}
+
+/* ---- time ------------------------------------------------------------- */
+
+static void advance(uint64_t n) {
+    s_cycles += n;
+    while (s_cycles >= s_next_vblank) {
+        s_next_vblank += CYCLES_PER_FRAME;
+        irq_raise(IRQ_VBLANK);
+        fire_events(0xF2000003u);
+        if (rt_frame_hook) rt_frame_hook();
+    }
+}
+
+void rt_safe_point(void) {
+    advance(CYCLES_PER_STEP);
+    deliver();
+}
+
+/* Runs time forward to just past the next VBlank. */
+static void run_to_vblank(void) {
+    uint64_t target = s_next_vblank;
+    while (s_cycles < target) rt_safe_point();
+}
+
+/* ---- root counters ---------------------------------------------------- */
+
+static uint32_t timer_divisor(int n, uint32_t mode) {
+    uint32_t src = (mode >> 8) & 3;
+    if (n == 1 && (src & 1)) return CYCLES_PER_HBLANK;
+    if (n == 2 && (src & 2)) return 8;
+    return 1;
+}
+
+static uint32_t timer_value(int n) {
+    Timer* t = &s_timers[n];
+    uint64_t ticks = t->start + (s_cycles - t->base) / timer_divisor(n, t->mode);
+    if (t->mode & 8) return (uint32_t)(ticks % ((uint64_t)t->target + 1));
+    return (uint32_t)(ticks & 0xFFFF);
+}
+
+uint32_t timer_read(uint32_t addr) {
+    int n = (int)((addr >> 4) & 3);
+    if (n > 2) return 0;
+    switch (addr & 0xC) {
+        case 0x0: rt_safe_point(); return timer_value(n);
+        case 0x4: return s_timers[n].mode;
+        case 0x8: return s_timers[n].target;
+        default: return 0;
+    }
+}
+
+void timer_write(uint32_t addr, uint32_t v) {
+    int n = (int)((addr >> 4) & 3);
+    if (n > 2) return;
+    Timer* t = &s_timers[n];
+    switch (addr & 0xC) {
+        case 0x0: t->start = v & 0xFFFF; t->base = s_cycles; break;
+        case 0x4: t->mode = v & 0x3FF; t->start = 0; t->base = s_cycles; break;
+        case 0x8: t->target = v & 0xFFFF; break;
+        default: break;
+    }
+}
+
+/* ---- BIOS functions ---------------------------------------------------- */
+
+int timing_bios_b0(CPUContext* ctx, uint32_t fn) {
+    uint32_t a0 = ctx->r[4];
+    Event* e;
+    switch (fn) {
+        case 0x08: /* OpenEvent(class, spec, mode, func) */
+            for (int i = 0; i < MAX_EVENTS; ++i) {
+                if (s_events[i].status) continue;
+                s_events[i] = (Event){a0, ctx->r[5], ctx->r[6], ctx->r[7], 1, 0};
+                ctx->r[2] = 0xF1000000u | (uint32_t)i;
+                return 1;
+            }
+            ctx->r[2] = 0xFFFFFFFFu;
+            return 1;
+        case 0x09: /* CloseEvent */
+            if ((e = event_from_handle(a0)) != NULL) e->status = 0;
+            ctx->r[2] = 1;
+            return 1;
+        case 0x0A: /* WaitEvent */
+            e = event_from_handle(a0);
+            if (!e || e->status == 1) {
+                ctx->r[2] = 0;
+                return 1;
+            }
+            for (int f = 0; f < WAIT_EVENT_FRAMES && e->status != 4; ++f) run_to_vblank();
+            if (e->status != 4) {
+                rt_log_once("WaitEvent on class %08X never fired; giving up", e->cls);
+                ctx->r[2] = 0;
+                return 1;
+            }
+            e->status = 2;
+            ctx->r[2] = 1;
+            return 1;
+        case 0x0B: /* TestEvent */
+            e = event_from_handle(a0);
+            ctx->r[2] = 0;
+            if (e && e->status == 4) {
+                e->status = 2;
+                ctx->r[2] = 1;
+            }
+            return 1;
+        case 0x0C: /* EnableEvent */
+            if ((e = event_from_handle(a0)) != NULL) e->status = 2;
+            ctx->r[2] = 1;
+            return 1;
+        case 0x0D: /* DisableEvent */
+            if ((e = event_from_handle(a0)) != NULL) e->status = 1;
+            ctx->r[2] = 1;
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+int timing_bios_c0(CPUContext* ctx, uint32_t fn) {
+    uint32_t pri = ctx->r[4] & 3, el = ctx->r[5];
+    switch (fn) {
+        case 0x02: /* SysEnqIntRP(priority, element): push at the head */
+            mem_write32(el, s_queue[pri]);
+            s_queue[pri] = el;
+            ctx->r[2] = 0;
+            return 1;
+        case 0x03: { /* SysDeqIntRP(priority, element) */
+            uint32_t prev = 0, cur = s_queue[pri];
+            for (int guard = 0; cur && guard < 64; ++guard) {
+                uint32_t next = mem_read32(cur);
+                if (cur == el) {
+                    if (prev) mem_write32(prev, next);
+                    else s_queue[pri] = next;
+                    break;
+                }
+                prev = cur;
+                cur = next;
+            }
+            ctx->r[2] = 0;
+            return 1;
+        }
+        default:
+            return 0;
+    }
+}
