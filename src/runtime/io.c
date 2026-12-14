@@ -17,6 +17,7 @@ void io_reset(void) {
     sio_reset();
     spu_reset();
     mdec_reset();
+    bios_libc_reset();
     gpu_init(gpu_backend());
 }
 

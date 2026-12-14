@@ -5,6 +5,7 @@ add_library(nativetm_runtime STATIC
   irq.c
   timing.c
   bios.c
+  bios_libc.c
   cop.c
   precise.c
   cdrom.c

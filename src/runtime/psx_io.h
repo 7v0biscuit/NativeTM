@@ -41,6 +41,10 @@ void cdrom_write(int reg, uint8_t v);
 void cdrom_update(void); /* delivers due responses and sectors */
 uint32_t cdrom_data_word(void); /* four bytes of the data queue, for DMA 3 */
 
+/* The BIOS's C library functions (bios_libc.c): 1 when fn was handled. */
+void bios_libc_reset(void);
+int bios_libc_a0(CPUContext* ctx, uint32_t fn);
+
 /* Movie decoder (0x1F801820 data, 0x1F801824 control/status, mdec.c). */
 void mdec_reset(void);
 uint32_t mdec_read(uint32_t reg);

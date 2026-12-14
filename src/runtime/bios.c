@@ -127,6 +127,7 @@ static void bios_a0(CPUContext* ctx, uint32_t fn) {
             break;
         }
         default:
+            if (bios_libc_a0(ctx, fn)) break;
             rt_log_once("BIOS function A0:%02X not implemented", fn);
             ctx->r[V0] = 0;
             break;
