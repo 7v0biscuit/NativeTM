@@ -1,10 +1,10 @@
 #include <cstring>
 
 #include "../testing.h"
-#include "vk_scenes.h"
+#include "hw_scenes.h"
 
 TEST(device_created_or_skipped) {
-    GpuBackend* b = vk_or_skip(1);
+    GpuBackend* b = hw_or_skip(1);
     const char* name = vk_renderer_device_name(b);
     CHECK(name != nullptr && std::strlen(name) > 0);
     std::printf("device: %s\n", name);
@@ -25,7 +25,7 @@ TEST(huge_scale_fails_cleanly) {
 }
 
 int main() {
-    GpuBackend* probe = vk_or_skip(1);
+    GpuBackend* probe = hw_or_skip(1);
     vk_renderer_destroy(probe);
     return run_all_tests();
 }

@@ -1,5 +1,6 @@
-// Helpers for the Vulkan backend tests: skipping without a device, and
-// comparing VRAM images.
+// Helpers for the hardware backend tests, shared by Vulkan and Direct3D 12:
+// the build compiles each test_hw_*.cpp once per backend with
+// NATIVETM_TEST_VULKAN or NATIVETM_TEST_D3D12 defined.
 #pragma once
 #include <cstdio>
 #include <cstdlib>
@@ -9,22 +10,39 @@
 #include "../testing.h"
 #include "backend.h"
 #include "gpu.h"
+#if defined(NATIVETM_TEST_VULKAN)
 #include "vk_renderer.h"
+#define HW_CREATE(vram, scale, tc) vk_renderer_create(vram, scale, tc)
+#define HW_DESTROY(b) vk_renderer_destroy(b)
+#define HW_READ_SCALED(b, x, y, w, h, out) vk_renderer_read_scaled(b, x, y, w, h, out)
+#define HW_REQUIRE_ENV "NATIVETM_REQUIRE_VULKAN"
+#define HW_NAME "Vulkan"
+#elif defined(NATIVETM_TEST_D3D12)
+#include "dx_renderer.h"
+#define HW_CREATE(vram, scale, tc) dx_renderer_create(vram, scale, tc)
+#define HW_DESTROY(b) dx_renderer_destroy(b)
+#define HW_READ_SCALED(b, x, y, w, h, out) dx_renderer_read_scaled(b, x, y, w, h, out)
+#define HW_REQUIRE_ENV "NATIVETM_REQUIRE_D3D12"
+#define HW_NAME "Direct3D 12"
+#else
+#error "define NATIVETM_TEST_VULKAN or NATIVETM_TEST_D3D12"
+#endif
 
 // CTest treats this exit code as "skipped".
 constexpr int kSkip = 77;
 
 // Creates the backend or, when no device exists, exits as skipped (or fails
-// when NATIVETM_REQUIRE_VULKAN=1, which CI sets where a driver is installed).
-inline GpuBackend* vk_or_skip(int scale, int true_colour = 0) {
-    GpuBackend* b = vk_renderer_create(gpu_vram(), scale, true_colour);
+// when NATIVETM_REQUIRE_VULKAN / NATIVETM_REQUIRE_D3D12 is 1, which CI sets
+// where a driver is installed).
+inline GpuBackend* hw_or_skip(int scale, int true_colour = 0) {
+    GpuBackend* b = HW_CREATE(gpu_vram(), scale, true_colour);
     if (b) return b;
-    const char* req = std::getenv("NATIVETM_REQUIRE_VULKAN");
+    const char* req = std::getenv(HW_REQUIRE_ENV);
     if (req && req[0] == '1') {
-        std::fprintf(stderr, "Vulkan required but no device was created\n");
+        std::fprintf(stderr, HW_NAME " required but no device was created\n");
         std::exit(1);
     }
-    std::printf("SKIP: no Vulkan device\n");
+    std::printf("SKIP: no " HW_NAME " device\n");
     std::exit(kSkip);
 }
 
@@ -70,7 +88,7 @@ inline void check_matches_soft(const std::function<void()>& scene, std::initiali
     int drawn = 0;
     for (uint16_t p : want) drawn += p != 0;
     for (int scale : scales) {
-        GpuBackend* b = vk_or_skip(scale, true_colour);
+        GpuBackend* b = hw_or_skip(scale, true_colour);
         gpu_init(b);
         scene();
         for (int i = 0; i < 1024 * 512; ++i) gpu_vram()[i] = 0x2BAD;
@@ -83,7 +101,7 @@ inline void check_matches_soft(const std::function<void()>& scene, std::initiali
         if (far != 0 || any > allowed)
             testing::fail(__FILE__, __LINE__, "scene does not match the software renderer at " + std::to_string(scale) + "x");
         gpu_init(nullptr);
-        vk_renderer_destroy(b);
+        HW_DESTROY(b);
     }
 }
 

@@ -1,8 +1,9 @@
+#include "bindings.hlsli"
 // PlayStation primitives on the scaled VRAM. Positions arrive in native
 // pixels; native point p sits at framebuffer position p * scale + 0.5, so the
 // pixel-centre sampling of the graphics card lands on the console's integer
 // sample points.
-[[vk::push_constant]] cbuffer Push {
+PUSH_CONSTANTS {
     uint scale;
     uint true_colour;
 };
@@ -20,20 +21,20 @@
 
 // The shaders read VRAM through this copy, which the backend keeps fresh for
 // every texture page and CLUT a primitive samples.
-[[vk::binding(0, 0)]] Texture2D<float4> sample_vram;
+TEXTURE_T0 Texture2D<float4> sample_vram REGISTER_T0;
 
 struct VsIn {
-    [[vk::location(0)]] float2 pos : POSITION;
-    [[vk::location(1)]] uint4 colour : COLOR;
-    [[vk::location(2)]] float2 uv : TEXCOORD0;
-    [[vk::location(3)]] uint3 info : TEXCOORD1;  // texpage | clut << 16, texture window, flags
+    LOC(0) float2 pos : POSITION;
+    LOC(1) uint4 colour : COLOR;
+    LOC(2) float2 uv : TEXCOORD0;
+    LOC(3) uint3 info : TEXCOORD1;  // texpage | clut << 16, texture window, flags
 };
 
 struct VsOut {
     float4 pos : SV_Position;
-    [[vk::location(0)]] noperspective float3 colour : COLOR;
-    [[vk::location(1)]] noperspective float2 uv : TEXCOORD0;
-    [[vk::location(2)]] nointerpolation uint3 info : TEXCOORD1;
+    LOC(0) noperspective float3 colour : COLOR;
+    LOC(1) noperspective float2 uv : TEXCOORD0;
+    LOC(2) nointerpolation uint3 info : TEXCOORD1;
 };
 
 VsOut vs_main(VsIn i) {

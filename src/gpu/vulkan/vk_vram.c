@@ -3,9 +3,9 @@
 #include <string.h>
 
 #include "vk_internal.h"
-#include "shaders/downscale_ps.h"
-#include "shaders/fullscreen_vs.h"
-#include "shaders/upload_ps.h"
+#include "downscale_ps.h"
+#include "fullscreen_vs.h"
+#include "upload_ps.h"
 
 #define STAGING_BYTES (4u * 1024u * 1024u)
 
@@ -331,29 +331,17 @@ void vkr_end_pass(VkRenderer* r) {
 }
 
 int vkr_flush(VkRenderer* r) {
-    vkd_emit(r);
+    hw_emit(&r->batch);
     vkr_end_pass(r);
     int rc = vkctx_submit(&r->ctx);
     r->staging_used = 0;
-    r->vertex_count = r->batch_start = 0;
+    hw_batch_reset(&r->batch);
     return rc;
 }
 
 void vkr_scissor(VkRenderer* r, int x, int y, int w, int h) {
     VkRect2D sc = {{x, y}, {(uint32_t)w, (uint32_t)h}};
     vkCmdSetScissor(r->ctx.cmd, 0, 1, &sc);
-}
-
-int vkr_split(int x, int y, int w, int h, VkRect1x out[4]) {
-    int n = 0;
-    x &= 1023;
-    y &= 511;
-    int w0 = w < 1024 - x ? w : 1024 - x, h0 = h < 512 - y ? h : 512 - y;
-    int xs[2][2] = {{x, w0}, {0, w - w0}}, ys[2][2] = {{y, h0}, {0, h - h0}};
-    for (int j = 0; j < 2; ++j)
-        for (int i = 0; i < 2; ++i)
-            if (xs[i][1] > 0 && ys[j][1] > 0) out[n++] = (VkRect1x){xs[i][0], ys[j][0], xs[i][1], ys[j][1]};
-    return n;
 }
 
 static VkImageCopy scaled_copy(const VkRenderer* r, int sx, int sy, int dx, int dy, int w, int h) {
@@ -371,9 +359,9 @@ static VkImageCopy scaled_copy(const VkRenderer* r, int sx, int sy, int dx, int 
 
 void vkr_fill(void* self, int x, int y, int w, int h, uint16_t colour) {
     VkRenderer* r = (VkRenderer*)self;
-    VkRect1x pieces[4];
-    int n = vkr_split(x, y, w, h, pieces);
-    vkd_emit(r);
+    HwRect pieces[4];
+    int n = hw_split(x, y, w, h, pieces);
+    hw_emit(&r->batch);
     vkr_begin_pass(r, r->vram_fb);
     VkClearAttachment ca = {VK_IMAGE_ASPECT_COLOR_BIT, 0, {{{0}}}};
     ca.clearValue.color.float32[0] = (float)(colour & 31) / 31.0f;
@@ -389,7 +377,7 @@ void vkr_fill(void* self, int x, int y, int w, int h, uint16_t colour) {
         cr[i].layerCount = 1;
     }
     vkCmdClearAttachments(r->ctx.cmd, 1, &ca, (uint32_t)n, cr);
-    vkd_mark_dirty(r, x, y, w, h);
+    hw_mark_dirty(&r->batch, x, y, w, h);
 }
 
 /* Copies go through the sample image: every source piece is copied there
@@ -397,30 +385,15 @@ void vkr_fill(void* self, int x, int y, int w, int h, uint16_t colour) {
    piece goes to its destination, so overlapping copies move intact. */
 void vkr_copy(void* self, int sx, int sy, int dx, int dy, int w, int h) {
     VkRenderer* r = (VkRenderer*)self;
-    int cx[4] = {0, w, 0, 0}, nx = 2, cy[4] = {0, h, 0, 0}, ny = 2;
-    /* Break points where the source or destination crosses an edge. */
-    int bxs[2] = {1024 - sx, 1024 - dx}, bys[2] = {512 - sy, 512 - dy};
-    for (int k = 0; k < 2; ++k) {
-        if (bxs[k] > 0 && bxs[k] < w) cx[nx++] = bxs[k];
-        if (bys[k] > 0 && bys[k] < h) cy[ny++] = bys[k];
-    }
-    for (int i = 1; i < nx; ++i)
-        for (int j = i; j > 0 && cx[j] < cx[j - 1]; --j) { int t = cx[j]; cx[j] = cx[j - 1]; cx[j - 1] = t; }
-    for (int i = 1; i < ny; ++i)
-        for (int j = i; j > 0 && cy[j] < cy[j - 1]; --j) { int t = cy[j]; cy[j] = cy[j - 1]; cy[j - 1] = t; }
+    HwCopy pieces[9];
+    int n = hw_copy_pieces(sx, sy, dx, dy, w, h, pieces);
     VkImageCopy to_sample[9], to_vram[9];
-    int n = 0;
-    vkd_emit(r);
-    for (int i = 0; i + 1 < nx; ++i) {
-        for (int j = 0; j + 1 < ny; ++j) {
-            int ox = cx[i], oy = cy[j], pw = cx[i + 1] - ox, ph = cy[j + 1] - oy;
-            if (pw <= 0 || ph <= 0) continue;
-            int psx = (sx + ox) & 1023, psy = (sy + oy) & 511, pdx = (dx + ox) & 1023, pdy = (dy + oy) & 511;
-            to_sample[n] = scaled_copy(r, psx, psy, psx, psy, pw, ph);
-            to_vram[n] = scaled_copy(r, psx, psy, pdx, pdy, pw, ph);
-            ++n;
-        }
+    for (int i = 0; i < n; ++i) {
+        const HwCopy* p = &pieces[i];
+        to_sample[i] = scaled_copy(r, p->sx, p->sy, p->sx, p->sy, p->w, p->h);
+        to_vram[i] = scaled_copy(r, p->sx, p->sy, p->dx, p->dy, p->w, p->h);
     }
+    hw_emit(&r->batch);
     vkr_end_pass(r);
     vkctx_begin(&r->ctx);
     vkCmdCopyImage(r->ctx.cmd, r->vram.img, VK_IMAGE_LAYOUT_GENERAL, r->sample.img, VK_IMAGE_LAYOUT_GENERAL,
@@ -429,22 +402,22 @@ void vkr_copy(void* self, int sx, int sy, int dx, int dy, int w, int h) {
     vkCmdCopyImage(r->ctx.cmd, r->sample.img, VK_IMAGE_LAYOUT_GENERAL, r->vram.img, VK_IMAGE_LAYOUT_GENERAL,
                    (uint32_t)n, to_vram);
     vkr_barrier(r);
-    vkd_mark_dirty(r, dx, dy, w, h);
+    hw_mark_dirty(&r->batch, dx, dy, w, h);
 }
 
 void vkr_write(void* self, int x, int y, int w, int h) {
     VkRenderer* r = (VkRenderer*)self;
-    VkRect1x pieces[4];
-    int n = vkr_split(x, y, w, h, pieces);
+    HwRect pieces[4];
+    int n = hw_split(x, y, w, h, pieces);
     VkDeviceSize need = 0;
     for (int i = 0; i < n; ++i) need += (VkDeviceSize)pieces[i].w * (VkDeviceSize)pieces[i].h * 2;
-    vkd_emit(r);
+    hw_emit(&r->batch);
     if (r->staging_used + need > r->staging.size) vkr_flush(r);
     vkr_end_pass(r);
     vkctx_begin(&r->ctx);
     VkBufferImageCopy regions[4];
     for (int i = 0; i < n; ++i) {
-        const VkRect1x* p = &pieces[i];
+        const HwRect* p = &pieces[i];
         uint8_t* dst = (uint8_t*)r->staging.map + r->staging_used;
         for (int row = 0; row < p->h; ++row)
             memcpy(dst + (size_t)row * (size_t)p->w * 2, r->vram1x + (p->y + row) * 1024 + p->x, (size_t)p->w * 2);
@@ -459,7 +432,7 @@ void vkr_write(void* self, int x, int y, int w, int h) {
         r->staging_used = (r->staging_used + 3) & ~(VkDeviceSize)3;
     }
     vkCmdCopyBufferToImage(r->ctx.cmd, r->staging.buf, r->native.img, VK_IMAGE_LAYOUT_GENERAL, (uint32_t)n, regions);
-    vkd_mark_dirty(r, x, y, w, h);
+    hw_mark_dirty(&r->batch, x, y, w, h);
     vkr_barrier(r);
     vkr_begin_pass(r, r->vram_fb);
     vkCmdBindPipeline(r->ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->upload.pipe);
@@ -503,7 +476,7 @@ int vk_renderer_read_scaled(GpuBackend* backend, int x, int y, int w, int h, uin
     VkRenderer* r = (VkRenderer*)backend->self;
     if (w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > (int)r->width || y + h > (int)r->height) return -1;
     if ((VkDeviceSize)w * (VkDeviceSize)h * 4 > r->readback.size) return -1;
-    vkd_emit(r);
+    hw_emit(&r->batch);
     vkr_end_pass(r);
     vkctx_begin(&r->ctx);
     VkBufferImageCopy c = {0};
@@ -537,9 +510,9 @@ int vk_renderer_read_scaled(GpuBackend* backend, int x, int y, int w, int h, uin
 
 void vkr_sync_read(void* self, int x, int y, int w, int h) {
     VkRenderer* r = (VkRenderer*)self;
-    VkRect1x pieces[4];
-    int n = vkr_split(x, y, w, h, pieces);
-    vkd_emit(r);
+    HwRect pieces[4];
+    int n = hw_split(x, y, w, h, pieces);
+    hw_emit(&r->batch);
     vkr_begin_pass(r, r->down_fb);
     vkCmdBindPipeline(r->ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->downscale.pipe);
     vkCmdBindDescriptorSets(r->ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->downscale.layout, 0, 1,

@@ -3,7 +3,7 @@
 #include <functional>
 
 #include "../testing.h"
-#include "vk_scenes.h"
+#include "hw_scenes.h"
 
 namespace {
 uint32_t xy(int x, int y) { return (uint32_t(y & 0xFFFF) << 16) | uint32_t(x & 0xFFFF); }
@@ -27,7 +27,7 @@ uint16_t pattern(int x, int y) { return uint16_t((x * 7 + y * 131) ^ (x << 9)); 
 // end had computed.
 void check_exact(const std::function<void()>& scene) {
     for (int scale : {1, 4}) {
-        GpuBackend* b = vk_or_skip(scale);
+        GpuBackend* b = hw_or_skip(scale);
         gpu_init(b);
         scene();
         auto want = vram_snapshot();
@@ -37,7 +37,7 @@ void check_exact(const std::function<void()>& scene) {
         if (bad) std::printf("  scale %d: %d pixels differ\n", scale, bad);
         CHECK_EQ(bad, 0);
         gpu_init(nullptr);
-        vk_renderer_destroy(b);
+        HW_DESTROY(b);
     }
 }
 }  // namespace
@@ -86,7 +86,7 @@ TEST(copy_wraps_and_overlaps) {
 }
 
 TEST(read_back_only_touches_region) {
-    GpuBackend* b = vk_or_skip(2);
+    GpuBackend* b = hw_or_skip(2);
     gpu_init(b);
     upload(0, 0, 32, 32, pattern);
     for (int i = 0; i < 1024 * 512; ++i) gpu_vram()[i] = 0x2BAD;
@@ -96,7 +96,7 @@ TEST(read_back_only_touches_region) {
     CHECK_EQ(int(gpu_vram()[7 * 1024 + 8]), 0x2BAD);
     CHECK_EQ(int(gpu_vram()[8 * 1024 + 12]), 0x2BAD);
     gpu_init(nullptr);
-    vk_renderer_destroy(b);
+    HW_DESTROY(b);
 }
 
 int main() { return run_all_tests(); }

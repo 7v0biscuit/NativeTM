@@ -1,6 +1,6 @@
 // Untextured drawing on Vulkan must match the software renderer.
 #include "../testing.h"
-#include "vk_scenes.h"
+#include "hw_scenes.h"
 
 namespace {
 void tri(uint32_t cmd, std::initializer_list<int> xy) {

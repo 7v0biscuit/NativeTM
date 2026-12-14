@@ -1,7 +1,7 @@
 // Textured drawing on Vulkan must match the software renderer, including a
 // texture drawn into and sampled within the same frame.
 #include "../testing.h"
-#include "vk_scenes.h"
+#include "hw_scenes.h"
 
 namespace {
 // Texture pages: 4-bit at x=512 (page 8), 8-bit at x=640 (page 10), 15-bit at
@@ -133,7 +133,7 @@ TEST(render_to_texture_reads_back_exact) {
         gpu_init(soft_renderer_create(gpu_vram()));
         scene();
         auto want = vram_snapshot();
-        GpuBackend* b = vk_or_skip(scale);
+        GpuBackend* b = hw_or_skip(scale);
         gpu_init(b);
         scene();
         for (int i = 0; i < 1024 * 512; ++i) gpu_vram()[i] = 0x2BAD;
@@ -142,7 +142,7 @@ TEST(render_to_texture_reads_back_exact) {
         if (bad) std::printf("  scale %d: %d pixels differ\n", scale, bad);
         CHECK_EQ(bad, 0);
         gpu_init(nullptr);
-        vk_renderer_destroy(b);
+        HW_DESTROY(b);
     }
 }
 

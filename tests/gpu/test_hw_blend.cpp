@@ -2,7 +2,7 @@
 #include <set>
 
 #include "../testing.h"
-#include "vk_scenes.h"
+#include "hw_scenes.h"
 
 namespace {
 // 5-bit colour as an 8-bit command colour (exact: no rounding on the way in).
@@ -99,7 +99,7 @@ TEST(true_colour_skips_quantising) {
     // A gouraud ramp at 4x with true colour: the scaled image holds more than
     // 32 levels per channel, which only shows before read-back, so look at the
     // first row through the backend's high-resolution read.
-    GpuBackend* b = vk_or_skip(4, 1);
+    GpuBackend* b = hw_or_skip(4, 1);
     gpu_init(b);
     full_area();
     gpu_gp0_write(0x38000000);  // shaded quad: black on the left, red on the right
@@ -111,19 +111,19 @@ TEST(true_colour_skips_quantising) {
     gpu_gp0_write(0x000000FF);
     gpu_gp0_write(gp_xy(256, 4));
     std::vector<uint8_t> row(256 * 4 * 4);
-    CHECK(vk_renderer_read_scaled(b, 0, 1, 256 * 4, 1, row.data()) == 0);
+    CHECK(HW_READ_SCALED(b, 0, 1, 256 * 4, 1, row.data()) == 0);
     std::set<int> levels;
     for (int i = 0; i < 256 * 4; ++i) levels.insert(row[i * 4]);
     std::printf("  %zu distinct red levels\n", levels.size());
     CHECK(levels.size() > 32);
     gpu_init(nullptr);
-    vk_renderer_destroy(b);
+    HW_DESTROY(b);
 }
 
 TEST(true_colour_white_texels_stay_white) {
     // A white texel at normal brightness (0x80) shows as full white on the
     // console (31 -> 255); true colour must not lose that last 3%.
-    GpuBackend* b = vk_or_skip(4, 1);
+    GpuBackend* b = hw_or_skip(4, 1);
     gpu_init(b);
     full_area();
     gp_upload(768, 0, 4, 4, [](int, int) -> uint16_t { return 0x7FFF; });
@@ -137,12 +137,12 @@ TEST(true_colour_white_texels_stay_white) {
     gpu_gp0_write(0);
     gpu_gp0_write(gp_xy(4, 4));
     std::vector<uint8_t> px(48 * 4);
-    CHECK(vk_renderer_read_scaled(b, 0, 4, 48, 1, px.data()) == 0);
+    CHECK(HW_READ_SCALED(b, 0, 4, 48, 1, px.data()) == 0);
     std::printf("  modulated %d, raw %d\n", px[4 * 4], px[36 * 4]);
     CHECK(px[4 * 4] == 255);
     CHECK(px[36 * 4] == 255);
     gpu_init(nullptr);
-    vk_renderer_destroy(b);
+    HW_DESTROY(b);
 }
 
 int main() { return run_all_tests(); }
