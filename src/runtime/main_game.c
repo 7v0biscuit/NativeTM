@@ -513,6 +513,7 @@ int main(int argc, char** argv) {
     gpu_set_precise_lookup(precise ? rt_precise_lookup : NULL);
     printf("[nativetm] precise vertices %s\n", precise ? "on" : "off");
     gte_set_widescreen(widescreen);
+    gpu_set_widescreen_2d(widescreen ? rt_vertex_from_gte : NULL);
     printf("[nativetm] widescreen %s\n", widescreen ? "on (16:9)" : "off");
     rt_set_context(&ctx);
     rt_frame_hook = on_frame;

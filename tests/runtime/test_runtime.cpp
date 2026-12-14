@@ -223,4 +223,18 @@ TEST(swc2_of_screen_xy_records_precise_position) {
     CHECK(!rt_precise_lookup(0x3008, 0x00000123, &x, &y));
 }
 
+TEST(swc2_of_screen_xy_marks_the_word_as_projected_even_without_a_precise_value) {
+    mem_reset();
+    rt_precise_reset();
+    CPUContext c{};
+    gte_write_data(&c.gte, 14, 0x00140010);  // SXY2, no unrounded value
+    c.gte.precise_valid[2] = 0;
+    rt_swc2(&c, 14, 0x80003004);
+    CHECK(rt_vertex_from_gte(0x3004, 0x00140010));
+    int32_t x = 0, y = 0;
+    CHECK(!rt_precise_lookup(0x3004, 0x00140010, &x, &y));
+    CHECK(!rt_vertex_from_gte(0x3004, 0x00140011));  // rewritten by the game
+    CHECK(!rt_vertex_from_gte(0x3008, 0x00140010));  // never stored by the GTE
+}
+
 int main() { return run_all_tests(); }

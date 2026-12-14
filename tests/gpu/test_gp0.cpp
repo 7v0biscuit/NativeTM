@@ -253,4 +253,62 @@ TEST(port_writes_have_no_address) {
     CHECK_EQ(int(rec.tri_points[0].x), 16 * 16);
 }
 
+int from_3d_calls = 0;
+int fake_from_3d(uint32_t addr, uint32_t word) {
+    from_3d_calls++;
+    return addr == 0x2004 && word == xy(0, 20);
+}
+void wide_start() {
+    start();
+    gpu_gp1_write(0x08000001);  // 320 pixels wide
+    gpu_set_widescreen_2d(fake_from_3d);
+}
+
+TEST(widescreen_narrows_flat_2d_drawing_around_the_centre) {
+    wide_start();
+    gpu_gp0_write(0x20FFFFFF);
+    gpu_gp0_write(xy(0, 20));
+    gpu_gp0_write(xy(160, 20));
+    gpu_gp0_write(xy(320, 40));
+    gpu_set_widescreen_2d(nullptr);
+    CHECK_EQ(int(rec.tri_points[0].x), 40 * 16);   // 160 - 160 * 3/4
+    CHECK_EQ(int(rec.tri_points[1].x), 160 * 16);
+    CHECK_EQ(int(rec.tri_points[2].x), 280 * 16);
+    CHECK_EQ(int(rec.tri_points[2].y), 40 * 16);   // y unchanged
+}
+
+TEST(widescreen_leaves_vertices_the_gte_projected) {
+    wide_start();
+    gpu_gp0_write_from(0x20FFFFFF, 0x2000);
+    gpu_gp0_write_from(xy(0, 20), 0x2004);    // came from the GTE
+    gpu_gp0_write_from(xy(160, 20), 0x2008);
+    gpu_gp0_write_from(xy(320, 40), 0x200C);
+    gpu_set_widescreen_2d(nullptr);
+    CHECK_EQ(int(rec.tri_points[0].x), 0);
+    CHECK_EQ(int(rec.tri_points[2].x), 280 * 16);  // a flat vertex in the same polygon still narrows
+}
+
+TEST(widescreen_narrows_2d_rectangles_into_textured_triangles) {
+    wide_start();
+    gpu_gp0_write(0x60FFFFFF);  // flat rectangle, variable size
+    gpu_gp0_write(xy(0, 0));
+    gpu_gp0_write(xy(320, 16));
+    gpu_set_widescreen_2d(nullptr);
+    CHECK_EQ(rec.rects, 0);
+    CHECK_EQ(rec.triangles, 2);
+    int lo = 1 << 30, hi = -(1 << 30);
+    for (auto& v : rec.tri_points) { lo = v.x < lo ? v.x : lo; hi = v.x > hi ? v.x : hi; }
+    CHECK_EQ(lo, 40 * 16);
+    CHECK_EQ(hi, 280 * 16);
+}
+
+TEST(widescreen_off_draws_rectangles_as_rectangles) {
+    start();
+    gpu_gp0_write(0x60FFFFFF);
+    gpu_gp0_write(xy(0, 0));
+    gpu_gp0_write(xy(320, 16));
+    CHECK_EQ(rec.rects, 1);
+    CHECK_EQ(rec.rw, 320);
+}
+
 int main() { return run_all_tests(); }

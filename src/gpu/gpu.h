@@ -35,6 +35,12 @@ void gpu_gp0_write_from(uint32_t word, uint32_t addr);
    offset) of a vertex word stored at `addr`. Returns 0 when it has none. */
 typedef int (*GpuPreciseLookup)(uint32_t addr, uint32_t word, int32_t* x16, int32_t* y16);
 void gpu_set_precise_lookup(GpuPreciseLookup fn);
+/* Whether a vertex word read from addr is a screen position the GTE
+   projected (1) or one the game made itself (0). */
+typedef int (*GpuFrom3dLookup)(uint32_t addr, uint32_t word);
+/* Widescreen: narrows everything not projected by the GTE by 3/4 around the
+   middle of the display (NULL turns it off). */
+void gpu_set_widescreen_2d(GpuFrom3dLookup fn);
 void gpu_gp1_write(uint32_t word);
 uint32_t gpu_read(void);   /* GPUREAD */
 uint32_t gpu_status(void); /* GPUSTAT */
