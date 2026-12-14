@@ -80,10 +80,27 @@ TEST(branches_become_gotos_with_delay_slot_first) {
     CHECK(contains(e.code, "L_80010000:"));
     size_t cond = e.code.find("int c = ctx->r[8] != ctx->r[0];");
     size_t delay = e.code.find("ctx->r[2] = ctx->r[2] + 0x00000001u;");
-    size_t jump = e.code.find("if (c) goto L_80010000;");
+    size_t jump = e.code.find("goto L_80010000;");
     CHECK(cond != std::string::npos && delay != std::string::npos && jump != std::string::npos);
     CHECK(cond < delay && delay < jump);
     CHECK(contains(e.code, "return;"));
+}
+
+TEST(backward_branches_advance_time_by_the_loop_length) {
+    Asm a(kBase);
+    a.label("loop");
+    a.lw(T1, 0, T0);
+    a.addiu(T0, T0, 4);
+    a.bne(T1, ZERO, "loop");
+    a.nop();
+    a.beq(T1, ZERO, "out");  // forward: no time charged
+    a.nop();
+    a.label("out");
+    a.jr(RA);
+    a.nop();
+    auto e = emit(a, {}, "loop_tick");
+    CHECK(contains(e.code, "if (c) { rt_loop_tick(4u); goto L_80010000; }"));
+    CHECK(contains(e.code, "if (c) goto L_80010018;"));
 }
 
 TEST(writes_to_register_zero_are_dropped) {

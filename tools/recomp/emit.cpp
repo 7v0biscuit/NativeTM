@@ -95,6 +95,14 @@ private:
         return "{ " + call(target) + " return; }";
     }
 
+    // A jump back inside the function closes a loop: charge the loop's
+    // length in cycles first, so loops that wait on interrupts let time pass.
+    std::string go_charged(const Insn& i) const {
+        if (!inside(i.target) || i.target > i.pc) return go(i.target);
+        uint32_t cycles = (i.pc - i.target) / 4 + 2;
+        return "{ rt_loop_tick(" + std::to_string(cycles) + "u); " + go(i.target) + " }";
+    }
+
     std::string condition(const Insn& i) const {
         std::string s = reg(i.rs);
         switch (i.op) {
@@ -122,7 +130,7 @@ private:
                 break;
             case Op::J:
                 emit_delay(i.pc);
-                out_ << "        " << go(i.target) << "\n";
+                out_ << "        " << go_charged(i) << "\n";
                 break;
             case Op::JAL:
                 out_ << "        " << reg(31) << " = " << hex(link) << ";\n";
@@ -152,7 +160,7 @@ private:
             default:  // conditional branches
                 out_ << "        int c = " << condition(i) << ";\n";
                 emit_delay(i.pc);
-                out_ << "        if (c) " << go(i.target) << "\n";
+                out_ << "        if (c) " << go_charged(i) << "\n";
                 break;
         }
         out_ << "    }\n";

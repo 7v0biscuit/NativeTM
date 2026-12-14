@@ -18,6 +18,7 @@ void (*rt_frame_hook)(void);
 
 static CPUContext* s_ctx;
 static uint64_t s_cycles, s_next_vblank;
+uint32_t rt_loop_cycles;
 static int s_in_irq;
 
 /* Interrupt handler queues (SysEnqIntRP): head address per priority. */
@@ -51,6 +52,7 @@ static void timers_advance(uint64_t from, uint64_t to);
 
 void timing_reset(void) {
     s_cycles = 0;
+    rt_loop_cycles = 0;
     s_next_vblank = CYCLES_PER_FRAME;
     s_in_irq = 0;
     memset(s_queue, 0, sizeof(s_queue));

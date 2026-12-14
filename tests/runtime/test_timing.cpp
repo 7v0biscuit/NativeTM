@@ -233,6 +233,17 @@ TEST(timer_interrupt_delivers_its_event_callback) {
     CHECK(calls >= 60 && calls <= 71);
 }
 
+TEST(loop_ticks_add_up_to_safe_points) {
+    start(0);
+    uint64_t before = rt_cycles();
+    for (int i = 0; i < 1000; ++i) rt_loop_tick(4);
+    CHECK_EQ(rt_cycles() - before, 4000u);  // two safe points of 2 000 cycles
+    rt_loop_tick(1999);
+    CHECK_EQ(rt_cycles() - before, 4000u);  // not yet a whole step
+    rt_loop_tick(1);
+    CHECK_EQ(rt_cycles() - before, 6000u);
+}
+
 TEST(change_clear_rcnt_returns_previous_setting) {
     start(0);
     CHECK_EQ(bios(0xC0, 0x0A, 2, 0), 1u);

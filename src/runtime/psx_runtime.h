@@ -129,6 +129,17 @@ uint64_t rt_cycles(void);
 /* Advances time by 2 000 cycles, raises VBlank each frame and delivers
    pending interrupts. Called on I_STAT/GPUSTAT/timer reads and BIOS calls. */
 void rt_safe_point(void);
+/* Charges a loop iteration of `cycles` CPU cycles, running a safe point each
+   time a whole step has built up. Recompiled code calls it on every backward
+   branch, so loops that wait for an interrupt let time pass. */
+extern uint32_t rt_loop_cycles;
+static inline void rt_loop_tick(uint32_t cycles) {
+    rt_loop_cycles += cycles;
+    while (rt_loop_cycles >= 2000u) {
+        rt_loop_cycles -= 2000u;
+        rt_safe_point();
+    }
+}
 /* Called once per VBlank (the launcher presents a frame here). */
 extern void (*rt_frame_hook)(void);
 
