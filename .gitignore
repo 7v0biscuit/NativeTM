@@ -8,12 +8,19 @@
 *.ecm
 *.mdf
 *.mds
+*.ccd
+*.sub
+*.str
+*.xa
 SLUS_*
 SCUS_*
 SCES_*
 SLES_*
+SLPS_*
+SCPS_*
 extracted/
 assets/
+generated/
 
 # Build output
 build/
