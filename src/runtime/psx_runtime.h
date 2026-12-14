@@ -50,6 +50,10 @@ int mem_load_exe(const uint8_t* data, size_t size, CPUContext* ctx);
 /* ---- Control flow ---- */
 /* Calls the guest code at target: a recompiled function or a BIOS vector. */
 void rt_call_indirect(CPUContext* ctx, uint32_t target);
+/* A `jr` through a register other than $ra that leaves the current function:
+   calls the target if it is a known function or BIOS vector, otherwise treats
+   the jump as a return (compilers sometimes return through a copy of $ra). */
+void rt_jr_external(CPUContext* ctx, uint32_t target);
 /* BIOS function call through vector 0xA0, 0xB0 or 0xC0; function number in t1. */
 void rt_bios_call(CPUContext* ctx, uint32_t table);
 /* Formats the guest printf call in a0.. into out (used by BIOS printf). */

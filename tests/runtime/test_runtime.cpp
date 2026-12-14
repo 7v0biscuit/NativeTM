@@ -177,6 +177,15 @@ TEST(indirect_calls_dispatch_to_functions_and_bios) {
     CHECK_EQ(c.r[2], 3u);
 }
 
+TEST(external_jr_calls_known_targets_and_returns_otherwise) {
+    CPUContext c{};
+    rt_jr_external(&c, 0x80010000);
+    CHECK_EQ(c.r[2], 99u);
+    c.r[2] = 0;
+    rt_jr_external(&c, 0x80123450);  // unknown: treated as a return, no abort
+    CHECK_EQ(c.r[2], 0u);
+}
+
 TEST(coprocessor_registers_round_trip) {
     CPUContext c{};
     rt_mtc0(&c, 12, 0x40000401);

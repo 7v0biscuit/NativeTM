@@ -118,6 +118,18 @@ TEST(jump_before_start_is_a_tail_call) {
     CHECK(has(fs, kBase + 8, kBase + 16));
 }
 
+TEST(jump_table_cases_after_register_jump_stay_in_function) {
+    Asm a(kBase);
+    a.jr(T0);  // switch dispatch: cases follow
+    a.nop();
+    a.label("case1");
+    a.jr(RA);
+    a.addiu(V0, ZERO, 1);
+    auto fs = discover_functions(make_exe(a), {});
+    CHECK_EQ(fs.size(), size_t(1));
+    CHECK(has(fs, kBase, kBase + 16));
+}
+
 TEST(stops_at_invalid_instructions) {
     Asm a(kBase);
     a.addiu(V0, ZERO, 1);

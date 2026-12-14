@@ -77,8 +77,10 @@ private:
                     break;
                 } else if (i.op == Op::JALR) {
                     a += 8;
+                } else if (i.rs != 31) {
+                    a += 8;  // jr through a register: a jump table, its cases usually follow
                 } else {
-                    break;  // JR
+                    break;  // jr ra: return
                 }
             }
         }

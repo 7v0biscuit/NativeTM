@@ -19,6 +19,21 @@ void rt_call_indirect(CPUContext* ctx, uint32_t target) {
     fn(ctx);
 }
 
+void rt_jr_external(CPUContext* ctx, uint32_t target) {
+    uint32_t vec = target & 0x1FFFFFFFu;
+    if (vec == 0xA0 || vec == 0xB0 || vec == 0xC0) {
+        rt_bios_call(ctx, vec);
+        return;
+    }
+    RecompFunc fn = recomp_lookup(target);
+    if (!fn) fn = recomp_lookup(vec | 0x80000000u);
+    if (fn) {
+        fn(ctx);
+        return;
+    }
+    rt_log_once("jr to %08X treated as a return", target);
+}
+
 void rt_syscall(CPUContext* ctx, uint32_t pc) {
     /* a0 selects the function: 1 = EnterCriticalSection, 2 = ExitCriticalSection. */
     switch (ctx->r[4]) {

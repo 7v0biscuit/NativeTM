@@ -1,0 +1,159 @@
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+#include "../programs/asm.h"
+#include "../testing.h"
+#include "analysis.h"
+#include "emit.h"
+#include "exe_builder.h"
+
+namespace fs = std::filesystem;
+
+namespace {
+constexpr uint32_t kBase = 0x80010000;
+
+std::string slurp(const fs::path& p) {
+    std::ifstream f(p);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+
+struct Emitted {
+    bool ok = false;
+    fs::path dir;
+    std::string code;   // all recomp_code_*.c files concatenated
+    std::string table;  // recomp_funcs.c
+};
+
+Emitted emit(Asm& a, const EmitOptions& opt = {}, const char* name = "emit") {
+    ExeSpec s;
+    s.words = a.finish();
+    PsxExe exe;
+    std::string err;
+    parse_psx_exe(build_exe(s), exe, err);
+    Emitted e;
+    e.dir = fs::temp_directory_path() / (std::string("nativetm_") + name);
+    fs::remove_all(e.dir);
+    e.ok = emit_c(exe, discover_functions(exe, {}), e.dir.string(), opt, err);
+    if (!e.ok) std::printf("emit error: %s\n", err.c_str());
+    for (int i = 0; fs::exists(e.dir / ("recomp_code_" + std::string(i < 10 ? "00" : "0") + std::to_string(i) + ".c")); ++i)
+        e.code += slurp(e.dir / ("recomp_code_" + std::string(i < 10 ? "00" : "0") + std::to_string(i) + ".c"));
+    e.table = slurp(e.dir / "recomp_funcs.c");
+    return e;
+}
+
+bool contains(const std::string& hay, const std::string& needle) { return hay.find(needle) != std::string::npos; }
+}  // namespace
+
+TEST(writes_function_table_and_entry) {
+    Asm a(kBase);
+    a.jal("f");
+    a.nop();
+    a.jr(RA);
+    a.nop();
+    a.label("f");
+    a.jr(RA);
+    a.nop();
+    auto e = emit(a);
+    CHECK(e.ok);
+    CHECK(contains(e.table, "const uint32_t recomp_entry_pc = 0x80010000u;"));
+    CHECK(contains(e.table, "{0x80010000u, f_80010000}"));
+    CHECK(contains(e.table, "{0x80010010u, f_80010010}"));
+    CHECK(contains(e.table, "RecompFunc recomp_lookup(uint32_t addr)"));
+    CHECK(contains(slurp(e.dir / "recomp.h"), "void f_80010010(CPUContext* ctx);"));
+    CHECK(contains(slurp(e.dir / "recomp_all.c"), "#include \"recomp_code_000.c\""));
+    CHECK(contains(e.code, "ctx->r[31] = 0x80010008u;"));
+    CHECK(contains(e.code, "f_80010010(ctx);"));
+}
+
+TEST(branches_become_gotos_with_delay_slot_first) {
+    Asm a(kBase);
+    a.label("loop");
+    a.addiu(T0, T0, -1);
+    a.bne(T0, ZERO, "loop");
+    a.addiu(V0, V0, 1);
+    a.jr(RA);
+    a.nop();
+    auto e = emit(a, {}, "branch");
+    CHECK(contains(e.code, "L_80010000:"));
+    size_t cond = e.code.find("int c = ctx->r[8] != ctx->r[0];");
+    size_t delay = e.code.find("ctx->r[2] = ctx->r[2] + 0x00000001u;");
+    size_t jump = e.code.find("if (c) goto L_80010000;");
+    CHECK(cond != std::string::npos && delay != std::string::npos && jump != std::string::npos);
+    CHECK(cond < delay && delay < jump);
+    CHECK(contains(e.code, "return;"));
+}
+
+TEST(writes_to_register_zero_are_dropped) {
+    Asm a(kBase);
+    a.addiu(ZERO, T0, 5);
+    a.lw(ZERO, 0, T0);
+    a.jr(RA);
+    a.nop();
+    auto e = emit(a, {}, "zero");
+    CHECK(!contains(e.code, "ctx->r[0] ="));
+    CHECK(contains(e.code, "(void)mem_read32(ctx->r[8]);"));
+}
+
+TEST(indirect_jump_switches_over_function_addresses) {
+    Asm a(kBase);
+    a.jr(T0);
+    a.nop();
+    a.label("case1");
+    a.jr(RA);
+    a.addiu(V0, ZERO, 1);
+    auto e = emit(a, {}, "switch");
+    CHECK(contains(e.code, "switch (t)"));
+    CHECK(contains(e.code, "case 0x80010008u: goto L_80010008;"));
+    CHECK(!contains(e.code, "case 0x80010004u"));  // delay slot is never a target
+    CHECK(contains(e.code, "rt_jr_external(ctx, t);"));
+}
+
+TEST(skipped_functions_become_logging_stubs) {
+    Asm a(kBase);
+    a.jal("f");
+    a.nop();
+    a.jr(RA);
+    a.nop();
+    a.label("f");
+    a.jr(RA);
+    a.addiu(V0, ZERO, 1);
+    EmitOptions opt;
+    opt.skip = {kBase + 16};
+    auto e = emit(a, opt, "skip");
+    CHECK(contains(e.code, "skipped function"));
+    CHECK(!contains(e.code, "ctx->r[2] = ctx->r[0] + 0x00000001u;"));
+}
+
+TEST(splits_code_into_files) {
+    Asm a(kBase);
+    a.jal("f");
+    a.nop();
+    a.jr(RA);
+    a.nop();
+    a.label("f");
+    a.jr(RA);
+    a.nop();
+    EmitOptions opt;
+    opt.functions_per_file = 1;
+    auto e = emit(a, opt, "split");
+    CHECK(fs::exists(e.dir / "recomp_code_000.c"));
+    CHECK(fs::exists(e.dir / "recomp_code_001.c"));
+    CHECK(contains(slurp(e.dir / "recomp_all.c"), "#include \"recomp_code_001.c\""));
+}
+
+TEST(label_on_delay_slot_gets_its_own_copy) {
+    Asm a(kBase);
+    a.beq(A0, ZERO, "slot");
+    a.label("slot");
+    a.addiu(V0, V0, 1);
+    a.jr(RA);
+    a.nop();
+    auto e = emit(a, {}, "delaylabel");
+    CHECK(contains(e.code, "if (0) {"));
+    CHECK(contains(e.code, "L_80010004:"));
+}
+
+int main() { return run_all_tests(); }
