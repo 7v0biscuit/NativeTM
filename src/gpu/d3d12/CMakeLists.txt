@@ -17,6 +17,7 @@ nativetm_embed_dxbc(shaders ${NATIVETM_HW_SHADERS}/draw.hlsl ps_5_1 ps_main dx_d
 add_library(nativetm_gpu_d3d12 STATIC
   dx_context.cpp
   dx_renderer.cpp
+  dx_vram.cpp
   ${shaders}
 )
 target_include_directories(nativetm_gpu_d3d12

@@ -12,6 +12,11 @@ struct DxTex {
     D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
 };
 
+/* Descriptor slots in the shader-visible SRV heap. */
+enum { DX_SRV_SAMPLE = 0, DX_SRV_NATIVE = 1, DX_SRV_VRAM = 2, DX_SRV_COUNT = 3 };
+/* Slots in the RTV heap. */
+enum { DX_RTV_VRAM = 0, DX_RTV_DOWN = 1, DX_RTV_COUNT = 2 };
+
 struct DxRenderer {
     GpuBackend base = {};
     DxCtx ctx;
@@ -20,9 +25,52 @@ struct DxRenderer {
     UINT width = 0, height = 0; /* scaled VRAM size */
     DXGI_FORMAT fmt = DXGI_FORMAT_UNKNOWN; /* B5G5R5A1 (console colour) or R10G10B10A2 */
     int bpp = 0;                           /* bytes per pixel of fmt */
+
+    DxTex vram;   /* scaled VRAM; alpha (or the 1-bit channel) = mask bit */
+    DxTex sample; /* copy of vram the shaders read (hazards, copies) */
+    DxTex native; /* 1x R16_UINT target of uploads */
+    DxTex down;   /* 1x fmt target for read-back */
+    ID3D12DescriptorHeap* rtv_heap = nullptr;
+    ID3D12DescriptorHeap* srv_heap = nullptr;
+    UINT rtv_step = 0, srv_step = 0;
+    ID3D12RootSignature* root = nullptr; /* b0: 2 root constants; t0: one SRV table */
+    ID3D12PipelineState* upload_pso = nullptr;
+    ID3D12PipelineState* downscale_pso = nullptr;
+    int target = -1; /* RTV slot bound in the current command list, or -1 */
+
+    /* Drawing (dx_draw.cpp). */
+    ID3D12PipelineState* draw_pso = nullptr;
+    ID3D12Resource* vertices = nullptr; /* upload heap, persistently mapped */
+    HwBatch batch;
+    int draw_bound = 0; /* draw PSO, table and vertex buffer bound since the last target change */
+
+    ID3D12Resource* staging = nullptr; /* upload ring, reset at each submit */
+    uint8_t* staging_map = nullptr;
+    UINT64 staging_size = 0, staging_used = 0;
+    ID3D12Resource* readback = nullptr;
+    UINT64 readback_size = 0;
 };
 
 /* Transitions t to `to` if it is not already there (recording must be on). */
 void dx_transition(DxRenderer* r, DxTex* t, D3D12_RESOURCE_STATES to);
+
+int dxr_vram_create(DxRenderer* r);
+void dxr_vram_destroy(DxRenderer* r);
+/* Draws pending vertices, submits and waits. 0, or -1 if the device was lost. */
+int dxr_flush(DxRenderer* r);
+/* Starts recording and binds `rtv` (a DX_RTV_* slot) with a full viewport. */
+void dxr_bind_target(DxRenderer* r, int rtv);
+/* Binds the root signature, the SRV heap and the table at SRV slot `srv`. */
+void dxr_bind_root(DxRenderer* r, int srv);
+void dxr_scissor(DxRenderer* r, int x, int y, int w, int h); /* target pixels */
+/* A graphics PSO (no blending) with an optional input layout. */
+ID3D12PipelineState* dxr_make_pso(DxRenderer* r, const void* vs, size_t vs_bytes, const void* ps, size_t ps_bytes,
+                                  const D3D12_INPUT_ELEMENT_DESC* layout, UINT layout_n);
+
+/* GpuBackend VRAM hooks. */
+void dxr_fill(void* self, int x, int y, int w, int h, uint16_t colour);
+void dxr_copy(void* self, int sx, int sy, int dx, int dy, int w, int h);
+void dxr_write(void* self, int x, int y, int w, int h);
+void dxr_sync_read(void* self, int x, int y, int w, int h);
 
 #endif

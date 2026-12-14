@@ -171,6 +171,13 @@ if(NATIVETM_D3D12)
   target_link_libraries(test_dx_renderer PRIVATE nativetm_gpu_d3d12)
   add_test(NAME dx_renderer COMMAND test_dx_renderer)
   set_tests_properties(dx_renderer PROPERTIES SKIP_RETURN_CODE 77)
+  foreach(t vram)
+    add_executable(test_dx_${t} gpu/test_hw_${t}.cpp)
+    target_compile_definitions(test_dx_${t} PRIVATE NATIVETM_TEST_D3D12)
+    target_link_libraries(test_dx_${t} PRIVATE nativetm_gpu_d3d12)
+    add_test(NAME dx_${t} COMMAND test_dx_${t})
+    set_tests_properties(dx_${t} PROPERTIES SKIP_RETURN_CODE 77)
+  endforeach()
 endif()
 
 # Every compiled Vulkan shader must pass the SPIR-V validator (when installed).
