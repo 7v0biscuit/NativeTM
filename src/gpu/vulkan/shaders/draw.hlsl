@@ -122,9 +122,15 @@ float4 ps_main(VsOut i) : SV_Target {
         if ((flags & F_SEMI_PART) && !(t & 0x8000u)) discard;
         if (t & 0x8000u) mask = 1.0;
         int3 t5 = int3(t & 31u, (t >> 5) & 31u, (t >> 10) & 31u);
-        if (flags & F_RAW) return finish(true_colour != 0u ? t5 * 8 : t5, mask, flags, int2(i.pos.xy));
+        if (true_colour != 0u) {
+            // Expand the texel to 8 bits the way the console's display does
+            // (31 -> 255), so full-bright texels stay full white.
+            int3 t8 = (t5 << 3) | (t5 >> 2);
+            int3 tc = (flags & F_RAW) ? t8 : t8 * c / 128;
+            return finish(clamp(tc, 0, 255), mask, flags, int2(i.pos.xy));
+        }
+        if (flags & F_RAW) return finish(t5, mask, flags, int2(i.pos.xy));
         int3 m = t5 * c / 16;  // (t5 * 8) * c / 128, in 8-bit units
-        if (true_colour != 0u) return finish(clamp(m, 0, 255), mask, flags, int2(i.pos.xy));
         return finish(clamp(m + d, 0, 255) >> 3, mask, flags, int2(i.pos.xy));
     }
 

@@ -120,4 +120,29 @@ TEST(true_colour_skips_quantising) {
     vk_renderer_destroy(b);
 }
 
+TEST(true_colour_white_texels_stay_white) {
+    // A white texel at normal brightness (0x80) shows as full white on the
+    // console (31 -> 255); true colour must not lose that last 3%.
+    GpuBackend* b = vk_or_skip(4, 1);
+    gpu_init(b);
+    full_area();
+    gp_upload(768, 0, 4, 4, [](int, int) -> uint16_t { return 0x7FFF; });
+    gpu_gp0_write(0xE1000000 | 12u | (2u << 7));
+    gpu_gp0_write(0x64808080);  // modulated sprite
+    gpu_gp0_write(gp_xy(0, 0));
+    gpu_gp0_write(0);
+    gpu_gp0_write(gp_xy(4, 4));
+    gpu_gp0_write(0x65808080);  // raw sprite
+    gpu_gp0_write(gp_xy(8, 0));
+    gpu_gp0_write(0);
+    gpu_gp0_write(gp_xy(4, 4));
+    std::vector<uint8_t> px(48 * 4);
+    CHECK(vk_renderer_read_scaled(b, 0, 4, 48, 1, px.data()) == 0);
+    std::printf("  modulated %d, raw %d\n", px[4 * 4], px[36 * 4]);
+    CHECK(px[4 * 4] == 255);
+    CHECK(px[36 * 4] == 255);
+    gpu_init(nullptr);
+    vk_renderer_destroy(b);
+}
+
 int main() { return run_all_tests(); }
