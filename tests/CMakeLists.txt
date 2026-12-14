@@ -84,9 +84,9 @@ target_link_libraries(launcher_test PRIVATE nativetm_runtime)
 if(NOT MSVC)
   target_compile_options(launcher_test PRIVATE -Wno-unused-label)
 endif()
-add_test(NAME launcher_runs_executable COMMAND launcher_test ${launcher_exe})
+add_test(NAME launcher_runs_executable COMMAND launcher_test --headless ${launcher_exe})
 set_tests_properties(launcher_runs_executable PROPERTIES PASS_REGULAR_EXPRESSION "game code returned")
-add_test(NAME launcher_reads_system_cnf COMMAND launcher_test ${launcher_disc})
+add_test(NAME launcher_reads_system_cnf COMMAND launcher_test --headless ${launcher_disc})
 set_tests_properties(launcher_reads_system_cnf PROPERTIES PASS_REGULAR_EXPRESSION "BIN/TEST.EXE")
 add_test(NAME launcher_rejects_missing_file COMMAND launcher_test ${CMAKE_CURRENT_BINARY_DIR}/nope.exe)
 set_tests_properties(launcher_rejects_missing_file PROPERTIES WILL_FAIL TRUE)
@@ -207,3 +207,24 @@ if(NATIVETM_VULKAN)
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/validate_spirv.cmake)
   endif()
 endif()
+
+add_executable(test_window platform/test_window.cpp)
+target_link_libraries(test_window PRIVATE nativetm_window_fit)
+add_test(NAME window_fit COMMAND test_window)
+
+# The window (SDL3): the picture is drawn by each renderer into a 4:3 window.
+if(NATIVETM_WINDOW)
+  foreach(r software vulkan dx12)
+    if((r STREQUAL "vulkan" AND NOT NATIVETM_VULKAN) OR (r STREQUAL "dx12" AND NOT NATIVETM_D3D12))
+      continue()
+    endif()
+    add_test(NAME window_shows_rectangle_${r}
+             COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:display_test> -DEXE=${display_exe}
+                     -DCHECK=$<TARGET_FILE:check_bmp> -DSHOT=${CMAKE_CURRENT_BINARY_DIR}/window_${r}.bmp
+                     -DRENDERER=${r} -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/window_frame.cmake)
+    set_tests_properties(window_shows_rectangle_${r} PROPERTIES
+                         SKIP_REGULAR_EXPRESSION "is not available on this machine")
+  endforeach()
+endif()
+add_test(NAME launcher_rejects_bad_filter COMMAND display_test --filter smooth ${display_exe})
+set_tests_properties(launcher_rejects_bad_filter PROPERTIES WILL_FAIL TRUE)

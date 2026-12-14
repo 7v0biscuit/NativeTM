@@ -2,7 +2,11 @@
      nativetm-<game> [options] <extracted-disc-folder | executable>
    Loads the original executable's data into guest memory and runs the
    recompiled entry function. Options:
-     --headless          no window (the only mode until the window arrives)
+     --headless          no window (tests, servers)
+     --fullscreen        open the window full screen
+     --filter nearest|bilinear  how the picture is scaled to the window
+                         (default nearest)
+     --screenshot FILE   save what the window shows (BMP) when the run stops
      --frames N          stop after N frames
      --dump DIR          save every frame as DIR/frame_0001.bmp, ...
      --renderer NAME     dx12, vulkan or software; without it, the first that
@@ -24,15 +28,84 @@
 #ifdef NATIVETM_HAVE_D3D12
 #include "dx_renderer.h"
 #endif
+#ifdef NATIVETM_HAVE_WINDOW
+#include "window.h"
+#endif
 
 static long s_frame_limit;
 static const char* s_dump_dir;
 static long s_frame;
 static uint8_t s_rgb[GPU_FRAME_MAX_BYTES];
 
+#ifdef NATIVETM_HAVE_WINDOW
+static int s_window_open;
+static const char* s_screenshot;
+/* The hardware renderer's scaled read-back, or NULL for the software one. */
+static int (*s_read_scaled)(GpuBackend*, int, int, int, int, uint8_t*);
+static int s_scale = 1;
+static uint8_t* s_big;     /* scaled RGB frame */
+static uint8_t* s_chunk;   /* RGBA rows read back */
+#define READ_CHUNK_BYTES (2u * 1024u * 1024u)
+
+/* The frame to show: the display area at the renderer's resolution, or at 1x
+   for the software renderer and 24-bit (movie) displays. */
+static const uint8_t* window_frame(int* w, int* h) {
+    GpuDisplay d = gpu_display();
+    if (s_read_scaled && d.enabled && !d.depth24 && d.x + d.width <= 1024 && d.y + d.height <= 512) {
+        int s = s_scale, sw = d.width * s, sh = d.height * s;
+        if (!s_big) s_big = (uint8_t*)malloc((size_t)640 * 8 * 512 * 8 * 3);
+        if (!s_chunk) s_chunk = (uint8_t*)malloc(READ_CHUNK_BYTES);
+        int rows = (int)(READ_CHUNK_BYTES / ((unsigned)sw * 4u + 256u));
+        int ok = s_big && s_chunk && rows > 0;
+        for (int y = 0; ok && y < sh; y += rows) {
+            int n = sh - y < rows ? sh - y : rows;
+            if (s_read_scaled(gpu_backend(), d.x * s, d.y * s + y, sw, n, s_chunk) != 0) {
+                ok = 0;
+                break;
+            }
+            for (int i = 0; i < sw * n; ++i) memcpy(s_big + ((size_t)y * sw + i) * 3, s_chunk + (size_t)i * 4, 3);
+        }
+        if (ok) {
+            *w = sw;
+            *h = sh;
+            return s_big;
+        }
+    }
+    gpu_sync_vram(d.x, d.y, d.depth24 ? (d.width * 3 + 1) / 2 : d.width, d.height);
+    if (gpu_frame_rgb(s_rgb, w, h) != 0) return NULL;
+    return s_rgb;
+}
+
+static void stop(int code) {
+    if (s_window_open) {
+        if (s_screenshot && window_screenshot(s_screenshot) != 0)
+            fprintf(stderr, "[nativetm] cannot write %s\n", s_screenshot);
+        window_close();
+    }
+    fflush(stdout);
+    exit(code);
+}
+#else
+static void stop(int code) {
+    fflush(stdout);
+    exit(code);
+}
+#endif
+
 /* Called on every VBlank: dump the frame, stop when the limit is reached. */
 static void on_frame(void) {
     ++s_frame;
+#ifdef NATIVETM_HAVE_WINDOW
+    if (s_window_open) {
+        int w = 0, h = 0;
+        const uint8_t* rgb = window_frame(&w, &h);
+        if (rgb) window_present(rgb, w, h);
+        if (window_poll()) {
+            printf("[nativetm] window closed\n");
+            stop(0);
+        }
+    }
+#endif
     if (s_dump_dir) {
         /* Hardware renderers keep VRAM on the card: bring the shown area back
            to the 1x copy first. */
@@ -46,14 +119,14 @@ static void on_frame(void) {
     }
     if (s_frame_limit > 0 && s_frame >= s_frame_limit) {
         printf("[nativetm] stopped after %ld frames\n", s_frame);
-        fflush(stdout);
-        exit(0);
+        stop(0);
     }
 }
 
 static int usage(const char* prog) {
     fprintf(stderr,
-            "usage: %s [--headless] [--frames N] [--dump DIR] [--renderer dx12|vulkan|software] [--scale 1-8]\n"
+            "usage: %s [--headless] [--fullscreen] [--filter nearest|bilinear] [--screenshot FILE]\n"
+            "       [--frames N] [--dump DIR] [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] <extracted-disc-folder | executable>\n",
             prog);
     return 2;
@@ -103,9 +176,15 @@ static int boot_path_from_folder(const char* dir, char* out, size_t cap) {
     return n > 0 && (size_t)n < cap;
 }
 
+/* The renderer make_renderer created last ("dx12", "vulkan", "software"). */
+static const char* s_renderer_name = "software";
+
 /* Creates the chosen renderer, or prints why it cannot and returns NULL. */
 static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
-    if (strcmp(name, "software") == 0) return soft_renderer_create(gpu_vram());
+    if (strcmp(name, "software") == 0) {
+        s_renderer_name = "software";
+        return soft_renderer_create(gpu_vram());
+    }
 #ifdef NATIVETM_HAVE_D3D12
     if (strcmp(name, "dx12") == 0) {
         GpuBackend* b = dx_renderer_create(gpu_vram(), scale, true_colour);
@@ -114,6 +193,7 @@ static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
             return NULL;
         }
         printf("[nativetm] Direct3D 12 renderer on %s at %dx\n", dx_renderer_device_name(b), scale);
+        s_renderer_name = "dx12";
         return b;
     }
 #endif
@@ -125,6 +205,7 @@ static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
             return NULL;
         }
         printf("[nativetm] Vulkan renderer on %s at %dx\n", vk_renderer_device_name(b), scale);
+        s_renderer_name = "vulkan";
         return b;
     }
 #endif
@@ -147,9 +228,32 @@ int main(int argc, char** argv) {
         "software"};
     const char* renderer = defaults[0];
     int scale = 4, true_colour = -1, renderer_chosen = 0;
+    int headless = 0, fullscreen = 0, filter_linear = 0;
+    const char* screenshot = NULL;
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
-        if (strcmp(a, "--headless") == 0) continue;
+        if (strcmp(a, "--headless") == 0) {
+            headless = 1;
+            continue;
+        }
+        if (strcmp(a, "--fullscreen") == 0) {
+            fullscreen = 1;
+            continue;
+        }
+        if (strcmp(a, "--filter") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "nearest") == 0) filter_linear = 0;
+            else if (strcmp(v, "bilinear") == 0) filter_linear = 1;
+            else {
+                fprintf(stderr, "[nativetm] --filter needs nearest or bilinear\n");
+                return 2;
+            }
+            continue;
+        }
+        if (strcmp(a, "--screenshot") == 0 && i + 1 < argc) {
+            screenshot = argv[++i];
+            continue;
+        }
         if (strcmp(a, "--frames") == 0 && i + 1 < argc) {
             char* end = NULL;
             s_frame_limit = strtol(argv[++i], &end, 10);
@@ -241,7 +345,30 @@ int main(int argc, char** argv) {
         fprintf(stderr, "[nativetm] no recompiled entry function\n");
         return 1;
     }
+#ifdef NATIVETM_HAVE_WINDOW
+    if (!headless) {
+        if (window_open(fullscreen, filter_linear) != 0) return 1;
+        s_window_open = 1;
+        s_screenshot = screenshot;
+        s_scale = scale;
+#ifdef NATIVETM_HAVE_VULKAN
+        if (strcmp(s_renderer_name, "vulkan") == 0) s_read_scaled = vk_renderer_read_scaled;
+#endif
+#ifdef NATIVETM_HAVE_D3D12
+        if (strcmp(s_renderer_name, "dx12") == 0) s_read_scaled = dx_renderer_read_scaled;
+#endif
+    }
+#else
+    (void)fullscreen;
+    (void)filter_linear;
+    (void)screenshot;
+    if (!headless) {
+        printf("[nativetm] this build has no window support (use --headless)\n");
+        return 1;
+    }
+#endif
     entry(&ctx);
     printf("[nativetm] game code returned (v0 = %08X)\n", ctx.r[2]);
+    stop(0);
     return 0;
 }
