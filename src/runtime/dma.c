@@ -1,4 +1,4 @@
-/* DMA controller: channel 2 (GPU), 3 (CD-ROM), 4 (SPU) and 6 (ordering-table clear).
+/* DMA controller: channels 0 and 1 (MDEC in/out), 2 (GPU), 3 (CD-ROM), 4 (SPU) and 6 (ordering-table clear).
    Transfers run to completion as soon as they are started. */
 #include <string.h>
 
@@ -104,8 +104,19 @@ static void run_spu(void) {
     s_madr[4] = addr & 0xFFFFFF;
 }
 
+static void run_mdec(int ch) {
+    uint32_t n = block_words(ch);
+    uint32_t addr = s_madr[ch];
+    for (uint32_t i = 0; i < n; ++i, addr += 4) {
+        if (ch == 0) mdec_dma_write(ram_rd(addr));
+        else ram_wr(addr, mdec_dma_read());
+    }
+    s_madr[ch] = addr & 0xFFFFFF;
+}
+
 static void start(int ch) {
-    if (ch == 2) run_gpu();
+    if (ch == 0 || ch == 1) run_mdec(ch);
+    else if (ch == 2) run_gpu();
     else if (ch == 3) run_cdrom();
     else if (ch == 4) run_spu();
     else if (ch == 6) run_otc();

@@ -112,9 +112,9 @@ The toolchain is complete: extraction, recompilation, and a runtime the
 generated code links against. The runtime emulates the console hardware the
 games use: the GPU (drawn through Direct3D 12, Vulkan or in software), the
 GTE (3D maths), the CD-ROM drive (data, XA streaming and CD audio), the
-controllers and memory cards, and the sound chip. Sound plays through your
+controllers and memory cards, the sound chip and the movie decoder. Sound plays through your
 default audio device when the game has a window; `--dump-audio` also saves
-it. Full-motion video (the MDEC decoder) is not emulated yet.
+it. The movie decoder (MDEC) is emulated too, so the games' videos decode.
 
 Everything is tested with small synthetic programs and discs. **No game has
 been run on a real disc yet**, so expect a game to stop at the first thing
