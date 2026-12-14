@@ -1,0 +1,31 @@
+/* Direct3D 12 GPU backend (Windows). Draws at `scale` times the
+   PlayStation's resolution (1-8) into VRAM kept on the graphics card. Same
+   behaviour as the Vulkan backend. */
+#ifndef NATIVETM_DX_RENDERER_H
+#define NATIVETM_DX_RENDERER_H
+
+#include <stdint.h>
+
+#include "backend.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* vram is the front end's 1x copy (gpu_vram()). Returns NULL when Direct3D 12
+   or a hardware adapter is unavailable, or scale is outside 1-8. Microsoft's
+   software adapter (WARP) is used only when NATIVETM_D3D12_WARP=1. */
+GpuBackend* dx_renderer_create(uint16_t* vram, int scale, int true_colour);
+void dx_renderer_destroy(GpuBackend* backend);
+/* Adapter name, UTF-8. */
+const char* dx_renderer_device_name(GpuBackend* backend);
+/* Copies a rectangle of the scaled VRAM texture (scaled pixels) into `rgba`,
+   4 bytes per pixel, rows packed. Returns 0, or -1 when it does not fit the
+   read-back buffer or the device fails. */
+int dx_renderer_read_scaled(GpuBackend* backend, int x, int y, int w, int h, uint8_t* rgba);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

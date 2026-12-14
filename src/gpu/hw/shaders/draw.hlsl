@@ -41,7 +41,7 @@ VsOut vs_main(VsIn i) {
     VsOut o;
     float s = float(scale);
     float2 fb = i.pos * s + 0.5;
-    o.pos = float4(fb.x / (512.0 * s) - 1.0, fb.y / (256.0 * s) - 1.0, 0.0, 1.0);
+    o.pos = float4(fb.x / (512.0 * s) - 1.0, CLIP_Y(fb.y / (256.0 * s) - 1.0), 0.0, 1.0);
     o.colour = float3(i.colour.rgb);
     o.uv = i.uv;
     o.info = i.info;

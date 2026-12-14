@@ -1,0 +1,87 @@
+/* See dx_context.h. */
+#include "dx_context.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+static bool warp_allowed() {
+    const char* v = getenv("NATIVETM_D3D12_WARP");
+    return v && v[0] == '1';
+}
+
+static bool try_adapter(DxCtx* c, IDXGIAdapter1* a) {
+    if (FAILED(D3D12CreateDevice(a, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&c->device)))) return false;
+    DXGI_ADAPTER_DESC1 d;
+    if (SUCCEEDED(a->GetDesc1(&d)))
+        WideCharToMultiByte(CP_UTF8, 0, d.Description, -1, c->name, (int)sizeof(c->name) - 1, nullptr, nullptr);
+    c->adapter = a;
+    return true;
+}
+
+int dxctx_create(DxCtx* c) {
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&c->factory)))) return -1;
+    IDXGIAdapter1* a = nullptr;
+    for (UINT i = 0; !c->device && c->factory->EnumAdapters1(i, &a) != DXGI_ERROR_NOT_FOUND; ++i) {
+        DXGI_ADAPTER_DESC1 d;
+        if (SUCCEEDED(a->GetDesc1(&d)) && !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && try_adapter(c, a)) break;
+        dx_release(a);
+    }
+    if (!c->device && warp_allowed()) {
+        if (SUCCEEDED(c->factory->EnumWarpAdapter(IID_PPV_ARGS(&a))) && !try_adapter(c, a)) dx_release(a);
+    }
+    if (!c->device) return -1;
+
+    D3D12_COMMAND_QUEUE_DESC qd = {};
+    qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    if (FAILED(c->device->CreateCommandQueue(&qd, IID_PPV_ARGS(&c->queue)))) return -1;
+    if (FAILED(c->device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&c->alloc)))) return -1;
+    if (FAILED(c->device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, c->alloc, nullptr,
+                                            IID_PPV_ARGS(&c->list))))
+        return -1;
+    c->list->Close();
+    if (FAILED(c->device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&c->fence)))) return -1;
+    c->event = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+    return c->event ? 0 : -1;
+}
+
+void dxctx_begin(DxCtx* c) {
+    if (c->recording) return;
+    c->alloc->Reset();
+    c->list->Reset(c->alloc, nullptr);
+    c->recording = true;
+}
+
+int dxctx_submit(DxCtx* c) {
+    if (!c->recording) return 0;
+    c->recording = false;
+    if (FAILED(c->list->Close())) return -1;
+    ID3D12CommandList* lists[1] = {c->list};
+    c->queue->ExecuteCommandLists(1, lists);
+    UINT64 v = ++c->fence_value;
+    if (FAILED(c->queue->Signal(c->fence, v))) return -1;
+    if (c->fence->GetCompletedValue() < v) {
+        c->fence->SetEventOnCompletion(v, c->event);
+        WaitForSingleObject(c->event, INFINITE);
+    }
+    return c->device->GetDeviceRemovedReason() == S_OK ? 0 : -1;
+}
+
+void dxctx_destroy(DxCtx* c) {
+    if (c->queue && c->fence) {
+        UINT64 v = ++c->fence_value;
+        c->queue->Signal(c->fence, v);
+        if (c->fence->GetCompletedValue() < v) {
+            c->fence->SetEventOnCompletion(v, c->event);
+            WaitForSingleObject(c->event, INFINITE);
+        }
+    }
+    if (c->event) CloseHandle(c->event);
+    c->event = nullptr;
+    dx_release(c->fence);
+    dx_release(c->list);
+    dx_release(c->alloc);
+    dx_release(c->queue);
+    dx_release(c->device);
+    dx_release(c->adapter);
+    dx_release(c->factory);
+}

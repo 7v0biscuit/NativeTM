@@ -5,9 +5,11 @@
 #define TEXTURE_T0 [[vk::binding(0, 0)]]
 #define REGISTER_T0
 #define LOC(n) [[vk::location(n)]]
+#define CLIP_Y(y) (y) // Vulkan clip space: y points down
 #else
 #define PUSH_CONSTANTS cbuffer Push : register(b0)
 #define TEXTURE_T0
 #define REGISTER_T0 : register(t0)
 #define LOC(n)
+#define CLIP_Y(y) (-(y)) // Direct3D clip space: y points up
 #endif

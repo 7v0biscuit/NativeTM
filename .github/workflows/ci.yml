@@ -35,6 +35,9 @@ jobs:
         run: |
           # Where a Vulkan driver is installed, the Vulkan tests must run, not skip.
           if [ "$RUNNER_OS" = "Linux" ]; then export NATIVETM_REQUIRE_VULKAN=1; fi
+          # Windows runners have no GPU: Direct3D 12 tests run on Microsoft's
+          # software adapter (WARP) and must not skip.
+          if [ "$RUNNER_OS" = "Windows" ]; then export NATIVETM_REQUIRE_D3D12=1 NATIVETM_D3D12_WARP=1; fi
           ctest --test-dir build -C Release --output-on-failure
 
   no-game-data:

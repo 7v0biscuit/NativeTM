@@ -165,6 +165,14 @@ if(NATIVETM_VULKAN)
   endforeach()
 endif()
 
+if(NATIVETM_D3D12)
+  add_executable(test_dx_renderer gpu/test_dx_renderer.cpp)
+  target_compile_definitions(test_dx_renderer PRIVATE NATIVETM_TEST_D3D12)
+  target_link_libraries(test_dx_renderer PRIVATE nativetm_gpu_d3d12)
+  add_test(NAME dx_renderer COMMAND test_dx_renderer)
+  set_tests_properties(dx_renderer PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
 # Every compiled Vulkan shader must pass the SPIR-V validator (when installed).
 if(NATIVETM_VULKAN)
   find_program(NATIVETM_SPIRV_VAL spirv-val)
