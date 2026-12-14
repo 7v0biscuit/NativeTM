@@ -111,7 +111,8 @@ void cdrom_reset(void) {
     s_index = 0;
     s_param_n = s_resp_n = s_resp_pos = s_data_n = s_data_pos = 0;
     s_sector_valid = s_header_valid = 0;
-    s_ienable = s_iflag = 0;
+    s_iflag = 0;
+    s_ienable = 0x1F; /* the BIOS boot leaves every CD interrupt enabled */
     s_mode = 0;
     s_filter_file = s_filter_chan = 0;
     s_vol_pending[0] = s_vol_pending[3] = 0x80;

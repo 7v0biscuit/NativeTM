@@ -206,6 +206,17 @@ TEST(mute_command_silences_cd_audio) {
     CHECK(back.first > 3000);
 }
 
+TEST(interrupts_start_enabled_as_the_bios_leaves_them) {
+    // Games' CD libraries send their first command without enabling the
+    // drive's interrupts: the BIOS boot left them all on.
+    start();
+    CHECK_EQ(int(cd_r(3, 0) & 0x1F), 0x1F);  // interrupt enable reads back
+    mem_write32(0x1F801070, 0);
+    command(0x01);  // Getstat
+    CHECK_EQ(wait_int(), 3);
+    CHECK_EQ(mem_read32(0x1F801070) >> 2 & 1u, 1u);  // the console's CD interrupt
+}
+
 TEST(status_register_reports_empty_queues) {
     start();
     uint8_t s = mem_read8(CD);
