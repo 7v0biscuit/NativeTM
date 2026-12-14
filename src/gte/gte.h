@@ -30,6 +30,10 @@ void gte_command(Gte* g, uint32_t instruction);
    for that entry (written by the game, saturated, or divided by too little). */
 int gte_precise_sxy(const Gte* g, int i, int32_t* x16, int32_t* y16);
 
+/* Narrows the perspective projection's screen x by 3/4 for a 16:9 picture
+   (off by default). Applies to every GTE. */
+void gte_set_widescreen(int on);
+
 #ifdef __cplusplus
 }
 #endif

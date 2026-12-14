@@ -60,6 +60,22 @@ TEST(rtps_adds_the_screen_offset) {
     CHECK_EQ(gte_read_data(&g, 14), pair(260, 170));
 }
 
+TEST(widescreen_narrows_screen_x_by_three_quarters) {
+    Gte g = setup();
+    gte_write_ctrl(&g, 24, 160u << 16);
+    gte_write_ctrl(&g, 25, 120u << 16);
+    vertex(&g, 0, 100, 50, 1000);
+    gte_set_widescreen(1);
+    gte_command(&g, RTPS);
+    gte_set_widescreen(0);
+    CHECK_EQ(gte_read_data(&g, 14), pair(235, 170));  // 160 + 100 * 3/4; y unchanged
+    int32_t x16, y16;
+    CHECK(gte_precise_sxy(&g, 2, &x16, &y16));
+    CHECK_EQ(x16, 235 * 16);
+    gte_command(&g, RTPS);
+    CHECK_EQ(gte_read_data(&g, 14), pair(260, 170));  // off again
+}
+
 TEST(rtps_division_overflow) {
     Gte g = setup();
     vertex(&g, 0, 100, 0, 400);  // H >= 2 * SZ3

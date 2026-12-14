@@ -5,6 +5,11 @@
 
 #include "gte_internal.h"
 
+/* Widescreen: screen x narrowed by 3/4, so a 4:3 picture shown at 16:9
+   keeps its proportions and shows more to the sides. */
+static int s_widescreen;
+void gte_set_widescreen(int on) { s_widescreen = on != 0; }
+
 /* ---- register views --------------------------------------------------- */
 
 static int16_t lo16(uint32_t v) { return (int16_t)(uint16_t)v; }
@@ -208,7 +213,9 @@ static void rtp(Op* o, int n) {
     g->data[11] = (uint32_t)(m3 < lo ? lo : m3 > 0x7FFF ? 0x7FFF : m3);
     push_sz(o, z);
     int64_t q = divide(o, g->ctrl[26] & 0xFFFF, g->data[19]);
-    int64_t sx = mac0_check(o, q * ir(g, 1) + (int32_t)g->ctrl[24]);
+    int64_t qx = q * ir(g, 1);
+    if (s_widescreen) qx = qx * 3 / 4;
+    int64_t sx = mac0_check(o, qx + (int32_t)g->ctrl[24]);
     int64_t sy = mac0_check(o, q * ir(g, 2) + (int32_t)g->ctrl[25]);
     uint32_t flag_before = o->flag;
     int32_t rx = clamp_sxy(o, 14, sx >> 16), ry = clamp_sxy(o, 13, sy >> 16);
@@ -222,7 +229,7 @@ static void rtp(Op* o, int n) {
     int32_t px = 0, py = 0;
     if (ok) {
         double h = (double)(g->ctrl[26] & 0xFFFF), z = (double)raw[2];
-        double fx = (int32_t)g->ctrl[24] / 65536.0 + (double)raw[0] * h / z;
+        double fx = (int32_t)g->ctrl[24] / 65536.0 + (double)raw[0] * h / z * (s_widescreen ? 0.75 : 1.0);
         double fy = (int32_t)g->ctrl[25] / 65536.0 + (double)raw[1] * h / z;
         ok = fx > rx - 1.5 && fx < rx + 1.5 && fy > ry - 1.5 && fy < ry + 1.5;
         px = (int32_t)floor(fx * 16.0 + 0.5);

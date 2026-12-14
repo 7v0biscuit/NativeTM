@@ -11,6 +11,9 @@
 #include "pad_map.h"
 #include "window.h"
 
+static int s_widescreen;
+void window_set_widescreen(int on) { s_widescreen = on != 0; }
+
 static SDL_Window* s_window;
 static SDL_Renderer* s_renderer;
 static SDL_Texture* s_texture;
@@ -48,7 +51,7 @@ int window_open(int fullscreen, int filter_linear) {
         return -1;
     }
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
-    s_window = SDL_CreateWindow("NativeTM", WINDOW_DEFAULT_W, WINDOW_DEFAULT_H, flags);
+    s_window = SDL_CreateWindow("NativeTM", s_widescreen ? 1280 : WINDOW_DEFAULT_W, WINDOW_DEFAULT_H, flags);
     if (s_window) s_renderer = SDL_CreateRenderer(s_window, NULL);
     /* No usable GPU drawing API (e.g. a machine without OpenGL behind SDL's
        offscreen driver): SDL's own software drawing still shows the picture. */
@@ -76,7 +79,7 @@ static void draw(void) {
     SDL_SetRenderDrawColor(s_renderer, 0, 0, 0, 255);
     SDL_RenderClear(s_renderer);
     if (s_texture) {
-        WindowRect r = window_fit(ww, wh);
+        WindowRect r = s_widescreen ? window_fit_aspect(ww, wh, 16, 9) : window_fit(ww, wh);
         SDL_FRect dst = {(float)r.x, (float)r.y, (float)r.w, (float)r.h};
         SDL_RenderTexture(s_renderer, s_texture, NULL, &dst);
     }

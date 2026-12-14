@@ -193,6 +193,11 @@ set_tests_properties(launcher_input_script PROPERTIES PASS_REGULAR_EXPRESSION "i
 add_test(NAME launcher_rejects_bad_input_script
          COMMAND display_test --headless --frames 1 --input ${CMAKE_CURRENT_BINARY_DIR}/bad_input.txt ${display_exe})
 set_tests_properties(launcher_rejects_bad_input_script PROPERTIES WILL_FAIL TRUE)
+add_test(NAME launcher_widescreen
+         COMMAND display_test --headless --renderer software --frames 1 --widescreen on ${display_exe})
+set_tests_properties(launcher_widescreen PROPERTIES PASS_REGULAR_EXPRESSION "widescreen on \\(16:9\\)")
+add_test(NAME launcher_rejects_bad_widescreen COMMAND display_test --widescreen maybe ${display_exe})
+set_tests_properties(launcher_rejects_bad_widescreen PROPERTIES WILL_FAIL TRUE)
 add_test(NAME launcher_rejects_bad_frame_limit COMMAND display_test --frame-limit maybe ${display_exe})
 set_tests_properties(launcher_rejects_bad_frame_limit PROPERTIES WILL_FAIL TRUE)
 add_test(NAME launcher_rejects_bad_precise COMMAND display_test --precise-vertices maybe ${display_exe})

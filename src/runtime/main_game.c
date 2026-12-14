@@ -31,6 +31,7 @@
 #include "backend.h"
 #include "frame.h"
 #include "gpu.h"
+#include "gte.h"
 #include "disc_c.h"
 #include "psx_runtime.h"
 #include "input_script.h"
@@ -180,7 +181,7 @@ static int usage(const char* prog) {
             "       [--frames N] [--dump DIR] [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
-            "       [--frame-limit on|off] [--input FILE]\n"
+            "       [--frame-limit on|off] [--input FILE] [--widescreen on|off]\n"
             "       <extracted-disc-folder | executable>\n",
             prog);
     return 2;
@@ -328,6 +329,7 @@ int main(int argc, char** argv) {
     const char* memcards[2] = {"memcard1.mcd", "memcard2.mcd"};
     int headless = 0, fullscreen = 0, filter_linear = 0;
     const char* screenshot = NULL;
+    int widescreen = 0;
     const char* audio_path = NULL;
     int frame_limit = 1;
     for (int i = 1; i < argc; ++i) {
@@ -371,6 +373,13 @@ int main(int argc, char** argv) {
             }
         } else if (strcmp(a, "--dump-audio") == 0 && i + 1 < argc) {
             audio_path = argv[++i];
+        } else if (strcmp(a, "--widescreen") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "on") != 0 && strcmp(v, "off") != 0) {
+                fprintf(stderr, "[nativetm] --widescreen takes on or off, not %s\n", v);
+                return 2;
+            }
+            widescreen = strcmp(v, "on") == 0;
         } else if (strcmp(a, "--input") == 0 && i + 1 < argc) {
             char err[256];
             if (!input_script_load(argv[++i], &s_input, err, sizeof err)) {
@@ -503,6 +512,8 @@ int main(int argc, char** argv) {
     if (precise < 0) precise = s_hardware && scale > 1;
     gpu_set_precise_lookup(precise ? rt_precise_lookup : NULL);
     printf("[nativetm] precise vertices %s\n", precise ? "on" : "off");
+    gte_set_widescreen(widescreen);
+    printf("[nativetm] widescreen %s\n", widescreen ? "on (16:9)" : "off");
     rt_set_context(&ctx);
     rt_frame_hook = on_frame;
     if (ctx.pc != recomp_entry_pc) {
@@ -519,6 +530,7 @@ int main(int argc, char** argv) {
     }
 #ifdef NATIVETM_HAVE_WINDOW
     if (!headless) {
+        window_set_widescreen(widescreen);
         if (window_open(fullscreen, filter_linear) != 0) return 1;
         s_window_open = 1;
         s_frame_limit_on = frame_limit;

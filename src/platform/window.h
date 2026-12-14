@@ -16,11 +16,15 @@ typedef struct { int x, y, w, h; } WindowRect;
 
 /* The largest 4:3 rectangle centred in a win_w x win_h window. */
 WindowRect window_fit(int win_w, int win_h);
+/* The same for a picture of shape aw:ah (16:9 in widescreen). */
+WindowRect window_fit_aspect(int win_w, int win_h, int aw, int ah);
 
 /* The functions below exist when the build has window support (SDL3). */
 
 /* 0, or -1 after printing why the window cannot open. */
 int window_open(int fullscreen, int filter_linear);
+/* Shows the picture at 16:9 instead of 4:3 (call before window_open). */
+void window_set_widescreen(int on);
 /* Shows one frame of 8-bit RGB pixels (any size) in the picture rectangle. */
 void window_present(const uint8_t* rgb, int w, int h);
 /* Handles pending window events; 1 when the user closed the window. */
