@@ -40,6 +40,25 @@ static GpuPreciseLookup s_precise;
 
 void gpu_set_precise_lookup(GpuPreciseLookup fn) { s_precise = fn; }
 
+/* Widescreen: what the game draws flat (not projected by the GTE) is narrowed
+   by 3/4 around the middle of the display, so it keeps its proportions in a
+   16:9 picture. */
+static GpuFrom3dLookup s_wide2d;
+
+void gpu_set_widescreen_2d(GpuFrom3dLookup fn) { s_wide2d = fn; }
+
+static int display_width(void) {
+    if (g_gpu.display_mode & 0x40) return 368;
+    static const int k_widths[4] = {256, 320, 512, 640};
+    return k_widths[g_gpu.display_mode & 3];
+}
+
+/* x in 1/16 pixels including the drawing offset. */
+static int32_t narrow_x16(int32_t x16) {
+    int32_t mid16 = (g_gpu.offset_x + display_width() / 2) * 16;
+    return mid16 + (x16 - mid16) * 3 / 4;
+}
+
 static GpuVertex make_vertex(uint32_t xy, uint32_t colour, uint32_t addr) {
     GpuVertex v;
     int32_t px, py;
@@ -50,6 +69,7 @@ static GpuVertex make_vertex(uint32_t xy, uint32_t colour, uint32_t addr) {
         v.x = (sign11(xy) + g_gpu.offset_x) * 16;
         v.y = (sign11(xy >> 16) + g_gpu.offset_y) * 16;
     }
+    if (s_wide2d && (addr == GPU_NO_ADDR || !s_wide2d(addr, xy))) v.x = narrow_x16(v.x);
     v.r = (uint8_t)colour;
     v.g = (uint8_t)(colour >> 8);
     v.b = (uint8_t)(colour >> 16);
@@ -239,6 +259,24 @@ static void do_rect(const uint32_t* w) {
     GpuDrawState s = make_state(w[0], clut, 0);
     if (tex) s.flags |= GPU_TEXTURED;
     if (raw) s.flags |= GPU_RAW;
+    if (s_wide2d) {
+        /* Narrowed sprites are drawn as two textured triangles. make_vertex
+           already narrowed the top-left corner. */
+        if (!g_gpu.backend || !g_gpu.backend->triangle || width <= 0 || height <= 0) return;
+        int32_t x0 = tl.x, x1 = tl.x + (int32_t)width * 16 * 3 / 4;
+        GpuVertex q[4];
+        for (int i = 0; i < 4; ++i) {
+            q[i] = tl;
+            q[i].x = (i & 1) ? x1 : x0;
+            q[i].y = tl.y + ((i & 2) ? height * 16 : 0);
+            int u = tl.u + ((i & 1) ? width : 0), vv = tl.v + ((i & 2) ? height : 0);
+            q[i].u = (uint8_t)(u > 255 ? 255 : u);
+            q[i].v = (uint8_t)(vv > 255 ? 255 : vv);
+        }
+        g_gpu.backend->triangle(g_gpu.backend->self, &s, q);
+        g_gpu.backend->triangle(g_gpu.backend->self, &s, q + 1);
+        return;
+    }
     if (g_gpu.backend && g_gpu.backend->rect)
         g_gpu.backend->rect(g_gpu.backend->self, &s, tl.x / 16, tl.y / 16, width, height, &tl);
 }

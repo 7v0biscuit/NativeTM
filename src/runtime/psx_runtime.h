@@ -79,6 +79,9 @@ void rt_swc2(CPUContext* ctx, int reg, uint32_t addr);
 /* Fits GpuPreciseLookup; `addr` is a physical address. */
 int rt_precise_lookup(uint32_t addr, uint32_t word, int32_t* x16, int32_t* y16);
 void rt_precise_reset(void);
+/* Whether the word at addr is a screen position the GTE projected (stored
+   with SWC2 and not changed since). For widescreen. */
+int rt_vertex_from_gte(uint32_t addr, uint32_t word);
 
 /* ---- Controllers and memory cards ---- */
 /* Buttons, 1 = pressed, in the console's bit order. */
