@@ -1,6 +1,6 @@
 # The window: picture placement (always built) and, with NATIVETM_WINDOW, the
 # SDL3 window itself.
-add_library(nativetm_window_fit STATIC window_fit.c pad_map.c)
+add_library(nativetm_window_fit STATIC window_fit.c pad_map.c pacer.c)
 target_include_directories(nativetm_window_fit PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 if(NATIVETM_WINDOW)

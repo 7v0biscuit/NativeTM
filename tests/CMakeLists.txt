@@ -178,6 +178,8 @@ set_tests_properties(launcher_dump_audio_has_tone PROPERTIES FIXTURES_REQUIRED t
 add_test(NAME launcher_rejects_unwritable_audio
          COMMAND display_test --headless --frames 1 --dump-audio ${CMAKE_CURRENT_BINARY_DIR}/no/such/dir/x.wav ${display_exe})
 set_tests_properties(launcher_rejects_unwritable_audio PROPERTIES WILL_FAIL TRUE)
+add_test(NAME launcher_rejects_bad_frame_limit COMMAND display_test --frame-limit maybe ${display_exe})
+set_tests_properties(launcher_rejects_bad_frame_limit PROPERTIES WILL_FAIL TRUE)
 add_test(NAME launcher_rejects_bad_precise COMMAND display_test --precise-vertices maybe ${display_exe})
 set_tests_properties(launcher_rejects_bad_precise PROPERTIES WILL_FAIL TRUE)
 add_test(NAME headless_clean COMMAND ${CMAKE_COMMAND} -E remove_directory ${headless_dump})
@@ -272,6 +274,9 @@ add_test(NAME window_fit COMMAND test_window)
 add_executable(test_pad_map platform/test_pad_map.cpp)
 target_link_libraries(test_pad_map PRIVATE nativetm_window_fit)
 add_test(NAME pad_map COMMAND test_pad_map)
+add_executable(test_pacer platform/test_pacer.cpp)
+target_link_libraries(test_pacer PRIVATE nativetm_window_fit)
+add_test(NAME pacer COMMAND test_pacer)
 
 # The window (SDL3): the picture is drawn by each renderer into a 4:3 window.
 if(NATIVETM_WINDOW)
@@ -291,6 +296,10 @@ if(NATIVETM_WINDOW)
     endif()
     set_tests_properties(window_shows_rectangle_${r} PROPERTIES SKIP_REGULAR_EXPRESSION "${skip}")
   endforeach()
+  add_test(NAME window_frame_limit
+           COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:display_test> -DEXE=${display_exe}
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/window_pacing.cmake)
+  set_tests_properties(window_frame_limit PROPERTIES SKIP_REGULAR_EXPRESSION "cannot open a window: skipped")
 endif()
 add_test(NAME launcher_rejects_bad_filter COMMAND display_test --filter smooth ${display_exe})
 set_tests_properties(launcher_rejects_bad_filter PROPERTIES WILL_FAIL TRUE)

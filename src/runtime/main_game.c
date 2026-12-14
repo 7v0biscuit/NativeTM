@@ -21,7 +21,9 @@
                          positions instead of whole pixels, which stops
                          polygons wobbling (default: on for Direct3D 12 and
                          Vulkan above 1x; not available in software)
-     --dump-audio FILE   save everything the game played as a WAV file */
+     --dump-audio FILE   save everything the game played as a WAV file
+     --frame-limit on|off  in a window, run at the console's 60 frames a
+                         second (default on); off runs as fast as it can */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,6 +52,7 @@ static uint8_t s_rgb[GPU_FRAME_MAX_BYTES];
 
 #ifdef NATIVETM_HAVE_WINDOW
 static int s_window_open;
+static int s_frame_limit_on = 1;
 static const char* s_screenshot;
 /* The hardware renderer's scaled read-back, or NULL for the software one. */
 static int (*s_read_scaled)(GpuBackend*, int, int, int, int, uint8_t*);
@@ -127,6 +130,7 @@ static void on_frame(void) {
     if (s_window_open) {
         int w = 0, h = 0;
         const uint8_t* rgb = window_frame(&w, &h);
+        if (s_frame_limit_on) window_wait_frame(1000000000ull / 60);
         if (rgb) window_present(rgb, w, h);
         if (window_poll()) {
             printf("[nativetm] window closed\n");
@@ -152,6 +156,9 @@ static void on_frame(void) {
             fprintf(stderr, "[nativetm] cannot write %s\n", path);
     }
     if (s_frame_limit > 0 && s_frame >= s_frame_limit) {
+#ifdef NATIVETM_HAVE_WINDOW
+        if (s_window_open) printf("[nativetm] %ld frames in %.3f s\n", s_frame, window_seconds());
+#endif
         printf("[nativetm] stopped after %ld frames\n", s_frame);
         stop(0);
     }
@@ -163,6 +170,7 @@ static int usage(const char* prog) {
             "       [--frames N] [--dump DIR] [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
+            "       [--frame-limit on|off]\n"
             "       <extracted-disc-folder | executable>\n",
             prog);
     return 2;
@@ -311,6 +319,7 @@ int main(int argc, char** argv) {
     int headless = 0, fullscreen = 0, filter_linear = 0;
     const char* screenshot = NULL;
     const char* audio_path = NULL;
+    int frame_limit = 1;
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         if (strcmp(a, "--headless") == 0) {
@@ -340,6 +349,14 @@ int main(int argc, char** argv) {
             s_frame_limit = strtol(argv[++i], &end, 10);
             if (!end || *end || s_frame_limit <= 0) {
                 fprintf(stderr, "[nativetm] --frames needs a positive number\n");
+                return 2;
+            }
+        } else if (strcmp(a, "--frame-limit") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "on") == 0) frame_limit = 1;
+            else if (strcmp(v, "off") == 0) frame_limit = 0;
+            else {
+                fprintf(stderr, "[nativetm] --frame-limit needs on or off\n");
                 return 2;
             }
         } else if (strcmp(a, "--dump-audio") == 0 && i + 1 < argc) {
@@ -486,6 +503,7 @@ int main(int argc, char** argv) {
     if (!headless) {
         if (window_open(fullscreen, filter_linear) != 0) return 1;
         s_window_open = 1;
+        s_frame_limit_on = frame_limit;
         s_screenshot = screenshot;
         s_scale = scale;
 #ifdef NATIVETM_HAVE_VULKAN
@@ -499,6 +517,7 @@ int main(int argc, char** argv) {
     (void)fullscreen;
     (void)filter_linear;
     (void)screenshot;
+    (void)frame_limit;
     if (!headless) {
         printf("[nativetm] this build has no window support (use --headless)\n");
         return 1;

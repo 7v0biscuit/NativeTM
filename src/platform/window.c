@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 
 #include "frame.h"
+#include "pacer.h"
 #include "pad_map.h"
 #include "window.h"
 
@@ -16,6 +17,8 @@ static SDL_Texture* s_texture;
 static int s_tex_w, s_tex_h, s_linear;
 static SDL_Gamepad* s_gamepads[2];
 static SDL_AudioStream* s_audio;
+static FramePacer s_pacer;
+static uint64_t s_opened_ns;
 
 #define AUDIO_RATE 44100
 #define AUDIO_MAX_QUEUED (AUDIO_RATE / 4 * 4) /* bytes: a quarter second */
@@ -56,6 +59,7 @@ int window_open(int fullscreen, int filter_linear) {
         return -1;
     }
     s_linear = filter_linear;
+    s_opened_ns = SDL_GetTicksNS();
     /* Sound is optional: a machine with no audio device still plays. */
     SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, AUDIO_RATE};
     if (SDL_InitSubSystem(SDL_INIT_AUDIO))
@@ -153,6 +157,13 @@ void window_pads(WindowPad out[2]) {
     out[0].buttons |= pad_buttons_from_keys(k);
     out[0].connected = 1;
 }
+
+void window_wait_frame(uint64_t period_ns) {
+    uint64_t wait = pacer_wait_ns(&s_pacer, SDL_GetTicksNS(), period_ns);
+    if (wait) SDL_DelayPrecise(wait);
+}
+
+double window_seconds(void) { return (double)(SDL_GetTicksNS() - s_opened_ns) / 1e9; }
 
 void window_audio_push(const int16_t* samples, int frames) {
     if (!s_audio || frames <= 0) return;

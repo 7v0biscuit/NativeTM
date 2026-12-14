@@ -104,6 +104,7 @@ machine; never add it to the repository.
 | `--screenshot FILE` | Save what the window shows as a BMP when the run stops. |
 | `--frames N` | Stop after N frames. |
 | `--dump DIR` | Save each frame as `DIR/frame_0001.bmp`, ... at the console's resolution. |
+| `--frame-limit on` / `off` | In a window, run at the console's 60 frames a second (default on). `off` runs as fast as the computer can. |
 | `--dump-audio FILE` | Save everything the game played (44100 Hz stereo, 16-bit) as a WAV file. |
 
 ## Current state
