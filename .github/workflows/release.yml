@@ -6,6 +6,16 @@ name: Release
 on:
   push:
     tags: ['v*']
+  # Or by hand (Actions tab, or `gh workflow run release.yml -f tag=v0.1`):
+  # the release and its tag are made on the commit the run starts from.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version to publish, such as v0.1 (needs docs/releases/<version>.md)
+        required: true
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: write
@@ -21,7 +31,7 @@ jobs:
         run: |
           git init --object-format=sha256 .
           git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
-          git fetch --depth=1 origin "${{ github.ref }}"
+          git fetch --depth=1 origin "${{ github.sha }}"
           git checkout --detach FETCH_HEAD
       - name: Check that no game data is committed
         run: python3 tools/check_no_game_data.py .
@@ -29,10 +39,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          notes="docs/releases/${TAG}.md"
           title="$(head -n 1 "$notes" | sed 's/^# //')"
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$title" \
-            --notes-file "$notes" --prerelease
+          # A release made by hand on GitHub's website already exists: keep it.
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$title" \
+              --notes-file "$notes" --prerelease
+          fi
 
   package:
     needs: create
@@ -53,7 +66,7 @@ jobs:
         run: |
           git init --object-format=sha256 .
           git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
-          git fetch --depth=1 origin "${{ github.ref }}"
+          git fetch --depth=1 origin "${{ github.sha }}"
           git checkout --detach FETCH_HEAD
       - name: Build the recompiler
         shell: bash
@@ -63,15 +76,15 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          pkg="NativeTM-${GITHUB_REF_NAME}-${{ matrix.name }}"
+          pkg="NativeTM-${TAG}-${{ matrix.name }}"
           mkdir -p "$pkg"
           exe=$(find build/tools/recomp -maxdepth 2 -type f \( -name nativetm-recomp -o -name nativetm-recomp.exe \) | head -n 1)
           cp "$exe" "$pkg/"
-          cp README.md LICENSE docs/building.md "docs/releases/${GITHUB_REF_NAME}.md" "$pkg/"
+          cp README.md LICENSE docs/building.md "docs/releases/${TAG}.md" "$pkg/"
           cmake -E tar cf "$pkg.zip" --format=zip "$pkg"
           echo "PKG=$pkg.zip" >> "$GITHUB_ENV"
       - name: Upload
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" "$PKG" --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" "$PKG" --repo "$GITHUB_REPOSITORY"
