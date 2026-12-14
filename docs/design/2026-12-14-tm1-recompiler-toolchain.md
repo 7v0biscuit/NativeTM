@@ -70,18 +70,22 @@ docs/design/       Design documents
 ### Command line
 
 ```
-nativetm-recomp extract <disc.cue> <out-dir>    # pulls files out of the disc
-nativetm-recomp recompile <config.toml>         # writes generated C sources
+nativetm-recomp extract <disc.cue|.bin|.iso> <out-dir>   # pulls files out of the disc
+nativetm-recomp recompile <config.toml>                   # writes generated C sources
+nativetm-recomp recompile --exe <file> --out <dir>        # same, without a config (tests)
 ```
 
-`extract` reads BIN/CUE (Mode 2/2352 and Mode 1/2048) and ISO 9660, copies every
-file to `<out-dir>`, and prints the boot executable named in `SYSTEM.CNF`.
+`extract` reads BIN/CUE (raw 2352-byte sectors, Mode 1 or Mode 2) or a plain
+2048-byte ISO, walks ISO 9660, copies every file to `<out-dir>`, and prints the
+boot executable named in `SYSTEM.CNF`. Files stored as Mode 2 Form 2 (streamed
+video and audio) are written as raw 2352-byte sectors, and the tool says so.
+Generated code goes to `generated/` at the repository root, which git ignores.
 
 ### Per-game config (`games/tm1/config.toml`)
 
-Path to the extracted executable, output directory, optional expected SHA-1 of
-the executable (warn on mismatch), and manual hints: extra function entry points,
-functions to skip or replace with runtime code, and jump-table locations.
+The extracted disc folder (the boot executable is found through `SYSTEM.CNF`,
+or named explicitly), the output directory, and manual hints: extra function
+entry points and functions to skip. Paths are relative to the config file.
 
 ### Recompiler
 
@@ -90,10 +94,13 @@ functions to skip or replace with runtime code, and jump-table locations.
 - Discover functions: start from the entry point and config hints, follow `jal`
   targets, and split at function boundaries.
 - Emit C: one function per guest function taking a `CPUContext*`. Branch delay
-  slots are emitted in order. Load delay slots use the common
-  "result visible after the next instruction" approximation. Indirect jumps
-  (`jr` other than `$ra`, `jalr`) go through a runtime dispatch table built from
-  every discovered function. Memory access calls runtime read/write helpers.
+  slots are emitted in order, with the branch condition or jump target computed
+  before the delay-slot instruction. Loads are treated as visible immediately
+  (compiler-generated code does not rely on the load delay). Indirect jumps
+  (`jr` other than `$ra`, `jalr`) first try addresses inside the current
+  function (jump tables), then go through a runtime dispatch table built from
+  every discovered function. Calls to the BIOS entry points 0xA0/0xB0/0xC0 go to
+  the runtime BIOS. Memory access calls runtime read/write helpers.
   COP0, GTE, `syscall` and `break` call into the runtime.
 - Write a function table (`recomp_funcs.c`) mapping guest addresses to C functions.
 
@@ -119,5 +126,6 @@ functions to skip or replace with runtime code, and jump-table locations.
 
 ### Builder's calls
 
-Left to the builder: the TOML parser (a small vendored header-only library is
-fine), exact C code style of the output, and which BIOS calls to implement first.
+Left to the builder: the config parser (a small built-in parser for the TOML
+subset the config uses, so there are no external dependencies), exact C code
+style of the output, and which BIOS calls to implement first.
