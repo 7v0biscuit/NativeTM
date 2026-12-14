@@ -8,6 +8,7 @@ namespace {
 struct Recorder {
     int triangles = 0, rects = 0, lines = 0, fills = 0, copies = 0, writes = 0, syncs = 0;
     std::vector<GpuVertex> line_points;
+    std::vector<GpuVertex> tri_points;
     GpuDrawState last{};
     int rx = 0, ry = 0, rw = 0, rh = 0;
 };
@@ -16,8 +17,9 @@ Recorder rec;
 GpuBackend recorder_backend() {
     GpuBackend b{};
     b.self = &rec;
-    b.triangle = [](void* s, const GpuDrawState* st, const GpuVertex*) {
+    b.triangle = [](void* s, const GpuDrawState* st, const GpuVertex* v) {
         static_cast<Recorder*>(s)->triangles++;
+        for (int i = 0; i < 3; ++i) static_cast<Recorder*>(s)->tri_points.push_back(v[i]);
         static_cast<Recorder*>(s)->last = *st;
     };
     b.rect = [](void* s, const GpuDrawState* st, int x, int y, int w, int h, const GpuVertex*) {
@@ -43,6 +45,7 @@ GpuBackend g_backend = recorder_backend();
 void start() {
     rec = Recorder{};
     gpu_init(&g_backend);
+    gpu_set_precise_lookup(nullptr);
 }
 uint16_t px(int x, int y) { return gpu_vram()[(y & 511) * 1024 + (x & 1023)]; }
 uint32_t xy(int x, int y) { return (uint32_t(y & 0xFFFF) << 16) | uint32_t(x & 0xFFFF); }
@@ -198,6 +201,56 @@ TEST(polyline_terminator_ends_packet) {
     gpu_gp0_write(xy(0, 0));
     gpu_gp0_write(xy(16, 1));
     CHECK_EQ(rec.fills, 1);
+}
+
+// A lookup that knows one vertex word: 0x00140010 (x=16, y=20) stored at
+// 0x1004, really at x=16.3125, y=19.75.
+int lookup_calls = 0;
+int fake_lookup(uint32_t addr, uint32_t word, int32_t* x16, int32_t* y16) {
+    lookup_calls++;
+    if (addr != 0x1004 || word != 0x00140010u) return 0;
+    *x16 = 16 * 16 + 5;
+    *y16 = 20 * 16 - 4;
+    return 1;
+}
+void flat_triangle_from(uint32_t base, uint32_t v0) {
+    gpu_gp0_write_from(0x20FFFFFF, base);
+    gpu_gp0_write_from(v0, base + 4);
+    gpu_gp0_write_from(xy(40, 20), base + 8);
+    gpu_gp0_write_from(xy(16, 40), base + 12);
+}
+
+TEST(precise_lookup_refines_vertex_from_memory) {
+    start();
+    gpu_gp0_write(0xE5000000 | (3u << 11) | 2u);  // draw offset (2, 3)
+    gpu_set_precise_lookup(fake_lookup);
+    flat_triangle_from(0x1000, xy(16, 20));
+    CHECK_EQ(rec.triangles, 1);
+    CHECK_EQ(int(rec.tri_points[0].x), (16 + 2) * 16 + 5);
+    CHECK_EQ(int(rec.tri_points[0].y), (20 + 3) * 16 - 4);
+    CHECK_EQ(int(rec.tri_points[1].x), (40 + 2) * 16);
+}
+
+TEST(precise_lookup_ignored_when_word_differs_or_unset) {
+    start();
+    gpu_set_precise_lookup(fake_lookup);
+    flat_triangle_from(0x1000, xy(17, 20));  // word changed since the GTE wrote it
+    CHECK_EQ(int(rec.tri_points[0].x), 17 * 16);
+    gpu_set_precise_lookup(nullptr);
+    flat_triangle_from(0x1000, xy(16, 20));
+    CHECK_EQ(int(rec.tri_points[3].x), 16 * 16);
+}
+
+TEST(port_writes_have_no_address) {
+    start();
+    lookup_calls = 0;
+    gpu_set_precise_lookup(fake_lookup);
+    gpu_gp0_write(0x20FFFFFF);
+    gpu_gp0_write(xy(16, 20));
+    gpu_gp0_write(xy(40, 20));
+    gpu_gp0_write(xy(16, 40));
+    CHECK_EQ(lookup_calls, 0);
+    CHECK_EQ(int(rec.tri_points[0].x), 16 * 16);
 }
 
 int main() { return run_all_tests(); }

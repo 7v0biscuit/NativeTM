@@ -199,4 +199,28 @@ TEST(coprocessor_registers_round_trip) {
     CHECK_EQ(c.cop0[12], 0x0000003Fu);
 }
 
+TEST(swc2_of_screen_xy_records_precise_position) {
+    mem_reset();
+    rt_precise_reset();
+    CPUContext c{};
+    gte_write_data(&c.gte, 14, 0x00140010);   // SXY2 = (16, 20), exact pixels
+    // As a projection would leave it: the unrounded position of SXY2.
+    c.gte.precise_x16[2] = 16 * 16 + 5;
+    c.gte.precise_y16[2] = 20 * 16 - 4;
+    c.gte.precise_valid[2] = 1;
+    rt_swc2(&c, 14, 0x80003004);
+    CHECK_EQ(mem_read32(0x80003004), 0x00140010u);
+    int32_t x = 0, y = 0;
+    CHECK(rt_precise_lookup(0x3004, 0x00140010, &x, &y));
+    CHECK_EQ(x, 16 * 16 + 5);
+    CHECK_EQ(y, 20 * 16 - 4);
+    // A changed word means the game rewrote it: no precise position.
+    CHECK(!rt_precise_lookup(0x3004, 0x00140011, &x, &y));
+    // Other registers are stored as usual and record nothing.
+    gte_write_data(&c.gte, 9, 0x00000123);
+    rt_swc2(&c, 9, 0x80003008);
+    CHECK_EQ(mem_read32(0x80003008), 0x00000123u);
+    CHECK(!rt_precise_lookup(0x3008, 0x00000123, &x, &y));
+}
+
 int main() { return run_all_tests(); }

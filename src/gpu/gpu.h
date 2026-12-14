@@ -28,6 +28,13 @@ GpuBackend* gpu_backend(void); /* the backend passed to gpu_init */
    at the edges), e.g. before saving a frame. */
 void gpu_sync_vram(int x, int y, int w, int h);
 void gpu_gp0_write(uint32_t word);
+/* A GP0 word read from main RAM at physical address `addr` (by DMA). */
+void gpu_gp0_write_from(uint32_t word, uint32_t addr);
+#define GPU_NO_ADDR 0xFFFFFFFFu
+/* Optional hook giving the unrounded position (1/16 pixel, before the draw
+   offset) of a vertex word stored at `addr`. Returns 0 when it has none. */
+typedef int (*GpuPreciseLookup)(uint32_t addr, uint32_t word, int32_t* x16, int32_t* y16);
+void gpu_set_precise_lookup(GpuPreciseLookup fn);
 void gpu_gp1_write(uint32_t word);
 uint32_t gpu_read(void);   /* GPUREAD */
 uint32_t gpu_status(void); /* GPUSTAT */

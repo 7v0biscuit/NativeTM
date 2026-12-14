@@ -36,10 +36,20 @@ static uint16_t rgb24_to_15(uint32_t c) {
     return (uint16_t)(r | (g << 5) | (b << 10));
 }
 
-static GpuVertex make_vertex(uint32_t xy, uint32_t colour) {
+static GpuPreciseLookup s_precise;
+
+void gpu_set_precise_lookup(GpuPreciseLookup fn) { s_precise = fn; }
+
+static GpuVertex make_vertex(uint32_t xy, uint32_t colour, uint32_t addr) {
     GpuVertex v;
-    v.x = (sign11(xy) + g_gpu.offset_x) * 16;
-    v.y = (sign11(xy >> 16) + g_gpu.offset_y) * 16;
+    int32_t px, py;
+    if (s_precise && addr != GPU_NO_ADDR && s_precise(addr, xy, &px, &py)) {
+        v.x = px + g_gpu.offset_x * 16;
+        v.y = py + g_gpu.offset_y * 16;
+    } else {
+        v.x = (sign11(xy) + g_gpu.offset_x) * 16;
+        v.y = (sign11(xy >> 16) + g_gpu.offset_y) * 16;
+    }
     v.r = (uint8_t)colour;
     v.g = (uint8_t)(colour >> 8);
     v.b = (uint8_t)(colour >> 16);
@@ -169,7 +179,8 @@ static void do_polygon(const uint32_t* w) {
     uint32_t colour = w[0];
     for (int i = 0; i < n; ++i) {
         if (shaded && i > 0) colour = w[k++];
-        v[i] = make_vertex(w[k++], colour);
+        v[i] = make_vertex(w[k], colour, g_gpu.cmd_addr[k]);
+        k++;
         if (tex) {
             uint32_t uv = w[k++];
             v[i].u = (uint8_t)uv;
@@ -200,8 +211,8 @@ static void emit_line(uint32_t cmd, const GpuVertex* a, const GpuVertex* b) {
 
 static void do_line(const uint32_t* w) {
     int shaded = (w[0] & 0x10000000u) != 0;
-    GpuVertex a = make_vertex(w[1], w[0]);
-    GpuVertex b = make_vertex(w[shaded ? 3 : 2], shaded ? w[2] : w[0]);
+    GpuVertex a = make_vertex(w[1], w[0], g_gpu.cmd_addr[1]);
+    GpuVertex b = make_vertex(w[shaded ? 3 : 2], shaded ? w[2] : w[0], g_gpu.cmd_addr[shaded ? 3 : 2]);
     emit_line(w[0], &a, &b);
 }
 
@@ -209,7 +220,7 @@ static void do_rect(const uint32_t* w) {
     uint32_t c = w[0] >> 24;
     int tex = (c & 0x04) != 0;
     int k = 1;
-    GpuVertex tl = make_vertex(w[k++], w[0]);
+    GpuVertex tl = make_vertex(w[k++], w[0], GPU_NO_ADDR); /* sprites stay on whole pixels */
     uint16_t clut = 0;
     if (tex) {
         uint32_t uv = w[k++];
@@ -282,7 +293,7 @@ static void execute(const uint32_t* w) {
 
 static int is_terminator(uint32_t w) { return (w & 0xF000F000u) == 0x50005000u; }
 
-static void polyline_word(uint32_t word) {
+static void polyline_word(uint32_t word, uint32_t addr) {
     uint32_t cmd = g_gpu.cmd[0];
     int shaded = (cmd & 0x10000000u) != 0;
     /* The terminator is recognised once two vertices have been seen. */
@@ -299,7 +310,7 @@ static void polyline_word(uint32_t word) {
         s_line_want_colour = 0;
         return;
     }
-    GpuVertex v = make_vertex(word, shaded ? s_line_colour : cmd);
+    GpuVertex v = make_vertex(word, shaded ? s_line_colour : cmd, addr);
     if (s_line_have_prev) emit_line(cmd, &s_line_prev, &v);
     s_line_prev = v;
     s_line_have_prev = 1;
@@ -308,13 +319,13 @@ static void polyline_word(uint32_t word) {
 
 /* ---- entry points ----------------------------------------------------- */
 
-void gpu_gp0_word(uint32_t word) {
+void gpu_gp0_word(uint32_t word, uint32_t addr) {
     if (g_gpu.upload_active) {
         upload_word(word);
         return;
     }
     if (g_gpu.polyline) {
-        polyline_word(word);
+        polyline_word(word, addr);
         return;
     }
     if (g_gpu.cmd_len == 0) {
@@ -330,6 +341,7 @@ void gpu_gp0_word(uint32_t word) {
         }
         g_gpu.cmd_need = packet_length(word);
     }
+    g_gpu.cmd_addr[g_gpu.cmd_len] = addr;
     g_gpu.cmd[g_gpu.cmd_len++] = word;
     if (g_gpu.cmd_len < g_gpu.cmd_need) return;
     g_gpu.cmd_len = 0;

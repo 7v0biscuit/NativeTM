@@ -30,7 +30,8 @@ void gpu_sync_vram(int x, int y, int w, int h) {
 
 uint16_t* gpu_vram(void) { return g_vram; }
 
-void gpu_gp0_write(uint32_t word) { gpu_gp0_word(word); }
+void gpu_gp0_write(uint32_t word) { gpu_gp0_word(word, GPU_NO_ADDR); }
+void gpu_gp0_write_from(uint32_t word, uint32_t addr) { gpu_gp0_word(word, addr & 0x1FFFFCu); }
 
 uint32_t gpu_read(void) { return gpu_gp0_read(); }
 

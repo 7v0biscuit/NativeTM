@@ -60,7 +60,7 @@ static void run_gpu(void) {
         for (int guard = 0; guard < LIST_GUARD; ++guard) {
             uint32_t header = ram_rd(addr);
             uint32_t count = header >> 24;
-            for (uint32_t i = 0; i < count; ++i) gpu_gp0_write(ram_rd(addr + 4 + 4 * i));
+            for (uint32_t i = 0; i < count; ++i) gpu_gp0_write_from(ram_rd(addr + 4 + 4 * i), addr + 4 + 4 * i);
             if (header & 0x800000) break;
             addr = header & 0x1FFFFC;
         }
@@ -71,7 +71,7 @@ static void run_gpu(void) {
     uint32_t addr = s_madr[2];
     int step = (chcr & 2) ? -4 : 4;
     for (uint32_t i = 0; i < n; ++i, addr += (uint32_t)step) {
-        if (chcr & 1) gpu_gp0_write(ram_rd(addr));
+        if (chcr & 1) gpu_gp0_write_from(ram_rd(addr), addr);
         else ram_wr(addr, gpu_read());
     }
     s_madr[2] = addr & 0xFFFFFF;
