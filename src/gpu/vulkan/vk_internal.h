@@ -54,6 +54,7 @@ typedef struct VkRenderer {
     uint32_t vertex_count, batch_start;
     VkRect1x batch_clip;
     int draw_bound; /* pipeline and buffers bound in the current pass */
+    uint32_t dirty_pages; /* 64x256 pages written since the sample copy was made */
 
     VkHostBuffer staging; /* upload ring, reset at each submit */
     VkDeviceSize staging_used;
@@ -82,6 +83,8 @@ void vkd_emit(VkRenderer* r);
 void vkd_triangle(void* self, const GpuDrawState* st, const GpuVertex v[3]);
 void vkd_rect(void* self, const GpuDrawState* st, int x, int y, int w, int h, const GpuVertex* tl);
 void vkd_line(void* self, const GpuDrawState* st, const GpuVertex v[2]);
+/* Records that a native rectangle (may wrap) of VRAM was written. */
+void vkd_mark_dirty(VkRenderer* r, int x, int y, int w, int h);
 
 /* GpuBackend VRAM hooks. */
 void vkr_fill(void* self, int x, int y, int w, int h, uint16_t colour);

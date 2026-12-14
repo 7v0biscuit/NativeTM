@@ -162,9 +162,68 @@ void vkd_emit(VkRenderer* r) {
     r->batch_start = r->vertex_count;
 }
 
-/* Reserves n vertices in a batch for `st`; NULL when nothing would be drawn. */
-static VkVertex* reserve(VkRenderer* r, const GpuDrawState* st, uint32_t n) {
+/* ---- hazards: texture pages drawn to and then sampled ------------------ */
+
+static uint32_t pages_in(int x, int y, int w, int h) {
+    if (w <= 0 || h <= 0) return 0;
+    if (w > 1024) w = 1024;
+    if (h > 512) h = 512;
+    VkRect1x p[4];
+    int n = vkr_split(x, y, w, h, p);
+    uint32_t bits = 0;
+    for (int i = 0; i < n; ++i)
+        for (int row = p[i].y / 256; row <= (p[i].y + p[i].h - 1) / 256; ++row)
+            for (int col = p[i].x / 64; col <= (p[i].x + p[i].w - 1) / 64; ++col) bits |= 1u << (row * 16 + col);
+    return bits;
+}
+
+void vkd_mark_dirty(VkRenderer* r, int x, int y, int w, int h) { r->dirty_pages |= pages_in(x, y, w, h); }
+
+/* Pages a primitive reads: its texture page and its CLUT. */
+static uint32_t pages_read(const GpuDrawState* st) {
+    if (!(st->flags & GPU_TEXTURED)) return 0;
+    int bx = (st->texpage & 15) * 64, by = ((st->texpage >> 4) & 1) * 256, depth = (st->texpage >> 7) & 3;
+    uint32_t bits = pages_in(bx, by, depth == 0 ? 64 : depth == 1 ? 128 : 256, 256);
+    if (depth < 2) bits |= pages_in((st->clut & 63) * 16, (st->clut >> 6) & 511, depth == 0 ? 16 : 256, 1);
+    return bits;
+}
+
+/* Copies the given pages from VRAM into the sample image. */
+static void refresh_pages(VkRenderer* r, uint32_t bits) {
+    vkd_emit(r);
+    vkr_end_pass(r);
+    vkctx_begin(&r->ctx);
+    VkImageCopy c[32];
+    uint32_t n = 0;
+    int s = r->scale;
+    for (int i = 0; i < 32; ++i) {
+        if (!(bits & (1u << i))) continue;
+        VkImageCopy cp = {0};
+        cp.srcSubresource.aspectMask = cp.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        cp.srcSubresource.layerCount = cp.dstSubresource.layerCount = 1;
+        cp.srcOffset = cp.dstOffset = (VkOffset3D){(i % 16) * 64 * s, (i / 16) * 256 * s, 0};
+        cp.extent = (VkExtent3D){(uint32_t)(64 * s), (uint32_t)(256 * s), 1};
+        c[n++] = cp;
+    }
+    vkCmdCopyImage(r->ctx.cmd, r->vram.img, VK_IMAGE_LAYOUT_GENERAL, r->sample.img, VK_IMAGE_LAYOUT_GENERAL, n, c);
+    vkr_barrier(r);
+    r->dirty_pages &= ~bits;
+}
+
+/* Reserves n vertices in a batch for `st`; NULL when nothing would be drawn.
+   (x0, y0)-(x1, y1) bounds the primitive in native pixels. */
+static VkVertex* reserve(VkRenderer* r, const GpuDrawState* st, uint32_t n, float x0, float y0, float x1, float y1) {
     if (st->clip_x1 < st->clip_x0 || st->clip_y1 < st->clip_y0) return NULL;
+    uint32_t stale = pages_read(st) & r->dirty_pages;
+    if (stale) refresh_pages(r, stale);
+    {
+        int ax = (int)x0, ay = (int)y0, bx = (int)x1 + 1, by = (int)y1 + 1;
+        if (ax < st->clip_x0) ax = st->clip_x0;
+        if (ay < st->clip_y0) ay = st->clip_y0;
+        if (bx > st->clip_x1 + 1) bx = st->clip_x1 + 1;
+        if (by > st->clip_y1 + 1) by = st->clip_y1 + 1;
+        vkd_mark_dirty(r, ax, ay, bx - ax, by - ay);
+    }
     VkRect1x clip = {st->clip_x0, st->clip_y0, st->clip_x1 - st->clip_x0 + 1, st->clip_y1 - st->clip_y0 + 1};
     if (memcmp(&clip, &r->batch_clip, sizeof(clip)) != 0) {
         vkd_emit(r);
@@ -195,7 +254,7 @@ static VkVertex make(const GpuDrawState* st, float x, float y, int cr, int cg, i
 /* Two triangles covering [x, x+w) x [y, y+h) with flat colour. */
 static void quad(VkRenderer* r, const GpuDrawState* st, float x, float y, float w, float h, int cr, int cg, int cb,
                  float u, float v) {
-    VkVertex* o = reserve(r, st, 6);
+    VkVertex* o = reserve(r, st, 6, x, y, x + w, y + h);
     if (!o) return;
     o[0] = make(st, x, y, cr, cg, cb, u, v);
     o[1] = make(st, x + w, y, cr, cg, cb, u + w, v);
@@ -207,7 +266,14 @@ static void quad(VkRenderer* r, const GpuDrawState* st, float x, float y, float 
 
 void vkd_triangle(void* self, const GpuDrawState* st, const GpuVertex v[3]) {
     VkRenderer* r = (VkRenderer*)self;
-    VkVertex* o = reserve(r, st, 3);
+    float x0 = (float)v[0].x, x1 = x0, y0 = (float)v[0].y, y1 = y0;
+    for (int i = 1; i < 3; ++i) {
+        if (v[i].x < x0) x0 = (float)v[i].x;
+        if (v[i].x > x1) x1 = (float)v[i].x;
+        if (v[i].y < y0) y0 = (float)v[i].y;
+        if (v[i].y > y1) y1 = (float)v[i].y;
+    }
+    VkVertex* o = reserve(r, st, 3, x0 / 16.0f, y0 / 16.0f, x1 / 16.0f, y1 / 16.0f);
     if (!o) return;
     for (int i = 0; i < 3; ++i)
         o[i] = make(st, (float)v[i].x / 16.0f, (float)v[i].y / 16.0f, v[i].r, v[i].g, v[i].b, v[i].u, v[i].v);

@@ -86,3 +86,16 @@ inline void check_matches_soft(const std::function<void()>& scene, std::initiali
         vk_renderer_destroy(b);
     }
 }
+
+// CPU -> VRAM upload of w x h pixels from pixel(x, y).
+inline void gp_upload(int x, int y, int w, int h, const std::function<uint16_t(int, int)>& pixel) {
+    gpu_gp0_write(0xA0000000);
+    gpu_gp0_write(gp_xy(x, y));
+    gpu_gp0_write(gp_xy(w, h));
+    int n = w * h;
+    for (int i = 0; i < n; i += 2) {
+        uint32_t lo = pixel(i % w, i / w);
+        uint32_t hi = i + 1 < n ? pixel((i + 1) % w, (i + 1) / w) : 0;
+        gpu_gp0_write(lo | (hi << 16));
+    }
+}

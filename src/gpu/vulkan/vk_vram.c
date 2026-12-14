@@ -377,6 +377,7 @@ void vkr_fill(void* self, int x, int y, int w, int h, uint16_t colour) {
         cr[i].layerCount = 1;
     }
     vkCmdClearAttachments(r->ctx.cmd, 1, &ca, (uint32_t)n, cr);
+    vkd_mark_dirty(r, x, y, w, h);
 }
 
 /* Copies go through the sample image: every source piece is copied there
@@ -416,6 +417,7 @@ void vkr_copy(void* self, int sx, int sy, int dx, int dy, int w, int h) {
     vkCmdCopyImage(r->ctx.cmd, r->sample.img, VK_IMAGE_LAYOUT_GENERAL, r->vram.img, VK_IMAGE_LAYOUT_GENERAL,
                    (uint32_t)n, to_vram);
     vkr_barrier(r);
+    vkd_mark_dirty(r, dx, dy, w, h);
 }
 
 void vkr_write(void* self, int x, int y, int w, int h) {
@@ -445,6 +447,7 @@ void vkr_write(void* self, int x, int y, int w, int h) {
         r->staging_used = (r->staging_used + 3) & ~(VkDeviceSize)3;
     }
     vkCmdCopyBufferToImage(r->ctx.cmd, r->staging.buf, r->native.img, VK_IMAGE_LAYOUT_GENERAL, (uint32_t)n, regions);
+    vkd_mark_dirty(r, x, y, w, h);
     vkr_barrier(r);
     vkr_begin_pass(r, r->vram_fb);
     vkCmdBindPipeline(r->ctx.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->upload.pipe);
