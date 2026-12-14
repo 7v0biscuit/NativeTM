@@ -19,6 +19,7 @@ endif()
 
 add_subdirectory(tools/recomp)
 add_subdirectory(src/runtime)
+add_subdirectory(games/tm1)
 
 option(NATIVETM_BUILD_TESTS "Build NativeTM tests" ON)
 

@@ -6,7 +6,7 @@ A native recompilation project for the PlayStation *Twisted Metal* series. The g
 
 | Game | Platform | Status |
 |------|----------|--------|
-| Twisted Metal | PS1 | Not started |
+| Twisted Metal | PS1 | Toolchain ready (extract + recompile); runtime in progress |
 | Twisted Metal 2 | PS1 | Not started |
 | Twisted Metal III | PS1 | Not started |
 | Twisted Metal 4 | PS1 | Not started |
@@ -15,11 +15,23 @@ A native recompilation project for the PlayStation *Twisted Metal* series. The g
 ## Repository layout
 
 ```
-docs/     Research notes, file-format docs, memory maps
-games/    Per-game recompilation configs and game-specific code
-src/      Shared runtime (graphics, audio, input, hardware shims)
-tools/    Disc extraction and analysis helpers
+docs/          Build guide and design documents
+games/         Per-game recompiler configs and build targets
+src/runtime/   Shared runtime the recompiled code links against
+tools/recomp/  nativetm-recomp: disc extraction and MIPS-to-C recompiler
+tests/         Unit tests and end-to-end recompiler tests (no game data needed)
 ```
+
+## Quick start
+
+```bash
+cmake -B build && cmake --build build --parallel && ctest --test-dir build
+build/tools/recomp/nativetm-recomp extract "your disc.cue" extracted/tm1
+build/tools/recomp/nativetm-recomp recompile games/tm1/config.toml
+cmake -B build && cmake --build build --target nativetm-tm1
+```
+
+See [docs/building.md](docs/building.md) for details.
 
 ## Legal
 

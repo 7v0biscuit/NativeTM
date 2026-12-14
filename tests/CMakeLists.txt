@@ -58,3 +58,29 @@ foreach(prog ${NATIVETM_E2E_PROGRAMS})
   endif()
   add_test(NAME e2e_${prog} COMMAND e2e_${prog} ${exe})
 endforeach()
+
+# The game launcher (src/runtime/main_game.c), linked against a recompiled test
+# program: run it with the executable, and with a folder holding SYSTEM.CNF.
+set(launcher_exe ${CMAKE_CURRENT_BINARY_DIR}/e2e/calls.exe)
+set(launcher_gen ${CMAKE_CURRENT_BINARY_DIR}/e2e/calls_gen)
+set(launcher_disc ${CMAKE_CURRENT_BINARY_DIR}/launcher_disc)
+file(MAKE_DIRECTORY ${launcher_disc}/BIN)
+file(WRITE ${launcher_disc}/SYSTEM.CNF "BOOT = cdrom:\\BIN\\TEST.EXE;1\r\nTCB = 4\r\n")
+add_custom_command(
+  OUTPUT ${launcher_disc}/BIN/TEST.EXE
+  COMMAND ${CMAKE_COMMAND} -E copy ${launcher_exe} ${launcher_disc}/BIN/TEST.EXE
+  DEPENDS ${launcher_exe})
+add_executable(launcher_test ${PROJECT_SOURCE_DIR}/src/runtime/main_game.c ${launcher_gen}/recomp_all.c
+               ${launcher_disc}/BIN/TEST.EXE)
+set_source_files_properties(${launcher_disc}/BIN/TEST.EXE PROPERTIES HEADER_FILE_ONLY TRUE)
+target_include_directories(launcher_test PRIVATE ${launcher_gen})
+target_link_libraries(launcher_test PRIVATE nativetm_runtime)
+if(NOT MSVC)
+  target_compile_options(launcher_test PRIVATE -Wno-unused-label)
+endif()
+add_test(NAME launcher_runs_executable COMMAND launcher_test ${launcher_exe})
+set_tests_properties(launcher_runs_executable PROPERTIES PASS_REGULAR_EXPRESSION "game code returned")
+add_test(NAME launcher_reads_system_cnf COMMAND launcher_test ${launcher_disc})
+set_tests_properties(launcher_reads_system_cnf PROPERTIES PASS_REGULAR_EXPRESSION "BIN/TEST.EXE")
+add_test(NAME launcher_rejects_missing_file COMMAND launcher_test ${CMAKE_CURRENT_BINARY_DIR}/nope.exe)
+set_tests_properties(launcher_rejects_missing_file PROPERTIES WILL_FAIL TRUE)
