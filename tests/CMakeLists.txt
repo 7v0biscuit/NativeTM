@@ -133,3 +133,10 @@ add_test(NAME headless_frame_shows_rectangle
 set_tests_properties(headless_frame_shows_rectangle PROPERTIES FIXTURES_REQUIRED headless_frames)
 add_test(NAME launcher_rejects_unknown_renderer COMMAND display_test --renderer vulkan ${display_exe})
 set_tests_properties(launcher_rejects_unknown_renderer PROPERTIES WILL_FAIL TRUE)
+
+if(NATIVETM_VULKAN)
+  add_executable(test_vk_renderer gpu/test_vk_renderer.cpp)
+  target_link_libraries(test_vk_renderer PRIVATE nativetm_gpu_vulkan)
+  add_test(NAME vk_renderer COMMAND test_vk_renderer)
+  set_tests_properties(vk_renderer PROPERTIES SKIP_RETURN_CODE 77)
+endif()

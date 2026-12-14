@@ -21,12 +21,21 @@ jobs:
           git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
           git fetch --depth=1 origin "${{ github.ref }}"
           git checkout --detach FETCH_HEAD
+      # Linux runs the Vulkan tests on Mesa's software driver (lavapipe) and
+      # compiles shaders with the packaged glslang.
+      - name: Install Vulkan driver and shader compiler
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers glslang-tools
       - name: Configure
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build --config Release --parallel
       - name: Test
-        run: ctest --test-dir build -C Release --output-on-failure
+        shell: bash
+        run: |
+          # Where a Vulkan driver is installed, the Vulkan tests must run, not skip.
+          if [ "$RUNNER_OS" = "Linux" ]; then export NATIVETM_REQUIRE_VULKAN=1; fi
+          ctest --test-dir build -C Release --output-on-failure
 
   no-game-data:
     runs-on: ubuntu-latest

@@ -1,0 +1,31 @@
+#include <cstring>
+
+#include "../testing.h"
+#include "vk_scenes.h"
+
+TEST(device_created_or_skipped) {
+    GpuBackend* b = vk_or_skip(1);
+    const char* name = vk_renderer_device_name(b);
+    CHECK(name != nullptr && std::strlen(name) > 0);
+    std::printf("device: %s\n", name);
+    vk_renderer_destroy(b);
+}
+
+TEST(scale_out_of_range_rejected) {
+    CHECK(vk_renderer_create(gpu_vram(), 0, 0) == nullptr);
+    CHECK(vk_renderer_create(gpu_vram(), 9, 0) == nullptr);
+}
+
+TEST(huge_scale_fails_cleanly) {
+    // 8x is an 8192x4096 image: either it is created or creation reports
+    // failure; it must not crash.
+    GpuBackend* b = vk_renderer_create(gpu_vram(), 8, 1);
+    if (b) vk_renderer_destroy(b);
+    CHECK(true);
+}
+
+int main() {
+    GpuBackend* probe = vk_or_skip(1);
+    vk_renderer_destroy(probe);
+    return run_all_tests();
+}
