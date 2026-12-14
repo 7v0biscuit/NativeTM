@@ -8,6 +8,11 @@
 
 static uint8_t s_io[PSX_IO_SIZE];
 
+/* Bus timing and RAM size settings: plain storage, nothing to emulate. */
+static int is_memory_control(uint32_t reg) {
+    return (reg >= 0x1F801000u && reg < 0x1F801024u) || reg == 0x1F801060u;
+}
+
 void io_reset(void) {
     memset(s_io, 0, sizeof(s_io));
     dma_reset();
@@ -48,7 +53,7 @@ uint32_t io_read(uint32_t phys, int width) {
         rt_safe_point();
         return gpu_status();
     }
-    rt_log_once("unhandled I/O read at %08X", phys);
+    if (!is_memory_control(reg)) rt_log_once("unhandled I/O read at %08X", phys);
     uint32_t v = 0;
     memcpy(&v, s_io + (phys - PSX_IO_BASE), (size_t)width);
     return v;
@@ -76,6 +81,6 @@ void io_write(uint32_t phys, uint32_t value, int width) {
     if (reg == 0x1F801820u || reg == 0x1F801824u) { mdec_write(reg, value); return; }
     if (reg == 0x1F801810u) { gpu_gp0_write(value); return; }
     if (reg == 0x1F801814u) { gpu_gp1_write(value); return; }
-    rt_log_once("unhandled I/O write at %08X", phys);
+    if (!is_memory_control(reg)) rt_log_once("unhandled I/O write at %08X", phys);
     memcpy(s_io + (phys - PSX_IO_BASE), &value, (size_t)width);
 }

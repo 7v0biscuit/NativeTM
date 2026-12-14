@@ -209,6 +209,30 @@ TEST(hook_entry_int_runs_the_games_dispatcher) {
     bios(0xB0, 0x17);
 }
 
+TEST(deliver_event_readies_matching_events) {
+    start(0);
+    uint32_t ev = bios(0xB0, 0x08, 0xF0000009, 0x20, 0x2000, 0);  // OpenEvent
+    uint32_t other = bios(0xB0, 0x08, 0xF0000009, 0x80, 0x2000, 0);
+    bios(0xB0, 0x0C, ev);
+    bios(0xB0, 0x0C, other);
+    CHECK_EQ(bios(0xB0, 0x0B, ev), 0u);
+    bios(0xB0, 0x07, 0xF0000009, 0x20);  // DeliverEvent
+    CHECK_EQ(bios(0xB0, 0x0B, ev), 1u);
+    CHECK_EQ(bios(0xB0, 0x0B, other), 0u);  // a different spec stays quiet
+}
+
+TEST(timer_interrupt_delivers_its_event_callback) {
+    start(0x401);
+    mem_write32(I_MASK, 1u << 6);
+    uint32_t ev = bios(0xB0, 0x08, 0xF2000002, 2, 0x1000, HANDLER);
+    bios(0xB0, 0x0C, ev);
+    mem_write32(0x1F801128, 1000);
+    mem_write32(0x1F801124, 0x258);  // timer 2: clock / 8, IRQ at target, repeat
+    run_frame();
+    uint32_t calls = mem_read32(COUNTER);
+    CHECK(calls >= 60 && calls <= 71);
+}
+
 TEST(change_clear_rcnt_returns_previous_setting) {
     start(0);
     CHECK_EQ(bios(0xC0, 0x0A, 2, 0), 1u);

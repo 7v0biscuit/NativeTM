@@ -66,10 +66,12 @@ uint64_t rt_cycles(void) { return s_cycles; }
 
 /* ---- events ------------------------------------------------------------ */
 
-static void fire_events(uint32_t cls) {
+/* Readies the enabled events of a class. A spec of 0 matches any spec. */
+static void fire_events(uint32_t cls, uint32_t spec) {
     for (int i = 0; i < MAX_EVENTS; ++i) {
         Event* e = &s_events[i];
         if (e->status != 2 || e->cls != cls) continue;
+        if (spec && e->spec != spec) continue;
         if (e->mode == 0x1000) {
             if (e->func) e->callback_pending = 1;
         } else {
@@ -152,7 +154,7 @@ static void advance(uint64_t n) {
         s_next_vblank += CYCLES_PER_FRAME;
         irq_raise(IRQ_VBLANK);
         sio_vblank();
-        fire_events(0xF2000003u);
+        fire_events(0xF2000003u, 0);
         if (rt_frame_hook) rt_frame_hook();
     }
 }
@@ -212,6 +214,7 @@ static void timers_advance(uint64_t from, uint64_t to) {
         if (want && ((t->mode & 0x40) || !t->fired)) {
             t->fired = 1;
             irq_raise(IRQ_TIMER0 + n);
+            fire_events(0xF2000000u + (uint32_t)n, 2); /* root counter event, interrupt spec */
         }
     }
 }
@@ -260,6 +263,10 @@ int timing_bios_b0(CPUContext* ctx, uint32_t fn) {
     uint32_t a0 = ctx->r[4];
     Event* e;
     switch (fn) {
+        case 0x07: /* DeliverEvent(class, spec) */
+            fire_events(a0, ctx->r[5]);
+            ctx->r[2] = 1;
+            return 1;
         case 0x08: /* OpenEvent(class, spec, mode, func) */
             for (int i = 0; i < MAX_EVENTS; ++i) {
                 if (s_events[i].status) continue;
