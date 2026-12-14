@@ -244,6 +244,20 @@ TEST(loop_ticks_add_up_to_safe_points) {
     CHECK_EQ(rt_cycles() - before, 6000u);
 }
 
+TEST(faster_cpu_charges_loops_less_time) {
+    start(0);
+    rt_set_cpu_speed(4);
+    uint64_t before = rt_cycles();
+    for (int i = 0; i < 1000; ++i) rt_loop_tick(4);
+    CHECK_EQ(rt_cycles() - before, 0u);     // 4 000 cycles of work is 1 000 at 4x
+    for (int i = 0; i < 1000; ++i) rt_loop_tick(4);
+    CHECK_EQ(rt_cycles() - before, 2000u);  // one safe point per 8 000 charged
+    rt_set_cpu_speed(0);                    // out of range: back to the console's speed
+    rt_loop_tick(2000);
+    CHECK_EQ(rt_cycles() - before, 4000u);
+    rt_set_cpu_speed(1);
+}
+
 TEST(change_clear_rcnt_returns_previous_setting) {
     start(0);
     CHECK_EQ(bios(0xC0, 0x0A, 2, 0), 1u);

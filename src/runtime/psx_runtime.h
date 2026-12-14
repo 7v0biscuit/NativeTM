@@ -136,10 +136,14 @@ void rt_safe_point(void);
    time a whole step has built up. Recompiled code calls it on every backward
    branch, so loops that wait for an interrupt let time pass. */
 extern uint32_t rt_loop_cycles;
+extern uint32_t rt_loop_step;  /* cycles charged per safe point: 2 000 x CPU speed */
+/* Runs recompiled code as if the CPU were `speed` times the console's
+   (1-8; anything else means 1), so busy scenes fit in fewer frames. */
+void rt_set_cpu_speed(int speed);
 static inline void rt_loop_tick(uint32_t cycles) {
     rt_loop_cycles += cycles;
-    while (rt_loop_cycles >= 2000u) {
-        rt_loop_cycles -= 2000u;
+    while (rt_loop_cycles >= rt_loop_step) {
+        rt_loop_cycles -= rt_loop_step;
         rt_safe_point();
     }
 }

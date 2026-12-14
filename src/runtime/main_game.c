@@ -12,6 +12,8 @@
      --renderer NAME     dx12, vulkan or software; without it, the first that
                          works of Direct3D 12 (Windows), Vulkan, software
      --scale N           internal resolution, 1-8 times the console's (default 4)
+     --cpu-speed N       run game code as if the CPU were N times the
+                         console's, 1-8 (default 4), so busy scenes keep up
      --true-colour on|off  keep 8-bit colour instead of the console's 5 bits
                          (default: on above 1x)
      --memcard1 FILE, --memcard2 FILE  memory card files (default memcard1.mcd
@@ -182,6 +184,7 @@ static int usage(const char* prog) {
             "       [--true-colour on|off] [--precise-vertices on|off]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
             "       [--frame-limit on|off] [--input FILE] [--widescreen on|off]\n"
+            "       [--cpu-speed 1-8]\n"
             "       <extracted-disc-folder | executable>\n",
             prog);
     return 2;
@@ -330,6 +333,7 @@ int main(int argc, char** argv) {
     int headless = 0, fullscreen = 0, filter_linear = 0;
     const char* screenshot = NULL;
     int widescreen = 0;
+    int cpu_speed = 4;
     const char* audio_path = NULL;
     int frame_limit = 1;
     for (int i = 1; i < argc; ++i) {
@@ -380,6 +384,15 @@ int main(int argc, char** argv) {
                 return 2;
             }
             widescreen = strcmp(v, "on") == 0;
+        } else if (strcmp(a, "--cpu-speed") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            char* end;
+            long n = strtol(v, &end, 10);
+            if (*v == '\0' || *end != '\0' || n < 1 || n > 8) {
+                fprintf(stderr, "[nativetm] --cpu-speed takes 1 to 8, not %s\n", v);
+                return 2;
+            }
+            cpu_speed = (int)n;
         } else if (strcmp(a, "--input") == 0 && i + 1 < argc) {
             char err[256];
             if (!input_script_load(argv[++i], &s_input, err, sizeof err)) {
@@ -515,6 +528,8 @@ int main(int argc, char** argv) {
     gte_set_widescreen(widescreen);
     gpu_set_widescreen_2d(widescreen ? rt_vertex_from_gte : NULL);
     printf("[nativetm] widescreen %s\n", widescreen ? "on (16:9)" : "off");
+    rt_set_cpu_speed(cpu_speed);
+    printf("[nativetm] cpu speed %dx\n", cpu_speed);
     rt_set_context(&ctx);
     rt_frame_hook = on_frame;
     if (ctx.pc != recomp_entry_pc) {

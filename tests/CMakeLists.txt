@@ -198,6 +198,11 @@ add_test(NAME launcher_widescreen
 set_tests_properties(launcher_widescreen PROPERTIES PASS_REGULAR_EXPRESSION "widescreen on \\(16:9\\)")
 add_test(NAME launcher_rejects_bad_widescreen COMMAND display_test --widescreen maybe ${display_exe})
 set_tests_properties(launcher_rejects_bad_widescreen PROPERTIES WILL_FAIL TRUE)
+add_test(NAME launcher_cpu_speed
+         COMMAND display_test --headless --renderer software --frames 1 --cpu-speed 2 ${display_exe})
+set_tests_properties(launcher_cpu_speed PROPERTIES PASS_REGULAR_EXPRESSION "cpu speed 2x")
+add_test(NAME launcher_rejects_bad_cpu_speed COMMAND display_test --cpu-speed 9 ${display_exe})
+set_tests_properties(launcher_rejects_bad_cpu_speed PROPERTIES WILL_FAIL TRUE)
 add_test(NAME launcher_rejects_bad_frame_limit COMMAND display_test --frame-limit maybe ${display_exe})
 set_tests_properties(launcher_rejects_bad_frame_limit PROPERTIES WILL_FAIL TRUE)
 add_test(NAME launcher_rejects_bad_precise COMMAND display_test --precise-vertices maybe ${display_exe})

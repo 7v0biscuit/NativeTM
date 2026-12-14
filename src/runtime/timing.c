@@ -19,6 +19,12 @@ void (*rt_frame_hook)(void);
 static CPUContext* s_ctx;
 static uint64_t s_cycles, s_next_vblank;
 uint32_t rt_loop_cycles;
+uint32_t rt_loop_step = CYCLES_PER_STEP;
+
+void rt_set_cpu_speed(int speed) {
+    if (speed < 1 || speed > 8) speed = 1;
+    rt_loop_step = CYCLES_PER_STEP * (uint32_t)speed;
+}
 static int s_in_irq;
 
 /* Interrupt handler queues (SysEnqIntRP): head address per priority. */
