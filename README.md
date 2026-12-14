@@ -1,6 +1,6 @@
 # NativeTM
 
-A native recompilation project for the PlayStation *Twisted Metal* series. The goal is to translate the original PS1/PS2 game code into native PC executables, without running an emulator.
+A native recompilation project for the PlayStation *Twisted Metal* series. The goal is to translate the original PlayStation (PS1) game code into native PC executables, without running an emulator.
 
 ## Target games
 
