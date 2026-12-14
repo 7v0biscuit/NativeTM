@@ -25,6 +25,7 @@ add_subdirectory(games/tm1)
 add_subdirectory(games/tm2)
 add_subdirectory(games/tm3)
 add_subdirectory(games/tm4)
+add_subdirectory(games/smallbrawl)
 
 option(NATIVETM_BUILD_TESTS "Build NativeTM tests" ON)
 
