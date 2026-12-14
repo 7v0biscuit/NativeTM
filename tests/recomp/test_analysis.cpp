@@ -90,13 +90,14 @@ TEST(uses_extra_entries) {
     Asm a(kBase);
     a.jr(RA);
     a.nop();
-    a.label("h");  // no prologue, only reachable through a pointer
+    a.word(0x12345678);  // data: h doesn't follow a return or padding
+    a.label("h");        // no prologue, only reachable through a pointer
     a.jr(RA);
     a.addiu(V0, ZERO, 7);
     auto exe = make_exe(a);
     CHECK_EQ(discover_functions(exe, {}).size(), size_t(1));
-    auto fs = discover_functions(exe, {kBase + 8});
-    CHECK(has(fs, kBase + 8, kBase + 16));
+    auto fs = discover_functions(exe, {kBase + 12});
+    CHECK(has(fs, kBase + 12, kBase + 20));
 }
 
 TEST(finds_function_reached_through_a_data_pointer) {
@@ -144,6 +145,28 @@ TEST(code_after_a_setjmp_call_is_also_an_entry) {
     CHECK(has(fs, kBase, kBase + 40));       // the caller stays whole
     CHECK(has(fs, kBase + 16, kBase + 40));  // the resume point
     CHECK(has(fs, kBase + 40, kBase + 60));
+}
+
+TEST(finds_function_after_a_return_without_a_leading_prologue) {
+    // Registered at run time (an interrupt callback): no call, no pointer in
+    // the data, and the stack frame is set up after a global is loaded.
+    Asm a(kBase);
+    a.jr(RA);
+    a.nop();
+    a.label("cb");  // kBase + 8
+    a.lui(V0, 0x8018);
+    a.lw(V0, 0x100, V0);
+    a.addiu(SP, SP, -8);
+    a.sw(RA, 4, SP);
+    a.lw(RA, 4, SP);
+    a.jr(RA);
+    a.addiu(SP, SP, 8);
+    a.word(0);
+    a.word(0x8C420000);  // data after padding: a load...
+    a.word(0x00000000);
+    auto fs = discover_functions(make_exe(a), {});
+    CHECK_EQ(fs.size(), size_t(2));
+    CHECK(has(fs, kBase + 8, kBase + 36));
 }
 
 TEST(jump_before_start_is_a_tail_call) {

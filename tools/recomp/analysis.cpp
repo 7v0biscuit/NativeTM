@@ -160,8 +160,9 @@ private:
     }
 
     // Finds functions no traced code reached: by their "addiu sp, sp, -N"
-    // prologue, or, for leaf functions without one, by a pointer to them
-    // somewhere in the executable (function tables, callbacks).
+    // prologue; then, for leaf functions without one, by a pointer to them
+    // somewhere in the executable (function tables); then by plausible code
+    // right after a return (callbacks registered at run time).
     bool scan_gaps() {
         bool found = false;
         for (uint32_t a = exe_.t_addr; exe_.contains(a); a += 4) {
@@ -179,6 +180,15 @@ private:
             if (v % 4 != 0 || !exe_.contains(v) || starts_.count(v) || is_covered(v)) continue;
             if (!at_boundary(v) || !plausible(v)) continue;
             add(v);
+            found = true;
+        }
+        if (found) return true;
+        // Last, uncovered code straight after another function's return:
+        // callbacks the game registers at run time (no call, no pointer).
+        for (uint32_t a = exe_.t_addr + 8; exe_.contains(a); a += 4) {
+            if (starts_.count(a) || is_covered(a) || exe_.word_at(a) == 0) continue;
+            if (exe_.word_at(a - 8) != kJrRa || !plausible(a)) continue;
+            add(a);
             found = true;
         }
         return found;
