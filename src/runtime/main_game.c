@@ -13,7 +13,11 @@
                          works of Direct3D 12 (Windows), Vulkan, software
      --scale N           internal resolution, 1-8 times the console's (default 4)
      --true-colour on|off  keep 8-bit colour instead of the console's 5 bits
-                         (default: on above 1x) */
+                         (default: on above 1x)
+     --precise-vertices on|off  draw 3D vertices at the GTE's unrounded
+                         positions instead of whole pixels, which stops
+                         polygons wobbling (default: on for Direct3D 12 and
+                         Vulkan above 1x; not available in software) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -127,7 +131,8 @@ static int usage(const char* prog) {
     fprintf(stderr,
             "usage: %s [--headless] [--fullscreen] [--filter nearest|bilinear] [--screenshot FILE]\n"
             "       [--frames N] [--dump DIR] [--renderer dx12|vulkan|software] [--scale 1-8]\n"
-            "       [--true-colour on|off] <extracted-disc-folder | executable>\n",
+            "       [--true-colour on|off] [--precise-vertices on|off]\n"
+            "       <extracted-disc-folder | executable>\n",
             prog);
     return 2;
 }
@@ -180,7 +185,10 @@ static int boot_path_from_folder(const char* dir, char* out, size_t cap) {
 static const char* s_renderer_name = "software";
 
 /* Creates the chosen renderer, or prints why it cannot and returns NULL. */
+static int s_hardware; /* the renderer made last draws on the graphics card */
+
 static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
+    s_hardware = 0;
     if (strcmp(name, "software") == 0) {
         s_renderer_name = "software";
         return soft_renderer_create(gpu_vram());
@@ -194,6 +202,7 @@ static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
         }
         printf("[nativetm] Direct3D 12 renderer on %s at %dx\n", dx_renderer_device_name(b), scale);
         s_renderer_name = "dx12";
+        s_hardware = 1;
         return b;
     }
 #endif
@@ -206,6 +215,7 @@ static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
         }
         printf("[nativetm] Vulkan renderer on %s at %dx\n", vk_renderer_device_name(b), scale);
         s_renderer_name = "vulkan";
+        s_hardware = 1;
         return b;
     }
 #endif
@@ -227,7 +237,7 @@ int main(int argc, char** argv) {
 #endif
         "software"};
     const char* renderer = defaults[0];
-    int scale = 4, true_colour = -1, renderer_chosen = 0;
+    int scale = 4, true_colour = -1, renderer_chosen = 0, precise = -1;
     int headless = 0, fullscreen = 0, filter_linear = 0;
     const char* screenshot = NULL;
     for (int i = 1; i < argc; ++i) {
@@ -279,6 +289,14 @@ int main(int argc, char** argv) {
                 return 2;
             }
             scale = (int)v;
+        } else if (strcmp(a, "--precise-vertices") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "on") == 0) precise = 1;
+            else if (strcmp(v, "off") == 0) precise = 0;
+            else {
+                fprintf(stderr, "[nativetm] --precise-vertices needs on or off\n");
+                return 1;
+            }
         } else if (strcmp(a, "--true-colour") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
             if (strcmp(v, "on") == 0) true_colour = 1;
@@ -331,6 +349,14 @@ int main(int argc, char** argv) {
     }
     if (!backend) return 1;
     gpu_init(backend);
+    rt_precise_reset();
+    if (precise > 0 && !s_hardware) {
+        printf("[nativetm] precise vertices need a hardware renderer; drawing on whole pixels\n");
+        precise = 0;
+    }
+    if (precise < 0) precise = s_hardware && scale > 1;
+    gpu_set_precise_lookup(precise ? rt_precise_lookup : NULL);
+    printf("[nativetm] precise vertices %s\n", precise ? "on" : "off");
     rt_set_context(&ctx);
     rt_frame_hook = on_frame;
     if (ctx.pc != recomp_entry_pc) {

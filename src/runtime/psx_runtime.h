@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "gte.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -15,8 +17,7 @@ typedef struct CPUContext {
     uint32_t hi, lo;
     uint32_t pc;
     uint32_t cop0[32];
-    uint32_t gte_data[32];
-    uint32_t gte_ctrl[32];
+    Gte gte; /* coprocessor 2 */
 } CPUContext;
 
 typedef void (*RecompFunc)(CPUContext* ctx);
@@ -72,6 +73,12 @@ void rt_mtc2(CPUContext* ctx, int reg, uint32_t value);
 uint32_t rt_cfc2(CPUContext* ctx, int reg);
 void rt_ctc2(CPUContext* ctx, int reg, uint32_t value);
 void rt_gte_command(CPUContext* ctx, uint32_t raw);
+/* SWC2: stores a GTE data register, remembering the unrounded position when
+   it is a projected screen position (see precise.c). */
+void rt_swc2(CPUContext* ctx, int reg, uint32_t addr);
+/* Fits GpuPreciseLookup; `addr` is a physical address. */
+int rt_precise_lookup(uint32_t addr, uint32_t word, int32_t* x16, int32_t* y16);
+void rt_precise_reset(void);
 
 /* ---- Time and interrupts ---- */
 /* The context interrupt handlers run on (the game's main context). */

@@ -9,13 +9,8 @@ void rt_rfe(CPUContext* ctx) {
     ctx->cop0[12] = (sr & ~0xFu) | ((sr >> 2) & 0xFu);
 }
 
-uint32_t rt_mfc2(CPUContext* ctx, int reg) { return ctx->gte_data[reg & 31]; }
-void rt_mtc2(CPUContext* ctx, int reg, uint32_t value) { ctx->gte_data[reg & 31] = value; }
-uint32_t rt_cfc2(CPUContext* ctx, int reg) { return ctx->gte_ctrl[reg & 31]; }
-void rt_ctc2(CPUContext* ctx, int reg, uint32_t value) { ctx->gte_ctrl[reg & 31] = value; }
-
-/* GTE math is not implemented yet: each command is reported once. */
-void rt_gte_command(CPUContext* ctx, uint32_t raw) {
-    (void)ctx;
-    rt_log_once("GTE command %02X not implemented", raw & 0x3F);
-}
+uint32_t rt_mfc2(CPUContext* ctx, int reg) { return gte_read_data(&ctx->gte, reg); }
+void rt_mtc2(CPUContext* ctx, int reg, uint32_t value) { gte_write_data(&ctx->gte, reg, value); }
+uint32_t rt_cfc2(CPUContext* ctx, int reg) { return gte_read_ctrl(&ctx->gte, reg); }
+void rt_ctc2(CPUContext* ctx, int reg, uint32_t value) { gte_write_ctrl(&ctx->gte, reg, value); }
+void rt_gte_command(CPUContext* ctx, uint32_t raw) { gte_command(&ctx->gte, raw); }

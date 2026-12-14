@@ -173,7 +173,7 @@ void memory(Prog& p) {
     a.li(T1, 0x00001234); a.mtc2(T1, 9); a.mfc2(T2, 9); p.expect(T2, 0x1234);
     a.li(T1, 0x00055555); a.ctc2(T1, 24); a.cfc2(T2, 24); p.expect(T2, 0x55555);
     a.li(T1, 0x10000401); a.mtc0(T1, 12); a.mfc0(T2, 12); p.expect(T2, 0x10000401);
-    a.lwc2(10, 0, T0); a.swc2(10, 0x40, T0); a.lw(T2, 0x40, T0); p.expect(T2, 0xCAFEF00D);
+    a.lwc2(0, 0, T0); a.swc2(0, 0x40, T0); a.lw(T2, 0x40, T0); p.expect(T2, 0xCAFEF00D);  // VXY0 holds 32 bits
     p.end();
 }
 

@@ -74,8 +74,7 @@ int main(int argc, char** argv) {
         fprintf(stderr, "hi/lo differ\n");
         ++bad;
     }
-    if (memcmp(ref.gte_data, rec.gte_data, sizeof(ref.gte_data)) != 0 ||
-        memcmp(ref.gte_ctrl, rec.gte_ctrl, sizeof(ref.gte_ctrl)) != 0 ||
+    if (memcmp(&ref.gte, &rec.gte, sizeof(ref.gte)) != 0 ||
         memcmp(ref.cop0, rec.cop0, sizeof(ref.cop0)) != 0) {
         fprintf(stderr, "coprocessor registers differ\n");
         ++bad;

@@ -122,6 +122,13 @@ endif()
 add_executable(check_bmp gpu/check_bmp.cpp)
 
 set(headless_dump ${CMAKE_CURRENT_BINARY_DIR}/headless_dump)
+# Unrounded vertex positions: on by default only for hardware renderers above 1x.
+add_test(NAME precise_off_for_software COMMAND display_test --headless --renderer software --frames 1 ${display_exe})
+set_tests_properties(precise_off_for_software PROPERTIES PASS_REGULAR_EXPRESSION "precise vertices off")
+add_test(NAME precise_forced_off_with_software COMMAND display_test --headless --renderer software --precise-vertices on --frames 1 ${display_exe})
+set_tests_properties(precise_forced_off_with_software PROPERTIES PASS_REGULAR_EXPRESSION "precise vertices need a hardware renderer")
+add_test(NAME launcher_rejects_bad_precise COMMAND display_test --precise-vertices maybe ${display_exe})
+set_tests_properties(launcher_rejects_bad_precise PROPERTIES WILL_FAIL TRUE)
 add_test(NAME headless_clean COMMAND ${CMAKE_COMMAND} -E remove_directory ${headless_dump})
 set_tests_properties(headless_clean PROPERTIES FIXTURES_SETUP headless_clean)
 add_test(NAME headless_run COMMAND display_test --headless --renderer software --frames 2 --dump ${headless_dump}/nested
@@ -228,3 +235,10 @@ if(NATIVETM_WINDOW)
 endif()
 add_test(NAME launcher_rejects_bad_filter COMMAND display_test --filter smooth ${display_exe})
 set_tests_properties(launcher_rejects_bad_filter PROPERTIES WILL_FAIL TRUE)
+
+# The GTE (3D maths chip).
+foreach(t regs rtp colour precise)
+  add_executable(test_gte_${t} gte/test_gte_${t}.cpp)
+  target_link_libraries(test_gte_${t} PRIVATE nativetm_gte)
+  add_test(NAME gte_${t} COMMAND test_gte_${t})
+endforeach()

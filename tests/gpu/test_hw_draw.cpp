@@ -98,4 +98,47 @@ TEST(quads_split_and_offset_match) {
     });
 }
 
+namespace {
+int s_subpixel = 0;  // in 1/16 pixel, added to both left-edge vertices
+int left_edge_lookup(uint32_t addr, uint32_t word, int32_t* x16, int32_t* y16) {
+    if (addr != 0x1004 && addr != 0x100C) return 0;
+    *x16 = int32_t(word & 0xFFFF) * 16 + s_subpixel;
+    *y16 = int32_t(word >> 16) * 16;
+    return 1;
+}
+// First lit pixel of scaled row y, or -1.
+int first_lit(GpuBackend* b, int y) {
+    std::vector<uint8_t> row(400 * 4);
+    if (HW_READ_SCALED(b, 0, y, 400, 1, row.data()) != 0) return -2;
+    for (int x = 0; x < 400; ++x)
+        if (row[size_t(x) * 4] | row[size_t(x) * 4 + 1] | row[size_t(x) * 4 + 2]) return x;
+    return -1;
+}
+}  // namespace
+
+TEST(precise_vertices_move_edges_by_subpixel_steps) {
+    // At 4x, moving the left edge by half a console pixel moves it by two
+    // drawn pixels; whole-pixel vertices could only move it by four.
+    GpuBackend* b = hw_or_skip(4);
+    gpu_init(b);
+    gpu_set_precise_lookup(left_edge_lookup);
+    int edge[3];
+    for (int i = 0; i < 3; ++i) {
+        s_subpixel = i * 8;
+        full_area();
+        gpu_gp0_write(0x02000000); gpu_gp0_write(0); gpu_gp0_write(gp_xy(256, 128));  // clear
+        gpu_gp0_write_from(0x20F8F8F8, 0x1000);
+        gpu_gp0_write_from(gp_xy(20, 10), 0x1004);
+        gpu_gp0_write_from(gp_xy(60, 10), 0x1008);
+        gpu_gp0_write_from(gp_xy(20, 60), 0x100C);
+        edge[i] = first_lit(b, 30 * 4 + 1);
+    }
+    gpu_set_precise_lookup(nullptr);
+    CHECK_EQ(edge[0], 80);
+    CHECK_EQ(edge[1], 82);
+    CHECK_EQ(edge[2], 84);
+    gpu_init(nullptr);
+    HW_DESTROY(b);
+}
+
 int main() { return run_all_tests(); }

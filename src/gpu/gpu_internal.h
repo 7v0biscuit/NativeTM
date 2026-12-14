@@ -20,6 +20,7 @@ typedef struct {
     int irq;
     /* command assembly */
     uint32_t cmd[16];
+    uint32_t cmd_addr[16]; /* where each word came from, or GPU_NO_ADDR */
     int cmd_len, cmd_need;
     int polyline;            /* inside a polyline packet */
     /* CPU -> VRAM transfer in progress */
@@ -32,7 +33,7 @@ extern GpuState g_gpu;
 extern uint16_t g_vram[GPU_VRAM_HEIGHT * GPU_VRAM_WIDTH];
 
 void gpu_gp0_reset(void);
-void gpu_gp0_word(uint32_t word);
+void gpu_gp0_word(uint32_t word, uint32_t addr);
 uint32_t gpu_gp0_read(void);
 
 #endif

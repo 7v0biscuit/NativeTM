@@ -1,3 +1,4 @@
+#include <vector>
 #include "../testing.h"
 #include "backend.h"
 #include "gpu.h"
@@ -103,6 +104,34 @@ TEST(looping_linked_list_stops) {
     mem_write32(D2_MADR, 0x2000);
     mem_write32(D2_CHCR, 0x01000401);
     CHECK_EQ(mem_read32(D2_CHCR) & (1u << 24), 0u);
+}
+
+namespace {
+std::vector<uint32_t> seen_addrs;
+int record_lookup(uint32_t addr, uint32_t, int32_t*, int32_t*) {
+    seen_addrs.push_back(addr);
+    return 0;
+}
+}  // namespace
+
+TEST(linked_list_passes_word_addresses_to_gpu) {
+    start();
+    seen_addrs.clear();
+    gpu_set_precise_lookup(record_lookup);
+    put32(0x2000, (4u << 24) | 0xFFFFFF);
+    put32(0x2004, 0x20FFFFFF);
+    put32(0x2008, xy(10, 10));
+    put32(0x200C, xy(30, 10));
+    put32(0x2010, xy(10, 30));
+    mem_write32(D2_MADR, 0x80002000);
+    mem_write32(D2_BCR, 0);
+    mem_write32(D2_CHCR, 0x01000401);
+    gpu_set_precise_lookup(nullptr);
+    CHECK_EQ(seen_addrs.size(), size_t(3));
+    if (seen_addrs.size() == 3) {
+        CHECK_EQ(seen_addrs[0], 0x2008u);
+        CHECK_EQ(seen_addrs[2], 0x2010u);
+    }
 }
 
 int main() { return run_all_tests(); }
