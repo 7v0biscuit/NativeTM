@@ -1,6 +1,8 @@
 /* GTE commands: fixed-point arithmetic with the chip's saturation and FLAG
    rules. Notation follows the hardware documentation: MAC0-3 accumulators,
    IR0-3 16-bit results, sf = shift by 12, lm = clamp IR at zero. */
+#include <math.h>
+
 #include "gte_internal.h"
 
 /* ---- register views --------------------------------------------------- */
@@ -208,10 +210,25 @@ static void rtp(Op* o, int n) {
     int64_t q = divide(o, g->ctrl[26] & 0xFFFF, g->data[19]);
     int64_t sx = mac0_check(o, q * ir(g, 1) + (int32_t)g->ctrl[24]);
     int64_t sy = mac0_check(o, q * ir(g, 2) + (int32_t)g->ctrl[25]);
+    uint32_t flag_before = o->flag;
+    int32_t rx = clamp_sxy(o, 14, sx >> 16), ry = clamp_sxy(o, 13, sy >> 16);
     g->data[12] = g->data[13];
     g->data[13] = g->data[14];
-    g->data[14] = (uint32_t)(uint16_t)clamp_sxy(o, 14, sx >> 16) |
-                  (uint32_t)(uint16_t)clamp_sxy(o, 13, sy >> 16) << 16;
+    g->data[14] = (uint32_t)(uint16_t)rx | (uint32_t)(uint16_t)ry << 16;
+    /* The same projection without rounding: the unshifted sums are view-space
+       x, y, z times 0x1000 whatever sf is. Kept only where the rounded result
+       is an ordinary one (no division overflow, no saturation). */
+    int ok = !(o->flag & (1u << 17)) && flag_before == o->flag && raw[2] > 0;
+    int32_t px = 0, py = 0;
+    if (ok) {
+        double h = (double)(g->ctrl[26] & 0xFFFF), z = (double)raw[2];
+        double fx = (int32_t)g->ctrl[24] / 65536.0 + (double)raw[0] * h / z;
+        double fy = (int32_t)g->ctrl[25] / 65536.0 + (double)raw[1] * h / z;
+        ok = fx > rx - 1.5 && fx < rx + 1.5 && fy > ry - 1.5 && fy < ry + 1.5;
+        px = (int32_t)floor(fx * 16.0 + 0.5);
+        py = (int32_t)floor(fy * 16.0 + 0.5);
+    }
+    gte_precise_push(g, ok, px, py);
     int64_t dq = mac0_check(o, q * lo16(g->ctrl[27]) + (int32_t)g->ctrl[28]);
     g->data[24] = (uint32_t)(int32_t)dq;
     set_ir0(o, dq >> 12);

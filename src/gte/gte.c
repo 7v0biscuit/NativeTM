@@ -48,6 +48,7 @@ void gte_write_data(Gte* g, int reg, uint32_t value) {
         g->data[12] = g->data[13];
         g->data[13] = g->data[14];
         g->data[14] = value;
+        gte_precise_push(g, 0, 0, 0);
         return;
     case 28:
         g->data[9] = (value & 0x1F) << 7;
@@ -59,6 +60,7 @@ void gte_write_data(Gte* g, int reg, uint32_t value) {
         return; /* read-only */
     default:
         g->data[reg] = value;
+        if (reg >= 12 && reg <= 14) g->precise_valid[reg - 12] = 0;
         return;
     }
 }
@@ -80,4 +82,22 @@ void gte_write_ctrl(Gte* g, int reg, uint32_t value) {
         if (value & GTE_FLAG_ERRORS) value |= 0x80000000u;
     }
     g->ctrl[reg] = value;
+}
+
+int gte_precise_sxy(const Gte* g, int i, int32_t* x16, int32_t* y16) {
+    if (i < 0 || i > 2 || !g->precise_valid[i]) return 0;
+    *x16 = g->precise_x16[i];
+    *y16 = g->precise_y16[i];
+    return 1;
+}
+
+void gte_precise_push(Gte* g, int valid, int32_t x16, int32_t y16) {
+    for (int i = 0; i < 2; ++i) {
+        g->precise_x16[i] = g->precise_x16[i + 1];
+        g->precise_y16[i] = g->precise_y16[i + 1];
+        g->precise_valid[i] = g->precise_valid[i + 1];
+    }
+    g->precise_x16[2] = x16;
+    g->precise_y16[2] = y16;
+    g->precise_valid[2] = (uint8_t)valid;
 }
