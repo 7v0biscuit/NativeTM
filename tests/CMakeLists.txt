@@ -16,3 +16,11 @@ endforeach()
 add_executable(test_runtime runtime/test_runtime.cpp)
 target_link_libraries(test_runtime PRIVATE nativetm_runtime)
 add_test(NAME runtime COMMAND test_runtime)
+
+add_library(nativetm_ref_interp STATIC ref_interp/interp.c)
+target_include_directories(nativetm_ref_interp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ref_interp)
+target_link_libraries(nativetm_ref_interp PUBLIC nativetm_runtime)
+
+add_executable(test_interp ref_interp/test_interp.cpp)
+target_link_libraries(test_interp PRIVATE nativetm_ref_interp)
+add_test(NAME ref_interp COMMAND test_interp)
