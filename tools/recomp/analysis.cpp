@@ -90,19 +90,34 @@ private:
 
     bool is_covered(uint32_t a) const { return covered_[(a - exe_.t_addr) / 4]; }
 
-    // Looks for "addiu sp, sp, -N" prologues in code no function reached.
+    // A function can start at a: just after another one's return or padding.
+    bool at_boundary(uint32_t a) const {
+        bool after_return = a >= exe_.t_addr + 8 && exe_.word_at(a - 8) == kJrRa;
+        bool after_padding = a == exe_.t_addr || exe_.word_at(a - 4) == 0;
+        return after_return || after_padding;
+    }
+
+    // Finds functions no traced code reached: by their "addiu sp, sp, -N"
+    // prologue, or, for leaf functions without one, by a pointer to them
+    // somewhere in the executable (function tables, callbacks).
     bool scan_gaps() {
         bool found = false;
         for (uint32_t a = exe_.t_addr; exe_.contains(a); a += 4) {
             if (starts_.count(a) || is_covered(a)) continue;
             Insn i = decode(exe_.word_at(a), a);
             if (i.op != Op::ADDIU || i.rs != 29 || i.rt != 29 || i.simm >= 0) continue;
-            bool after_return = a >= exe_.t_addr + 8 && exe_.word_at(a - 8) == kJrRa;
-            bool after_padding = a == exe_.t_addr || exe_.word_at(a - 4) == 0;
-            if (after_return || after_padding) {
+            if (at_boundary(a)) {
                 add(a);
                 found = true;
             }
+        }
+        if (found) return true;
+        for (uint32_t a = exe_.t_addr; exe_.contains(a); a += 4) {
+            uint32_t v = exe_.word_at(a);
+            if (v % 4 != 0 || !exe_.contains(v) || starts_.count(v) || is_covered(v)) continue;
+            if (decode(exe_.word_at(v), v).op == Op::INVALID || !at_boundary(v)) continue;
+            add(v);
+            found = true;
         }
         return found;
     }

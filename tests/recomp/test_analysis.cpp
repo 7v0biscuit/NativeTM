@@ -99,6 +99,21 @@ TEST(uses_extra_entries) {
     CHECK(has(fs, kBase + 8, kBase + 16));
 }
 
+TEST(finds_function_reached_through_a_data_pointer) {
+    Asm a(kBase);
+    a.jr(RA);
+    a.nop();
+    a.label("h");  // no prologue; only a pointer in the data reaches it
+    a.jr(RA);
+    a.addiu(V0, ZERO, 7);
+    a.word(kBase + 8);   // a function table
+    a.word(kBase + 4);   // points into the middle of a function: not a start
+    a.word(0x12345678);  // not an address
+    auto fs = discover_functions(make_exe(a), {});
+    CHECK_EQ(fs.size(), size_t(2));
+    CHECK(has(fs, kBase + 8, kBase + 16));
+}
+
 TEST(jump_before_start_is_a_tail_call) {
     Asm a(kBase);
     a.label("first");
