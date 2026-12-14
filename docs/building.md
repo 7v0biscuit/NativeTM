@@ -80,8 +80,14 @@ Run CMake again so it picks up the generated code, then build:
 ```bash
 cmake -B build
 cmake --build build --parallel --target nativetm-tm1
-build/games/tm1/nativetm-tm1 extracted/tm1
+build/games/tm1/nativetm-tm1 "path/to/Twisted Metal.cue"
 ```
+
+Run it from your disc image (`.cue`, raw `.bin` or `.iso`): the game reads
+its levels, music and movies from the disc while it plays. Pointing it at the
+extracted folder instead (`nativetm-tm1 extracted/tm1`) still starts the
+game, but its CD reads then find no disc. The disc image stays on your
+machine; never add it to the repository.
 
 ### Options
 

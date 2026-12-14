@@ -95,6 +95,21 @@ add_test(NAME launcher_runs_executable COMMAND launcher_test --headless ${launch
 set_tests_properties(launcher_runs_executable PROPERTIES PASS_REGULAR_EXPRESSION "game code returned")
 add_test(NAME launcher_reads_system_cnf COMMAND launcher_test --headless ${launcher_disc})
 set_tests_properties(launcher_reads_system_cnf PROPERTIES PASS_REGULAR_EXPRESSION "BIN/TEST.EXE")
+# Booting from a disc image instead of an extracted folder.
+add_executable(make_test_disc disc/make_test_disc.cpp)
+set(launcher_image ${CMAKE_CURRENT_BINARY_DIR}/launcher_image)
+add_custom_command(
+  OUTPUT ${launcher_image}/test.cue ${launcher_image}/test.bin
+  COMMAND make_test_disc ${launcher_image} ${launcher_exe}
+  DEPENDS make_test_disc ${launcher_exe})
+add_custom_target(launcher_image_files ALL DEPENDS ${launcher_image}/test.cue)
+add_test(NAME launcher_boots_from_disc_image COMMAND launcher_test --headless ${launcher_image}/test.cue)
+set_tests_properties(launcher_boots_from_disc_image PROPERTIES
+                     PASS_REGULAR_EXPRESSION "loading BIN/TEST.EXE from the disc image")
+add_test(NAME launcher_runs_from_disc_image COMMAND launcher_test --headless ${launcher_image}/test.cue)
+set_tests_properties(launcher_runs_from_disc_image PROPERTIES PASS_REGULAR_EXPRESSION "game code returned")
+add_test(NAME launcher_folder_has_no_disc COMMAND launcher_test --headless ${launcher_disc})
+set_tests_properties(launcher_folder_has_no_disc PROPERTIES PASS_REGULAR_EXPRESSION "no disc image")
 add_test(NAME launcher_rejects_missing_file COMMAND launcher_test ${CMAKE_CURRENT_BINARY_DIR}/nope.exe)
 set_tests_properties(launcher_rejects_missing_file PROPERTIES WILL_FAIL TRUE)
 

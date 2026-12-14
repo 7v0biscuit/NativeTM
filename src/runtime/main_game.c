@@ -25,6 +25,7 @@
 #include "backend.h"
 #include "frame.h"
 #include "gpu.h"
+#include "disc_c.h"
 #include "psx_runtime.h"
 #ifdef NATIVETM_HAVE_VULKAN
 #include "vk_renderer.h"
@@ -154,13 +155,9 @@ static uint8_t* read_all(const char* path, size_t* size) {
     return data;
 }
 
-/* If dir holds a SYSTEM.CNF, writes the boot executable's path to out. */
-static int boot_path_from_folder(const char* dir, char* out, size_t cap) {
-    char cnf_path[4096];
-    snprintf(cnf_path, sizeof(cnf_path), "%s/SYSTEM.CNF", dir);
-    size_t size = 0;
-    char* cnf = (char*)read_all(cnf_path, &size);
-    if (!cnf) return 0;
+/* Writes the boot executable named by SYSTEM.CNF text, '/'-separated and
+   prefixed with `prefix` ("" or a folder and '/'), to out. */
+static int boot_path_from_cnf(const char* cnf, const char* prefix, char* out, size_t cap) {
     const char* boot = strstr(cnf, "BOOT");
     const char* name = NULL;
     if (boot) {
@@ -168,17 +165,59 @@ static int boot_path_from_folder(const char* dir, char* out, size_t cap) {
         const char* eq = strchr(boot, '=');
         name = colon ? colon + 1 : (eq ? eq + 1 : NULL);
     }
-    if (!name) {
-        free(cnf);
-        return 0;
-    }
+    if (!name) return 0;
     while (*name == ' ' || *name == '\\' || *name == '/') ++name;
     size_t len = strcspn(name, ";\r\n ");
-    int n = snprintf(out, cap, "%s/%.*s", dir, (int)len, name);
-    for (char* p = out + strlen(dir); *p; ++p)
+    int n = snprintf(out, cap, "%s%.*s", prefix, (int)len, name);
+    for (char* p = out + strlen(prefix); *p; ++p)
         if (*p == '\\') *p = '/';
-    free(cnf);
     return n > 0 && (size_t)n < cap;
+}
+
+/* If dir holds a SYSTEM.CNF, writes the boot executable's path to out. */
+static int boot_path_from_folder(const char* dir, char* out, size_t cap) {
+    char cnf_path[4096], prefix[4096];
+    snprintf(cnf_path, sizeof(cnf_path), "%s/SYSTEM.CNF", dir);
+    snprintf(prefix, sizeof(prefix), "%s/", dir);
+    size_t size = 0;
+    char* cnf = (char*)read_all(cnf_path, &size);
+    if (!cnf) return 0;
+    int ok = boot_path_from_cnf(cnf, prefix, out, cap);
+    free(cnf);
+    return ok;
+}
+
+/* .cue, .bin, .iso or .img: the user's own disc image. */
+static int is_disc_image(const char* path) {
+    const char* dot = strrchr(path, '.');
+    if (!dot) return 0;
+    static const char* const exts[] = {".cue", ".bin", ".iso", ".img"};
+    for (size_t i = 0; i < sizeof(exts) / sizeof(exts[0]); ++i) {
+        size_t k = 0;
+        while (exts[i][k] && dot[k] && (dot[k] | 0x20) == exts[i][k]) ++k;
+        if (!exts[i][k] && !dot[k]) return 1;
+    }
+    return 0;
+}
+
+/* Reads a whole file from the disc (a NUL is appended). */
+static uint8_t* read_disc_file(PsxDisc* disc, const char* path, size_t* size) {
+    uint32_t lba = 0, bytes = 0;
+    if (!psx_disc_find_file(disc, path, &lba, &bytes)) return NULL;
+    uint8_t* data = (uint8_t*)malloc((size_t)bytes + 1);
+    if (!data) return NULL;
+    uint8_t raw[2352];
+    for (uint32_t done = 0; done < bytes; done += 2048, ++lba) {
+        if (!psx_disc_read_raw(disc, lba, raw)) {
+            free(data);
+            return NULL;
+        }
+        uint32_t n = bytes - done < 2048 ? bytes - done : 2048;
+        memcpy(data + done, raw + (raw[15] == 2 ? 24 : 16), n);
+    }
+    data[bytes] = 0;
+    *size = bytes;
+    return data;
 }
 
 /* The renderer make_renderer created last ("dx12", "vulkan", "software"). */
@@ -319,12 +358,34 @@ int main(int argc, char** argv) {
         return 1;
     }
     char exe_path[4096];
-    if (!boot_path_from_folder(input, exe_path, sizeof(exe_path)))
-        snprintf(exe_path, sizeof(exe_path), "%s", input);
-    printf("[nativetm] loading %s\n", exe_path);
-
     size_t size = 0;
-    uint8_t* exe = read_all(exe_path, &size);
+    uint8_t* exe = NULL;
+    PsxDisc* disc = NULL;
+    if (is_disc_image(input)) {
+        char err[512];
+        disc = psx_disc_open(input, err, sizeof(err));
+        if (!disc) {
+            fprintf(stderr, "[nativetm] cannot open the disc image %s: %s\n", input, err);
+            return 1;
+        }
+        size_t cnf_size = 0;
+        char* cnf = (char*)read_disc_file(disc, "SYSTEM.CNF", &cnf_size);
+        if (!cnf || !boot_path_from_cnf(cnf, "", exe_path, sizeof(exe_path))) {
+            fprintf(stderr, "[nativetm] %s has no SYSTEM.CNF naming a boot executable\n", input);
+            free(cnf);
+            return 1;
+        }
+        free(cnf);
+        printf("[nativetm] loading %s from the disc image\n", exe_path);
+        exe = read_disc_file(disc, exe_path, &size);
+    } else {
+        if (!boot_path_from_folder(input, exe_path, sizeof(exe_path)))
+            snprintf(exe_path, sizeof(exe_path), "%s", input);
+        printf("[nativetm] loading %s\n", exe_path);
+        printf("[nativetm] no disc image: the game's CD reads will find no disc"
+               " (pass your .cue, .bin or .iso instead to play from the disc)\n");
+        exe = read_all(exe_path, &size);
+    }
     if (!exe) {
         fprintf(stderr, "[nativetm] cannot read %s\n", exe_path);
         return 1;
@@ -337,6 +398,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     free(exe);
+    cdrom_insert(disc);
     if (true_colour < 0) true_colour = scale > 1;
     GpuBackend* backend = make_renderer(renderer, scale, true_colour);
     for (size_t i = 1; !backend && !renderer_chosen && i < sizeof(defaults) / sizeof(defaults[0]); ++i) {
