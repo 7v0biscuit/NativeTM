@@ -107,12 +107,15 @@ private:
         return std::string("{ ") + tick + std::to_string(cycles) + "u); " + go(i.target) + " }";
     }
 
-    // Whether [from, to] (the delay slot included) holds a store to memory.
+    // Whether [from, to] (the delay slot included) stores to memory other
+    // than the stack. Stack stores are locals, such as a wait's pass counter.
     bool stores_between(uint32_t from, uint32_t to) const {
         for (uint32_t a = from; a <= to; a += 4) {
-            switch (insn_at(a).op) {
+            Insn i = insn_at(a);
+            switch (i.op) {
                 case Op::SB: case Op::SH: case Op::SWL: case Op::SW: case Op::SWR: case Op::SWC2:
-                    return true;
+                    if (i.rs != 29) return true;
+                    break;
                 default:
                     break;
             }

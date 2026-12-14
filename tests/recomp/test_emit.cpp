@@ -104,6 +104,20 @@ TEST(backward_branches_advance_time_by_the_loop_length) {
     CHECK(contains(e.code, "if (c) goto L_80010018;"));
 }
 
+TEST(loops_that_only_count_on_the_stack_are_still_waiting) {
+    Asm a(kBase);
+    a.label("loop");
+    a.lw(T1, 0x10, SP);
+    a.addiu(T1, T1, -1);
+    a.sw(T1, 0x10, SP);
+    a.bne(T1, ZERO, "loop");
+    a.nop();
+    a.jr(RA);
+    a.nop();
+    auto e = emit(a, {}, "stack_wait");
+    CHECK(contains(e.code, "if (c) { rt_wait_tick(5u); goto L_80010000; }"));
+}
+
 TEST(loops_that_store_are_charged_as_work) {
     Asm a(kBase);
     a.label("loop");
