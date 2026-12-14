@@ -90,6 +90,36 @@ private:
 
     bool is_covered(uint32_t a) const { return covered_[(a - exe_.t_addr) / 4]; }
 
+    // Whether code at start looks like a real function: every instruction
+    // reachable from it decodes, and some path returns with jr ra.
+    bool plausible(uint32_t start) const {
+        std::set<uint32_t> seen;
+        std::vector<uint32_t> work{start};
+        bool returns = false;
+        while (!work.empty()) {
+            uint32_t a = work.back();
+            work.pop_back();
+            while (seen.insert(a).second) {
+                if (!exe_.contains(a) || seen.size() > 16384) return false;
+                Insn i = decode(exe_.word_at(a), a);
+                if (i.op == Op::INVALID) return false;
+                if (!has_delay_slot(i.op)) {
+                    a += 4;
+                    continue;
+                }
+                if (!exe_.contains(a + 4) || decode(exe_.word_at(a + 4), a + 4).op == Op::INVALID) return false;
+                if (is_branch(i.op) && i.target >= start) work.push_back(i.target);
+                if (i.op == Op::J) break;
+                if (i.op == Op::JR && i.rs == 31) {
+                    returns = true;
+                    break;
+                }
+                a += 8;
+            }
+        }
+        return returns;
+    }
+
     // A function can start at a: just after another one's return or padding.
     bool at_boundary(uint32_t a) const {
         bool after_return = a >= exe_.t_addr + 8 && exe_.word_at(a - 8) == kJrRa;
@@ -115,7 +145,7 @@ private:
         for (uint32_t a = exe_.t_addr; exe_.contains(a); a += 4) {
             uint32_t v = exe_.word_at(a);
             if (v % 4 != 0 || !exe_.contains(v) || starts_.count(v) || is_covered(v)) continue;
-            if (decode(exe_.word_at(v), v).op == Op::INVALID || !at_boundary(v)) continue;
+            if (!at_boundary(v) || !plausible(v)) continue;
             add(v);
             found = true;
         }

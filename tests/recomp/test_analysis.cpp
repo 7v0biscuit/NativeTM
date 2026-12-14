@@ -109,6 +109,10 @@ TEST(finds_function_reached_through_a_data_pointer) {
     a.word(kBase + 8);   // a function table
     a.word(kBase + 4);   // points into the middle of a function: not a start
     a.word(0x12345678);  // not an address
+    a.word(kBase + 36);  // points at data below: not code
+    a.word(0);           // padding before the data
+    a.word(0x24020001);  // data that happens to decode...
+    a.word(0xFFFFFFFF);  // ...until it doesn't
     auto fs = discover_functions(make_exe(a), {});
     CHECK_EQ(fs.size(), size_t(2));
     CHECK(has(fs, kBase + 8, kBase + 16));
