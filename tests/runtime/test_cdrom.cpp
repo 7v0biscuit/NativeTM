@@ -70,16 +70,23 @@ std::string make_disc(const std::string& name, const char* licence) {
     return (d / "disc.cue").string();
 }
 
+PsxDisc* s_disc = nullptr;
+
 void start(const char* licence = nullptr, bool disc = true) {
     mem_reset();
     ctx = CPUContext{};
     rt_set_context(&ctx);  // interrupts disabled: the tests poll the flags
+    // Close the previous image first: Windows cannot replace open files.
+    cdrom_insert(nullptr);
+    if (s_disc) psx_disc_close(s_disc);
+    s_disc = nullptr;
     PsxDisc* d = nullptr;
     if (disc) {
         char err[256];
         d = psx_disc_open(make_disc("d", licence).c_str(), err, sizeof(err));
         CHECK(d != nullptr);
     }
+    s_disc = d;
     cdrom_insert(d);
 }
 
