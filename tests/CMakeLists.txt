@@ -41,6 +41,9 @@ add_test(NAME mdec COMMAND test_mdec)
 add_executable(test_wav runtime/test_wav.cpp)
 target_link_libraries(test_wav PRIVATE nativetm_runtime)
 add_test(NAME wav COMMAND test_wav)
+add_executable(test_input_script runtime/test_input_script.cpp)
+target_link_libraries(test_input_script PRIVATE nativetm_runtime)
+add_test(NAME input_script COMMAND test_input_script)
 add_executable(test_timing runtime/test_timing.cpp)
 target_link_libraries(test_timing PRIVATE nativetm_runtime)
 add_test(NAME timing COMMAND test_timing)
@@ -181,6 +184,15 @@ set_tests_properties(launcher_dump_audio_has_tone PROPERTIES FIXTURES_REQUIRED t
 add_test(NAME launcher_rejects_unwritable_audio
          COMMAND display_test --headless --frames 1 --dump-audio ${CMAKE_CURRENT_BINARY_DIR}/no/such/dir/x.wav ${display_exe})
 set_tests_properties(launcher_rejects_unwritable_audio PROPERTIES WILL_FAIL TRUE)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/good_input.txt "1 start\n2 none\n")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/bad_input.txt "1 jump\n")
+add_test(NAME launcher_input_script
+         COMMAND display_test --headless --renderer software --frames 3 --input ${CMAKE_CURRENT_BINARY_DIR}/good_input.txt
+                 ${display_exe})
+set_tests_properties(launcher_input_script PROPERTIES PASS_REGULAR_EXPRESSION "input script: 2 steps")
+add_test(NAME launcher_rejects_bad_input_script
+         COMMAND display_test --headless --frames 1 --input ${CMAKE_CURRENT_BINARY_DIR}/bad_input.txt ${display_exe})
+set_tests_properties(launcher_rejects_bad_input_script PROPERTIES WILL_FAIL TRUE)
 add_test(NAME launcher_rejects_bad_frame_limit COMMAND display_test --frame-limit maybe ${display_exe})
 set_tests_properties(launcher_rejects_bad_frame_limit PROPERTIES WILL_FAIL TRUE)
 add_test(NAME launcher_rejects_bad_precise COMMAND display_test --precise-vertices maybe ${display_exe})

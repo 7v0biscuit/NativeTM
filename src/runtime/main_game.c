@@ -33,6 +33,7 @@
 #include "gpu.h"
 #include "disc_c.h"
 #include "psx_runtime.h"
+#include "input_script.h"
 #include "wav.h"
 #ifdef NATIVETM_HAVE_VULKAN
 #include "vk_renderer.h"
@@ -47,6 +48,8 @@
 static long s_frame_limit;
 static const char* s_dump_dir;
 static long s_frame;
+static InputScript s_input;
+static int s_have_input;
 static WavFile* s_wav;
 static uint8_t s_rgb[GPU_FRAME_MAX_BYTES];
 
@@ -144,6 +147,13 @@ static void on_frame(void) {
         }
     }
 #endif
+    if (s_have_input) {
+        /* A script drives both pads (overriding the window's) from this frame on. */
+        for (int i = 0; i < 2; ++i) {
+            RtPad p = {1, input_script_buttons(&s_input, i, (uint32_t)s_frame), 0x80, 0x80, 0x80, 0x80};
+            rt_set_pad(i, &p);
+        }
+    }
     if (s_dump_dir) {
         /* Hardware renderers keep VRAM on the card: bring the shown area back
            to the 1x copy first. */
@@ -170,7 +180,7 @@ static int usage(const char* prog) {
             "       [--frames N] [--dump DIR] [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
-            "       [--frame-limit on|off]\n"
+            "       [--frame-limit on|off] [--input FILE]\n"
             "       <extracted-disc-folder | executable>\n",
             prog);
     return 2;
@@ -361,6 +371,14 @@ int main(int argc, char** argv) {
             }
         } else if (strcmp(a, "--dump-audio") == 0 && i + 1 < argc) {
             audio_path = argv[++i];
+        } else if (strcmp(a, "--input") == 0 && i + 1 < argc) {
+            char err[256];
+            if (!input_script_load(argv[++i], &s_input, err, sizeof err)) {
+                fprintf(stderr, "[nativetm] %s\n", err);
+                return 2;
+            }
+            s_have_input = 1;
+            printf("[nativetm] input script: %zu steps\n", s_input.count);
         } else if (strcmp(a, "--dump") == 0 && i + 1 < argc) {
             s_dump_dir = argv[++i];
         } else if (strcmp(a, "--renderer") == 0 && i + 1 < argc) {
