@@ -6,7 +6,7 @@ A native recompilation project for the PlayStation *Twisted Metal* series. The g
 
 | Game | Platform | Status |
 |------|----------|--------|
-| Twisted Metal | PS1 | Toolchain ready (extract + recompile); runtime in progress |
+| Twisted Metal | PS1 | Playable from your own disc (early development, v0.1) |
 | Twisted Metal 2 | PS1 | Toolchain ready (extract + recompile); runtime in progress |
 | Twisted Metal III | PS1 | Toolchain ready (extract + recompile); runtime in progress |
 | Twisted Metal 4 | PS1 | Toolchain ready (extract + recompile); runtime in progress |

@@ -1,0 +1,77 @@
+name: Release
+
+# Pushing a tag such as v0.1 publishes a release with the recompiler for
+# Windows, Linux and macOS. Games are never included: players build them from
+# their own discs.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses SHA-256 object IDs, which actions/checkout cannot
+      # fetch, so the checkout is done with plain git.
+      - name: Check out
+        shell: bash
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          git fetch --depth=1 origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
+      - name: Check that no game data is committed
+        run: python3 tools/check_no_game_data.py .
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          title="$(head -n 1 "$notes" | sed 's/^# //')"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$title" \
+            --notes-file "$notes" --prerelease
+
+  package:
+    needs: create
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux-x64
+          - os: windows-latest
+            name: windows-x64
+          - os: macos-latest
+            name: macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out
+        shell: bash
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          git fetch --depth=1 origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
+      - name: Build the recompiler
+        shell: bash
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel --target nativetm-recomp
+      - name: Package
+        shell: bash
+        run: |
+          pkg="NativeTM-${GITHUB_REF_NAME}-${{ matrix.name }}"
+          mkdir -p "$pkg"
+          exe=$(find build/tools/recomp -maxdepth 2 -type f \( -name nativetm-recomp -o -name nativetm-recomp.exe \) | head -n 1)
+          cp "$exe" "$pkg/"
+          cp README.md LICENSE docs/building.md "docs/releases/${GITHUB_REF_NAME}.md" "$pkg/"
+          cmake -E tar cf "$pkg.zip" --format=zip "$pkg"
+          echo "PKG=$pkg.zip" >> "$GITHUB_ENV"
+      - name: Upload
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" "$PKG" --repo "$GITHUB_REPOSITORY"
