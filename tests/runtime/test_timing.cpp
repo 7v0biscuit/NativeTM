@@ -12,6 +12,17 @@ void handler(CPUContext* c) {
     for (int i = 1; i < 32; ++i) c->r[i] = 0xDEAD0000u + i;
     c->r[2] = 0;
 }
+// A game's interrupt dispatcher installed with HookEntryInt: counts, notes
+// its stack pointer, acknowledges VBlank and leaves via ReturnFromException.
+const uint32_t HOOK = 0x80021000;
+void hook(CPUContext* c) {
+    mem_write32(COUNTER + 4, mem_read32(COUNTER + 4) + 1);
+    mem_write32(COUNTER + 8, c->r[29]);
+    mem_write32(0x1F801070, ~1u);
+    c->r[9] = 0x17;
+    rt_bios_call(c, 0xB0);                // ReturnFromException: does not return
+    mem_write32(COUNTER + 12, 0xBAD);
+}
 int frames = 0;
 void count_frame() { ++frames; }
 
@@ -37,7 +48,11 @@ void run_frame() {
 }
 }  // namespace
 
-extern "C" RecompFunc recomp_lookup(uint32_t addr) { return addr == HANDLER ? handler : nullptr; }
+extern "C" RecompFunc recomp_lookup(uint32_t addr) {
+    if (addr == HANDLER) return handler;
+    if (addr == HOOK) return hook;
+    return nullptr;
+}
 extern "C" const uint32_t recomp_entry_pc = 0x80010000;
 
 TEST(vblank_raised_every_frame) {
@@ -167,6 +182,35 @@ TEST(timer_overflow_interrupt) {
     for (int i = 0; i < 4; ++i) rt_safe_point();
     CHECK_EQ(mem_read32(I_STAT) >> 5 & 1u, 1u);
     CHECK_EQ(mem_read32(0x1F801114) >> 12 & 1u, 1u);
+}
+
+TEST(hook_entry_int_runs_the_games_dispatcher) {
+    start(0x401);
+    mem_write32(I_MASK, 1);
+    // jmp_buf: ra, sp, fp, s0-s7, gp
+    const uint32_t buf = 0x80050000;
+    mem_write32(buf, HOOK);
+    mem_write32(buf + 4, 0x801FE000);
+    bios(0xB0, 0x19, buf);  // HookEntryInt
+    for (int i = 1; i < 32; ++i) ctx.r[i] = 0x2000u + i;
+    run_frame();
+    CHECK_EQ(mem_read32(COUNTER + 4), 1u);
+    CHECK_EQ(mem_read32(COUNTER + 8), 0x801FE000u);
+    CHECK_EQ(mem_read32(COUNTER + 12), 0u);  // ReturnFromException left the hook
+    for (int i = 1; i < 32; ++i) CHECK_EQ(ctx.r[i], 0x2000u + i);
+    run_frame();
+    CHECK_EQ(mem_read32(COUNTER + 4), 2u);
+    bios(0xB0, 0x18);  // ResetEntryInt: back to the default exit
+    run_frame();
+    CHECK_EQ(mem_read32(COUNTER + 4), 2u);
+    // Outside an interrupt, ReturnFromException does nothing.
+    bios(0xB0, 0x17);
+}
+
+TEST(change_clear_rcnt_returns_previous_setting) {
+    start(0);
+    CHECK_EQ(bios(0xC0, 0x0A, 2, 0), 1u);
+    CHECK_EQ(bios(0xC0, 0x0A, 2, 1), 0u);
 }
 
 int main() { return run_all_tests(); }

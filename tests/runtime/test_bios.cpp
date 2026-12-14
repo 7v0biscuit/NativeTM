@@ -16,6 +16,14 @@ void start() {
     ctx.r[29] = 0x801FFF00;
     rt_set_context(&ctx);
 }
+uint32_t call(uint32_t table, uint32_t fn, uint32_t x = 0, uint32_t y = 0, uint32_t z = 0) {
+    ctx.r[9] = fn;
+    ctx.r[4] = x;
+    ctx.r[5] = y;
+    ctx.r[6] = z;
+    rt_bios_call(&ctx, table);
+    return ctx.r[2];
+}
 uint32_t a0(uint32_t fn, uint32_t x = 0, uint32_t y = 0, uint32_t z = 0) {
     ctx.r[9] = fn;
     ctx.r[4] = x;
@@ -101,6 +109,36 @@ TEST(heap_allocates_frees_and_reuses) {
     uint32_t r = a0(0x38, c, 400);
     CHECK(r != 0u);
     CHECK_EQ(get(r), std::string("keep"));
+}
+
+TEST(kernel_tables_and_no_op_calls) {
+    start();
+    CHECK_EQ(call(0xB0, 0x56), 0x674u);  // GetC0Table
+    CHECK_EQ(call(0xB0, 0x57), 0x874u);  // GetB0Table
+    // The game may patch the tables: they're ordinary kernel RAM.
+    mem_write32(call(0xB0, 0x56) + 6 * 4, 0x12345678);
+    CHECK_EQ(mem_read32(0x674 + 24), 0x12345678u);
+    call(0xB0, 0x5B, 0);  // ChangeClearPad
+    call(0xA0, 0x72);     // CdRemove
+}
+
+TEST(write_to_stdout_returns_the_length) {
+    start();
+    put(S1, "hello");
+    CHECK_EQ(call(0xB0, 0x35, 1, S1, 5), 5u);  // write(1, buf, 5)
+}
+
+TEST(outdated_pad_start_writes_inverted_buttons_each_frame) {
+    start();
+    const uint32_t dest = 0x80060000;
+    RtPad pad{1, RT_PAD_CROSS, 0x80, 0x80, 0x80, 0x80};
+    rt_set_pad(0, &pad);
+    mem_write32(dest, 0);
+    call(0xB0, 0x15, 0x20000001, dest);  // OutdatedPadInitAndStart
+    uint64_t end = rt_cycles() + 564480 + 4000;
+    while (rt_cycles() < end) rt_safe_point();
+    CHECK_EQ(mem_read32(dest) & 0xFFFFu, uint32_t(~RT_PAD_CROSS & 0xFFFF));
+    CHECK_EQ(call(0xB0, 0x16), mem_read32(dest));  // OutdatedPadGetButtons
 }
 
 int main() { return run_all_tests(); }

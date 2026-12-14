@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "gpu.h"
 #include "psx_io.h"
 #include "psx_runtime.h"
 
@@ -115,6 +116,15 @@ static void bios_a0(CPUContext* ctx, uint32_t fn) {
             for (i = 0; i < a2; ++i) mem_write8(a0 + i, (uint8_t)a1);
             ctx->r[V0] = a0;
             break;
+        case 0x48: /* SendGP1Command */
+            gpu_gp1_write(a0);
+            break;
+        case 0x49: /* GPU_cw: one GP0 command word */
+            gpu_gp0_write(a0);
+            break;
+        case 0x72: /* CdRemove: nothing to undo */
+            ctx->r[V0] = 0;
+            break;
         case 0x3C: /* putchar */
             putchar((int)(a0 & 0xFF));
             ctx->r[V0] = a0;
@@ -140,6 +150,19 @@ static void bios_b0(CPUContext* ctx, uint32_t fn) {
         case 0x3D: /* putchar */
             putchar((int)(a0 & 0xFF));
             ctx->r[V0] = a0;
+            break;
+        case 0x35: { /* write(fd, buf, len): the console's stdout is fd 1 */
+            uint32_t buf = ctx->r[A1], len = ctx->r[A2];
+            if (a0 == 1)
+                for (i = 0; i < len; ++i) putchar(mem_read8(buf + i));
+            ctx->r[V0] = len;
+            break;
+        }
+        case 0x56: /* GetC0Table: where the kernel's C0 table lives */
+            ctx->r[V0] = 0x674;
+            break;
+        case 0x57: /* GetB0Table */
+            ctx->r[V0] = 0x874;
             break;
         case 0x3F: /* puts */
             for (i = 0; mem_read8(a0 + i); ++i) putchar(mem_read8(a0 + i));

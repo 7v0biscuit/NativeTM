@@ -45,6 +45,9 @@ static uint8_t s_buf[128], s_sum, s_prev;
 /* BIOS pad buffers (InitPad/StartPad). */
 static uint32_t s_bios_buf[2];
 static int s_bios_active;
+/* OutdatedPadInitAndStart: a word that gets both pads' inverted buttons
+   (port 1 in the low half) every frame. */
+static uint32_t s_old_dest;
 
 void rt_set_pad(int port, const RtPad* pad) {
     if (port < 0 || port > 1) return;
@@ -124,6 +127,7 @@ void sio_reset(void) {
     s_step = s_device = 0;
     s_bios_buf[0] = s_bios_buf[1] = 0;
     s_bios_active = 0;
+    s_old_dest = 0;
 }
 
 static int port(void) { return (s_ctrl >> 13) & 1; }
@@ -358,7 +362,17 @@ void sio_write(uint32_t phys, uint32_t v, int width) {
 
 /* ---- BIOS pad functions ---------------------------------------------- */
 
+static uint32_t old_buttons(void) {
+    uint32_t v = 0;
+    for (int i = 0; i < 2; ++i) {
+        uint16_t b = s_pads[i].state.connected ? (uint16_t)~s_pads[i].state.buttons : 0xFFFF;
+        v |= (uint32_t)b << (16 * i);
+    }
+    return v;
+}
+
 void sio_vblank(void) {
+    if (s_old_dest) mem_write32(s_old_dest, old_buttons());
     if (!s_bios_active) return;
     for (int i = 0; i < 2; ++i) {
         uint32_t a = s_bios_buf[i];
@@ -388,6 +402,16 @@ int sio_bios_b0(CPUContext* ctx, uint32_t fn) {
             s_bios_buf[0] = ctx->r[4];
             s_bios_buf[1] = ctx->r[6];
             ctx->r[2] = 1;
+            return 1;
+        case 0x15: /* OutdatedPadInitAndStart(type, dest, -, -) */
+            s_old_dest = ctx->r[5];
+            ctx->r[2] = 1;
+            return 1;
+        case 0x16: /* OutdatedPadGetButtons */
+            ctx->r[2] = s_old_dest ? mem_read32(s_old_dest) : old_buttons();
+            return 1;
+        case 0x5B: /* ChangeClearPad: the kernel's pad interrupt handling */
+            ctx->r[2] = 0;
             return 1;
         case 0x13: /* StartPad */
             s_bios_active = 1;

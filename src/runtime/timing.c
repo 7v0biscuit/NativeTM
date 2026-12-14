@@ -1,6 +1,7 @@
 /* Deterministic time: a cycle counter advanced at safe points, VBlank every
  * frame, the root counters (timers), interrupt delivery to the handlers the
  * game queued with SysEnqIntRP, and the BIOS event objects. */
+#include <setjmp.h>
 #include <string.h>
 
 #include "psx_io.h"
@@ -29,6 +30,14 @@ typedef struct {
 } Event;
 static Event s_events[MAX_EVENTS];
 
+/* HookEntryInt: a jmp_buf (ra, sp, fp, s0-s7, gp) the BIOS jumps to after the
+   interrupt handlers, instead of returning to the interrupted code. The
+   game's dispatcher leaves through ReturnFromException. */
+static uint32_t s_hook_buf;
+static jmp_buf s_hook_exit;
+static int s_in_hook;
+static uint32_t s_clear_rcnt[4] = {1, 1, 1, 1};
+
 typedef struct {
     uint32_t mode, target;
     uint64_t base;   /* cycle count when the counter was last zeroed */
@@ -47,6 +56,9 @@ void timing_reset(void) {
     memset(s_queue, 0, sizeof(s_queue));
     memset(s_events, 0, sizeof(s_events));
     memset(s_timers, 0, sizeof(s_timers));
+    s_hook_buf = 0;
+    s_in_hook = 0;
+    for (int i = 0; i < 4; ++i) s_clear_rcnt[i] = 1;
 }
 
 void rt_set_context(CPUContext* ctx) { s_ctx = ctx; }
@@ -80,6 +92,18 @@ static void call_guest(uint32_t func) {
     rt_call_indirect(s_ctx, func);
 }
 
+static void run_hook(void) {
+    uint32_t b = s_hook_buf;
+    s_ctx->r[29] = mem_read32(b + 4);
+    s_ctx->r[30] = mem_read32(b + 8);
+    for (int i = 0; i < 8; ++i) s_ctx->r[16 + i] = mem_read32(b + 12 + 4u * (uint32_t)i);
+    s_ctx->r[28] = mem_read32(b + 44);
+    s_ctx->r[31] = 0;
+    s_in_hook = 1;
+    if (setjmp(s_hook_exit) == 0) rt_call_indirect(s_ctx, mem_read32(b));
+    s_in_hook = 0;
+}
+
 static void deliver(void) {
     if (!s_ctx || s_in_irq) return;
     uint32_t sr = s_ctx->cop0[12];
@@ -107,6 +131,7 @@ static void deliver(void) {
         s_events[i].callback_pending = 0;
         call_guest(s_events[i].func);
     }
+    if (pending && s_hook_buf) run_hook();
     /* What the handlers left unacknowledged, the BIOS acknowledges, so an
        interrupt is delivered once per edge. */
     irq_write(0x1F801070u, ~pending);
@@ -274,6 +299,15 @@ int timing_bios_b0(CPUContext* ctx, uint32_t fn) {
             if ((e = event_from_handle(a0)) != NULL) e->status = 2;
             ctx->r[2] = 1;
             return 1;
+        case 0x17: /* ReturnFromException: leaves the hooked dispatcher */
+            if (s_in_hook) longjmp(s_hook_exit, 1);
+            return 1;
+        case 0x18: /* SetDefaultExitFromException (ResetEntryInt) */
+            s_hook_buf = 0;
+            return 1;
+        case 0x19: /* SetCustomExitFromException (HookEntryInt) */
+            s_hook_buf = a0;
+            return 1;
         case 0x0D: /* DisableEvent */
             if ((e = event_from_handle(a0)) != NULL) e->status = 1;
             ctx->r[2] = 1;
@@ -286,6 +320,12 @@ int timing_bios_b0(CPUContext* ctx, uint32_t fn) {
 int timing_bios_c0(CPUContext* ctx, uint32_t fn) {
     uint32_t pri = ctx->r[4] & 3, el = ctx->r[5];
     switch (fn) {
+        case 0x0A: { /* ChangeClearRCnt(timer, flag): returns the old flag */
+            uint32_t old = s_clear_rcnt[pri];
+            s_clear_rcnt[pri] = ctx->r[5] ? 1u : 0u;
+            ctx->r[2] = old;
+            return 1;
+        }
         case 0x02: /* SysEnqIntRP(priority, element): push at the head */
             mem_write32(el, s_queue[pri]);
             s_queue[pri] = el;
