@@ -474,9 +474,11 @@ void vkr_write(void* self, int x, int y, int w, int h) {
     }
 }
 
-/* A 10-bit channel as 5 and 8 bits, rounded to nearest. */
-static uint32_t to5(uint32_t c) { return (c * 31 + 511) / 1023; }
+/* A 10-bit channel as 8 bits (rounded to nearest), and as 5 bits the way the
+   console quantises 8-bit colour (dropping the low 3 bits). Exact for 5-bit
+   values stored as q/31 too. */
 static uint8_t to8(uint32_t c) { return (uint8_t)((c * 255 + 511) / 1023); }
+static uint32_t to5(uint32_t c) { return (uint32_t)to8(c) >> 3; }
 
 /* One pixel of vram_fmt from `p` as 5-bit channels and a mask flag. */
 static void unpack(const VkRenderer* r, const uint8_t* p, uint32_t c5[3], int* mask) {

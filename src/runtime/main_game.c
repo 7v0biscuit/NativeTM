@@ -5,7 +5,11 @@
      --headless          no window (the only mode until the window arrives)
      --frames N          stop after N frames
      --dump DIR          save every frame as DIR/frame_0001.bmp, ...
-     --renderer NAME     software (vulkan and dx12 are not available yet) */
+     --renderer NAME     vulkan or software; without it, Vulkan where available,
+                         otherwise software
+     --scale N           internal resolution, 1-8 times the console's (default 4)
+     --true-colour on|off  keep 8-bit colour instead of the console's 5 bits
+                         (default: on above 1x) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,6 +18,9 @@
 #include "frame.h"
 #include "gpu.h"
 #include "psx_runtime.h"
+#ifdef NATIVETM_HAVE_VULKAN
+#include "vk_renderer.h"
+#endif
 
 static long s_frame_limit;
 static const char* s_dump_dir;
@@ -24,6 +31,10 @@ static uint8_t s_rgb[GPU_FRAME_MAX_BYTES];
 static void on_frame(void) {
     ++s_frame;
     if (s_dump_dir) {
+        /* Hardware renderers keep VRAM on the card: bring the shown area back
+           to the 1x copy first. */
+        GpuDisplay d = gpu_display();
+        gpu_sync_vram(d.x, d.y, d.depth24 ? (d.width * 3 + 1) / 2 : d.width, d.height);
         int w = 0, h = 0;
         char path[4200];
         snprintf(path, sizeof(path), "%s/frame_%04ld.bmp", s_dump_dir, s_frame);
@@ -39,8 +50,8 @@ static void on_frame(void) {
 
 static int usage(const char* prog) {
     fprintf(stderr,
-            "usage: %s [--headless] [--frames N] [--dump DIR] [--renderer software] "
-            "<extracted-disc-folder | executable>\n",
+            "usage: %s [--headless] [--frames N] [--dump DIR] [--renderer vulkan|software] [--scale 1-8]\n"
+            "       [--true-colour on|off] <extracted-disc-folder | executable>\n",
             prog);
     return 2;
 }
@@ -89,8 +100,35 @@ static int boot_path_from_folder(const char* dir, char* out, size_t cap) {
     return n > 0 && (size_t)n < cap;
 }
 
+/* Creates the chosen renderer, or prints why it cannot and returns NULL. */
+static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
+    if (strcmp(name, "software") == 0) return soft_renderer_create(gpu_vram());
+#ifdef NATIVETM_HAVE_VULKAN
+    if (strcmp(name, "vulkan") == 0) {
+        GpuBackend* b = vk_renderer_create(gpu_vram(), scale, true_colour);
+        if (!b) {
+            printf("[nativetm] Vulkan is not available on this machine (try --renderer software)\n");
+            return NULL;
+        }
+        printf("[nativetm] Vulkan renderer on %s at %dx\n", vk_renderer_device_name(b), scale);
+        return b;
+    }
+#else
+    (void)scale;
+    (void)true_colour;
+#endif
+    printf("[nativetm] renderer '%s' is not available in this build\n", name);
+    return NULL;
+}
+
 int main(int argc, char** argv) {
     const char* input = NULL;
+#ifdef NATIVETM_HAVE_VULKAN
+    const char* renderer = "vulkan";
+#else
+    const char* renderer = "software";
+#endif
+    int scale = 4, true_colour = -1, renderer_chosen = 0;
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         if (strcmp(a, "--headless") == 0) continue;
@@ -104,9 +142,26 @@ int main(int argc, char** argv) {
         } else if (strcmp(a, "--dump") == 0 && i + 1 < argc) {
             s_dump_dir = argv[++i];
         } else if (strcmp(a, "--renderer") == 0 && i + 1 < argc) {
-            const char* r = argv[++i];
-            if (strcmp(r, "software") != 0) {
-                fprintf(stderr, "[nativetm] renderer '%s' is not available yet (use software)\n", r);
+            renderer = argv[++i];
+            renderer_chosen = 1;
+            if (strcmp(renderer, "software") != 0 && strcmp(renderer, "vulkan") != 0) {
+                fprintf(stderr, "[nativetm] unknown renderer '%s' (use vulkan or software)\n", renderer);
+                return 2;
+            }
+        } else if (strcmp(a, "--scale") == 0 && i + 1 < argc) {
+            char* end = NULL;
+            long v = strtol(argv[++i], &end, 10);
+            if (!end || *end || v < 1 || v > 8) {
+                fprintf(stderr, "[nativetm] --scale needs a number from 1 to 8\n");
+                return 2;
+            }
+            scale = (int)v;
+        } else if (strcmp(a, "--true-colour") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "on") == 0) true_colour = 1;
+            else if (strcmp(v, "off") == 0) true_colour = 0;
+            else {
+                fprintf(stderr, "[nativetm] --true-colour needs on or off\n");
                 return 2;
             }
         } else if (a[0] == '-' && a[1] == '-') {
@@ -141,7 +196,14 @@ int main(int argc, char** argv) {
         return 1;
     }
     free(exe);
-    gpu_init(soft_renderer_create(gpu_vram()));
+    if (true_colour < 0) true_colour = scale > 1;
+    GpuBackend* backend = make_renderer(renderer, scale, true_colour);
+    if (!backend && !renderer_chosen && strcmp(renderer, "software") != 0) {
+        printf("[nativetm] using the software renderer\n");
+        backend = make_renderer("software", 1, 0);
+    }
+    if (!backend) return 1;
+    gpu_init(backend);
     rt_set_context(&ctx);
     rt_frame_hook = on_frame;
     if (ctx.pc != recomp_entry_pc) {

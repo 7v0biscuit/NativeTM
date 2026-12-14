@@ -124,15 +124,30 @@ add_executable(check_bmp gpu/check_bmp.cpp)
 set(headless_dump ${CMAKE_CURRENT_BINARY_DIR}/headless_dump)
 add_test(NAME headless_clean COMMAND ${CMAKE_COMMAND} -E remove_directory ${headless_dump})
 set_tests_properties(headless_clean PROPERTIES FIXTURES_SETUP headless_clean)
-add_test(NAME headless_run COMMAND display_test --headless --frames 2 --dump ${headless_dump}/nested ${display_exe})
+add_test(NAME headless_run COMMAND display_test --headless --renderer software --frames 2 --dump ${headless_dump}/nested
+                                  ${display_exe})
 set_tests_properties(headless_run PROPERTIES FIXTURES_REQUIRED headless_clean FIXTURES_SETUP headless_frames
                      PASS_REGULAR_EXPRESSION "stopped after 2 frames")
 add_test(NAME headless_frame_shows_rectangle
          COMMAND check_bmp ${headless_dump}/nested/frame_0002.bmp 120 95 00FF00 100 80 00FF00 139 109 00FF00
                  99 80 000000 140 95 000000 10 10 000000)
 set_tests_properties(headless_frame_shows_rectangle PROPERTIES FIXTURES_REQUIRED headless_frames)
-add_test(NAME launcher_rejects_unknown_renderer COMMAND display_test --renderer vulkan ${display_exe})
+add_test(NAME launcher_rejects_unknown_renderer COMMAND display_test --renderer opengl ${display_exe})
 set_tests_properties(launcher_rejects_unknown_renderer PROPERTIES WILL_FAIL TRUE)
+add_test(NAME launcher_rejects_bad_scale COMMAND display_test --scale 9 ${display_exe})
+set_tests_properties(launcher_rejects_bad_scale PROPERTIES WILL_FAIL TRUE)
+
+# The same program drawn by the Vulkan backend at 2x: the dumped frame (read
+# back to the console's resolution) shows the same pixels. Skipped without a
+# Vulkan device.
+if(NATIVETM_VULKAN)
+  add_test(NAME vulkan_frame_shows_rectangle
+           COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:display_test> -DEXE=${display_exe}
+                   -DCHECK=$<TARGET_FILE:check_bmp> -DDIR=${CMAKE_CURRENT_BINARY_DIR}/vulkan_dump
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/vulkan_frame.cmake)
+  set_tests_properties(vulkan_frame_shows_rectangle PROPERTIES
+                       SKIP_REGULAR_EXPRESSION "Vulkan is not available on this machine")
+endif()
 
 if(NATIVETM_VULKAN)
   foreach(t vk_renderer vk_vram vk_draw vk_texture vk_blend)

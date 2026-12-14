@@ -10,6 +10,11 @@ ever committed.
 - CMake 3.16 or newer
 - A C11/C++17 compiler: GCC, Clang, or Visual Studio 2019+
 - Python 3 (only for the repository checks in the test suite)
+- For the Vulkan renderer: a Git connection at configure time (CMake fetches
+  the Vulkan headers, volk and, if `glslangValidator` is not installed,
+  glslang). No Vulkan SDK is needed. Turn it off with `-DNATIVETM_VULKAN=OFF`.
+  To run the Vulkan tests without a graphics card on Linux, install Mesa's
+  software driver (`mesa-vulkan-drivers`).
 
 ## 1. Build the tools
 
@@ -67,13 +72,25 @@ cmake --build build --parallel --target nativetm-tm1
 build/games/tm1/nativetm-tm1 extracted/tm1
 ```
 
+### Options
+
+| Option | Meaning |
+|--------|---------|
+| `--renderer vulkan` / `software` | Which renderer draws the game. Without it, Vulkan is used where available, otherwise software. Asking for `vulkan` on a machine without it exits with "Vulkan is not available on this machine". |
+| `--scale 1`–`8` | Internal resolution as a multiple of the console's (default 4). Vulkan only. |
+| `--true-colour on` / `off` | Keep full 8-bit colour instead of the console's 5 bits per channel (default: on above 1×). Vulkan only. |
+| `--headless` | No window (currently the only mode). |
+| `--frames N` | Stop after N frames. |
+| `--dump DIR` | Save each frame as `DIR/frame_0001.bmp`, ... at the console's resolution. |
+
 ## Current state
 
 The toolchain is complete: extraction, recompilation, and a runtime the
-generated code links against. **The game does not run yet.** Graphics (GPU),
-sound (SPU), CD streaming, controllers and the GTE (3D maths) are stubs that log
-what the game asks for, the first time it asks. Those logs show what to build
-next.
+generated code links against, with a GPU that draws through Vulkan or in
+software. **The game does not run yet.** Sound (SPU), CD streaming, controllers
+and the GTE (3D maths) are stubs that log what the game asks for, the first
+time it asks, and there is no window yet (use `--dump`). Those logs show what
+to build next.
 
 When the runtime reports `no recompiled function at XXXXXXXX`, the game called
 code the recompiler could not find on its own (usually a function only reached
