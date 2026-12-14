@@ -158,7 +158,7 @@ void rt_bios_call(CPUContext* ctx, uint32_t table) {
     switch (table) {
         case 0xA0: bios_a0(ctx, fn); break;
         case 0xB0:
-            if (!timing_bios_b0(ctx, fn)) bios_b0(ctx, fn);
+            if (!timing_bios_b0(ctx, fn) && !sio_bios_b0(ctx, fn)) bios_b0(ctx, fn);
             break;
         default:
             if (timing_bios_c0(ctx, fn)) break;

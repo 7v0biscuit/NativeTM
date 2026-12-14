@@ -115,9 +115,11 @@ static void deliver(void) {
 static void advance(uint64_t n) {
     s_cycles += n;
     cdrom_update();
+    sio_update();
     while (s_cycles >= s_next_vblank) {
         s_next_vblank += CYCLES_PER_FRAME;
         irq_raise(IRQ_VBLANK);
+        sio_vblank();
         fire_events(0xF2000003u);
         if (rt_frame_hook) rt_frame_hook();
     }

@@ -1,0 +1,402 @@
+/* Controller and memory card port (SIO0, 0x1F801040-0x1F80104F) and the
+   BIOS pad functions, from the public hardware documentation. Controllers
+   behave like a DualShock: digital until the game switches them to analog.
+   Memory cards are 128 KB files, written through as the game saves. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "psx_io.h"
+#include "psx_runtime.h"
+
+#define IRQ_SIO 7
+#define ACK_DELAY 1000u
+#define CARD_SIZE 131072
+#define CARD_FRAMES 1024
+
+typedef struct {
+    RtPad state;
+    int analog, config;
+} Pad;
+
+typedef struct {
+    uint8_t* data; /* NULL: no card */
+    char* path;
+    uint8_t flag;
+} Card;
+
+static Pad s_pads[2];
+static Card s_cards[2];
+
+/* Port registers and the transfer in progress. */
+static uint16_t s_ctrl, s_mode, s_baud;
+static uint32_t s_stat_irq, s_stat_ack;
+static uint8_t s_rx;
+static int s_rx_full;
+static uint64_t s_ack_due;
+static int s_ack_pending;
+static int s_step, s_device; /* device: 0 none, 1 pad, 2 card */
+static uint8_t s_cmd;
+static uint8_t s_reply[8];
+static int s_reply_n;
+static uint16_t s_sector;
+static uint8_t s_buf[128], s_sum, s_prev;
+
+/* BIOS pad buffers (InitPad/StartPad). */
+static uint32_t s_bios_buf[2];
+static int s_bios_active;
+
+void rt_set_pad(int port, const RtPad* pad) {
+    if (port < 0 || port > 1) return;
+    s_pads[port].state = *pad;
+    if (!pad->connected) s_pads[port].analog = s_pads[port].config = 0;
+}
+
+static void format_card(uint8_t* d) {
+    memset(d, 0, CARD_SIZE);
+    for (int f = 0; f < 64; ++f) {
+        uint8_t* fr = d + f * 128;
+        if (f == 0 || f == 63) {
+            fr[0] = 'M';
+            fr[1] = 'C';
+        } else if (f < 16) {
+            fr[0] = 0xA0; /* free directory entry */
+            fr[8] = fr[9] = 0xFF;
+        } else if (f < 36) {
+            memset(fr, 0xFF, 4); /* no broken sectors */
+            fr[8] = fr[9] = 0xFF;
+        } else {
+            continue;
+        }
+        uint8_t x = 0;
+        for (int i = 0; i < 127; ++i) x ^= fr[i];
+        fr[127] = x;
+    }
+}
+
+int rt_memcard_attach(int slot, const char* path) {
+    if (slot < 0 || slot > 1) return -1;
+    Card* c = &s_cards[slot];
+    free(c->data);
+    free(c->path);
+    c->data = NULL;
+    c->path = NULL;
+    if (!path) return 0;
+    c->data = (uint8_t*)malloc(CARD_SIZE);
+    c->path = (char*)malloc(strlen(path) + 1);
+    if (!c->data || !c->path) return -1;
+    strcpy(c->path, path);
+    c->flag = 0x08; /* "not written since power on" */
+    FILE* f = fopen(path, "rb");
+    if (f) {
+        size_t n = fread(c->data, 1, CARD_SIZE, f);
+        fclose(f);
+        if (n == CARD_SIZE) return 0;
+    }
+    format_card(c->data);
+    f = fopen(path, "wb");
+    if (!f) {
+        printf("[nativetm] cannot create the memory card %s\n", path);
+        return -1;
+    }
+    fwrite(c->data, 1, CARD_SIZE, f);
+    fclose(f);
+    return 0;
+}
+
+static void save_frame(Card* c, uint16_t frame) {
+    FILE* f = fopen(c->path, "r+b");
+    if (!f) {
+        rt_log_once("cannot write the memory card (frame %u)", frame);
+        return;
+    }
+    fseek(f, (long)frame * 128, SEEK_SET);
+    fwrite(c->data + (size_t)frame * 128, 1, 128, f);
+    fclose(f);
+}
+
+void sio_reset(void) {
+    s_ctrl = s_mode = s_baud = 0;
+    s_stat_irq = s_stat_ack = 0;
+    s_rx = 0xFF;
+    s_rx_full = 0;
+    s_ack_pending = 0;
+    s_step = s_device = 0;
+    s_bios_buf[0] = s_bios_buf[1] = 0;
+    s_bios_active = 0;
+}
+
+static int port(void) { return (s_ctrl >> 13) & 1; }
+
+/* Pad: prepares the bytes that follow the ID for command s_cmd. */
+static void pad_command(Pad* p) {
+    uint16_t b = (uint16_t)~p->state.buttons;
+    memset(s_reply, 0, sizeof(s_reply));
+    s_reply[0] = 0x5A;
+    if (!p->config && (s_cmd == 0x42 || s_cmd == 0x43)) {
+        s_reply[1] = (uint8_t)b;
+        s_reply[2] = (uint8_t)(b >> 8);
+        s_reply_n = 3;
+        if (p->analog) {
+            s_reply[3] = p->state.rx;
+            s_reply[4] = p->state.ry;
+            s_reply[5] = p->state.lx;
+            s_reply[6] = p->state.ly;
+            s_reply_n = 7;
+        }
+        return;
+    }
+    s_reply_n = 7;
+    if (!p->config) { /* configuration commands outside config mode */
+        s_reply_n = 0;
+        return;
+    }
+    switch (s_cmd) {
+        case 0x42: /* read in config mode: always the full analog report */
+            s_reply[1] = (uint8_t)b;
+            s_reply[2] = (uint8_t)(b >> 8);
+            s_reply[3] = p->state.rx;
+            s_reply[4] = p->state.ry;
+            s_reply[5] = p->state.lx;
+            s_reply[6] = p->state.ly;
+            break;
+        case 0x45: {
+            static const uint8_t st[6] = {0x01, 0x02, 0x00, 0x02, 0x01, 0x00};
+            memcpy(s_reply + 1, st, 6);
+            s_reply[3] = (uint8_t)p->analog;
+            break;
+        }
+        case 0x46: {
+            static const uint8_t t[6] = {0x00, 0x00, 0x01, 0x02, 0x00, 0x0A};
+            memcpy(s_reply + 1, t, 6);
+            break;
+        }
+        case 0x47: {
+            static const uint8_t t[6] = {0x00, 0x00, 0x02, 0x00, 0x01, 0x00};
+            memcpy(s_reply + 1, t, 6);
+            break;
+        }
+        case 0x4C: s_reply[4] = 0x04; break;
+        case 0x4D: memset(s_reply + 1, 0xFF, 6); break;
+        default: break; /* 0x43, 0x44 and the rest: zeros */
+    }
+}
+
+/* One byte exchanged with the selected device; returns the reply and sets
+   *ack when the device acknowledges it. */
+static uint8_t exchange(uint8_t b, int* ack) {
+    int step = s_step++;
+    *ack = 0;
+    if (step == 0) {
+        s_device = 0;
+        if (b == 0x01 && s_pads[port()].state.connected) s_device = 1;
+        if (b == 0x81 && s_cards[port()].data) s_device = 2;
+        *ack = s_device != 0;
+        return 0xFF;
+    }
+    if (s_device == 1) {
+        Pad* p = &s_pads[port()];
+        if (step == 1) {
+            s_cmd = b;
+            uint8_t id = p->config ? 0xF3 : (p->analog ? 0x73 : 0x41);
+            pad_command(p);
+            *ack = s_reply_n > 0;
+            return id;
+        }
+        int k = step - 2;
+        if (k == 1 && s_cmd == 0x43) p->config = b == 0x01; /* takes effect from the next command */
+        if (k == 1 && s_cmd == 0x44 && p->config) p->analog = b == 0x01;
+        if (k >= s_reply_n) return 0xFF;
+        *ack = k < s_reply_n - 1;
+        return s_reply[k];
+    }
+    if (s_device == 2) {
+        Card* c = &s_cards[port()];
+        if (step == 1) {
+            s_cmd = b;
+            *ack = b == 'R' || b == 'W' || b == 'S';
+            return c->flag;
+        }
+        if (s_cmd == 'S') {
+            static const uint8_t id[8] = {0x5A, 0x5D, 0x5C, 0x5D, 0x04, 0x00, 0x00, 0x80};
+            int k = step - 2;
+            if (k > 7) return 0xFF;
+            *ack = k < 7;
+            return id[k];
+        }
+        *ack = 1;
+        switch (step) {
+            case 2: return 0x5A;
+            case 3: return 0x5D;
+            case 4:
+                s_sector = (uint16_t)(b << 8);
+                s_prev = b;
+                return 0x00;
+            case 5:
+                s_sector |= b;
+                if (s_cmd == 'W') {
+                    s_sum = (uint8_t)((s_sector >> 8) ^ (s_sector & 0xFF));
+                    uint8_t r = s_prev;
+                    s_prev = b;
+                    return r;
+                }
+                return (uint8_t)(s_sector >> 8);
+            default: break;
+        }
+        int frame_ok = s_sector < CARD_FRAMES;
+        if (s_cmd == 'R') {
+            const uint8_t* fr = c->data + (size_t)(frame_ok ? s_sector : 0) * 128;
+            if (step == 6) return 0x5C;
+            if (step == 7) return 0x5D;
+            if (step == 8) return (uint8_t)(s_sector >> 8);
+            if (step == 9) {
+                s_sum = (uint8_t)((s_sector >> 8) ^ (s_sector & 0xFF));
+                return (uint8_t)s_sector;
+            }
+            if (step < 10 + 128) {
+                uint8_t d = fr[step - 10];
+                s_sum ^= d;
+                return d;
+            }
+            if (step == 138) return s_sum;
+            *ack = 0;
+            return frame_ok ? 0x47 : 0xFF;
+        }
+        /* 'W': data 6..133, checksum 134, then 0x5C 0x5D and the result. */
+        if (step < 134) {
+            s_buf[step - 6] = b;
+            s_sum ^= b;
+            uint8_t r = s_prev;
+            s_prev = b;
+            return r;
+        }
+        if (step == 134) {
+            uint8_t r = s_prev;
+            s_prev = (uint8_t)(b == s_sum);
+            return r;
+        }
+        if (step == 135) return 0x5C;
+        if (step == 136) return 0x5D;
+        *ack = 0;
+        if (!frame_ok) return 0xFF;
+        if (!s_prev) return 0x4E; /* bad checksum */
+        memcpy(c->data + (size_t)s_sector * 128, s_buf, 128);
+        save_frame(c, s_sector);
+        c->flag = 0x00;
+        return 0x47;
+    }
+    return 0xFF;
+}
+
+void sio_update(void) {
+    if (s_ack_pending && rt_cycles() >= s_ack_due) {
+        s_ack_pending = 0;
+        s_stat_ack = 1;
+        if (s_ctrl & 0x1000) {
+            s_stat_irq = 1;
+            irq_raise(IRQ_SIO);
+        }
+    }
+}
+
+static uint32_t stat(void) {
+    return 0x05u | (s_rx_full ? 0x02u : 0) | (s_stat_ack ? 0x80u : 0) | (s_stat_irq ? 0x200u : 0);
+}
+
+uint32_t sio_read(uint32_t phys, int width) {
+    switch (phys & 0xF) {
+        case 0x0: {
+            uint8_t v = s_rx;
+            s_rx_full = 0;
+            if (width == 1) return v;
+            return v | 0xFFFFFF00u;
+        }
+        case 0x4: return stat();
+        case 0x8: return s_mode | ((uint32_t)s_ctrl << 16);
+        case 0xA: return s_ctrl;
+        case 0xE: return s_baud;
+        default: return 0;
+    }
+}
+
+void sio_write(uint32_t phys, uint32_t v, int width) {
+    switch (phys & 0xF) {
+        case 0x0: {
+            int ack = 0;
+            s_stat_ack = 0;
+            s_rx = (s_ctrl & 0x0002) ? exchange((uint8_t)v, &ack) : 0xFF;
+            s_rx_full = 1;
+            if (ack) {
+                s_ack_pending = 1;
+                s_ack_due = rt_cycles() + ACK_DELAY;
+            }
+            break;
+        }
+        case 0x8:
+            s_mode = (uint16_t)v;
+            if (width == 4) goto ctrl_hi;
+            break;
+        case 0xA:
+            v &= 0xFFFF;
+            goto ctrl;
+        ctrl_hi:
+            v >>= 16;
+        ctrl:
+            if (v & 0x40) { /* reset */
+                s_stat_irq = s_stat_ack = 0;
+                s_ack_pending = 0;
+                s_rx_full = 0;
+            }
+            if (v & 0x10) s_stat_irq = 0; /* acknowledge */
+            if (!(v & 0x0002) || ((v ^ s_ctrl) & 0x2000)) s_step = 0; /* deselected */
+            s_ctrl = (uint16_t)(v & ~0x50u);
+            break;
+        case 0xE: s_baud = (uint16_t)v; break;
+        default: break;
+    }
+}
+
+/* ---- BIOS pad functions ---------------------------------------------- */
+
+void sio_vblank(void) {
+    if (!s_bios_active) return;
+    for (int i = 0; i < 2; ++i) {
+        uint32_t a = s_bios_buf[i];
+        if (!a) continue;
+        const Pad* p = &s_pads[i];
+        if (!p->state.connected) {
+            mem_write8(a, 0xFF);
+            continue;
+        }
+        uint16_t b = (uint16_t)~p->state.buttons;
+        mem_write8(a, 0x00);
+        mem_write8(a + 1, p->analog ? 0x73 : 0x41);
+        mem_write8(a + 2, (uint8_t)b);
+        mem_write8(a + 3, (uint8_t)(b >> 8));
+        if (p->analog) {
+            mem_write8(a + 4, p->state.rx);
+            mem_write8(a + 5, p->state.ry);
+            mem_write8(a + 6, p->state.lx);
+            mem_write8(a + 7, p->state.ly);
+        }
+    }
+}
+
+int sio_bios_b0(CPUContext* ctx, uint32_t fn) {
+    switch (fn) {
+        case 0x12: /* InitPad(buf1, size1, buf2, size2) */
+            s_bios_buf[0] = ctx->r[4];
+            s_bios_buf[1] = ctx->r[6];
+            ctx->r[2] = 1;
+            return 1;
+        case 0x13: /* StartPad */
+            s_bios_active = 1;
+            ctx->r[2] = 1;
+            return 1;
+        case 0x14: /* StopPad */
+            s_bios_active = 0;
+            ctx->r[2] = 1;
+            return 1;
+        default: return 0;
+    }
+}

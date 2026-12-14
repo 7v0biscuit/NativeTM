@@ -80,6 +80,35 @@ void rt_swc2(CPUContext* ctx, int reg, uint32_t addr);
 int rt_precise_lookup(uint32_t addr, uint32_t word, int32_t* x16, int32_t* y16);
 void rt_precise_reset(void);
 
+/* ---- Controllers and memory cards ---- */
+/* Buttons, 1 = pressed, in the console's bit order. */
+#define RT_PAD_SELECT 0x0001u
+#define RT_PAD_L3 0x0002u
+#define RT_PAD_R3 0x0004u
+#define RT_PAD_START 0x0008u
+#define RT_PAD_UP 0x0010u
+#define RT_PAD_RIGHT 0x0020u
+#define RT_PAD_DOWN 0x0040u
+#define RT_PAD_LEFT 0x0080u
+#define RT_PAD_L2 0x0100u
+#define RT_PAD_R2 0x0200u
+#define RT_PAD_L1 0x0400u
+#define RT_PAD_R1 0x0800u
+#define RT_PAD_TRIANGLE 0x1000u
+#define RT_PAD_CIRCLE 0x2000u
+#define RT_PAD_CROSS 0x4000u
+#define RT_PAD_SQUARE 0x8000u
+typedef struct {
+    int connected;
+    uint16_t buttons;
+    uint8_t rx, ry, lx, ly; /* sticks, 0x80 = centre */
+} RtPad;
+/* What the controller in port 0 or 1 is doing now. */
+void rt_set_pad(int port, const RtPad* pad);
+/* Puts a memory card backed by `path` (created and formatted if missing)
+   in slot 0 or 1, or removes it (NULL). Returns 0 on success. */
+int rt_memcard_attach(int slot, const char* path);
+
 /* ---- CD-ROM ---- */
 struct PsxDisc;
 /* The disc in the drive (see disc_c.h), or NULL for none. */

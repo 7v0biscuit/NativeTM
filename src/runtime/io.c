@@ -14,11 +14,13 @@ void io_reset(void) {
     irq_reset();
     timing_reset();
     cdrom_reset();
+    sio_reset();
     gpu_init(gpu_backend());
 }
 
 uint32_t io_read(uint32_t phys, int width) {
     uint32_t reg = phys & ~3u;
+    if (phys >= 0x1F801040u && phys < 0x1F801050u) return sio_read(phys, width);
     if (reg == 0x1F801800u) {
         uint32_t v = 0;
         for (int i = 0; i < width; ++i) v |= (uint32_t)cdrom_read((int)((phys + (uint32_t)i) & 3)) << (8 * i);
@@ -44,6 +46,10 @@ uint32_t io_read(uint32_t phys, int width) {
 
 void io_write(uint32_t phys, uint32_t value, int width) {
     uint32_t reg = phys & ~3u;
+    if (phys >= 0x1F801040u && phys < 0x1F801050u) {
+        sio_write(phys, value, width);
+        return;
+    }
     if (reg == 0x1F801800u) {
         for (int i = 0; i < width; ++i) cdrom_write((int)((phys + (uint32_t)i) & 3), (uint8_t)(value >> (8 * i)));
         return;

@@ -8,6 +8,7 @@ add_library(nativetm_runtime STATIC
   cop.c
   precise.c
   cdrom.c
+  sio.c
   dispatch.c
   log.c
 )

@@ -41,6 +41,14 @@ void cdrom_write(int reg, uint8_t v);
 void cdrom_update(void); /* delivers due responses and sectors */
 uint32_t cdrom_data_word(void); /* four bytes of the data queue, for DMA 3 */
 
+/* Controller and memory card port (0x1F801040-0x1F80104F, sio.c). */
+void sio_reset(void);
+uint32_t sio_read(uint32_t phys, int width);
+void sio_write(uint32_t phys, uint32_t v, int width);
+void sio_update(void);  /* delivers the acknowledge interrupt */
+void sio_vblank(void);  /* refreshes the BIOS pad buffers */
+int sio_bios_b0(CPUContext* ctx, uint32_t fn);
+
 #ifdef __cplusplus
 }
 #endif
