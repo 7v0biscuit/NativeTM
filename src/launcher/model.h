@@ -11,6 +11,7 @@ namespace nativetm::launcher {
 enum class Icon {
     wheel, sliders, gamepad, memcard, gear,  // categories
     play, disc, option, keyboard, folder, info, wrench, power, monitor, chip, motion,
+    resolution, widescreen, pixels, fullscreen, gauge, colour, vertices,  // one per setting
 };
 
 enum class Action { none, play, add_disc, option, info, open_folder, self_test, quit };

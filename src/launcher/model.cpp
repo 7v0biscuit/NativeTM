@@ -9,6 +9,20 @@ namespace nativetm::launcher {
 
 namespace {
 
+// Each setting gets its own small picture, the way the XMB gives each row one.
+Icon setting_icon(const char* key) {
+    struct Pair { const char* key; Icon icon; };
+    static const Pair pairs[] = {
+        {"renderer", Icon::monitor},     {"scale", Icon::resolution},   {"widescreen", Icon::widescreen},
+        {"filter", Icon::pixels},        {"fullscreen", Icon::fullscreen}, {"frame-limit", Icon::gauge},
+        {"cpu-speed", Icon::chip},       {"true-colour", Icon::colour}, {"precise-vertices", Icon::vertices},
+        {"motion", Icon::motion},
+    };
+    for (const Pair& p : pairs)
+        if (std::strcmp(key, p.key) == 0) return p.icon;
+    return Icon::option;
+}
+
 std::string file_name(const std::string& path) {
     const size_t cut = path.find_last_of("/\\");
     return cut == std::string::npos ? path : path.substr(cut + 1);
@@ -123,10 +137,7 @@ std::vector<Item> Model::items(int category) const {
     case 1:
         for (int index : settings_shown_) {
             const char* key = options_[size_t(index)].key;
-            const Icon icon = std::strcmp(key, "renderer") == 0 || std::strcmp(key, "scale") == 0 ? Icon::monitor
-                              : std::strcmp(key, "cpu-speed") == 0                               ? Icon::chip
-                              : std::strcmp(key, "motion") == 0                                  ? Icon::motion
-                                                                                                 : Icon::option;
+            const Icon icon = setting_icon(key);
             option_item(index, icon);
         }
         break;

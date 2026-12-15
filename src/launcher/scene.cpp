@@ -326,17 +326,100 @@ void draw_icon(Canvas& c, Icon icon, float cx, float cy, float s, Color col, flo
         }
         break;
     }
-    case Icon::motion: {
+    case Icon::resolution: {  // a small screen growing into a large one
+        stroke_round_rect(c, {cx - s * 0.40f, cy - s * 0.30f, s * 0.80f, s * 0.60f}, s * 0.05f, w, col, alpha);
+        stroke_round_rect(c, {cx - s * 0.30f, cy - s * 0.02f, s * 0.32f, s * 0.22f}, s * 0.03f, w * 0.85f, col,
+                          alpha * 0.8f);
+        line(c, cx + s * 0.06f, cy - s * 0.06f, cx + s * 0.25f, cy - s * 0.19f, w * 0.85f, col, alpha);
+        const float pts[6] = {cx + s * 0.29f, cy - s * 0.22f, cx + s * 0.15f, cy - s * 0.21f, cx + s * 0.25f,
+                              cy - s * 0.10f};
+        fill_convex(c, pts, 3, col, alpha);
+        break;
+    }
+    case Icon::widescreen: {  // a wide frame with arrows pushing out to the sides
+        stroke_round_rect(c, {cx - s * 0.44f, cy - s * 0.22f, s * 0.88f, s * 0.44f}, s * 0.05f, w, col, alpha);
+        line(c, cx - s * 0.22f, cy, cx + s * 0.22f, cy, w * 0.85f, col, alpha);
+        for (float d : {-1.f, 1.f}) {
+            const float tip = cx + d * s * 0.30f;
+            const float pts[6] = {tip, cy, tip - d * s * 0.11f, cy - s * 0.08f, tip - d * s * 0.11f, cy + s * 0.08f};
+            fill_convex(c, pts, 3, col, alpha);
+        }
+        break;
+    }
+    case Icon::pixels: {  // a 3 by 3 grid with a few cells lit
+        const float g = s * 0.66f, x0 = cx - g * 0.5f, y0 = cy - g * 0.5f, cell = g / 3.f;
+        stroke_round_rect(c, {x0, y0, g, g}, s * 0.04f, w, col, alpha);
+        for (int i = 1; i < 3; ++i) {
+            line(c, x0 + cell * float(i), y0, x0 + cell * float(i), y0 + g, w * 0.6f, col, alpha * 0.6f);
+            line(c, x0, y0 + cell * float(i), x0 + g, y0 + cell * float(i), w * 0.6f, col, alpha * 0.6f);
+        }
+        const int lit[3][2] = {{0, 0}, {1, 1}, {2, 0}};
+        for (const auto& l : lit)
+            fill_round_rect(c, {x0 + cell * float(l[0]) + cell * 0.2f, y0 + cell * float(l[1]) + cell * 0.2f,
+                                cell * 0.6f, cell * 0.6f},
+                            s * 0.015f, col, alpha * 0.9f);
+        break;
+    }
+    case Icon::fullscreen: {  // four corners pointing out
+        const float o = s * 0.38f, k = s * 0.16f;
+        for (float dx : {-1.f, 1.f})
+            for (float dy : {-1.f, 1.f}) {
+                const float x = cx + dx * o, y = cy + dy * o;
+                line(c, x, y, x - dx * k, y, w, col, alpha);
+                line(c, x, y, x, y - dy * k, w, col, alpha);
+            }
+        stroke_round_rect(c, {cx - s * 0.15f, cy - s * 0.11f, s * 0.30f, s * 0.22f}, s * 0.03f, w * 0.8f, col,
+                          alpha * 0.7f);
+        break;
+    }
+    case Icon::gauge: {  // a dial with a needle
+        stroke_arc(c, cx, cy + s * 0.06f, s * 0.38f, w, kPi * 0.80f, kPi * 2.20f, col, alpha);
+        for (int i = 0; i <= 4; ++i) {
+            const float a = kPi * (0.95f + 0.275f * float(i)), ca = std::cos(a), sa = std::sin(a);
+            line(c, cx + ca * s * 0.25f, cy + s * 0.06f + sa * s * 0.25f, cx + ca * s * 0.30f,
+                 cy + s * 0.06f + sa * s * 0.30f, w * 0.7f, col, alpha * 0.7f);
+        }
+        const float a = -kPi * 0.28f;
+        line(c, cx, cy + s * 0.06f, cx + std::cos(a) * s * 0.24f, cy + s * 0.06f + std::sin(a) * s * 0.24f, w, col,
+             alpha);
+        fill_circle(c, cx, cy + s * 0.06f, s * 0.06f, col, alpha);
+        break;
+    }
+    case Icon::colour: {  // three overlapping rings, like mixing light
+        for (int i = 0; i < 3; ++i) {
+            const float a = -kPi * 0.5f + float(i) * kPi * 2.f / 3.f;
+            stroke_circle(c, cx + std::cos(a) * s * 0.13f, cy + std::sin(a) * s * 0.13f + s * 0.02f, s * 0.21f,
+                          w * 0.9f, col, alpha * (i == 0 ? 1.f : 0.8f));
+        }
+        break;
+    }
+    case Icon::vertices: {  // a triangle with its corners marked
+        const float pts[6] = {cx, cy - s * 0.34f, cx + s * 0.36f, cy + s * 0.28f, cx - s * 0.36f, cy + s * 0.28f};
+        for (int i = 0; i < 3; ++i) {
+            const int j = (i + 1) % 3;
+            line(c, pts[i * 2], pts[i * 2 + 1], pts[j * 2], pts[j * 2 + 1], w * 0.85f, col, alpha * 0.8f);
+        }
+        for (int i = 0; i < 3; ++i) fill_circle(c, pts[i * 2], pts[i * 2 + 1], s * 0.075f, col, alpha);
+        break;
+    }
+    case Icon::motion: {  // three waves, drawn as one smooth line each so the joints don't show
         for (int k = 0; k < 3; ++k) {
             const float y0 = cy + (float(k) - 1.f) * s * 0.22f;
-            float px = cx - s * 0.40f, py = y0;
-            for (int i = 1; i <= 16; ++i) {
-                const float x = cx - s * 0.40f + s * 0.80f * float(i) / 16.f;
-                const float y = y0 + std::sin(float(i) / 16.f * 2.f * kPi + float(k)) * s * 0.06f;
-                line(c, px, py, x, y, w * 0.9f, col, alpha * (k == 1 ? 1.f : 0.65f));
-                px = x;
-                py = y;
+            float pts[17][2];
+            for (int i = 0; i <= 16; ++i) {
+                pts[i][0] = cx - s * 0.40f + s * 0.80f * float(i) / 16.f;
+                pts[i][1] = y0 + std::sin(float(i) / 16.f * 2.f * kPi + float(k)) * s * 0.06f;
             }
+            const Rect band{cx - s * 0.5f, y0 - s * 0.12f, s, s * 0.24f};
+            stroke_sdf(
+                c, band, w * 0.9f,
+                [&](float x, float y) {
+                    float d = 1e9f;
+                    for (int i = 0; i < 16; ++i)
+                        d = std::min(d, sd_segment(x, y, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]));
+                    return d;
+                },
+                col, alpha * (k == 1 ? 1.f : 0.65f));
         }
         break;
     }
