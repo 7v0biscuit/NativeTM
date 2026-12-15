@@ -801,7 +801,7 @@ void Scene::draw_selection(Canvas& c, Rect r, float strength, double t, bool sti
     }
     // A heartbeat trace runs through the right of the pane, beating in time
     // with the marker, newest at its right end.
-    if (strength > 0.5f && r.w > 300.f * u_ && r.y + r.h > float(c.clip_y0()) && r.y < float(c.clip_y1())) {
+    if (strength > 0.5f && r.w > 450.f * u_ && r.y + r.h > float(c.clip_y0()) && r.y < float(c.clip_y1())) {
         const float xa = r.x + r.w * 0.52f, xb = r.x + r.w - 30.f * u_;
         const float mid = r.y + r.h * 0.55f, amp = r.h * 0.26f;
         const float window = 2.6f, now = still ? 0.9f : float(t);
