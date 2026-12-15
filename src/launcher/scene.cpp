@@ -1679,38 +1679,54 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             const float settle = (current && !still_) ? ease(clamp01((since - 0.06f) / 0.3f)) : 1.f;
             const float dy = tb + 8 * u_ + fonts_.body.ascent(dpx) + (1.f - settle) * 6.f * u_;
             std::string body = it.detail;
+            // Every selected row carries a small glass chip at the right of its
+            // name: a setting's current choice, a game's disc state, or what
+            // pressing it does. The line under it keeps only the description.
+            std::string value;
+            bool lit = true;
+            const size_t cut = it.detail.find("  \xC2\xB7  ");
             if (it.action == Action::option) {
-                // The current choice sits in a small glass chip at the right of
-                // the title, and the line under it keeps only the description.
-                const size_t cut = it.detail.find("  \xC2\xB7  ");
-                std::string value = it.detail.substr(0, cut);
-                for (size_t d; (d = value.find("  ")) != std::string::npos;) value.erase(d, 1);
+                value = it.detail.substr(0, cut);
                 if (cut != std::string::npos) body = it.detail.substr(cut + 6);
+            } else if (game) {
+                const GameSlot& g = m.games()[size_t(it.arg)];
+                if (g.disc.empty()) { value = "Not added"; lit = false; }
+                else if (!g.disc_found) { value = "Disc not found"; lit = false; body = "Choose the disc image again"; }
+                else { value = "Ready"; if (cut != std::string::npos) body = it.detail.substr(cut + 6); }
+            } else if (it.action == Action::open_folder) {
+                value = "Open folder";
+            } else if (it.action == Action::info) {
+                value = "View";
+            } else if (it.action == Action::self_test) {
+                value = "Run";
+            } else if (it.action == Action::add_disc) {
+                value = "Browse";
+            }
+            if (!value.empty()) {
+                for (size_t d; (d = value.find("  ")) != std::string::npos;) value.erase(d, 1);
                 const float vpx = 13.f * u_;
                 const float vw = fonts_.body.width(value, vpx, 0.f);
                 const float chipH = 26.f * u_, padX = 11.f * u_;
+                const float dotW = game && lit ? 12.f * u_ : 0.f;
                 const float titleMid = tb - fonts_.title.ascent(tpx) * 0.42f;
-                const Rect chip{rowRight - 18.f * u_ - vw - 2 * padX, titleMid - chipH * 0.5f, vw + 2 * padX, chipH};
+                const Rect chip{rowRight - 18.f * u_ - vw - 2 * padX - dotW, titleMid - chipH * 0.5f, vw + 2 * padX + dotW, chipH};
                 if (chip.x > textX + fonts_.title.width(title, tpx, tr) + 20.f * u_) {
                     const float ca = a * focus * settle;
+                    const Color rim = lit ? mix(kAccent, rgb(255, 140, 140), 0.35f) : rgb(120, 108, 110);
                     fill_round_rect(c, chip, chipH * 0.5f, rgb(22, 8, 10), 0.55f * ca);
                     fill_round_rect(c, {chip.x, chip.y, chip.w, chip.h * 0.5f}, chipH * 0.5f, rgb(255, 255, 255), 0.04f * ca);
-                    stroke_round_rect(c, chip, chipH * 0.5f, 1.f * u_, mix(kAccent, rgb(255, 140, 140), 0.35f), 0.7f * ca);
+                    stroke_round_rect(c, chip, chipH * 0.5f, 1.f * u_, rim, 0.7f * ca);
+                    if (dotW > 0.f) {
+                        const float bx = chip.x + padX + 3.f * u_, by = chip.y + chipH * 0.5f;
+                        const float pulse = still_ ? 1.f : 0.7f + 0.3f * std::sin(float(s.time) * 1.6f);
+                        glow(c, bx, by, 8.f * u_, kAccent, 0.45f * pulse * ca);
+                        fill_circle(c, bx, by, 3.f * u_, rgb(255, 110, 116), ca);
+                    }
                     const float vb = chip.y + chipH * 0.5f + fonts_.body.ascent(vpx) * 0.36f;
-                    fonts_.body.draw(c, value, vpx, chip.x + padX, vb, kInk, 0.95f * ca);
-                } else {
+                    fonts_.body.draw(c, value, vpx, chip.x + padX + dotW, vb, lit ? kInk : rgb(200, 190, 192), 0.95f * ca);
+                } else if (it.action == Action::option) {
                     body = it.detail;
                 }
-            }
-            if (game) {
-                // A small light for whether the game's disc is ready.
-                const bool ready = m.games()[size_t(it.arg)].disc_found;
-                const float lx = textX + 4.f * u_, ly = dy - fonts_.body.ascent(dpx) * 0.42f;
-                const float beat = 1.f;
-                if (ready) glow(c, lx, ly, 9.f * u_, kAccent, 0.4f * beat * a * focus);
-                fill_circle(c, lx, ly, 3.f * u_, ready ? mix(kAccent, rgb(255, 120, 124), 0.5f * beat) : rgb(110, 102, 104),
-                            a * focus);
-                dx += 14.f * u_;
             }
             const float avail = std::max(0.f, textW - (dx - textX));
             const float full = fonts_.body.width(body, dpx, 0.f);
@@ -1762,6 +1778,24 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
                     fonts_.body.draw(c, value, vpx, vx, vb, rgb(196, 182, 184), alpha * 0.72f);
                 }
             }
+        }
+    }
+    // A slim rail at the left of a long list, its thumb showing where the
+    // selection sits. It brightens while the selection moves.
+    if (items.size() > 4 && columnAlpha > 0.02f) {
+        const float n = float(items.size());
+        const float railX = columnX - 66.f * u_;
+        const float top = rowY + 60.f * u_;
+        const float len = std::min(300.f * u_, H - 110.f * u_ - top);
+        if (len > 40.f * u_) {
+            const float since = still_ ? 10.f : float(s.time - item_moved_);
+            const float wake = 0.55f + 0.45f * clamp01(1.f - (since - 0.8f) / 0.8f);
+            const float ra = columnAlpha * wake;
+            fill_round_rect(c, {railX - 1.5f * u_, top, 3.f * u_, len}, 1.5f * u_, rgb(255, 255, 255), 0.08f * ra);
+            const float thumb = std::max(22.f * u_, len / n * 2.f);
+            const float ty = top + (len - thumb) * clamp01(at / std::max(1.f, n - 1.f));
+            glow_line(c, railX, ty + 3.f * u_, railX, ty + thumb - 3.f * u_, 7.f * u_, kAccent, 0.35f * ra);
+            fill_round_rect(c, {railX - 1.5f * u_, ty, 3.f * u_, thumb}, 1.5f * u_, mix(kAccent, rgb(255, 130, 136), 0.4f), 0.9f * ra);
         }
     }
     draw_panel(c, m, s, rowY, enter);
