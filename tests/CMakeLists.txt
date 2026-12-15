@@ -335,3 +335,13 @@ foreach(t regs rtp colour precise)
   target_link_libraries(test_gte_${t} PRIVATE nativetm_gte)
   add_test(NAME gte_${t} COMMAND test_gte_${t})
 endforeach()
+
+# A plugin built the way the player builds a game's code, loaded by the host.
+add_library(test_fake_game_plugin MODULE plugin/fake_game.c ${PROJECT_SOURCE_DIR}/src/plugin/plugin_stub.c)
+target_include_directories(test_fake_game_plugin PRIVATE ${PROJECT_SOURCE_DIR}/src/runtime ${PROJECT_SOURCE_DIR}/src/gte ${PROJECT_SOURCE_DIR}/src/plugin)
+target_compile_definitions(test_fake_game_plugin PRIVATE NATIVETM_PLUGIN=1)
+set_target_properties(test_fake_game_plugin PROPERTIES C_VISIBILITY_PRESET hidden)
+add_executable(test_plugin plugin/test_plugin.cpp)
+target_link_libraries(test_plugin PRIVATE nativetm_plugin_host)
+add_dependencies(test_plugin test_fake_game_plugin)
+add_test(NAME plugin COMMAND test_plugin $<TARGET_FILE:test_fake_game_plugin>)

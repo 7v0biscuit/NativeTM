@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/7v0biscuit/NativeTM/releases"><img src="https://img.shields.io/badge/Download%20the%20toolchain-D8432B?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="Download the toolchain"></a>
+  <a href="https://github.com/7v0biscuit/NativeTM/releases"><img src="https://img.shields.io/badge/Download%20NativeTM-D8432B?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="Download NativeTM"></a>
 </p>
 
 <p align="center">
@@ -25,46 +25,25 @@
 </p>
 
 > [!NOTE]
-> **Early development prerelease.** [Pre-release v0.1](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.1) builds a playable **Twisted Metal** from your own disc: it boots through the menus into full matches with sound, controllers, memory cards, upscaled Direct3D 12 or Vulkan graphics and true 16:9 widescreen, with the game logic running at a steady 60 updates a second (the original runs at 20). **Twisted Metal 2** now plays its intro movie and reaches matches too. Twisted Metal III, 4 and Small Brawl are next. [Release notes](docs/releases/v0.1.md)
+> **Early development prerelease.** [Pre-release v0.1.1](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.1.1) is one-click: download, run NativeTM and pick your own disc image. It builds a playable **Twisted Metal** that boots through the menus into full matches with sound, controllers, memory cards, upscaled Direct3D 12 or Vulkan graphics and true 16:9 widescreen, with the game logic running at a steady 60 updates a second (the original runs at 20). **Twisted Metal 2** plays its intro movie and reaches matches too. Twisted Metal III, 4 and Small Brawl are next. [Release notes](docs/releases/v0.1.1.md)
 
 ## Quick start
 
-**Requires Windows 10 or 11, Linux or macOS, CMake 3.16+, a C/C++ compiler, and your own copy of the game.** NativeTM never includes game data: everything that touches the game is built on your machine, from your disc image.
+**Requires Windows 10 or 11 (64-bit), Linux (x64) or an Apple Silicon Mac, and your own copy of the game.** NativeTM never includes game data: everything that touches the game is built on your machine, from your disc image.
 
-1. Get the source with `git clone`, or download the recompiler from the [releases](https://github.com/7v0biscuit/NativeTM/releases).
-2. Extract your disc and recompile the game's code:
+1. Download the zip for your system from the [latest release](https://github.com/7v0biscuit/NativeTM/releases) and unzip it anywhere.
+2. Run **NativeTM** (`NativeTM.exe` on Windows) and pick your disc image (`.cue`, `.bin` or `.iso`).
+3. The first launch of each game recompiles it and compiles it on your PC, which takes a minute or two. After that it starts straight away.
 
-   ```bash
-   cmake -B build && cmake --build build --parallel
-   ```
+NativeTM recognises the game from the disc and remembers the last disc you played. Your saves and the built game are kept in your user data folder (`%APPDATA%\NativeTM` on Windows, `~/.local/share/NativeTM` on Linux, `~/Library/Application Support/NativeTM` on macOS).
 
-   ```bash
-   build/tools/recomp/nativetm-recomp extract "your disc.cue" extracted/tm1
-   ```
-
-   ```bash
-   build/tools/recomp/nativetm-recomp recompile games/tm1/config.toml
-   ```
-
-3. Build and play:
-
-   ```bash
-   cmake -B build && cmake --build build --target nativetm-tm1
-   ```
-
-   ```bash
-   build/games/tm1/nativetm-tm1 "your disc.cue"
-   ```
-
-   The game reads its levels, music and movies from your disc image while it plays.
-
-For the other games, use `tm2`, `tm3`, `tm4` or `smallbrawl` in place of `tm1`. [Full build guide](docs/building.md)
+Options go before the disc image, for example `NativeTM --scale 4 --widescreen on "your disc.cue"`. The [full guide](docs/building.md) lists every option and how to build NativeTM from source.
 
 | Download | What it contains |
 | --- | --- |
-| **NativeTM-v0.1-windows-x64.zip** | The recompiler for Windows, with the build guide and release notes. |
-| **NativeTM-v0.1-linux-x64.zip** | The recompiler for Linux. |
-| **NativeTM-v0.1-macos-arm64.zip** | The recompiler for Apple Silicon Macs. |
+| **NativeTM-v0.1.1-windows-x64.zip** | The NativeTM player for Windows, the C compiler it builds games with (Zig), and the recompiler. |
+| **NativeTM-v0.1.1-linux-x64.zip** | The same for Linux. |
+| **NativeTM-v0.1.1-macos-arm64.zip** | The same for Apple Silicon Macs. |
 
 The downloads contain the tools only, never a game. The playable game is always built on your machine from your own disc.
 

@@ -316,7 +316,15 @@ static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
     return NULL;
 }
 
+#ifdef NATIVETM_PLAYER
+/* The player loads the game's code from a plugin (src/plugin) and calls this. */
+#include "plugin_host.h"
+#define GAME_ENTRY_PC plugin_entry_pc()
+int nativetm_main(int argc, char** argv) {
+#else
+#define GAME_ENTRY_PC recomp_entry_pc
 int main(int argc, char** argv) {
+#endif
     const char* input = NULL;
     /* Tried in this order when --renderer is not given. */
     static const char* const defaults[] = {
@@ -532,14 +540,14 @@ int main(int argc, char** argv) {
     printf("[nativetm] cpu speed %dx\n", cpu_speed);
     rt_set_context(&ctx);
     rt_frame_hook = on_frame;
-    if (ctx.pc != recomp_entry_pc) {
+    if (ctx.pc != GAME_ENTRY_PC) {
         fprintf(stderr,
                 "[nativetm] %s starts at %08X but the code was recompiled from an executable starting at %08X.\n"
                 "           Recompile from this file.\n",
-                exe_path, ctx.pc, recomp_entry_pc);
+                exe_path, ctx.pc, GAME_ENTRY_PC);
         return 1;
     }
-    RecompFunc entry = recomp_lookup(recomp_entry_pc);
+    RecompFunc entry = recomp_lookup(GAME_ENTRY_PC);
     if (!entry) {
         fprintf(stderr, "[nativetm] no recompiled entry function\n");
         return 1;

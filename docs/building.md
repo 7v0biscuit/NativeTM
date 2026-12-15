@@ -5,6 +5,14 @@ step that touches it runs on your machine. The `extracted/` and `generated/`
 folders are ignored by git, and CI fails if a disc image or game executable is
 ever committed.
 
+Most players don't need this guide: the **NativeTM player** in each release
+does all of it for you (download, run `NativeTM`, pick your disc image). The
+player recompiles the game and compiles it into a plugin with the Zig compiler
+packaged next to it, caches the result in your user data folder, and loads it.
+`NativeTM --rebuild` builds it again and `NativeTM --self-test` checks the
+packaged compiler works. Set `NATIVETM_CC` to use a different compiler (`zig`,
+`clang` or `gcc`). This guide is for building NativeTM itself from source.
+
 ## Requirements
 
 - CMake 3.16 or newer

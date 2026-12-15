@@ -1,0 +1,77 @@
+/* The interface between the NativeTM player and a game plugin.
+
+   A game plugin is the recompiled code of one game, compiled on the player's
+   own machine into a shared library (.dll, .so or .dylib). It reaches the
+   runtime only through the function table below, so the same player works
+   with a plugin built by any C compiler. */
+#ifndef NATIVETM_PLUGIN_API_H
+#define NATIVETM_PLUGIN_API_H
+
+#include "psx_runtime.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Bumped whenever the table below changes. */
+#define NATIVETM_PLUGIN_API_VERSION 1u
+
+/* Runtime functions recompiled code calls that return a value:
+   R(return type, name, parameters, arguments). */
+#define NATIVETM_PLUGIN_VALUE_FUNCS(R)                                     \
+    R(uint8_t, mem_read8, (uint32_t addr), (addr))                         \
+    R(uint16_t, mem_read16, (uint32_t addr), (addr))                       \
+    R(uint32_t, mem_read32, (uint32_t addr), (addr))                       \
+    R(uint32_t, rt_mfc0, (CPUContext * ctx, int reg), (ctx, reg))          \
+    R(uint32_t, rt_mfc2, (CPUContext * ctx, int reg), (ctx, reg))          \
+    R(uint32_t, rt_cfc2, (CPUContext * ctx, int reg), (ctx, reg))
+
+/* ...and those that do not: V(name, parameters, arguments). */
+#define NATIVETM_PLUGIN_VOID_FUNCS(V)                                                  \
+    V(mem_write8, (uint32_t addr, uint8_t value), (addr, value))                       \
+    V(mem_write16, (uint32_t addr, uint16_t value), (addr, value))                     \
+    V(mem_write32, (uint32_t addr, uint32_t value), (addr, value))                     \
+    V(rt_call_indirect, (CPUContext * ctx, uint32_t target), (ctx, target))            \
+    V(rt_jr_external, (CPUContext * ctx, uint32_t target), (ctx, target))              \
+    V(rt_syscall, (CPUContext * ctx, uint32_t pc), (ctx, pc))                          \
+    V(rt_break, (CPUContext * ctx, uint32_t pc, uint32_t code), (ctx, pc, code))       \
+    V(rt_invalid, (CPUContext * ctx, uint32_t pc, uint32_t raw), (ctx, pc, raw))       \
+    V(rt_mtc0, (CPUContext * ctx, int reg, uint32_t value), (ctx, reg, value))         \
+    V(rt_rfe, (CPUContext * ctx), (ctx))                                               \
+    V(rt_mtc2, (CPUContext * ctx, int reg, uint32_t value), (ctx, reg, value))         \
+    V(rt_ctc2, (CPUContext * ctx, int reg, uint32_t value), (ctx, reg, value))         \
+    V(rt_gte_command, (CPUContext * ctx, uint32_t raw), (ctx, raw))                    \
+    V(rt_swc2, (CPUContext * ctx, int reg, uint32_t addr), (ctx, reg, addr))           \
+    V(rt_safe_point, (void), ())                                                       \
+    V(rt_log_once, (const char* fmt, uint32_t value), (fmt, value))
+
+typedef struct NativeTMApi {
+    uint32_t version; /* NATIVETM_PLUGIN_API_VERSION */
+    /* The loop-timing counters recompiled loops update inline. */
+    uint32_t* loop_cycles;
+    uint32_t* loop_step;
+    uint32_t* cpu_speed;
+#define NATIVETM_API_VALUE_FIELD(ret, name, params, args) ret(*name) params;
+#define NATIVETM_API_VOID_FIELD(name, params, args) void(*name) params;
+    NATIVETM_PLUGIN_VALUE_FUNCS(NATIVETM_API_VALUE_FIELD)
+    NATIVETM_PLUGIN_VOID_FUNCS(NATIVETM_API_VOID_FIELD)
+#undef NATIVETM_API_VALUE_FIELD
+#undef NATIVETM_API_VOID_FIELD
+} NativeTMApi;
+
+/* What a plugin hands back: where its game starts, and its function table. */
+typedef struct NativeTMGame {
+    uint32_t entry_pc;
+    RecompFunc (*lookup)(uint32_t addr);
+} NativeTMGame;
+
+/* Every plugin exports this. Returns 0 on success, nonzero when the plugin
+   was built for a different API version. */
+typedef int (*NativeTMPluginInit)(const NativeTMApi* api, NativeTMGame* out);
+#define NATIVETM_PLUGIN_INIT_SYMBOL "nativetm_plugin_init"
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

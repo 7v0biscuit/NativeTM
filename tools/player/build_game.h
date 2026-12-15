@@ -1,0 +1,28 @@
+// Turning a game's boot executable into a plugin the player can load:
+// recompile it to C, then compile that C with the compiler shipped next to
+// the player.
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+struct BuildRequest {
+    std::vector<uint8_t> exe;            // the boot executable, as read from the disc
+    std::vector<uint32_t> entries;       // from the game's config
+    std::vector<uint32_t> skip;
+    std::vector<uint32_t> code_patches;
+    std::string config_text;             // part of the cache key
+    std::string cache_dir;               // per game; created if missing
+    std::string compiler;                // a C compiler, or zig (run as `zig cc`)
+    std::string sdk_dir;                 // holds include/ and plugin_stub.c
+    bool force = false;                  // rebuild even if the cache matches
+};
+
+// The file name a plugin gets on this system: game.dll, game.dylib or game.so.
+std::string plugin_file_name();
+
+// Builds (or reuses) the plugin and writes its path to plugin_path. progress
+// receives one line per step. Returns false with the reason in err.
+bool build_game_plugin(const BuildRequest& req, std::string& plugin_path, std::string& err,
+                       const std::function<void(const std::string&)>& progress);

@@ -1,0 +1,23 @@
+/* Loading a game plugin into the player (see plugin_api.h). */
+#ifndef NATIVETM_PLUGIN_HOST_H
+#define NATIVETM_PLUGIN_HOST_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Loads the plugin at path and makes it the code recomp_lookup() finds.
+   Returns 0 on success; otherwise writes the reason to err. */
+int plugin_load(const char* path, char* err, size_t cap);
+
+/* Where the loaded game starts (0 before a plugin is loaded). */
+uint32_t plugin_entry_pc(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
