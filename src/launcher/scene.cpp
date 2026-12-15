@@ -346,6 +346,18 @@ void draw_icon(Canvas& c, Icon icon, float cx, float cy, float s, Color col, flo
 // ---------------------------------------------------------------------------
 // The sky: built once per window size.
 
+namespace {
+// Where the drips hang along the top. The wall below each one carries old,
+// dried streaks from the drips before it, so both use the same places.
+float mix_f(float a, float b, float t) { return a + (b - a) * t; }
+constexpr int kDrips = 17;
+float drip_x(int i, float W) {
+    const uint32_t h = uint32_t(i) * 2654435761u + 4099u;
+    const float slot = W / float(kDrips);
+    return slot * (float(i) + 0.18f + 0.64f * hash01(h + 1u));
+}
+}  // namespace
+
 void Scene::build_backdrop(int w, int h) {
     bw_ = w;
     bh_ = h;
@@ -402,10 +414,102 @@ void Scene::build_backdrop(int w, int h) {
             const float vx = (fx / W - 0.5f) * 1.9f, vy = (fy / H - 0.45f) * 1.7f;
             const float vig = clamp01(1.f - 0.42f * std::pow(vx * vx + vy * vy, 1.3f));
             col = scale(col, vig);
+            // The top of the wall is soaked where the blood has run for years.
+            const float soak = smoothstep(H * 0.16f, 0.f, fy) * (0.55f + 0.45f * sample(haze, fx * 1.7f, fy));
+            col = mix(col, rgb(30, 4, 6), 0.45f * soak);
             p[0] = col.r;
             p[1] = col.g;
             p[2] = col.b;
         }
+    }
+    add_dried_blood(W, H);
+}
+
+// Old blood dried on the wall: streaks left under each drip, more from drips
+// long gone, and flecks flung across the upper wall. Drawn once, so it costs
+// nothing per frame, and the pool reflects it too.
+void Scene::add_dried_blood(float W, float H) {
+    const float u = u_;
+    auto over_header = [&](float x) {
+        return std::max(smoothstep(330.f * u, 290.f * u, x), smoothstep(W - 220.f * u, W - 180.f * u, x));
+    };
+    auto stain = [&](int x, int y, Color col, float a) {
+        if (x < 0 || y < 0 || x >= bw_ || y >= bh_ || a <= 0.f) return;
+        float* p = backdrop_.row(y) + size_t(x) * 3;
+        const float k = std::min(1.f, a);
+        p[0] += (col.r - p[0]) * k;
+        p[1] += (col.g - p[1]) * k;
+        p[2] += (col.b - p[2]) * k;
+    };
+    const Color dried = rgb(54, 6, 10), fresh = rgb(92, 10, 16);
+    // A streak: a thin run that wanders, thins and fades, ending in a dried bead.
+    auto streak = [&](float cx, float w, float top, float len, float strength, uint32_t seed) {
+        const float bead_r = w * 1.25f;
+        const int x0 = int(cx - w * 3.f - 3.f * u) - 1, x1 = int(cx + w * 3.f + 3.f * u) + 2;
+        const int y0 = int(top), y1 = int(top + len + bead_r * 2.f) + 2;
+        const float ph = hash01(seed) * 6.28f;
+        for (int y = std::max(0, y0); y < std::min(bh_, y1); ++y) {
+            const float fy = float(y) + 0.5f;
+            const float q = clamp01((fy - top) / len);
+            const float xc = cx + 1.4f * u * std::sin(fy / (21.f * u) + ph) * q + 0.6f * u * std::sin(fy / (7.f * u) + ph * 2.f) * q;
+            const float r = w * (1.f - 0.55f * q);
+            // Patchy, the way blood dries: some lengths darker, some nearly gone.
+            const float patch = 0.55f + 0.45f * value_noise(fy / (11.f * u), ph, 1 << 12, seed + 3u);
+            for (int x = std::max(0, x0); x < std::min(bw_, x1); ++x) {
+                const float fx = float(x) + 0.5f;
+                float d = std::fabs(fx - xc) - r;
+                if (fy > top + len) d = 1e3f;
+                // The bead where the streak stopped.
+                const float by = top + len + bead_r * 0.4f;
+                const float db = std::hypot(fx - xc, (fy - by) * 0.8f) - bead_r;
+                d = std::min(d, db);
+                const float cov = clamp01(0.5f - d);
+                if (cov <= 0.f) continue;
+                // A darker rim where the edge dried first.
+                const float rim = clamp01(1.f + d / std::max(0.6f, r * 0.35f));
+                const float a = cov * strength * patch * (0.85f - 0.45f * q) * (0.75f + 0.25f * rim);
+                stain(x, y, mix(fresh, dried, 0.35f + 0.65f * q), a);
+            }
+        }
+    };
+    for (int i = 0; i < kDrips; ++i) {
+        const uint32_t h = uint32_t(i) * 2654435761u + 4099u;
+        const float cx = drip_x(i, W);
+        const float head = over_header(cx);
+        const float w = (1.1f + 1.6f * hash01(h + 2u)) * u;
+        const float len = mix_f(H * (0.12f + 0.3f * hash01(h + 7u)), 14.f * u, head);
+        streak(cx, w, 4.f * u, len, 0.8f, h + 11u);
+        // A fainter, older one beside it.
+        if (hash01(h + 8u) > 0.35f && head < 0.5f) {
+            const float ox = (hash01(h + 9u) - 0.5f) * 18.f * u;
+            streak(cx + ox, w * 0.6f, 4.f * u, len * (0.4f + 0.5f * hash01(h + 10u)), 0.45f, h + 21u);
+        }
+    }
+    // Streaks from drips that are long gone.
+    for (int i = 0; i < 12; ++i) {
+        const uint32_t h = uint32_t(i) * 2246822519u + 991u;
+        const float cx = W * hash01(h + 1u);
+        const float head = over_header(cx);
+        if (head > 0.3f) continue;
+        streak(cx, (0.6f + 1.f * hash01(h + 2u)) * u, 4.f * u, H * (0.05f + 0.2f * hash01(h + 3u)), 0.4f, h + 5u);
+    }
+    // Flecks flung across the upper wall, some with a short tail where they ran.
+    for (int i = 0; i < 150; ++i) {
+        const uint32_t h = uint32_t(i) * 3266489917u + 17u;
+        const float x = W * hash01(h + 1u);
+        const float y = H * 0.36f * std::pow(hash01(h + 2u), 1.6f) + 10.f * u;
+        const float head = over_header(x);
+        if (head > 0.2f && y < 130.f * u) continue;
+        const float r = (0.35f + 1.3f * std::pow(hash01(h + 3u), 2.5f)) * u;
+        const float tail = hash01(h + 4u) > 0.7f ? r * (3.f + 8.f * hash01(h + 5u)) : 0.f;
+        const float a = 0.35f + 0.45f * hash01(h + 6u);
+        for (int yy = int(y - r) - 1; yy <= int(y + r + tail) + 1; ++yy)
+            for (int xx = int(x - r) - 1; xx <= int(x + r) + 1; ++xx) {
+                const float fx = float(xx) + 0.5f, fy = float(yy) + 0.5f;
+                float d = std::hypot(fx - x, fy - y) - r;
+                if (tail > 0.f && fy > y) d = std::min(d, std::fabs(fx - x) - r * 0.55f * (1.f - (fy - y) / tail) + (fy > y + tail ? 1e3f : 0.f));
+                stain(xx, yy, dried, clamp01(0.5f - d) * a);
+            }
     }
 }
 
@@ -558,8 +662,15 @@ void Scene::draw_selection(Canvas& c, Rect r, float strength, double t, bool sti
     const float edge = std::max(2.f, 3.f * u_), inset = std::min(r.h * 0.28f, 10.f * u_);
     const Rect bar{r.x + 6.f * u_, r.y + inset, edge, r.h - 2 * inset};
     if (bar.h > 2) {
-        glow(c, bar.x + edge * 0.5f, r.y + r.h * 0.5f, std::max(bar.h * 0.6f, 12.f * u_), kAccent, 0.35f * strength);
-        fill_round_rect(c, bar, edge * 0.5f, mix(kHot, kAccent, 0.35f), strength);
+        // A slow double beat, like a pulse.
+        float beat = 0.f;
+        if (!still) {
+            const float ph = std::fmod(float(t), 1.3f);
+            beat = std::exp(-(ph - 0.08f) * (ph - 0.08f) / 0.0036f) + 0.6f * std::exp(-(ph - 0.3f) * (ph - 0.3f) / 0.0049f);
+        }
+        glow(c, bar.x + edge * 0.5f, r.y + r.h * 0.5f, std::max(bar.h * 0.6f, 12.f * u_) * (1.f + 0.25f * beat), kAccent,
+             (0.35f + 0.25f * beat) * strength);
+        fill_round_rect(c, bar, edge * 0.5f, mix(mix(kHot, kAccent, 0.35f), rgb(255, 170, 170), 0.35f * beat), strength);
     }
     // The drifting gleam.
     if (!still && strength > 0.5f) {
@@ -602,12 +713,17 @@ static void key_cap(Canvas& c, Rect cap, float u, float alpha) {
 
 // A game's icon, drawn like the XMB's own: a clean white disc with a small
 // tag carrying the game's mark, red once its disc image is ready.
-void Scene::draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float size, float alpha, float ignite) {
+void Scene::draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float size, float alpha, float ignite,
+                       float focus) {
     if (alpha <= 0.01f) return;
     const bool ready = g.disc_found;
     const float R = size * 0.42f;
     const float wline = std::max(1.4f * u_, size * 0.05f);
     const Color ink = mix(ready ? kInk : rgb(176, 168, 170), rgb(255, 90, 96), ignite * 0.8f);
+    // The picked disc turns slowly, catching the light as it goes.
+    const float spin = still_ ? 0.f : float(std::fmod(now_ * 0.7, 2.0 * kPi)) * focus;
+    const float breathe = still_ ? 1.f : 0.75f + 0.25f * std::sin(float(now_) * 2.1f);
+    if (focus > 0.05f && ready) glow(c, cx, cy, R * 1.7f, kAccent, 0.16f * focus * breathe * alpha);
     // Soft shadow, as under the category icons.
     stroke_circle(c, cx + 1.f * u_, cy + 2.f * u_, R, wline, rgb(0, 0, 0), 0.45f * alpha);
     stroke_circle(c, cx + 1.f * u_, cy + 2.f * u_, R * 0.3f, wline, rgb(0, 0, 0), 0.35f * alpha);
@@ -622,9 +738,24 @@ void Scene::draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float s
     stroke_circle(c, cx, cy, R, wline, ink, alpha);
     stroke_circle(c, cx, cy, R * 0.3f, wline, ink, alpha);
     fill_circle(c, cx, cy, R * 0.08f, ink, 0.9f * alpha);
-    // The shine across the disc's face.
-    stroke_arc(c, cx, cy, R * 0.66f, std::max(1.f * u_, wline * 0.7f), kPi * 1.05f, kPi * 1.42f, rgb(255, 255, 255),
-               0.55f * alpha);
+    // Fine grooves on the face, seen once the disc is close.
+    if (focus > 0.05f) {
+        const float gl = std::max(0.6f, 0.45f * u_);
+        for (int k = 0; k < 3; ++k)
+            stroke_circle(c, cx, cy, R * (0.46f + 0.13f * float(k)), gl, rgb(255, 255, 255), 0.09f * focus * alpha);
+    }
+    // The shine across the disc's face, and its fainter twin opposite.
+    const float sw = std::max(1.f * u_, wline * 0.7f);
+    stroke_arc(c, cx, cy, R * 0.66f, sw, kPi * 1.05f + spin, kPi * 1.42f + spin, rgb(255, 255, 255), 0.55f * alpha);
+    if (focus > 0.05f) {
+        stroke_arc(c, cx, cy, R * 0.66f, sw, kPi * 0.05f + spin, kPi * 0.3f + spin, rgb(255, 255, 255),
+                   0.25f * focus * alpha);
+        // A glint running round the rim the other way.
+        const float g = -spin * 1.6f + kPi * 1.7f;
+        stroke_arc(c, cx, cy, R, wline * 1.1f, g, g + 0.35f, rgb(255, 255, 255), 0.6f * focus * alpha);
+        glow(c, cx + R * std::cos(g + 0.17f), cy + R * std::sin(g + 0.17f), 5.f * u_, rgb(255, 210, 210),
+             0.3f * focus * alpha);
+    }
     // The game's mark on a small tag at the lower right.
     const std::string mark = g.badge;
     const Font& f = fonts_.ui;
@@ -658,6 +789,19 @@ void Scene::draw_header(Canvas& c, const SceneState& s, float enter) {
     const float tw = d.width("NATIVE", px, track * scale_by) + track * scale_by;
     display_text(c, d, "NATIVE", px, x0, base, track * scale_by, 0, fade, kInk, rgb(206, 198, 198));
     display_text(c, d, "TM", px, x0 + tw, base, track * scale_by, 0, fade, rgb(236, 44, 52), rgb(150, 10, 18));
+    // Every so often a line of light passes across the brand.
+    if (!still_ && land >= 1.f) {
+        const float cyc = std::fmod(age - 1.2f, 7.f);
+        if (cyc > 0.f && cyc < 1.1f) {
+            const float sx = x0 - 30.f * u_ + (w + 60.f * u_) * (cyc / 1.1f);
+            auto band = [&](float x, float y) {
+                const float dd = (x - sx + (y - base) * 0.45f) / (9.f * u_);
+                return scale(rgb(255, 236, 236), 0.9f * std::exp(-dd * dd));
+            };
+            d.draw(c, "NATIVE", px, x0, base, rgb(255, 255, 255), fade, track * scale_by, Blend::screen, band);
+            d.draw(c, "TM", px, x0 + tw, base, rgb(255, 255, 255), fade, track * scale_by, Blend::screen, band);
+        }
+    }
     if (!still_) draw_sparks(c, x0 + tw + d.width("TM", px) * 0.5f, base - px * 0.3f, age - 0.34f, 91u, 22,
                              -kPi * 0.5f, kPi * 1.7f, 420.f);
     fonts_.ui.draw(c, "TWISTED METAL  \xC2\xB7  RECOMPILED", 9 * u_, 48 * u_, 44 * u_ + 32 * u_ * 0.36f + 19 * u_,
@@ -723,7 +867,6 @@ void Scene::draw_sparks(Canvas& c, float x, float y, float age, uint32_t seed, i
 // so the blood is lit with a glossy highlight, and its depth decides how dark
 // it is, bright and see-through at the thin edges, near black where it is deep.
 namespace {
-float mix_f(float a, float b, float t) { return a + (b - a) * t; }
 // Value noise without wrapping, cheap enough to ask for every pixel.
 float vnoise(float x, float y, uint32_t seed) {
     const float fx0 = std::floor(x), fy0 = std::floor(y);
@@ -903,19 +1046,17 @@ void Scene::draw_blood(Canvas& c, double t, bool still) {
 
     // ---- The drips. Each creeps down slowly from the run along the top,
     // swells at its tip, lets a drop go, and draws back to start again.
-    constexpr int kDrips = 17;
     Drip drips[kDrips];
     struct Fall {
-        float cx, y, r, stretch, landed_at;
+        float cx, y, r, stretch, landed_at, mass;
     };
-    Fall falls[kDrips];
+    Fall falls[kDrips * 2];
     int nfall = 0;
     const float pool_depth = H * 0.045f;
     const float pool_level = H - pool_depth;
     for (int i = 0; i < kDrips; ++i) {
         const uint32_t h = uint32_t(i) * 2654435761u + 4099u;
-        const float slot = W / float(kDrips);
-        const float cx = slot * (float(i) + 0.18f + 0.64f * hash01(h + 1u));
+        const float cx = drip_x(i, W);
         const float w = (1.7f + 2.8f * hash01(h + 2u)) * u;
         const float head = over_header(cx);
         const float reach = mix_f(H * (0.03f + 0.05f * hash01(h + 3u)), (6.f + 4.f * hash01(h + 3u)) * u, head);
@@ -928,12 +1069,24 @@ void Scene::draw_blood(Canvas& c, double t, bool still) {
             const float q = p / 0.8f;
             len = rest + (reach - rest) * (0.55f * q + 0.45f * q * q);
             bulb = w * (1.f + 0.7f * smoothstep(0.35f, 0.8f, p));
+            // Heavy now, the drop trembles before it lets go.
+            if (!still) {
+                const float tremble = smoothstep(0.5f, 0.8f, p) * std::sin(tt * 15.f + hash01(h + 6u) * 6.28f);
+                bulb *= 1.f + 0.07f * tremble;
+                len += 0.35f * w * tremble;
+            }
         } else {
             // The drop lets go; what is left of the run draws back and thickens again.
             const float q = (p - 0.8f) / 0.2f;
             len = reach + (rest - reach) * smoothstep(0.f, 1.f, q);
             bulb = w * (0.55f + 0.45f * smoothstep(0.15f, 1.f, q));
-            if (!still && nfall < kDrips) {
+            // What is left springs back up and wobbles before it settles.
+            if (!still) {
+                const float spring = std::exp(-q * 5.f) * std::sin(q * 26.f);
+                len -= 1.2f * w * spring;
+                bulb *= 1.f + 0.2f * spring;
+            }
+            if (!still && nfall < kDrips * 2 - 1) {
                 const float dt = (p - 0.8f) * period;
                 const float g = 1900.f * u;
                 const float y = reach + w * 1.2f + 0.5f * g * dt * dt;
@@ -941,7 +1094,15 @@ void Scene::draw_blood(Canvas& c, double t, bool still) {
                 const float v = g * dt;
                 // Where it reaches the pool, it is swallowed and leaves a ripple.
                 const float land_t = std::sqrt(2.f * std::max(0.f, pool_level - reach - w * 1.2f) / g);
-                falls[nfall++] = {cx, y, r, 1.f + std::min(1.4f, v / (900.f * u)), (0.8f * period + land_t) - p * period};
+                const float stretch = 1.f + std::min(1.4f, v / (900.f * u));
+                falls[nfall++] = {cx, y, r, stretch, (0.8f * period + land_t) - p * period, 1.f};
+                // A small second drop follows a little behind, as the neck breaks.
+                const float lag = 0.045f;
+                if (dt > lag) {
+                    const float ys = reach + w * 1.2f + 0.5f * g * (dt - lag) * (dt - lag);
+                    falls[nfall++] = {cx + 0.4f * u, ys, r * 0.36f, 1.f + std::min(1.4f, g * (dt - lag) / (900.f * u)),
+                                      (0.8f * period + land_t + lag) - p * period, 0.3f};
+                }
             }
         }
         drips[i] = {cx, w, len, bulb, hash01(h + 6u) * 6.28f};
@@ -959,7 +1120,8 @@ void Scene::draw_blood(Canvas& c, double t, bool still) {
             const float fx = float(x) + 0.5f;
             const float n = fbm(fx / (70.f * u), 0.5f, 1 << 12, 811u);
             const float n2 = fbm(fx / (23.f * u), 2.5f, 1 << 12, 337u);
-            const float tall = (5.f + 10.f * n * n + 2.f * n2) * u;
+            const float sag = still ? 0.f : 0.9f * u * std::sin(tt * 0.35f + fx / (41.f * u)) * n;
+            const float tall = (5.f + 10.f * n * n + 2.f * n2) * u + sag;
             const float low = (3.5f + 3.5f * n + 1.f * n2) * u;
             edge[size_t(x - cx0 + 1)] = mix_f(tall, low, over_header(fx));
         }
@@ -1072,7 +1234,7 @@ void Scene::draw_blood(Canvas& c, double t, bool still) {
         for (int i = 0; i < nfall; ++i) {
             const float age = -falls[i].landed_at;
             if (age <= 0.f || age > 1.6f) continue;
-            const float front = age * 120.f * u, fade = 2.f * u * std::exp(-age * 2.2f);
+            const float front = age * 120.f * u, fade = 2.f * u * falls[i].mass * std::exp(-age * 2.2f);
             const int r0 = std::max(cx0 - 1, int(falls[i].cx - front - 30.f * u));
             const int r1 = std::min(cx1 + 1, int(falls[i].cx + front + 30.f * u));
             for (int x = r0; x < r1; ++x) {
@@ -1109,6 +1271,49 @@ void Scene::draw_blood(Canvas& c, double t, bool still) {
             return mix(m, rgb(236, 120, 124), 0.55f * g);
         };
         shade_liquid(c, cx0, int(pool_top), cx1, c.height(), lq, field, ripple, mirror, [](int) { return 1 << 30; });
+    }
+
+    // ---- Where a drop lands, a crown of droplets jumps up and falls back,
+    // and a short column rises from the middle and sinks again.
+    if (!still) {
+        const Liquid bead{1.6f * u, 0.6f * u, 1.1f * u, 0.35f, 0.f};
+        auto none = [](float, float) { return 0.f; };
+        auto no_mirror = [](float, float, float, float) { return Color{}; };
+        auto all_rows = [](int) { return 1 << 30; };
+        const float g = 1900.f * u;
+        for (int i = 0; i < nfall; ++i) {
+            const Fall& f = falls[i];
+            const float age = -f.landed_at;
+            if (age <= 0.f || age > 0.6f) continue;
+            const uint32_t seed = uint32_t(f.cx * 7.f) * 2654435761u + uint32_t(i);
+            const int n = f.mass > 0.5f ? 7 : 3;
+            for (int k = 0; k < n; ++k) {
+                const float side = (k % 2 == 0 ? -1.f : 1.f);
+                const float vx = side * (40.f + 130.f * hash01(seed + uint32_t(k) * 3u)) * u * f.mass;
+                const float vy = (150.f + 170.f * hash01(seed + uint32_t(k) * 3u + 1u)) * u * std::sqrt(f.mass);
+                const float x = f.cx + vx * age;
+                const float y = pool_level - (vy * age - 0.5f * g * age * age);
+                if (y > pool_level + 1.f * u) continue;
+                const float r = (0.6f + 0.8f * hash01(seed + uint32_t(k) * 3u + 2u)) * u * (0.6f + 0.4f * f.mass);
+                const int b = int(r + 3.f * u) + 1;
+                shade_liquid(c, int(x) - b, int(y) - b, int(x) + b + 1, int(y) + b + 1, bead,
+                             [&](float px, float py) { return std::hypot(px - x, py - y) - r; }, none, no_mirror,
+                             all_rows);
+            }
+            if (f.mass > 0.5f && age < 0.4f) {
+                const float rise = 16.f * u * std::sin(kPi * age / 0.4f);
+                const float top = pool_level - rise, wj = 1.3f * u;
+                const int bx = int(wj * 2.f + 4.f * u);
+                shade_liquid(c, int(f.cx) - bx, int(top - wj * 2.f) - 2, int(f.cx) + bx + 1, int(pool_level) + 3, bead,
+                             [&](float px, float py) {
+                                 const float yy = std::clamp(py, top, pool_level);
+                                 const float wd = wj * (1.f + 0.8f * (yy - top) / std::max(1.f, rise));
+                                 return std::min(std::hypot(px - f.cx, py - yy) - wd,
+                                                 std::hypot(px - f.cx, py - top) - wj * 1.4f);
+                             },
+                             none, no_mirror, all_rows);
+            }
+        }
     }
 }
 
@@ -1205,7 +1410,7 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             const bool current = j == m.item(shown);
             const float since = still_ ? 10.f : float(s.time - std::max(item_moved_, category_moved_));
             const float ignite = current ? clamp01(1.f - since / 0.6f) : 0.f;
-            draw_badge(c, m.games()[size_t(it.arg)], colX, cy, tile, tileAlpha, ignite * ignite);
+            draw_badge(c, m.games()[size_t(it.arg)], colX, cy, tile, tileAlpha, ignite * ignite, focus);
         }
         if (!game) {
             const float iconAlpha = std::min(1.f, alpha * 1.25f);
@@ -1493,6 +1698,7 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s) {
     c.reset_clip();
     const bool still = m.reduce_motion();
     still_ = still;
+    now_ = s.time;
     const float enter = still ? 1.f : ease(float(s.time) / 0.9f);
     // Note when the selection moves, for the animations that follow it.
     if (m.category() != last_category_) {

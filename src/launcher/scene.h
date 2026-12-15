@@ -39,6 +39,7 @@ public:
 private:
     void add_hit(const Hit& hit);
     void build_backdrop(int w, int h);
+    void add_dried_blood(float W, float H);
     void draw_fire(Canvas& c, double t, bool still);
     void draw_embers(Canvas& c, double t, bool still);
     void draw_header(Canvas& c, const SceneState& s, float enter);
@@ -47,7 +48,8 @@ private:
     void draw_footer(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_selection(Canvas& c, Rect r, float strength, double t, bool still);
     // A game's icon: a clean disc with a tag carrying its mark.
-    void draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float size, float alpha, float ignite);
+    void draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float size, float alpha, float ignite,
+                    float focus);
     void draw_blood(Canvas& c, double t, bool still);
     // A shower of sparks thrown from (x, y), age seconds after it started.
     void draw_sparks(Canvas& c, float x, float y, float age, uint32_t seed, int count, float dir, float spread,
@@ -67,6 +69,7 @@ private:
     double category_moved_ = -10, item_moved_ = -10;
     uint32_t moves_ = 0;
     bool still_ = false;  // reduced motion, for this frame
+    double now_ = 0;      // the frame's time, for small idle motions
 };
 
 // Draws one of the launcher's line icons centred on (cx, cy).
