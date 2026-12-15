@@ -4,6 +4,8 @@
    library sends. Responses are delivered as CD-ROM interrupts after delays
    measured in CPU cycles; the controller holds one interrupt at a time and
    later responses and sectors wait for the game to acknowledge it. */
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "disc_c.h"
@@ -146,9 +148,20 @@ static void start_motion(int reading) {
     s_next_sector = rt_cycles() + DELAY_ACK + DELAY_SEEK + sector_period();
 }
 
+/* NATIVETM_TRACE_CD=1 prints every drive command, for bringing up a game. */
+static void trace_command(uint8_t cmd, const uint8_t* p, int np) {
+    static int on = -1;
+    if (on < 0) on = getenv("NATIVETM_TRACE_CD") != NULL;
+    if (!on) return;
+    fprintf(stderr, "[cd] cmd %02X", cmd);
+    for (int i = 0; i < np; ++i) fprintf(stderr, " %02X", p[i]);
+    fprintf(stderr, " (mode %02X, sector %u)\n", s_mode, (unsigned)s_pos);
+}
+
 static void command(uint8_t cmd) {
     const uint8_t* p = s_param;
     int np = s_param_n;
+    trace_command(cmd, p, np);
     s_param_n = 0;
     s_resp_n = s_resp_pos = 0;
     s_busy = 1;

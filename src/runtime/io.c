@@ -46,7 +46,10 @@ uint32_t io_read(uint32_t phys, int width) {
     }
     if (reg == 0x1F801074u) return irq_read(reg);
     if (reg >= 0x1F801100u && reg < 0x1F801130u) return timer_read(reg);
-    if (reg >= 0x1F801080u && reg < 0x1F801100u) return dma_read(reg);
+    if (reg >= 0x1F801080u && reg < 0x1F801100u) {
+        uint32_t v = dma_read(reg) >> (8 * (phys & 3u));
+        return width == 1 ? (v & 0xFFu) : width == 2 ? (v & 0xFFFFu) : v;
+    }
     if (reg == 0x1F801820u || reg == 0x1F801824u) return mdec_read(reg);
     if (reg == 0x1F801810u) return gpu_read();
     if (reg == 0x1F801814u) {
@@ -76,7 +79,19 @@ void io_write(uint32_t phys, uint32_t value, int width) {
         return;
     }
     if (reg == 0x1F801070u || reg == 0x1F801074u) { irq_write(reg, value); return; }
-    if (reg >= 0x1F801080u && reg < 0x1F801100u) { dma_write(reg, value); return; }
+    if (reg >= 0x1F801080u && reg < 0x1F801100u) {
+        if (width < 4) {
+            /* A byte or halfword changes only its own bytes. In DICR the top
+               byte acknowledges flags by writing 1s, so the bytes not written
+               must not carry the flags back. */
+            uint32_t shift = 8 * (phys & 3u), mask = (width == 1 ? 0xFFu : 0xFFFFu) << shift;
+            uint32_t cur = dma_read(reg);
+            if (reg == 0x1F8010F4u) cur &= 0x00FFFFFFu;
+            value = (cur & ~mask) | ((value << shift) & mask);
+        }
+        dma_write(reg, value);
+        return;
+    }
     if (reg >= 0x1F801100u && reg < 0x1F801130u) { timer_write(reg, value); return; }
     if (reg == 0x1F801820u || reg == 0x1F801824u) { mdec_write(reg, value); return; }
     if (reg == 0x1F801810u) { gpu_gp0_write(value); return; }

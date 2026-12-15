@@ -98,6 +98,47 @@ TEST(dma_completion_sets_dicr_and_irq) {
     CHECK((mem_read32(DICR) & (1u << 26)) == 0);
 }
 
+TEST(byte_writes_to_dicr_change_only_their_byte) {
+    start();
+    mem_write32(DICR, (1u << 23) | (1u << 22) | (1u << 19));  // master + channels 6 and 3
+    mem_write32(D6_MADR, 0x80100010);
+    mem_write32(D6_BCR, 2);
+    mem_write32(D6_CHCR, 0x11000002);
+    CHECK((mem_read32(DICR) & (1u << 30)) != 0);
+    // Acknowledge channel 6 with a byte write to the flag byte, as libraries do.
+    mem_write8(DICR + 3, 0x40);
+    uint32_t d = mem_read32(DICR);
+    CHECK((d & (1u << 30)) == 0);        // flag acknowledged
+    CHECK((d & (1u << 23)) != 0);        // master enable kept
+    CHECK((d & (1u << 22)) != 0);        // channel enables kept
+    CHECK((d & (1u << 19)) != 0);
+    // A halfword write to the upper half sets enables without acknowledging.
+    mem_write32(D6_CHCR, 0x11000002);
+    mem_write16(DICR + 2, 0x0090);       // master + channel 4 enable
+    d = mem_read32(DICR);
+    CHECK((d & (1u << 30)) != 0);        // channel 6's flag untouched
+    CHECK((d & (1u << 20)) != 0);
+}
+
+TEST(byte_and_halfword_reads_return_their_own_bytes) {
+    start();
+    mem_write32(DICR, (1u << 23) | (1u << 19) | (1u << 16));  // master + channels 3 and 0
+    CHECK_EQ(uint32_t(mem_read8(DICR + 2)), 0x89u);
+    CHECK_EQ(uint32_t(mem_read16(DICR + 2)), 0x0089u);
+    mem_write32(D6_BCR, 0x12345678);
+    CHECK_EQ(uint32_t(mem_read8(D6_BCR + 1)), 0x56u);
+    CHECK_EQ(uint32_t(mem_read16(D6_BCR + 2)), 0x1234u);
+}
+
+TEST(byte_write_to_chcr_starts_the_channel) {
+    start();
+    mem_write32(D6_MADR, 0x80100010);
+    mem_write32(D6_BCR, 2);
+    mem_write16(D6_CHCR, 0x0002);
+    mem_write8(D6_CHCR + 3, 0x11);
+    CHECK_EQ(ram32(0x100010), 0x10000Cu);
+}
+
 TEST(looping_linked_list_stops) {
     start();
     put32(0x2000, 0x002000);  // points at itself, no words
