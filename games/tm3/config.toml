@@ -15,6 +15,6 @@ dir = "../../generated/tm3"
 # Extra function entry points, for code only reached through function pointers
 # that the recompiler could not find on its own. The runtime prints the address
 # of any such function it needs ("no recompiled function at ...").
-entries = []
+entries = [0x8005FC20, 0x8005FEC8, 0x800595A8, 0x800596BC, 0x80058EBC, 0x80059D1C, 0x8005EF84, 0x80060274, 0x8005D0E0, 0x8005F0BC, 0x8005D130, 0x800D8CD0]
 # Functions replaced by a logging stub.
 skip = []
