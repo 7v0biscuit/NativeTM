@@ -350,6 +350,19 @@ namespace {
 // Where the drips hang along the top. The wall below each one carries old,
 // dried streaks from the drips before it, so both use the same places.
 float mix_f(float a, float b, float t) { return a + (b - a) * t; }
+// The room's light, like a failing tube: steady most of the time, with a
+// quick stutter now and then.
+float room_light(double t, bool still) {
+    if (still) return 1.f;
+    const float cyc = float(std::fmod(t, 9.5));
+    float k = 1.f;
+    if (cyc > 6.2f && cyc < 6.75f) {
+        const float q = (cyc - 6.2f) / 0.55f;
+        const float stutter = std::sin(q * 31.f) * std::sin(q * 13.f);
+        k = 0.72f + 0.28f * std::fabs(stutter) + 0.28f * q * q;
+    }
+    return std::min(1.f, k) * (0.97f + 0.03f * std::sin(float(t) * 1.7f));
+}
 constexpr int kDrips = 17;
 float drip_x(int i, float W) {
     const uint32_t h = uint32_t(i) * 2654435761u + 4099u;
@@ -534,6 +547,7 @@ void Scene::draw_fire(Canvas& c, double t, bool still) {
                H * r.amp2 * std::sin(k2 * x + tt * r.speed2 + float(i) * 0.9f) - H * 0.04f * (x / W);
     };
     const int cx0 = c.clip_x0(), cx1 = c.clip_x1();
+    const float lit = room_light(t, still);
     // A faint sheet of light between the first two ribbons.
     for (int x = cx0; x < cx1; ++x) {
         const float fx = float(x) + 0.5f;
@@ -544,7 +558,7 @@ void Scene::draw_fire(Canvas& c, double t, bool still) {
             const float fy = float(y) + 0.5f;
             const float inside = clamp01(fy - y0) * clamp01(y1 - fy);
             const float mid = 1.f - std::fabs((fy - (y0 + y1) * 0.5f) / std::max(1.f, (y1 - y0) * 0.5f));
-            c.put(x, y, rgb(200, 24, 36), inside * (0.03f + 0.04f * mid) * edge, Blend::screen);
+            c.put(x, y, rgb(200, 24, 36), inside * (0.03f + 0.04f * mid) * edge * lit, Blend::screen);
         }
     }
     for (int i = 0; i < 4; ++i) {
@@ -563,7 +577,7 @@ void Scene::draw_fire(Canvas& c, double t, bool still) {
                 const float d = (float(y) + 0.5f - cy) / th;
                 const float v = gauss(d * d);
                 if (v < 0.004f) continue;
-                c.put(x, y, fire(r.heat * (0.55f + 0.45f * v) + 0.25f * v * v), v * r.strength * 0.7f * edge * pulse,
+                c.put(x, y, fire(r.heat * (0.55f + 0.45f * v) + 0.25f * v * v), v * r.strength * 0.7f * edge * pulse * lit,
                       Blend::screen);
             }
         }
@@ -811,8 +825,27 @@ void Scene::draw_header(Canvas& c, const SceneState& s, float enter) {
     const Font& ui = fonts_.ui;
     const float cpx = 21 * u_;
     const float cw = ui.width(s.clock, cpx);
-    ui.draw(c, s.clock, cpx, right - cw + 1.2f * u_, 54 * u_ + 1.6f * u_, rgb(0, 0, 0), 0.5f * enter);
-    ui.draw(c, s.clock, cpx, right - cw, 54 * u_, kInk, 0.95f * enter);
+    // The colon between hours and minutes beats once a second.
+    const size_t colon = s.clock.find(':');
+    if (colon == std::string::npos || still_) {
+        ui.draw(c, s.clock, cpx, right - cw + 1.2f * u_, 54 * u_ + 1.6f * u_, rgb(0, 0, 0), 0.5f * enter);
+        ui.draw(c, s.clock, cpx, right - cw, 54 * u_, kInk, 0.95f * enter);
+    } else {
+        const std::string hh = s.clock.substr(0, colon), rest = s.clock.substr(colon + 1);
+        const float hw = ui.width(hh, cpx), kw = ui.width(":", cpx);
+        const float ph = float(std::fmod(s.time, 1.0));
+        const float blink = 0.35f + 0.65f * (0.5f + 0.5f * std::cos(ph * 2.f * kPi));
+        float x = right - cw;
+        for (int pass = 0; pass < 2; ++pass) {
+            const float ox = pass == 0 ? 1.2f * u_ : 0.f, oy = pass == 0 ? 1.6f * u_ : 0.f;
+            const Color col = pass == 0 ? rgb(0, 0, 0) : kInk;
+            const float a = (pass == 0 ? 0.5f : 0.95f) * enter;
+            ui.draw(c, hh, cpx, x + ox, 54 * u_ + oy, col, a);
+            ui.draw(c, ":", cpx, x + hw + ox, 54 * u_ + oy, pass == 0 ? col : mix(kInk, rgb(255, 110, 114), 1.f - blink),
+                    a * blink);
+            ui.draw(c, rest, cpx, x + hw + kw + ox, 54 * u_ + oy, col, a);
+        }
+    }
     const float dpx = 14 * u_;
     const float dw = fonts_.body.width(s.date, dpx);
     fonts_.body.draw(c, s.date, dpx, right - dw, 75 * u_, kWarm, 0.8f * enter);
@@ -1273,6 +1306,34 @@ void Scene::draw_blood(Canvas& c, double t, bool still) {
         shade_liquid(c, cx0, int(pool_top), cx1, c.height(), lq, field, ripple, mirror, [](int) { return 1 << 30; });
     }
 
+    // ---- Bubbles that rise through the pool, sit on its surface and pop.
+    if (!still && c.clip_y1() > int(pool_level - 10.f * u)) {
+        const Liquid bub{2.2f * u, 0.5f * u, 1.1f * u, 0.3f, 0.f, 0.7f, 0.6f, 0.12f};
+        for (int i = 0; i < 9; ++i) {
+            const uint32_t h = uint32_t(i) * 2654435761u + 313u;
+            const float period = 4.f + 5.f * hash01(h + 1u);
+            const float p = std::fmod(tt / period + hash01(h + 2u), 1.f);
+            if (p > 0.32f) continue;
+            const float x = W * (0.04f + 0.92f * hash01(h + uint32_t(std::floor(tt / period + hash01(h + 2u))) * 7u));
+            const float sy = pool_level + 1.4f * u * std::sin((x + 0.5f) / (110.f * u) + tt * 0.55f) +
+                             4.f * u * (fbm((x + 0.5f) / (190.f * u) + tt * 0.015f, 3.3f, 1 << 12, 433u) - 0.5f) -
+                             3.f * u * std::pow(fbm((x + 0.5f) / (60.f * u), 7.1f, 1 << 12, 91u), 3.f);
+            // It swells on the surface for a moment, then is gone.
+            const float q = p / 0.32f;
+            const float r = (2.2f + 2.4f * hash01(h + 3u)) * u * (q < 0.85f ? smoothstep(0.f, 0.5f, q) : 1.f + (q - 0.85f) * 2.f);
+            if (q > 0.97f) continue;
+            const float cyb = sy - r * 0.7f;
+            const int b = int(r + 3.f * u) + 1;
+            shade_liquid(c, int(x) - b, int(cyb) - b, int(x) + b + 1, int(cyb) + b + 1, bub,
+                         [&](float px, float py) { return std::max(std::hypot(px - x, py - cyb) - r, py - sy - 1.f); },
+                         [](float, float) { return 0.f; }, [](float, float, float, float) { return Color{}; },
+                         [](int) { return 1 << 30; });
+            // A thin skin that catches the light, so it reads as a bubble.
+            stroke_arc(c, x, cyb, r * 0.92f, std::max(0.8f, 0.5f * u), kPi * 1.1f, kPi * 1.9f, rgb(255, 200, 200), 0.35f);
+            fill_circle(c, x - r * 0.38f, cyb - r * 0.42f, std::max(0.7f, r * 0.2f), rgb(255, 236, 236), 0.75f);
+        }
+    }
+
     // ---- Where a drop lands, a crown of droplets jumps up and falls back,
     // and a short column rises from the middle and sinks again.
     if (!still) {
@@ -1364,6 +1425,15 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
                 const float v = clamp01((y - (ly - px * 0.72f)) / (px * 0.72f));
                 return mix(rgb(250, 246, 246), rgb(214, 180, 182), v * v);
             });
+            // A short red line under the name, drawn out from the middle.
+            const float grow = current ? (still_ ? 1.f : ease(clamp01(age / 0.35f))) : 0.f;
+            const float lw = (tw * 0.55f) * grow * focus;
+            if (lw > 1.f) {
+                const float ly2 = ly + 8.f * u_, lh = std::max(1.5f, 1.6f * u_);
+                glow(c, cx, ly2, lw * 0.6f, kAccent, 0.22f * alpha * focus);
+                fill_round_rect(c, {cx - lw * 0.5f, ly2 - lh * 0.5f, lw, lh}, lh * 0.5f, mix(kAccent, rgb(255, 120, 124), 0.4f),
+                                alpha * focus);
+            }
         }
     }
 
@@ -1432,8 +1502,20 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             display_text(c, fonts_.title, title, tpx, textX, tb, tr, heat, a, kInk, rgb(208, 200, 200));
             if (current && !still_ && since < 1.f)
                 draw_sparks(c, textX - 6 * u_, cy, since, moves_ * 131u + 3u, 12, 0.f, kPi * 0.9f, 340.f);
-            const std::string detail = ellipsize(fonts_.body, it.detail, dpx, textW);
-            fonts_.body.draw(c, detail, dpx, textX, tb + 8 * u_ + fonts_.body.ascent(dpx), kWarm, a * 0.88f * focus);
+            float dx = textX;
+            const float dy = tb + 8 * u_ + fonts_.body.ascent(dpx);
+            if (game) {
+                // A small light for whether the game's disc is ready, beating slowly when it is.
+                const bool ready = m.games()[size_t(it.arg)].disc_found;
+                const float lx = textX + 4.f * u_, ly = dy - fonts_.body.ascent(dpx) * 0.42f;
+                const float beat = still_ ? 1.f : 0.65f + 0.35f * std::sin(float(s.time) * 3.2f);
+                if (ready) glow(c, lx, ly, 9.f * u_, kAccent, 0.4f * beat * a * focus);
+                fill_circle(c, lx, ly, 3.f * u_, ready ? mix(kAccent, rgb(255, 120, 124), 0.5f * beat) : rgb(110, 102, 104),
+                            a * focus);
+                dx += 14.f * u_;
+            }
+            const std::string detail = ellipsize(fonts_.body, it.detail, dpx, std::max(0.f, textW - (dx - textX)));
+            fonts_.body.draw(c, detail, dpx, dx, dy, kWarm, a * 0.88f * focus);
         } else {
             const Font& f = fonts_.display;
             const float ipx = 21 * u_, tr = 0.6f * u_;
@@ -1610,6 +1692,20 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
             a *= 0.42f * k * k * (3 - 2 * k) * enter;
             return rgb(8, 5, 5);
         });
+    // A hairline of red light across the top of the hints, fading at each end.
+    {
+        const float ly = H - 52.f * u_;
+        const float lit = room_light(s.time, still_);
+        c.shade(
+            {W * 0.5f, ly - 1.f, W * 0.5f - 40.f * u_, 2.f + u_},
+            [&](float, float y) { return std::fabs(y - ly) - 0.5f * u_; },
+            [&](float x, float, float& a) {
+                const float f = (x - W * 0.5f) / (W * 0.5f - 40.f * u_);
+                a *= 0.35f * enter * lit * smoothstep(0.f, 0.5f, f) * smoothstep(1.f, 0.85f, f);
+                return rgb(220, 40, 48);
+            },
+            Blend::screen);
+    }
     if (s.pad_hints) {
         if (m.panel() == Model::Panel::info) hints = {{2, "", "Close"}};
         else hints = {{1, "", panel ? "Choose" : "Select"}, {2, "", "Back"}};
