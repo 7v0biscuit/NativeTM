@@ -107,6 +107,7 @@ machine; never add it to the repository.
 | `--frame-limit on` / `off` | In a window, run at the console's 60 frames a second (default on). `off` runs as fast as the computer can. |
 | `--input FILE` | Press buttons from a script instead of a controller, for unattended runs. Each line is `FRAME [p2] BUTTON...` (or `none`); the buttons stay held until that port's next line. Buttons: `up down left right cross circle square triangle start select l1 l2 r1 r2 l3 r3`. |
 | `--widescreen on` / `off` | Show the 3D view at 16:9 (default off). The game's 3D is projected 3/4 as wide and the window shows the picture at 16:9, so you see more to the sides. What the game draws flat (menus, HUD) keeps its proportions, in the middle 4:3 of the screen. |
+| `--cpu-speed 1`–`8` | Run the game's code as if the CPU were N times the console's (default 4), so busy scenes keep up. Loops that only wait keep the console's timing. |
 | `--dump-audio FILE` | Save everything the game played (44100 Hz stereo, 16-bit) as a WAV file. |
 
 ## Current state
@@ -115,18 +116,24 @@ The toolchain is complete: extraction, recompilation, and a runtime the
 generated code links against. The runtime emulates the console hardware the
 games use: the GPU (drawn through Direct3D 12, Vulkan or in software), the
 GTE (3D maths), the CD-ROM drive (data, XA streaming and CD audio), the
-controllers and memory cards, the sound chip and the movie decoder. Sound plays through your
-default audio device when the game has a window; `--dump-audio` also saves
-it. The movie decoder (MDEC) is emulated too, so the games' videos decode.
+controllers and memory cards, the sound chip and the movie decoder. Sound plays
+through your default audio device when the game has a window; `--dump-audio`
+also saves it.
 
-Everything is tested with small synthetic programs and discs. **No game has
-been run on a real disc yet**, so expect a game to stop at the first thing
-it needs that is missing or wrong; the runtime logs what that is.
+**Twisted Metal** is playable from your own disc: it boots through the menus
+into matches with sound and controllers, on all three renderers, with its
+game logic at 60 updates a second (its config lifts the disc's cap of 20).
+Twisted Metal 2, III, 4 and Small Brawl extract and recompile; getting each
+through its first boot is in progress. Expect a game that isn't there yet to
+stop at the first thing it needs that is missing; the runtime logs what that is.
 
 When the runtime reports `no recompiled function at XXXXXXXX`, the game called
 code the recompiler could not find on its own (usually a function only reached
 through a pointer). Add that address to `entries` in the game's
 `games/<game>/config.toml` and recompile.
+
+Game configs can also replace individual instructions before recompiling,
+under `[patches]`, as `code = [address, replacement word, ...]`.
 
 ## Adding another game
 
