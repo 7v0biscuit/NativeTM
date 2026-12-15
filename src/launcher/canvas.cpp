@@ -30,12 +30,29 @@ void Canvas::to_argb(uint32_t* out, int pitch_pixels, int y0, int y1) const {
         const float* p = row(y);
         uint32_t* o = out + size_t(y) * size_t(pitch_pixels);
         const float* d = kDither[y & 3];
-        for (int x = 0; x < w_; ++x, p += 3) {
+        // Four pixels at a time with the dither row's four steps, which the
+        // compiler turns into wide instructions; the rest one by one.
+        int x = 0;
+        for (; x + 4 <= w_; x += 4, p += 12) {
+            uint32_t q[4];
+            for (int i = 0; i < 4; ++i) {
+                const float k = d[i];
+                const float r = std::min(255.f, std::max(0.f, p[3 * i] * 255.f + k));
+                const float g = std::min(255.f, std::max(0.f, p[3 * i + 1] * 255.f + k));
+                const float b = std::min(255.f, std::max(0.f, p[3 * i + 2] * 255.f + k));
+                q[i] = 0xFF000000u | uint32_t(int(r)) << 16 | uint32_t(int(g)) << 8 | uint32_t(int(b));
+            }
+            o[x] = q[0];
+            o[x + 1] = q[1];
+            o[x + 2] = q[2];
+            o[x + 3] = q[3];
+        }
+        for (; x < w_; ++x, p += 3) {
             const float k = d[x & 3];
             const float r = std::min(255.f, std::max(0.f, p[0] * 255.f + k));
             const float g = std::min(255.f, std::max(0.f, p[1] * 255.f + k));
             const float b = std::min(255.f, std::max(0.f, p[2] * 255.f + k));
-            o[x] = 0xFF000000u | uint32_t(r) << 16 | uint32_t(g) << 8 | uint32_t(b);
+            o[x] = 0xFF000000u | uint32_t(int(r)) << 16 | uint32_t(int(g)) << 8 | uint32_t(int(b));
         }
     }
 }

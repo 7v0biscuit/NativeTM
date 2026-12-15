@@ -1695,6 +1695,24 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             const float base = cy + f.ascent(ipx) * 0.36f;
             f.draw(c, title, ipx, textX + 0.8f * u_, base + 1.4f * u_, rgb(0, 0, 0), 0.55f * alpha, tr);
             f.draw(c, title, ipx, textX, base, rgb(226, 220, 220), alpha, tr);
+            // A setting shows its current choice at the right of its row, the
+            // way the XMB does, and a game says when its disc is missing.
+            std::string value;
+            if (it.action == Action::option) {
+                value = it.detail.substr(0, it.detail.find("  \xC2\xB7  "));
+            } else if (game) {
+                const GameSlot& g = m.games()[size_t(it.arg)];
+                if (g.disc.empty()) value = "Not added";
+                else if (!g.disc_found) value = "Disc not found";
+            }
+            if (!value.empty()) {
+                const float vpx = 13.5f * u_;
+                const float vx = rowRight - 22.f * u_ - fonts_.body.width(value, vpx, 0.f);
+                if (vx > textX + f.width(title, ipx, tr) + 28.f * u_) {
+                    const float vb = cy + fonts_.body.ascent(vpx) * 0.36f;
+                    fonts_.body.draw(c, value, vpx, vx, vb, rgb(196, 182, 184), alpha * 0.72f);
+                }
+            }
         }
     }
     draw_panel(c, m, s, rowY, enter);
