@@ -1,6 +1,6 @@
-// Draws the launcher: a dark XMB in black and blood red. A cold smoky sky,
-// red ribbons in place of the XMB's waves, blood dripping from the top and
-// pooled along the bottom, and falling ash, with the category row and item
+// Draws the launcher: a dark XMB in black and blood red. A cold smoky sky
+// over a burned-out city with fires past the horizon, red ribbons in place of
+// the XMB's waves, low fog and falling ash, with the category row and item
 // column on top.
 #pragma once
 #include <cstdint>
@@ -39,19 +39,18 @@ public:
 private:
     void add_hit(const Hit& hit);
     void build_backdrop(int w, int h);
-    void add_dried_blood(float W, float H);
     void draw_fire(Canvas& c, double t, bool still);
     void draw_embers(Canvas& c, double t, bool still);
+    void draw_city_fires(Canvas& c, double t, bool still);
     void draw_fog(Canvas& c, double t, bool still);
     void draw_header(Canvas& c, const SceneState& s, float enter);
     void draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_panel(Canvas& c, const Model& m, const SceneState& s, float rowY, float enter);
     void draw_footer(Canvas& c, const Model& m, const SceneState& s, float enter);
-    void draw_selection(Canvas& c, Rect r, float strength, double t, bool still);
+    void draw_selection(Canvas& c, Rect r, float strength, double t, bool still, float moved = 10.f);
     // A game's icon: a clean disc with a tag carrying its mark.
     void draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float size, float alpha, float ignite,
                     float focus);
-    void draw_blood(Canvas& c, double t, bool still);
     // A shower of sparks thrown from (x, y), age seconds after it started.
     void draw_sparks(Canvas& c, float x, float y, float age, uint32_t seed, int count, float dir, float spread,
                      float speed);
