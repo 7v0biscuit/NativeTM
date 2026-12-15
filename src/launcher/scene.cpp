@@ -1675,7 +1675,33 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             if (current && !still_ && since < 1.f)
                 draw_sparks(c, textX - 6 * u_, cy, since, moves_ * 131u + 3u, 12, 0.f, kPi * 0.9f, 340.f);
             float dx = textX;
-            const float dy = tb + 8 * u_ + fonts_.body.ascent(dpx);
+            // The detail settles in under the title a moment after the move.
+            const float settle = (current && !still_) ? ease(clamp01((since - 0.06f) / 0.3f)) : 1.f;
+            const float dy = tb + 8 * u_ + fonts_.body.ascent(dpx) + (1.f - settle) * 6.f * u_;
+            std::string body = it.detail;
+            if (it.action == Action::option) {
+                // The current choice sits in a small glass chip at the right of
+                // the title, and the line under it keeps only the description.
+                const size_t cut = it.detail.find("  \xC2\xB7  ");
+                std::string value = it.detail.substr(0, cut);
+                for (size_t d; (d = value.find("  ")) != std::string::npos;) value.erase(d, 1);
+                if (cut != std::string::npos) body = it.detail.substr(cut + 6);
+                const float vpx = 13.f * u_;
+                const float vw = fonts_.body.width(value, vpx, 0.f);
+                const float chipH = 26.f * u_, padX = 11.f * u_;
+                const float titleMid = tb - fonts_.title.ascent(tpx) * 0.42f;
+                const Rect chip{rowRight - 18.f * u_ - vw - 2 * padX, titleMid - chipH * 0.5f, vw + 2 * padX, chipH};
+                if (chip.x > textX + fonts_.title.width(title, tpx, tr) + 20.f * u_) {
+                    const float ca = a * focus * settle;
+                    fill_round_rect(c, chip, chipH * 0.5f, rgb(22, 8, 10), 0.55f * ca);
+                    fill_round_rect(c, {chip.x, chip.y, chip.w, chip.h * 0.5f}, chipH * 0.5f, rgb(255, 255, 255), 0.04f * ca);
+                    stroke_round_rect(c, chip, chipH * 0.5f, 1.f * u_, mix(kAccent, rgb(255, 140, 140), 0.35f), 0.7f * ca);
+                    const float vb = chip.y + chipH * 0.5f + fonts_.body.ascent(vpx) * 0.36f;
+                    fonts_.body.draw(c, value, vpx, chip.x + padX, vb, kInk, 0.95f * ca);
+                } else {
+                    body = it.detail;
+                }
+            }
             if (game) {
                 // A small light for whether the game's disc is ready.
                 const bool ready = m.games()[size_t(it.arg)].disc_found;
@@ -1686,8 +1712,25 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
                             a * focus);
                 dx += 14.f * u_;
             }
-            const std::string detail = ellipsize(fonts_.body, it.detail, dpx, std::max(0.f, textW - (dx - textX)));
-            fonts_.body.draw(c, detail, dpx, dx, dy, kWarm, a * 0.88f * focus);
+            const float avail = std::max(0.f, textW - (dx - textX));
+            const float full = fonts_.body.width(body, dpx, 0.f);
+            const float da = a * 0.88f * focus * settle;
+            if (full <= avail || still_ || !current) {
+                const std::string detail = ellipsize(fonts_.body, body, dpx, avail);
+                fonts_.body.draw(c, detail, dpx, dx, dy, kWarm, da);
+            } else {
+                // Too long to fit: hold the start for a moment, then scroll it
+                // along like the XMB does, looping with a gap.
+                const float gap = 60.f * u_, speed = 34.f * u_, hold = 2.4f;
+                const float loop = full + gap;
+                const float phase = std::fmod(since, hold + loop / speed);
+                const float off = phase < hold ? 0.f : (phase - hold) * speed;
+                const float asc = fonts_.body.ascent(dpx), desc = -fonts_.body.descent(dpx);
+                c.set_clip({dx, dy - asc - 4.f * u_, avail, asc + desc + 8.f * u_});
+                fonts_.body.draw(c, body, dpx, dx - off, dy, kWarm, da);
+                if (off > 0.f) fonts_.body.draw(c, body, dpx, dx - off + loop, dy, kWarm, da);
+                c.reset_clip();
+            }
         } else {
             const Font& f = fonts_.display;
             const float ipx = 21 * u_, tr = 0.6f * u_;
@@ -1700,6 +1743,12 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             std::string value;
             if (it.action == Action::option) {
                 value = it.detail.substr(0, it.detail.find("  \xC2\xB7  "));
+            } else if (it.action == Action::open_folder) {
+                value = "Open folder";
+            } else if (it.action == Action::info) {
+                value = "View";
+            } else if (it.action == Action::self_test) {
+                value = "Run";
             } else if (game) {
                 const GameSlot& g = m.games()[size_t(it.arg)];
                 if (g.disc.empty()) value = "Not added";
