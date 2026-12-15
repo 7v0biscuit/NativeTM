@@ -673,6 +673,86 @@ void Scene::draw_embers(Canvas& c, double t, bool still) {
 }
 
 // ---------------------------------------------------------------------------
+// Low fog over the floor and the pool, in two layers that drift apart, lit
+// red from below like the rest of the room.
+
+namespace {
+constexpr int kFogW = 256, kFogH = 64;
+}
+
+void Scene::draw_fog(Canvas& c, double t, bool still) {
+    if (fog_.empty()) {
+        fog_.resize(size_t(kFogW) * kFogH);
+        for (int j = 0; j < kFogH; ++j)
+            for (int i = 0; i < kFogW; ++i)
+                fog_[size_t(j) * kFogW + size_t(i)] =
+                    fbm(float(i) / kFogW * 5.f, float(j) / kFogH * 1.6f, 5, 4421u);
+    }
+    const float W = float(c.width()), H = float(c.height());
+    const float top = H * 0.66f;
+    const int y0 = std::max(c.clip_y0(), int(top + (H - top) * 0.06f)), y1 = c.clip_y1();
+    if (y0 >= y1) return;
+    auto sample = [&](float u, float v) {
+        u -= std::floor(u);
+        const float fx = u * kFogW, fy = std::clamp(v, 0.f, 1.f) * float(kFogH - 1);
+        const int ix = int(fx) % kFogW, iy = std::min(int(fy), kFogH - 2);
+        const int jx = (ix + 1) % kFogW;
+        const float tx = fx - std::floor(fx), ty = fy - float(iy);
+        const float* r0 = &fog_[size_t(iy) * kFogW];
+        const float* r1 = r0 + kFogW;
+        const float a = r0[ix] + (r0[jx] - r0[ix]) * tx, b = r1[ix] + (r1[jx] - r1[ix]) * tx;
+        return a + (b - a) * ty;
+    };
+    const float tt = still ? 0.f : float(t);
+    const float lit = room_light(t, still);
+    const float slide0 = tt * 0.006f, slide1 = -tt * 0.011f;
+    const Color cool = rgb(96, 80, 86), warm = rgb(150, 44, 52);
+    // The fog is soft, so it is worked out every few pixels along a row and
+    // blended between; the red tint depends on the column alone.
+    const int cx0 = c.clip_x0(), cx1 = c.clip_x1();
+    constexpr int kStep = 8;
+    static thread_local std::vector<float> tint, dens;
+    tint.resize(size_t(std::max(0, cx1 - cx0)));
+    for (int x = cx0; x < cx1; ++x) {
+        const float ex = ((float(x) + 0.5f) / W - 0.62f) / 0.75f;
+        tint[size_t(x - cx0)] = std::exp(-ex * ex * 2.f);
+    }
+    const int nd = (cx1 - cx0) / kStep + 2;
+    dens.resize(size_t(std::max(0, nd)));
+    for (int y = y0; y < y1; ++y) {
+        const float fy = float(y) + 0.5f;
+        const float v = (fy - top) / (H - top);
+        // Thin at the top of the band, thickest just above the floor.
+        const float rise = smoothstep(0.f, 0.75f, v) * (1.f - 0.35f * smoothstep(0.9f, 1.f, v));
+        if (rise <= 0.01f) continue;
+        const float v0 = v * 0.8f + 0.05f, v1 = v * 0.9f + 0.1f + 0.02f * std::sin(tt * 0.3f);
+        for (int k = 0; k < nd; ++k) {
+            const float u = (float(cx0 + k * kStep) + 0.5f) / W;
+            const float n0 = sample(u * 1.0f + slide0, v0);
+            const float n1 = sample(u * 1.7f + slide1 + 0.37f, v1);
+            dens[size_t(k)] = smoothstep(0.42f, 0.78f, n0) * 0.6f + smoothstep(0.46f, 0.8f, n1) * 0.55f;
+        }
+        const float alpha = 0.5f * rise * lit, warmth = 0.4f + 0.6f * v;
+        // Screen blend, p + c (1 - p), with the density eased between samples.
+        float* p = c.row(y) + size_t(cx0) * 3;
+        const int n = cx1 - cx0;
+        for (int k = 0; k * kStep < n; ++k) {
+            const float d0 = dens[size_t(k)] * alpha, dd = (dens[size_t(k + 1)] * alpha - d0) / float(kStep);
+            if (d0 <= 0.004f && dens[size_t(k + 1)] * alpha <= 0.004f) continue;
+            const int end = std::min(n, (k + 1) * kStep);
+            for (int i = k * kStep; i < end; ++i) {
+                const float a = d0 + dd * float(i - k * kStep);
+                const float m = std::min(1.f, tint[size_t(i)] * warmth);
+                float* q = p + size_t(i) * 3;
+                q[0] += (cool.r + (warm.r - cool.r) * m) * a * (1.f - q[0]);
+                q[1] += (cool.g + (warm.g - cool.g) * m) * a * (1.f - q[1]);
+                q[2] += (cool.b + (warm.b - cool.b) * m) * a * (1.f - q[2]);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // The XMB selection: a rounded pane of warm glass that fades to the right,
 // with a thin rim, a sheen along its top, a marker on its left edge and a
 // slow drifting gleam across it.
@@ -1913,6 +1993,7 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s) {
         band.copy_rows(backdrop_);
         draw_fire(band, s.time, still);
         draw_blood(band, s.time, still);
+        draw_fog(band, s.time, still);
         draw_embers(band, s.time, still);
         draw_header(band, s, enter);
         draw_xmb(band, m, s, enter);

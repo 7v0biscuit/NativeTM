@@ -42,6 +42,7 @@ private:
     void add_dried_blood(float W, float H);
     void draw_fire(Canvas& c, double t, bool still);
     void draw_embers(Canvas& c, double t, bool still);
+    void draw_fog(Canvas& c, double t, bool still);
     void draw_header(Canvas& c, const SceneState& s, float enter);
     void draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_panel(Canvas& c, const Model& m, const SceneState& s, float rowY, float enter);
@@ -60,6 +61,7 @@ private:
 
     const Fonts& fonts_;
     Canvas backdrop_;
+    std::vector<float> fog_;  // a tile of soft noise for the low fog, wrapping left to right
     int bw_ = 0, bh_ = 0;
     float u_ = 1;  // layout unit: 1 at 1280x720
     std::vector<Hit> hits_;
