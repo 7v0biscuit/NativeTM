@@ -123,14 +123,18 @@ also saves it.
 **Twisted Metal** is playable from your own disc: it boots through the menus
 into matches with sound and controllers, on all three renderers, with its
 game logic at 60 updates a second (its config lifts the disc's cap of 20).
-Twisted Metal 2, III, 4 and Small Brawl extract and recompile; getting each
-through its first boot is in progress. Expect a game that isn't there yet to
+**Twisted Metal 2** plays its intro movie and reaches matches from your own
+disc. Twisted Metal III, 4 and Small Brawl extract and recompile; getting
+each through its first boot comes next. Expect a game that isn't there yet to
 stop at the first thing it needs that is missing; the runtime logs what that is.
 
 When the runtime reports `no recompiled function at XXXXXXXX`, the game called
 code the recompiler could not find on its own (usually a function only reached
 through a pointer). Add that address to `entries` in the game's
 `games/<game>/config.toml` and recompile.
+
+`NATIVETM_TRACE_CD=1` prints every command the game sends the CD drive,
+which helps when a game waits forever on a read.
 
 Game configs can also replace individual instructions before recompiling,
 under `[patches]`, as `code = [address, replacement word, ...]`.
