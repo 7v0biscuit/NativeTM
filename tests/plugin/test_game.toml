@@ -1,0 +1,7 @@
+# Settings for the synthetic disc the player tests boot (no game data).
+[game]
+name = "Player test disc"
+
+[functions]
+entries = []
+skip = []

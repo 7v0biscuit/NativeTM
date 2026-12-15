@@ -57,6 +57,7 @@ fs::path base_dir() {
 }
 
 fs::path data_dir() {
+    if (const char* env = SDL_getenv("NATIVETM_DATA_DIR")) return fs::path(env);
     char* p = SDL_GetPrefPath("NativeTM", "NativeTM");
     fs::path out = p ? fs::path(p) : base_dir() / "userdata";
     SDL_free(p);
@@ -229,6 +230,10 @@ int main(int argc, char** argv) {
     const KnownGame* game = nullptr;
     for (const KnownGame& g : kGames)
         if (SDL_strcasecmp(fs::path(boot).filename().string().c_str(), g.boot) == 0) game = &g;
+    // The automated tests boot a synthetic disc with their own settings file.
+    static KnownGame test_game{"", "test", "test disc"};
+    const char* test_config = SDL_getenv("NATIVETM_TEST_GAME");
+    if (!game && test_config) game = &test_game;
     if (!game) {
         fail("This disc (" + boot + ") is not one of the Twisted Metal games NativeTM supports.\n"
              "Supported: the USA releases of Twisted Metal, 2, III, 4 and Small Brawl.");
@@ -243,7 +248,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     disc.reset();
-    fs::path config_path = base_dir() / "games" / game->id / "config.toml";
+    fs::path config_path = game == &test_game ? fs::path(test_config)
+                                              : base_dir() / "games" / game->id / "config.toml";
     RecompConfig cfg;
     if (!load_config(config_path.string(), cfg, err)) {
         fail(err);

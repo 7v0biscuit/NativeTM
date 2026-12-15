@@ -345,3 +345,40 @@ add_executable(test_plugin plugin/test_plugin.cpp)
 target_link_libraries(test_plugin PRIVATE nativetm_plugin_host)
 add_dependencies(test_plugin test_fake_game_plugin)
 add_test(NAME plugin COMMAND test_plugin $<TARGET_FILE:test_fake_game_plugin>)
+
+# The one-click player, end to end on a synthetic disc image: recognise the
+# disc, recompile its program, compile it into a plugin with a real C compiler,
+# load it and run it. Needs a compiler for game plugins (Zig, as in releases):
+# set NATIVETM_PLUGIN_CC when configuring. CI does.
+set(NATIVETM_PLUGIN_CC "$ENV{NATIVETM_PLUGIN_CC}" CACHE FILEPATH "C compiler (or zig) for the player tests")
+if(NATIVETM_WINDOW AND NATIVETM_PLUGIN_CC)
+  set(player_image ${CMAKE_CURRENT_BINARY_DIR}/player_image)
+  set(player_data ${CMAKE_CURRENT_BINARY_DIR}/player_data)
+  add_custom_command(
+    OUTPUT ${player_image}/test.cue ${player_image}/test.bin
+    COMMAND make_test_disc ${player_image} ${display_exe}
+    DEPENDS make_test_disc ${display_exe})
+  add_custom_target(player_image_files ALL DEPENDS ${player_image}/test.cue)
+  set(player_env "NATIVETM_CC=${NATIVETM_PLUGIN_CC}" "NATIVETM_DATA_DIR=${player_data}"
+                 "NATIVETM_TEST_GAME=${CMAKE_CURRENT_SOURCE_DIR}/plugin/test_game.toml")
+  add_test(NAME player_clean COMMAND ${CMAKE_COMMAND} -E remove_directory ${player_data})
+  set_tests_properties(player_clean PROPERTIES FIXTURES_SETUP player_clean)
+  add_test(NAME player_builds_and_runs_a_disc
+           COMMAND nativetm-player --headless --renderer software --frames 2 --dump ${player_data}/frames
+                   ${player_image}/test.cue)
+  set_tests_properties(player_builds_and_runs_a_disc PROPERTIES ENVIRONMENT "${player_env}"
+                       FIXTURES_REQUIRED player_clean FIXTURES_SETUP player_frames
+                       PASS_REGULAR_EXPRESSION "Built .*stopped after 2 frames" TIMEOUT 900)
+  add_test(NAME player_frame_shows_rectangle
+           COMMAND check_bmp ${player_data}/frames/frame_0002.bmp 120 95 00FF00 100 80 00FF00 139 109 00FF00
+                   99 80 000000 140 95 000000 10 10 000000)
+  set_tests_properties(player_frame_shows_rectangle PROPERTIES FIXTURES_REQUIRED player_frames)
+  # A second launch reuses the plugin it built.
+  add_test(NAME player_reuses_its_build
+           COMMAND nativetm-player --headless --renderer software --frames 1 ${player_image}/test.cue)
+  set_tests_properties(player_reuses_its_build PROPERTIES ENVIRONMENT "${player_env}"
+                       FIXTURES_REQUIRED player_frames FAIL_REGULAR_EXPRESSION "Recompiling"
+                       PASS_REGULAR_EXPRESSION "stopped after 1 frames")
+  add_test(NAME player_self_test COMMAND nativetm-player --self-test)
+  set_tests_properties(player_self_test PROPERTIES ENVIRONMENT "${player_env}" PASS_REGULAR_EXPRESSION "self-test passed")
+endif()

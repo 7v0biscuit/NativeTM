@@ -26,6 +26,17 @@ jobs:
       - name: Install Vulkan driver, shader compiler and X11 headers
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers glslang-tools libx11-dev libxext-dev
+      # The compiler releases ship for building game plugins, so the player's
+      # end-to-end tests run on every system exactly as players use it.
+      - name: Install Zig for the player tests
+        shell: bash
+        run: |
+          py=$(command -v python3 || command -v python)
+          "$py" -m pip download ziglang==0.13.0 --no-deps --only-binary=:all: -d zigwheel
+          "$py" -m zipfile -e zigwheel/*.whl zigdist
+          zig="$PWD/zigdist/ziglang/zig"
+          if [ "$RUNNER_OS" = "Windows" ]; then zig="$(cygpath -m "$zig.exe")"; else chmod +x "$zig"; fi
+          echo "NATIVETM_PLUGIN_CC=$zig" >> "$GITHUB_ENV"
       - name: Configure
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
