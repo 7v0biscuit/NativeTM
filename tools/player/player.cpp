@@ -242,7 +242,8 @@ int main(int argc, char** argv) {
             static const char* with_value[] = {"--filter", "--screenshot", "--frames",
                                                "--renderer", "--scale", "--true-colour", "--precise-vertices",
                                                "--widescreen", "--frame-limit", "--cpu-speed", "--input",
-                                               "--dump", "--memcard1", "--memcard2", "--dump-audio"};
+                                               "--dump", "--dump-every", "--memcard1", "--memcard2",
+                                               "--dump-audio"};
             for (const char* w : with_value)
                 if (a == w && i + 1 < argc) passthrough.push_back(argv[++i]);
         } else {
