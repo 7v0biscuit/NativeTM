@@ -1,7 +1,6 @@
-// Draws the launcher: a dark XMB in black and blood red. A cold smoky sky
-// over a burned-out city with fires past the horizon, red ribbons in place of
-// the XMB's waves, low fog and falling ash, with the category row and item
-// column on top.
+// Draws the launcher: a dark XMB in black and blood red. A cold smoky sky,
+// red ribbons in place of the XMB's waves, low fog and falling ash, with the
+// category row and item column on top.
 #pragma once
 #include <cstdint>
 #include <string>
@@ -41,7 +40,6 @@ private:
     void build_backdrop(int w, int h);
     void draw_fire(Canvas& c, double t, bool still);
     void draw_embers(Canvas& c, double t, bool still);
-    void draw_city_fires(Canvas& c, double t, bool still);
     void draw_fog(Canvas& c, double t, bool still);
     void draw_header(Canvas& c, const SceneState& s, float enter);
     void draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter);

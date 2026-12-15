@@ -396,36 +396,6 @@ void Scene::build_backdrop(int w, int h) {
         const float c = m[size_t(iy + 1) * size_t(sw) + size_t(ix)], d = m[size_t(iy + 1) * size_t(sw) + size_t(ix + 1)];
         return (a + (b - a) * tx) + ((c + (d - c) * tx) - (a + (b - a) * tx)) * ty;
     };
-    // A ruined city on the horizon, in two layers: far towers lost in the
-    // haze and nearer blocks in black, a few windows still lit. Built once.
-    const float horizon = H * 0.83f;
-    std::vector<float> far_top(static_cast<size_t>(w)), near_top(static_cast<size_t>(w));
-    std::vector<int> near_block(static_cast<size_t>(w));
-    auto skyline = [&](std::vector<float>& out, std::vector<int>* ids, uint32_t seed, float minW, float maxW, float lo,
-                       float hi) {
-        int x = 0, k = 0;
-        while (x < w) {
-            const uint32_t hb = uint32_t(k) * 2246822519u + seed;
-            const int bw = int(minW + (maxW - minW) * hash01(hb));
-            float top = horizon - H * (lo + (hi - lo) * hash01(hb + 1u) * hash01(hb + 2u) * 1.6f);
-            const bool broken = hash01(hb + 3u) < 0.35f;   // a jagged, half-fallen top
-            const bool mast = hash01(hb + 4u) < 0.18f;     // an aerial or a chimney
-            const int mx = int(float(bw) * (0.2f + 0.6f * hash01(hb + 5u)));
-            for (int i = 0; i < bw && x + i < w; ++i) {
-                float t = top;
-                if (broken) t += H * 0.022f * float(i) / float(bw);  // a roof fallen in at one side
-                if (mast && std::abs(i - mx) <= std::max(1, int(1.5f * u_))) t -= H * 0.05f;
-                out[size_t(x + i)] = t;
-                if (ids) (*ids)[size_t(x + i)] = k;
-            }
-            x += bw + int(hash01(hb + 6u) * 6.f * u_);
-            ++k;
-        }
-    };
-    std::fill(far_top.begin(), far_top.end(), horizon + 1.f);
-    std::fill(near_top.begin(), near_top.end(), horizon + 1.f);
-    skyline(far_top, nullptr, 777u, 26.f * u_, 70.f * u_, 0.05f, 0.16f);
-    skyline(near_top, &near_block, 4243u, 40.f * u_, 120.f * u_, 0.02f, 0.09f);
     const Color top = rgb(7, 7, 8), upper = rgb(13, 12, 13), low = rgb(24, 13, 14), floor_ = rgb(44, 7, 10);
     for (int y = 0; y < h; ++y) {
         float* p = backdrop_.row(y);
@@ -454,35 +424,6 @@ void Scene::build_backdrop(int w, int h) {
             // Brushed-metal grain, very faint.
             const float grain = hash01(uint32_t(x / 3) * 2654435761u ^ uint32_t(y) * 40503u) - 0.5f;
             col = scale(col, 1.f + grain * 0.035f);
-            // Fires beyond the horizon light the haze over the city.
-            {
-                const float above = (horizon - fy) / (H * 0.22f);
-                if (above > -0.2f && above < 1.f) {
-                    const float band = std::exp(-above * above * 3.f) * (0.6f + 0.4f * sample(haze, fx * 0.5f, fy * 2.f));
-                    col = mix(col, rgb(120, 26, 22), 0.22f * band);
-                }
-            }
-            // The city: far towers grey in the haze, near blocks almost black.
-            if (fy >= far_top[size_t(x)]) {
-                const float depth = clamp01((fy - far_top[size_t(x)]) / (H * 0.12f));
-                col = mix(col, mix(rgb(30, 15, 17), rgb(20, 11, 13), depth), 0.7f * smoothstep(H, horizon, fy));
-            }
-            if (fy >= near_top[size_t(x)]) {
-                // The blocks sink into the dark ground below the horizon.
-                col = mix(col, rgb(10, 7, 8), 0.92f * (0.55f + 0.45f * smoothstep(H, horizon, fy)));
-                // A thin rim of firelight along the roofline.
-                const float rim = clamp01(1.f - (fy - near_top[size_t(x)]) / (1.6f * u_));
-                col = mix(col, rgb(150, 40, 34), 0.5f * rim);
-                // A few windows still lit, dim and warm.
-                const int bk = near_block[size_t(x)];
-                const float cellW = 7.f * u_, cellH = 10.f * u_;
-                const int cx = int(fx / cellW), cy = int((fy - near_top[size_t(x)]) / cellH);
-                const float inx = std::fmod(fx, cellW) / cellW, iny = std::fmod(fy - near_top[size_t(x)], cellH) / cellH;
-                if (cy >= 1 && fy < horizon && inx > 0.3f && inx < 0.72f && iny > 0.25f && iny < 0.7f) {
-                    const uint32_t hw = uint32_t(cx) * 73856093u ^ uint32_t(cy) * 19349663u ^ uint32_t(bk) * 83492791u;
-                    if (hash01(hw) < 0.045f) col = mix(col, hash01(hw + 9u) < 0.5f ? rgb(170, 70, 40) : rgb(150, 30, 30), 0.6f);
-                }
-            }
             // Vignette.
             const float vx = (fx / W - 0.5f) * 1.9f, vy = (fy / H - 0.45f) * 1.7f;
             const float vig = clamp01(1.f - 0.42f * std::pow(vx * vx + vy * vy, 1.3f));
@@ -502,23 +443,6 @@ void Scene::build_backdrop(int w, int h) {
 
 // ---------------------------------------------------------------------------
 // Moving parts of the background.
-
-// Fires burning somewhere past the city: soft glows on the horizon that
-// breathe and flare, so the skyline never sits quite still.
-void Scene::draw_city_fires(Canvas& c, double t, bool still) {
-    const float W = float(c.width()), H = float(c.height());
-    const float horizon = H * 0.83f;
-    const float xs[4] = {0.14f, 0.41f, 0.66f, 0.9f};
-    for (int k = 0; k < 4; ++k) {
-        const float ph = float(k) * 1.9f;
-        const float tt = float(t);
-        const float flick = still ? 0.8f
-                                  : 0.62f + 0.2f * std::sin(tt * 1.3f + ph) + 0.12f * std::sin(tt * 4.7f + ph * 2.3f) +
-                                        0.06f * std::sin(tt * 11.f + ph * 5.f);
-        const float r = (110.f + 30.f * float(k % 2)) * u_;
-        glow(c, W * xs[k], horizon - 18.f * u_, r, rgb(170, 44, 26), 0.11f * flick * room_light(t, still));
-    }
-}
 
 void Scene::draw_fire(Canvas& c, double t, bool still) {
     const float W = float(c.width()), H = float(c.height());
@@ -1531,7 +1455,6 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s) {
         Canvas band = c.view(y0, y1);
         t_record_hits = y0 == 0;
         band.copy_rows(backdrop_);
-        draw_city_fires(band, s.time, still);
         draw_fire(band, s.time, still);
         draw_fog(band, s.time, still);
         draw_embers(band, s.time, still);
