@@ -153,7 +153,10 @@ void format_clock(SceneState& st, bool twelve_hour) {
 }  // namespace
 
 int run_launcher(const LauncherHost& host) {
-    if (!SDL_WasInit(SDL_INIT_VIDEO) && !SDL_InitSubSystem(SDL_INIT_VIDEO)) return -1;
+    if (!SDL_WasInit(SDL_INIT_VIDEO) && !SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        std::fprintf(stderr, "[nativetm] the menu cannot open a window: %s\n", SDL_GetError());
+        return -1;
+    }
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);
 
     Fonts fonts;
@@ -187,13 +190,13 @@ int run_launcher(const LauncherHost& host) {
 
     SDL_Window* window = SDL_CreateWindow("NativeTM", 1280, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN);
     if (!window) {
-        std::fprintf(stderr, "[nativetm] %s\n", SDL_GetError());
+        std::fprintf(stderr, "[nativetm] the menu cannot open a window: %s\n", SDL_GetError());
         return -1;
     }
     SDL_SetWindowMinimumSize(window, 640, 360);
     SDL_Renderer* renderer = SDL_CreateRenderer(window, nullptr);
     if (!renderer) {
-        std::fprintf(stderr, "[nativetm] %s\n", SDL_GetError());
+        std::fprintf(stderr, "[nativetm] the menu cannot open a window: %s\n", SDL_GetError());
         SDL_DestroyWindow(window);
         return -1;
     }

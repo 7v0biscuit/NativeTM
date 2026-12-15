@@ -431,6 +431,10 @@ if(TARGET nativetm-player)
   set_tests_properties(player_opens_the_menu PROPERTIES
                        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;NATIVETM_MENU_FRAMES=30;NATIVETM_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/player_menu_data"
                        PASS_REGULAR_EXPRESSION "the menu drew 30 frames" TIMEOUT 120)
+  # macOS's CI machines cannot open SDL's offscreen window, as above.
+  if(APPLE)
+    set_tests_properties(player_opens_the_menu PROPERTIES SKIP_REGULAR_EXPRESSION "the menu cannot open a window")
+  endif()
 endif()
 
 # The XMB menu shown when NativeTM starts without a disc: menus, settings and

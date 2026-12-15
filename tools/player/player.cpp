@@ -422,6 +422,8 @@ int main(int argc, char** argv) {
         host.self_test = [](std::string& err) { return run_self_test(err, print_progress); };
         const int code = run_launcher(host);
         if (code >= 0) return code;
+        // A test run of the menu has no one to answer a file dialog.
+        if (SDL_getenv("NATIVETM_MENU_FRAMES")) return 1;
         // The menu could not open (no display, say): fall back to asking for a disc.
         std::fprintf(stderr, "[nativetm] the menu could not open; asking for a disc instead\n");
     }

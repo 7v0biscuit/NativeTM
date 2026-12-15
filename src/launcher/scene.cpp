@@ -84,8 +84,8 @@ Color fire(float heat) {
 
 // exp(-1.4 d^2) from a table: the fire ribbons ask for it a million times a frame.
 float gauss(float d2) {
-    constexpr int kSize = 1024;
-    constexpr float kMax = 16.f;
+    static constexpr int kSize = 1024;
+    static constexpr float kMax = 16.f;
     static const std::vector<float> table = [] {
         std::vector<float> t(kSize + 1);
         for (int i = 0; i <= kSize; ++i) t[size_t(i)] = std::exp(-1.4f * kMax * float(i) / kSize);
@@ -840,7 +840,7 @@ void Scene::draw_sparks(Canvas& c, float x, float y, float age, uint32_t seed, i
 // A wall of flame along the bottom of the screen, like the menus of old.
 void Scene::draw_flames(Canvas& c, double t, bool still) {
     // Tiling fire noise, made once.
-    constexpr int N = 128;
+    static constexpr int N = 128;
     static const std::vector<float> noise = [] {
         std::vector<float> n(size_t(N) * N);
         for (int y = 0; y < N; ++y)
