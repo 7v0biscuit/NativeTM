@@ -46,6 +46,7 @@ private:
     void draw_panel(Canvas& c, const Model& m, const SceneState& s, float rowY, float enter);
     void draw_footer(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_selection(Canvas& c, Rect r, float strength, double t, bool still);
+    // A game's icon: a clean disc with a tag carrying its mark.
     void draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float size, float alpha, float ignite);
     void draw_blood(Canvas& c, double t, bool still);
     // A shower of sparks thrown from (x, y), age seconds after it started.
