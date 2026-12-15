@@ -15,6 +15,6 @@ dir = "../../generated/tm2"
 # Extra function entry points, for code only reached through function pointers
 # that the recompiler could not find on its own. The runtime prints the address
 # of any such function it needs ("no recompiled function at ...").
-entries = []
+entries = [0x801454F0, 0x80145550]
 # Functions replaced by a logging stub.
 skip = []
