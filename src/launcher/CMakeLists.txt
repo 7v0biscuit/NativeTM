@@ -1,8 +1,8 @@
 # The launcher's drawing, text and menus. It needs no window library, so the
 # tests can draw it without a display; the player adds the window (SDL3).
 set(fonts
-  "display|${PROJECT_SOURCE_DIR}/third_party/fonts/NewRocker-Regular.ttf"
-  "ui|${PROJECT_SOURCE_DIR}/third_party/fonts/RussoOne-Regular.ttf"
+  "display|${PROJECT_SOURCE_DIR}/third_party/fonts/BlackOpsOne-Regular.ttf"
+  "ui|${PROJECT_SOURCE_DIR}/third_party/fonts/Anton-Regular.ttf"
   "body|${PROJECT_SOURCE_DIR}/third_party/fonts/BarlowCondensed-Medium.ttf")
 set(font_sources)
 foreach(entry ${fonts})

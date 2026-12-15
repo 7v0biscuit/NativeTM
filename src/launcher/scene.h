@@ -1,6 +1,6 @@
 // Draws the launcher: a burnt-orange XMB. A smoky arena sky, ribbons of fire in
-// place of the XMB's waves, rising embers and a radar sweeping in the corner,
-// with the category row and item column on top.
+// place of the XMB's waves, a wall of flame and rising embers, with the
+// category row and item column on top.
 #pragma once
 #include <cstdint>
 #include <string>
@@ -39,7 +39,6 @@ private:
     void add_hit(const Hit& hit);
     void build_backdrop(int w, int h);
     void draw_fire(Canvas& c, double t, bool still);
-    void draw_radar_sweep(Canvas& c, double t, bool still);
     void draw_embers(Canvas& c, double t, bool still);
     void draw_header(Canvas& c, const SceneState& s, float enter);
     void draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter);
@@ -59,7 +58,6 @@ private:
     Canvas backdrop_;
     int bw_ = 0, bh_ = 0;
     float u_ = 1;  // layout unit: 1 at 1280x720
-    float radar_x_ = 0, radar_y_ = 0, radar_r_ = 0;
     std::vector<Hit> hits_;
     bool last_was_options_ = false;  // what the panel showed, kept while it closes
     // When the selection last moved, for the animations that follow a move.

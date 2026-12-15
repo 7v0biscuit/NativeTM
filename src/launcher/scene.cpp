@@ -413,31 +413,6 @@ void Scene::build_backdrop(int w, int h) {
             p[2] = col.b;
         }
     }
-    // The radar's glass, rings and bezel do not move, so they live here too.
-    const float R = radar_r_, cx = radar_x_, cy = radar_y_;
-    backdrop_.shade(
-        {cx - R, cy - R, 2 * R, 2 * R}, [&](float x, float y) { return sd_circle(x, y, cx, cy, R); },
-        [&](float x, float y, float& a) {
-            const float d = std::hypot(x - cx, y - cy) / R;
-            a *= 0.42f + 0.25f * d * d;
-            return mix(rgb(10, 7, 7), rgb(34, 16, 11), d);
-        });
-    const Color ring = rgb(255, 128, 60);
-    for (int i = 1; i <= 3; ++i) stroke_circle(backdrop_, cx, cy, R * float(i) * 0.25f, 1.1f * u_, ring, 0.16f);
-    line(backdrop_, cx - R, cy, cx + R, cy, 1.f * u_, ring, 0.12f);
-    line(backdrop_, cx, cy - R, cx, cy + R, 1.f * u_, ring, 0.12f);
-    for (int i = 0; i < 60; ++i) {
-        const float a = float(i) * kPi / 30.f, long_tick = (i % 5 == 0) ? 1.f : 0.f;
-        const float r0 = R - (9.f + 7.f * long_tick) * u_, r1 = R - 5.f * u_;
-        line(backdrop_, cx + std::cos(a) * r0, cy + std::sin(a) * r0, cx + std::cos(a) * r1, cy + std::sin(a) * r1,
-             (1.f + 0.4f * long_tick) * u_, rgb(255, 190, 150), 0.18f + 0.16f * long_tick);
-    }
-    stroke_circle(backdrop_, cx, cy, R - 1.5f * u_, 5.f * u_, rgb(32, 26, 25), 0.85f);
-    stroke_circle(backdrop_, cx, cy, R - 4.f * u_, 1.1f * u_, rgb(210, 190, 180), 0.32f);
-    stroke_circle(backdrop_, cx, cy, R + 0.8f * u_, 1.2f * u_, rgb(255, 150, 90), 0.28f);
-    stroke_arc(backdrop_, cx, cy, R - 1.5f * u_, 2.2f * u_, -kPi * 0.92f, -kPi * 0.62f, rgb(255, 236, 220), 0.55f);
-    glow(backdrop_, cx + std::cos(-kPi * 0.77f) * R, cy + std::sin(-kPi * 0.77f) * R, 26.f * u_, rgb(255, 200, 160),
-         0.25f);
 }
 
 // ---------------------------------------------------------------------------
@@ -494,54 +469,6 @@ void Scene::draw_fire(Canvas& c, double t, bool still) {
                       Blend::screen);
             }
         }
-    }
-}
-
-void Scene::draw_radar_sweep(Canvas& c, double t, bool still) {
-    const float R = radar_r_ - 6.f * u_, cx = radar_x_, cy = radar_y_;
-    const float sweep = still ? -kPi * 0.75f : std::fmod(float(t) * 0.75f, 2 * kPi);
-    const float trail = kPi * 0.42f;
-    // Only the wedge the trail covers needs shading.
-    float bx0 = cx, by0 = cy, bx1 = cx, by1 = cy;
-    for (int i = 0; i <= 12; ++i) {
-        const float a = sweep - trail * float(i) / 12.f;
-        const float px = cx + std::cos(a) * R, py = cy + std::sin(a) * R;
-        bx0 = std::min(bx0, px);
-        by0 = std::min(by0, py);
-        bx1 = std::max(bx1, px);
-        by1 = std::max(by1, py);
-    }
-    const float pad = R * 0.03f + 2.f;  // the arc bulges a little between samples
-    c.shade(
-        {bx0 - pad, by0 - pad, bx1 - bx0 + 2 * pad, by1 - by0 + 2 * pad},
-        [&](float x, float y) { return sd_circle(x, y, cx, cy, R); },
-        [&](float x, float y, float& a) {
-            float ang = sweep - std::atan2(y - cy, x - cx);
-            ang = std::fmod(ang + 4 * kPi, 2 * kPi);
-            if (ang > trail) {
-                a = 0;
-                return kAccent;
-            }
-            const float f = 1.f - ang / trail;
-            const float r = std::hypot(x - cx, y - cy) / R;
-            a *= f * f * f * (0.22f + 0.1f * r);
-            return kAccent;
-        },
-        Blend::screen);
-    const float ex = cx + std::cos(sweep) * R, ey = cy + std::sin(sweep) * R;
-    glow_line(c, cx, cy, ex, ey, 7.f * u_, rgb(255, 140, 60), 0.35f);
-    line(c, cx, cy, ex, ey, 1.4f * u_, rgb(255, 214, 170), 0.85f, Blend::screen);
-    // Targets light up as the sweep passes and fade until it comes round again.
-    for (int i = 0; i < 6; ++i) {
-        const float drift = still ? 0.f : float(t) * (0.02f + 0.013f * float(i));
-        const float a = hash01(uint32_t(i) * 977u) * 2 * kPi + drift;
-        const float r = (0.28f + 0.6f * hash01(uint32_t(i) * 131u + 7u)) * R;
-        const float bx = cx + std::cos(a) * r, by = cy + std::sin(a) * r;
-        float since = std::fmod(sweep - a + 8 * kPi, 2 * kPi);
-        const float lit = still ? 0.6f : std::exp(-since * 1.1f);
-        if (by > float(c.height()) + 10 || bx > float(c.width()) + 10) continue;
-        glow(c, bx, by, 14.f * u_, rgb(255, 80, 30), 0.55f * lit);
-        fill_circle(c, bx, by, 2.6f * u_, rgb(255, 150, 90), 0.25f + 0.75f * lit, Blend::screen);
     }
 }
 
@@ -1226,7 +1153,7 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
     };
     std::vector<Hint> hints;
     const bool panel = m.panel() != Model::Panel::none;
-    // A soft shadow along the bottom keeps the hints readable over the radar.
+    // A soft shadow along the bottom keeps the hints readable over the flames.
     const float band = 68 * u_;
     c.shade(
         {0, H - band, W, band}, [&](float, float y) { return (H - band) - y; },
@@ -1319,9 +1246,6 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s) {
     hits_.clear();
     const int w = c.width(), h = c.height();
     u_ = std::max(0.45f, std::min(float(w) / 1280.f, float(h) / 720.f));
-    radar_r_ = float(h) * 0.38f;
-    radar_x_ = float(w) - float(h) * 0.16f;
-    radar_y_ = float(h) * 0.95f;
     if (w != bw_ || h != bh_) build_backdrop(w, h);
     c.reset_clip();
     const bool still = m.reduce_motion();
@@ -1350,7 +1274,6 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s) {
         Canvas band = c.view(y0, y1);
         t_record_hits = y0 == 0;
         band.copy_rows(backdrop_);
-        draw_radar_sweep(band, s.time, still);
         draw_fire(band, s.time, still);
         draw_flames(band, s.time, still);
         draw_embers(band, s.time, still);
