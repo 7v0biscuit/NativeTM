@@ -128,6 +128,7 @@ machine; never add it to the repository.
 | `--screenshot FILE` | Save what the window shows as a BMP when the run stops. |
 | `--frames N` | Stop after N frames. |
 | `--dump DIR` | Save each frame as `DIR/frame_0001.bmp`, ... at the console's resolution. |
+| `--dump-every N` | With `--dump`, save only every Nth frame, for long runs. |
 | `--frame-limit on` / `off` | In a window, run at the console's 60 frames a second (default on). `off` runs as fast as the computer can. |
 | `--input FILE` | Press buttons from a script instead of a controller, for unattended runs. Each line is `FRAME [p2] BUTTON...` (or `none`); the buttons stay held until that port's next line. Buttons: `up down left right cross circle square triangle start select l1 l2 r1 r2 l3 r3`. |
 | `--widescreen on` / `off` | Show the 3D view at 16:9 (default off). The game's 3D is projected 3/4 as wide and the window shows the picture at 16:9, so you see more to the sides. What the game draws flat (menus, HUD) keeps its proportions, in the middle 4:3 of the screen. |

@@ -223,6 +223,15 @@ add_test(NAME headless_frame_shows_rectangle
          COMMAND check_bmp ${headless_dump}/nested/frame_0002.bmp 120 95 00FF00 100 80 00FF00 139 109 00FF00
                  99 80 000000 140 95 000000 10 10 000000)
 set_tests_properties(headless_frame_shows_rectangle PROPERTIES FIXTURES_REQUIRED headless_frames)
+# --dump-every 2 keeps only even frames.
+add_test(NAME headless_dump_every COMMAND display_test --headless --renderer software --frames 4 --dump-every 2
+                                          --dump ${headless_dump}/every ${display_exe})
+set_tests_properties(headless_dump_every PROPERTIES FIXTURES_REQUIRED headless_clean FIXTURES_SETUP headless_every
+                     PASS_REGULAR_EXPRESSION "stopped after 4 frames")
+add_test(NAME headless_dump_every_keeps_even COMMAND check_bmp ${headless_dump}/every/frame_0004.bmp 120 95 00FF00)
+set_tests_properties(headless_dump_every_keeps_even PROPERTIES FIXTURES_REQUIRED headless_every)
+add_test(NAME headless_dump_every_skips_odd COMMAND check_bmp ${headless_dump}/every/frame_0003.bmp 120 95 00FF00)
+set_tests_properties(headless_dump_every_skips_odd PROPERTIES FIXTURES_REQUIRED headless_every WILL_FAIL TRUE)
 add_test(NAME launcher_rejects_unknown_renderer COMMAND display_test --renderer opengl ${display_exe})
 set_tests_properties(launcher_rejects_unknown_renderer PROPERTIES WILL_FAIL TRUE)
 add_test(NAME launcher_rejects_bad_scale COMMAND display_test --scale 9 ${display_exe})
