@@ -427,6 +427,17 @@ void Scene::build_backdrop(int w, int h) {
             const float vx = (fx / W - 0.5f) * 1.9f, vy = (fy / H - 0.45f) * 1.7f;
             const float vig = clamp01(1.f - 0.42f * std::pow(vx * vx + vy * vy, 1.3f));
             col = scale(col, vig);
+            // Faint dusty light falling from a high window at the top left.
+            {
+                const float dx = fx - W * 0.12f, dy = fy + H * 0.12f;
+                const float along = dx * 0.4f + dy * 0.92f;
+                const float across = (dx * 0.92f - dy * 0.4f) / std::max(1.f, along);
+                const float fan = smoothstep(0.5f, 0.2f, std::fabs(across - 0.1f));
+                const float bars = 0.55f + 0.45f * std::sin(across * 38.f + 1.3f);
+                const float dust = 0.6f + 0.4f * sample(haze, fx * 0.8f, fy * 1.3f);
+                const float shaft = fan * bars * dust * std::exp(-along / (H * 0.75f)) * smoothstep(0.f, H * 0.2f, along);
+                col = mix(col, rgb(150, 116, 118), 0.16f * shaft);
+            }
             // The top of the wall is soaked where the blood has run for years.
             const float soak = smoothstep(H * 0.16f, 0.f, fy) * (0.55f + 0.45f * sample(haze, fx * 1.7f, fy));
             col = mix(col, rgb(30, 4, 6), 0.45f * soak);
@@ -436,7 +447,6 @@ void Scene::build_backdrop(int w, int h) {
         }
     }
     add_dried_blood(W, H);
-    add_fence(W, H);
 }
 
 // Old blood dried on the wall: streaks left under each drip, more from drips
@@ -523,99 +533,6 @@ void Scene::add_dried_blood(float W, float H) {
                 float d = std::hypot(fx - x, fy - y) - r;
                 if (tail > 0.f && fy > y) d = std::min(d, std::fabs(fx - x) - r * 0.55f * (1.f - (fy - y) / tail) + (fy > y + tail ? 1e3f : 0.f));
                 stain(xx, yy, dried, clamp01(0.5f - d) * a);
-            }
-    }
-}
-
-// A chain-link fence across the lower wall, topped with barbed wire, its
-// wires catching the red light from below and fading up into the dark.
-// Drawn once with the backdrop, so it costs nothing per frame.
-void Scene::add_fence(float W, float H) {
-    const float u = u_;
-    const float top = H * 0.6f, cell = 24.f * u, wire = std::max(1.f, 1.1f * u);
-    const float post_gap = 330.f * u;
-    auto heat_at = [&](float x, float y) {
-        const float ex = (x - W * 0.62f) / (W * 0.75f), ey = (y - H * 1.1f) / (H * 0.55f);
-        return std::exp(-(ex * ex + ey * ey));
-    };
-    auto over = [&](int x, int y, Color col, float a) {
-        if (x < 0 || y < 0 || x >= bw_ || y >= bh_ || a <= 0.f) return;
-        float* p = backdrop_.row(y) + size_t(x) * 3;
-        const float k = std::min(1.f, a);
-        p[0] += (col.r - p[0]) * k;
-        p[1] += (col.g - p[1]) * k;
-        p[2] += (col.b - p[2]) * k;
-    };
-    const float k2 = 1.f / std::sqrt(2.f);
-    for (int y = std::max(0, int(top - 20.f * u)); y < bh_; ++y) {
-        const float fy = float(y) + 0.5f;
-        // Strongest just above the floor, fading into the dark above.
-        const float show = smoothstep(top, top + H * 0.12f, fy) * (0.4f + 0.6f * smoothstep(top, H, fy));
-        for (int x = 0; x < bw_; ++x) {
-            const float fx = float(x) + 0.5f;
-            float a1 = (fx + fy) / cell, a2 = (fx - fy) / cell;
-            a1 -= std::floor(a1);
-            a2 -= std::floor(a2);
-            const float d = std::min(std::min(a1, 1.f - a1), std::min(a2, 1.f - a2)) * cell * k2;
-            const float cov = clamp01(0.5f - (d - wire * 0.5f));
-            if (cov <= 0.f || show <= 0.f) continue;
-            const float heat = heat_at(fx, fy);
-            // Wires are lit on their underside and dark where they cross.
-            const Color col = mix(rgb(18, 10, 11), rgb(150, 50, 56), clamp01(heat * 1.3f));
-            over(x, y, col, cov * show * 0.42f);
-        }
-    }
-    // Posts, a rail along the top, and a strand of barbed wire above it.
-    for (float px = std::fmod(W * 0.11f, post_gap); px < W; px += post_gap) {
-        const float pw = 5.f * u;
-        for (int y = int(top - 10.f * u); y < bh_; ++y)
-            for (int x = int(px - pw); x <= int(px + pw); ++x) {
-                const float fx = float(x) + 0.5f, fy = float(y) + 0.5f;
-                const float d = std::fabs(fx - px) - pw * 0.5f;
-                const float cov = clamp01(0.5f - d);
-                if (cov <= 0.f) continue;
-                const float side = clamp01((fx - (px - pw * 0.5f)) / pw);
-                const float show = smoothstep(top - 10.f * u, top + H * 0.1f, fy);
-                const float heat = heat_at(fx, fy);
-                const Color col = mix(rgb(10, 7, 8), rgb(170, 60, 66), clamp01(heat * 1.3f) * (0.3f + 0.7f * side * side));
-                over(x, y, col, cov * show * 0.8f);
-            }
-    }
-    const float rail = top + 4.f * u;
-    for (int y = int(rail - 3.f * u); y <= int(rail + 3.f * u) + 1; ++y)
-        for (int x = 0; x < bw_; ++x) {
-            const float fx = float(x) + 0.5f, fy = float(y) + 0.5f;
-            const float d = std::fabs(fy - rail) - 1.4f * u;
-            const float cov = clamp01(0.5f - d);
-            if (cov <= 0.f) continue;
-            const float heat = heat_at(fx, fy);
-            const float lit = clamp01((fy - (rail - 1.4f * u)) / (2.8f * u));
-            over(x, y, mix(rgb(14, 9, 10), rgb(150, 56, 62), clamp01(heat * 1.4f) * lit), cov * 0.5f);
-        }
-    // Barbed wire: two strands twisted round each other, with barbs.
-    const float wy = top - 9.f * u;
-    for (int x = 0; x < bw_; ++x) {
-        const float fx = float(x) + 0.5f;
-        const float heat = heat_at(fx, wy);
-        const Color col = mix(rgb(20, 12, 13), rgb(160, 60, 66), clamp01(heat * 1.4f));
-        for (int s2 = 0; s2 < 2; ++s2) {
-            const float yc = wy + 1.8f * u * std::sin(fx / (6.f * u) + float(s2) * kPi);
-            for (int y = int(yc - 2.f * u); y <= int(yc + 2.f * u) + 1; ++y) {
-                const float d = std::fabs(float(y) + 0.5f - yc) - 0.5f * u;
-                over(x, y, col, clamp01(0.5f - d) * 0.42f);
-            }
-        }
-    }
-    for (float bx = 9.f * u; bx < W; bx += 26.f * u) {
-        const float heat = heat_at(bx, wy);
-        const Color col = mix(rgb(20, 12, 13), rgb(170, 64, 70), clamp01(heat * 1.4f));
-        const float b = 4.f * u;
-        for (int y = int(wy - b) - 1; y <= int(wy + b) + 1; ++y)
-            for (int x = int(bx - b) - 1; x <= int(bx + b) + 1; ++x) {
-                const float fx = float(x) + 0.5f - bx, fy = float(y) + 0.5f - wy;
-                if (std::hypot(fx, fy) > b) continue;
-                const float d = std::min(std::fabs(fx - fy), std::fabs(fx + fy)) * k2 - 0.45f * u;
-                over(x, y, col, clamp01(0.5f - d) * 0.45f);
             }
     }
 }
@@ -770,12 +687,8 @@ void Scene::draw_selection(Canvas& c, Rect r, float strength, double t, bool sti
     const float edge = std::max(2.f, 3.f * u_), inset = std::min(r.h * 0.28f, 10.f * u_);
     const Rect bar{r.x + 6.f * u_, r.y + inset, edge, r.h - 2 * inset};
     if (bar.h > 2) {
-        // A slow double beat, like a pulse.
-        float beat = 0.f;
-        if (!still) {
-            const float ph = std::fmod(float(t), 1.3f);
-            beat = std::exp(-(ph - 0.08f) * (ph - 0.08f) / 0.0036f) + 0.6f * std::exp(-(ph - 0.3f) * (ph - 0.3f) / 0.0049f);
-        }
+        // The marker glows a little brighter and dimmer, slowly.
+        const float beat = still ? 0.f : 0.5f + 0.5f * std::sin(float(t) * 1.6f);
         glow(c, bar.x + edge * 0.5f, r.y + r.h * 0.5f, std::max(bar.h * 0.6f, 12.f * u_) * (1.f + 0.25f * beat), kAccent,
              (0.35f + 0.25f * beat) * strength);
         fill_round_rect(c, bar, edge * 0.5f, mix(mix(kHot, kAccent, 0.35f), rgb(255, 170, 170), 0.35f * beat), strength);
@@ -798,31 +711,6 @@ void Scene::draw_selection(Canvas& c, Rect r, float strength, double t, bool sti
                     },
                     Blend::screen);
         }
-    }
-    // A heartbeat trace runs through the right of the pane, beating in time
-    // with the marker, newest at its right end.
-    if (strength > 0.5f && r.w > 450.f * u_ && r.y + r.h > float(c.clip_y0()) && r.y < float(c.clip_y1())) {
-        const float xa = r.x + r.w * 0.52f, xb = r.x + r.w - 30.f * u_;
-        const float mid = r.y + r.h * 0.55f, amp = r.h * 0.26f;
-        const float window = 2.6f, now = still ? 0.9f : float(t);
-        auto signal = [&](float time) {
-            const float ph = std::fmod(time, 1.3f) + (time < 0.f ? 1.3f : 0.f);
-            auto bump = [&](float c, float w) { return std::exp(-(ph - c) * (ph - c) / (w * w)); };
-            return 0.12f * bump(0.0f, 0.03f) - 0.25f * bump(0.065f, 0.008f) + 1.f * bump(0.08f, 0.009f) -
-                   0.4f * bump(0.097f, 0.01f) + 0.18f * bump(0.3f, 0.045f);
-        };
-        const float step = std::max(2.f, 2.f * u_);
-        float px = xa, py = mid - amp * signal(now - window);
-        for (float x = xa + step; x <= xb; x += step) {
-            const float f = (x - xa) / (xb - xa);
-            const float y = mid - amp * signal(now - window * (1.f - f));
-            const float a = strength * 0.5f * smoothstep(0.f, 0.35f, f) * (0.35f + 0.65f * f);
-            line(c, px, py, x, y, std::max(1.f, 1.3f * u_), rgb(255, 96, 102), a, Blend::screen);
-            px = x;
-            py = y;
-        }
-        glow(c, xb, py, 10.f * u_, kAccent, 0.5f * strength);
-        fill_circle(c, xb, py, 1.8f * u_, rgb(255, 200, 200), 0.9f * strength);
     }
 }
 
@@ -1350,6 +1238,47 @@ void Scene::draw_blood(Canvas& c, double t, bool still) {
         }
     }
 
+    // ---- Now and then a thin runner breaks away from the run along the top
+    // and creeps down the wall, slowing as it goes, then dries where it stops.
+    if (!still) {
+        const Liquid thin{1.6f * u, 0.7f * u, 1.1f * u, 0.4f, 0.f, 0.6f, 0.4f, 0.1f};
+        const float xs[3] = {0.23f, 0.71f, 0.88f};
+        for (int k = 0; k < 3; ++k) {
+            const uint32_t h = uint32_t(k) * 362437u + 911u;
+            const float period = 15.f + 7.f * hash01(h);
+            const float p = std::fmod(tt / period + hash01(h + 1u), 1.f);
+            if (p > 0.8f) continue;
+            const float x0 = W * xs[k];
+            const float y0 = 8.f * u;
+            const float L = H * (0.2f + 0.14f * hash01(h + 2u));
+            const float q = std::min(1.f, p / 0.55f);
+            const float head = y0 + 6.f * u + L * (1.f - std::pow(1.f - q, 2.2f));
+            const float dry = 1.f - smoothstep(0.55f, 0.8f, p);
+            const float w0 = 1.3f * u * dry, wh = 0.65f * u * dry;
+            const float rb = (1.1f + 0.9f * (1.f - q)) * u * dry;
+            if (rb < 0.3f * u) continue;
+            const float seed = hash01(h + 3u) * 6.28f;
+            auto wob = [&](float y) {
+                return 1.3f * u * std::sin(y / (37.f * u) + seed) + 0.5f * u * std::sin(y / (13.f * u) + seed * 2.f);
+            };
+            const int bx = int(6.f * u) + 2;
+            const int by0 = int(y0) - 2, by1 = int(head + rb * 2.f + 3.f * u);
+            if (by1 < c.clip_y0() || by0 > c.clip_y1()) continue;
+            shade_liquid(
+                c, int(x0) - bx, by0, int(x0) + bx + 1, by1, thin,
+                [&](float px, float py) {
+                    const float yy = std::clamp(py, y0, head);
+                    const float sdown = (yy - y0) / std::max(1.f, head - y0);
+                    const float wd = w0 + (wh - w0) * sdown;
+                    const float line = std::hypot(px - (x0 + wob(yy)), py - yy) - wd;
+                    const float bead = std::hypot(px - (x0 + wob(head)), (py - head - rb * 0.4f) * 0.85f) - rb;
+                    return std::min(line, bead);
+                },
+                [](float, float) { return 0.f; }, [](float, float, float, float) { return Color{}; },
+                [](int) { return 1 << 30; });
+        }
+    }
+
     // ---- Drops falling through, stretched by their speed.
     const Liquid drop{3.f * u, 1.2f * u, 2.f * u, 0.35f, 0.f};
     for (int i = 0; i < nfall; ++i) {
@@ -1624,10 +1553,10 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             float dx = textX;
             const float dy = tb + 8 * u_ + fonts_.body.ascent(dpx);
             if (game) {
-                // A small light for whether the game's disc is ready, beating slowly when it is.
+                // A small light for whether the game's disc is ready.
                 const bool ready = m.games()[size_t(it.arg)].disc_found;
                 const float lx = textX + 4.f * u_, ly = dy - fonts_.body.ascent(dpx) * 0.42f;
-                const float beat = still_ ? 1.f : 0.65f + 0.35f * std::sin(float(s.time) * 3.2f);
+                const float beat = 1.f;
                 if (ready) glow(c, lx, ly, 9.f * u_, kAccent, 0.4f * beat * a * focus);
                 fill_circle(c, lx, ly, 3.f * u_, ready ? mix(kAccent, rgb(255, 120, 124), 0.5f * beat) : rgb(110, 102, 104),
                             a * focus);
