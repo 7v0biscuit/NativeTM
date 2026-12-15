@@ -25,7 +25,7 @@
 </p>
 
 > [!NOTE]
-> **Early development prerelease.** [Pre-release v0.1.1](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.1.1) is one-click: download, run NativeTM and pick your own disc image. It builds a playable **Twisted Metal** that boots through the menus into full matches with sound, controllers, memory cards, upscaled Direct3D 12 or Vulkan graphics and true 16:9 widescreen, with the game logic running at a steady 60 updates a second (the original runs at 20). **Twisted Metal 2** plays its intro movie and reaches matches too, and **Twisted Metal III** boots to its title screen and attract mode. Twisted Metal 4 and Small Brawl are next. [Release notes](docs/releases/v0.1.1.md)
+> **Early development prerelease.** [Pre-release v0.1.2](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.1.2) is one-click: download, run NativeTM and pick your own disc image. It builds a playable **Twisted Metal** that boots through the menus into full matches with sound, controllers, memory cards, upscaled Direct3D 12 or Vulkan graphics and true 16:9 widescreen, with the game logic running at a steady 60 updates a second (the original runs at 20). **Twisted Metal 2** plays its intro movie and reaches matches too, and **Twisted Metal III** boots to its title screen and attract mode. v0.1.2 adds cleaner, click-free sound. Twisted Metal 4 and Small Brawl are next. [Release notes](docs/releases/v0.1.2.md)
 
 ## Quick start
 
@@ -41,9 +41,9 @@ Options go before the disc image, for example `NativeTM --scale 4 --widescreen o
 
 | Download | What it contains |
 | --- | --- |
-| **NativeTM-v0.1.1-windows-x64.zip** | The NativeTM player for Windows, the C compiler it builds games with (Zig), and the recompiler. |
-| **NativeTM-v0.1.1-linux-x64.zip** | The same for Linux. |
-| **NativeTM-v0.1.1-macos-arm64.zip** | The same for Apple Silicon Macs. |
+| **NativeTM-v0.1.2-windows-x64.zip** | The NativeTM player for Windows, the C compiler it builds games with (Zig), and the recompiler. |
+| **NativeTM-v0.1.2-linux-x64.zip** | The same for Linux. |
+| **NativeTM-v0.1.2-macos-arm64.zip** | The same for Apple Silicon Macs. |
 
 The downloads contain the tools only, never a game. The playable game is always built on your machine from your own disc.
 
