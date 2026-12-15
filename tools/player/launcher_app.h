@@ -1,0 +1,32 @@
+// The XMB menu NativeTM opens when started without a disc: the window, input
+// and the work it hands back to the player (identify a disc, build a game,
+// start it). The menu itself, its drawing and its settings are in
+// src/launcher.
+#pragma once
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+struct LauncherHost {
+    std::filesystem::path data_dir;  // launcher.ini, memory cards
+    std::string last_disc;           // the disc played last, from before the menu existed
+    bool windows = false;
+
+    // The boot executable a disc names, or "" with err set.
+    std::function<std::string(const std::string& disc, std::string& err)> identify;
+    // Gets a game ready to start: reads it from the disc and builds it. Runs on
+    // a worker thread; status may be called with progress lines.
+    std::function<bool(const std::string& disc, bool rebuild, const std::vector<std::string>& args,
+                       const std::function<void(const std::string&)>& status, std::string& err)>
+        prepare;
+    // Starts the game prepared last and waits for it to close. Returns its exit
+    // code, or -1 with err set.
+    std::function<int(std::string& err)> play;
+    // Checks the compiler works. Runs on a worker thread.
+    std::function<bool(std::string& err)> self_test;
+};
+
+// Shows the menu until the player quits. Returns the exit code, or -1 when the
+// menu could not open at all.
+int run_launcher(const LauncherHost& host);

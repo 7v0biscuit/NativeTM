@@ -10,8 +10,25 @@ does all of it for you (download, run `NativeTM`, pick your disc image). The
 player recompiles the game and compiles it into a plugin with the Zig compiler
 packaged next to it, caches the result in your user data folder, and loads it.
 `NativeTM --rebuild` builds it again and `NativeTM --self-test` checks the
-packaged compiler works. Set `NATIVETM_CC` to use a different compiler (`zig`,
+packaged compiler works. Started without a disc image, the player opens its
+menu (see [The menu](#the-menu)); `--headless` starts the last disc played
+instead. Set `NATIVETM_CC` to use a different compiler (`zig`,
 `clang` or `gcc`). This guide is for building NativeTM itself from source.
+
+### The menu
+
+The menu follows the XMB layout: categories along the top (Games, Settings,
+Controls, Saves, System) and their items in a column below. Arrow keys, the
+D-pad or the left stick move; Enter, Space, Cross or Start choose; Esc,
+Backspace, Circle or a right click go back. The mouse points and clicks, and
+the wheel scrolls. F11 or Alt+Enter switches full screen.
+
+Settings are kept in `launcher.ini` in your user data folder, with the disc
+image each game was added with (`disc.tm2=...`). They are passed to the game
+as the options listed below; options given on the command line win over them.
+The menu draws itself on the CPU, spread over every core;
+`NATIVETM_LAUNCHER_THREADS` sets how many threads it uses. "Background motion"
+under Settings turns its animations down.
 
 ### Code a game unpacks while it runs
 

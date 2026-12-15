@@ -6,18 +6,24 @@
 //
 // Options are those of the game launcher (see docs/building.md), plus
 // --rebuild (build the game again) and --self-test (check the compiler works).
+// Started without a disc, NativeTM opens its menu (launcher_app.cpp), where
+// games, settings and memory cards are picked; --headless keeps the old
+// behaviour of starting the last disc played.
 #include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <fstream>
+#include <functional>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include "build_game.h"
+#include "launcher_app.h"
 #include "config.h"
 #include "disc.h"
 #include "plugin_host.h"
@@ -149,8 +155,8 @@ std::vector<uint8_t> self_test_exe() {
     return exe;
 }
 
-int self_test() {
-    s_quiet_dialogs = true;
+// Builds and runs a tiny program to check the compiler works.
+bool run_self_test(std::string& err, const std::function<void(const std::string&)>& progress) {
     prepare_compiler_environment();
     BuildRequest req;
     req.exe = self_test_exe();
@@ -158,25 +164,32 @@ int self_test() {
     req.compiler = compiler_path();
     req.sdk_dir = (base_dir() / "sdk").string();
     req.force = true;
-    std::string plugin, err;
-    if (!build_game_plugin(req, plugin, err, [](const std::string& s) { std::printf("[nativetm] %s\n", s.c_str()); })) {
-        fail("self-test: " + err);
-        return 1;
-    }
+    std::string plugin;
+    if (!build_game_plugin(req, plugin, err, progress)) return false;
     char lerr[512];
     if (plugin_load(plugin.c_str(), lerr, sizeof lerr) != 0) {
-        fail(std::string("self-test: ") + lerr);
-        return 1;
+        err = lerr;
+        return false;
     }
     RecompFunc entry = recomp_lookup(plugin_entry_pc());
     if (!entry) {
-        fail("self-test: the plugin has no entry function");
-        return 1;
+        err = "the plugin has no entry function";
+        return false;
     }
     mem_reset();
     CPUContext ctx = {};
     ctx.r[31] = 0x80010000u;
     entry(&ctx);
+    return true;
+}
+
+int self_test() {
+    s_quiet_dialogs = true;
+    std::string err;
+    if (!run_self_test(err, [](const std::string& s) { std::printf("[nativetm] %s\n", s.c_str()); })) {
+        fail("self-test: " + err);
+        return 1;
+    }
     std::printf("[nativetm] self-test passed\n");
     return 0;
 }
@@ -204,7 +217,8 @@ std::string self_path(const char* argv0) {
     return (base_dir() / name).string();
 }
 
-int run_game(const std::string& self, const std::string& plugin, const std::vector<std::string>& game_args) {
+int run_game(const std::string& self, const std::string& plugin, const std::vector<std::string>& game_args,
+             std::string& err) {
     std::vector<std::string> args{self, "--play-plugin", plugin};
     args.insert(args.end(), game_args.begin(), game_args.end());
     std::vector<const char*> argv;
@@ -212,13 +226,124 @@ int run_game(const std::string& self, const std::string& plugin, const std::vect
     argv.push_back(nullptr);
     SDL_Process* p = SDL_CreateProcess(argv.data(), false);
     if (!p) {
-        fail(std::string("cannot start the game: ") + SDL_GetError());
-        return 1;
+        err = std::string("cannot start the game: ") + SDL_GetError();
+        return -1;
     }
     int code = 1;
     SDL_WaitProcess(p, true, &code);
     SDL_DestroyProcess(p);
     return code;
+}
+
+// Which supported game a disc is. Fills boot with the boot executable named by
+// SYSTEM.CNF even when the game is not one NativeTM supports.
+const KnownGame* identify_disc(const std::string& disc_path, std::string& boot, std::string& err) {
+    std::unique_ptr<DiscImage> disc = DiscImage::open(disc_path, err);
+    std::vector<DiscFile> files;
+    std::vector<uint8_t> cnf;
+    if (!disc || !list_files(*disc, files, err) || !read_disc_file(*disc, files, "SYSTEM.CNF", cnf)) {
+        err = fs::path(disc_path).filename().string() + " is not a PlayStation disc image NativeTM can read" +
+              (err.empty() ? "" : ": " + err);
+        return nullptr;
+    }
+    boot = boot_exe_from_system_cnf(std::string(cnf.begin(), cnf.end()));
+    for (const KnownGame& g : kGames)
+        if (SDL_strcasecmp(fs::path(boot).filename().string().c_str(), g.boot) == 0) return &g;
+    // The automated tests boot a synthetic disc with their own settings file.
+    static KnownGame test_game{"", "test", "test disc"};
+    if (SDL_getenv("NATIVETM_TEST_GAME")) return &test_game;
+    err = "This disc (" + boot + ") is not one of the Twisted Metal games NativeTM supports.\n"
+          "Supported: the USA releases of Twisted Metal, 2, III, 4 and Small Brawl.";
+    return nullptr;
+}
+
+// Everything needed to build and start one game.
+struct Session {
+    const KnownGame* game = nullptr;
+    BuildRequest req;
+    std::vector<std::string> game_args;
+    std::string plugin;  // built and ready to start
+};
+
+// Reads the game from the disc and works out its build and options.
+bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std::string> passthrough, Session& s,
+                     std::string& err) {
+    std::string boot;
+    s.game = identify_disc(disc_path, boot, err);
+    if (!s.game) return false;
+    std::printf("[nativetm] %s (%s)\n", s.game->title, boot.c_str());
+    std::ofstream(last_disc_file(), std::ios::binary) << disc_path << '\n';
+
+    std::unique_ptr<DiscImage> disc = DiscImage::open(disc_path, err);
+    std::vector<DiscFile> files;
+    if (!disc || !list_files(*disc, files, err) || !read_disc_file(*disc, files, boot, s.req.exe)) {
+        err = "cannot read " + boot + " from the disc";
+        return false;
+    }
+    disc.reset();
+    const char* test_config = SDL_getenv("NATIVETM_TEST_GAME");
+    fs::path config_path = std::strcmp(s.game->id, "test") == 0 && test_config
+                               ? fs::path(test_config)
+                               : base_dir() / "games" / s.game->id / "config.toml";
+    RecompConfig cfg;
+    if (!load_config(config_path.string(), cfg, err)) return false;
+    s.req.entries = cfg.entries;
+    s.req.skip = cfg.skip;
+    s.req.code_patches = cfg.code_patches;
+    s.req.config_text = read_text(config_path);
+    s.req.cache_dir = (data_dir() / s.game->id).string();
+    s.req.compiler = compiler_path();
+    s.req.sdk_dir = (base_dir() / "sdk").string();
+    s.req.force = rebuild;
+    prepare_compiler_environment();
+    s.req.captures_dir = (data_dir() / s.game->id / "captures").string();
+    SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "NATIVETM_CAPTURE_DIR", s.req.captures_dir.c_str(), true);
+
+    // Memory cards live with the player's other data, one pair per game.
+    for (int slot = 1; slot <= 2; ++slot) {
+        std::string opt = "--memcard" + std::to_string(slot);
+        if (std::find(passthrough.begin(), passthrough.end(), opt) != passthrough.end()) continue;
+        fs::path dir = data_dir() / "memcards";
+        std::error_code ec;
+        fs::create_directories(dir, ec);
+        passthrough.push_back(opt);
+        passthrough.push_back((dir / (std::string(s.game->id) + "-card" + std::to_string(slot) + ".mcd")).string());
+    }
+    s.game_args = passthrough;
+    s.game_args.push_back(disc_path);
+    return true;
+}
+
+void print_progress(const std::string& line) {
+    std::printf("[nativetm] %s\n", line.c_str());
+    std::fflush(stdout);
+}
+
+// Builds the game (quick when it was built before).
+bool build_session(Session& s, std::string& err, const std::function<void(const std::string&)>& progress) {
+    if (!build_game_plugin(s.req, s.plugin, err, progress)) return false;
+    s.req.force = false;
+    return true;
+}
+
+// Starts the built game, rebuilding and starting again each time it unpacks
+// code that was not recompiled yet. Returns the game's exit code, or -1 with
+// err set.
+int play_session(const std::string& self, Session& s, std::string& err) {
+    for (int round = 0; round < 64; ++round) {
+        if (round > 0 && !build_session(s, err, print_progress)) return -1;
+        int code = run_game(self, s.plugin, s.game_args, err);
+        if (code != RT_EXIT_CAPTURED) return code;
+        std::printf("[nativetm] the game unpacked new code: rebuilding and starting again\n");
+    }
+    err = "the game kept unpacking new code; giving up";
+    return -1;
+}
+
+std::string last_disc() {
+    std::string last = read_text(last_disc_file());
+    while (!last.empty() && (last.back() == '\n' || last.back() == '\r')) last.pop_back();
+    return last;
 }
 
 }  // namespace
@@ -252,92 +377,73 @@ int main(int argc, char** argv) {
     }
 
     if (!SDL_Init(SDL_INIT_VIDEO)) std::fprintf(stderr, "[nativetm] %s\n", SDL_GetError());
+    const std::string self = self_path(argv[0]);
+
+    // No disc given: the menu, unless running unattended.
+    if (disc_path.empty() && !s_quiet_dialogs && !SDL_getenv("NATIVETM_NO_LAUNCHER")) {
+        std::shared_ptr<Session> session;
+        LauncherHost host;
+        host.data_dir = data_dir();
+        host.last_disc = last_disc();
+        host.windows =
+#ifdef _WIN32
+            true;
+#else
+            false;
+#endif
+        host.identify = [](const std::string& disc, std::string& err) {
+            std::string boot;
+            identify_disc(disc, boot, err);
+            return boot;
+        };
+        const bool rebuild_flag = rebuild;
+        host.prepare = [&](const std::string& disc, bool rebuild, const std::vector<std::string>& args,
+                           const std::function<void(const std::string&)>& status, std::string& err) {
+            auto s = std::make_shared<Session>();
+            // Options given on the command line win over the menu's settings.
+            std::vector<std::string> pass = args;
+            pass.insert(pass.end(), passthrough.begin(), passthrough.end());
+            if (!prepare_session(disc, rebuild || rebuild_flag, pass, *s, err)) return false;
+            if (!build_session(*s, err, [&](const std::string& line) {
+                    print_progress(line);
+                    status(line);
+                }))
+                return false;
+            session = s;
+            return true;
+        };
+        host.play = [&](std::string& err) {
+            if (!session) {
+                err = "the game is not ready";
+                return -1;
+            }
+            return play_session(self, *session, err);
+        };
+        host.self_test = [](std::string& err) { return run_self_test(err, print_progress); };
+        const int code = run_launcher(host);
+        if (code >= 0) return code;
+        // The menu could not open (no display, say): fall back to asking for a disc.
+        std::fprintf(stderr, "[nativetm] the menu could not open; asking for a disc instead\n");
+    }
+
     if (disc_path.empty()) {
-        std::string last = read_text(last_disc_file());
-        while (!last.empty() && (last.back() == '\n' || last.back() == '\r')) last.pop_back();
+        std::string last = last_disc();
         if (!last.empty() && fs::exists(last)) disc_path = last;
     }
     if (disc_path.empty()) disc_path = choose_disc();
     if (disc_path.empty()) return 0;
 
     std::string err;
-    std::unique_ptr<DiscImage> disc = DiscImage::open(disc_path, err);
-    std::vector<DiscFile> files;
-    std::vector<uint8_t> cnf;
-    if (!disc || !list_files(*disc, files, err) || !read_disc_file(*disc, files, "SYSTEM.CNF", cnf)) {
-        fail(disc_path + " is not a PlayStation disc image NativeTM can read" + (err.empty() ? "" : ": " + err));
-        return 1;
-    }
-    std::string boot = boot_exe_from_system_cnf(std::string(cnf.begin(), cnf.end()));
-    const KnownGame* game = nullptr;
-    for (const KnownGame& g : kGames)
-        if (SDL_strcasecmp(fs::path(boot).filename().string().c_str(), g.boot) == 0) game = &g;
-    // The automated tests boot a synthetic disc with their own settings file.
-    static KnownGame test_game{"", "test", "test disc"};
-    const char* test_config = SDL_getenv("NATIVETM_TEST_GAME");
-    if (!game && test_config) game = &test_game;
-    if (!game) {
-        fail("This disc (" + boot + ") is not one of the Twisted Metal games NativeTM supports.\n"
-             "Supported: the USA releases of Twisted Metal, 2, III, 4 and Small Brawl.");
-        return 1;
-    }
-    std::printf("[nativetm] %s (%s)\n", game->title, boot.c_str());
-    std::ofstream(last_disc_file(), std::ios::binary) << disc_path << '\n';
-
-    BuildRequest req;
-    if (!read_disc_file(*disc, files, boot, req.exe)) {
-        fail("cannot read " + boot + " from the disc");
-        return 1;
-    }
-    disc.reset();
-    fs::path config_path = game == &test_game ? fs::path(test_config)
-                                              : base_dir() / "games" / game->id / "config.toml";
-    RecompConfig cfg;
-    if (!load_config(config_path.string(), cfg, err)) {
+    Session session;
+    if (!prepare_session(disc_path, rebuild, passthrough, session, err) ||
+        !build_session(session, err, print_progress)) {
         fail(err);
         return 1;
     }
-    req.entries = cfg.entries;
-    req.skip = cfg.skip;
-    req.code_patches = cfg.code_patches;
-    req.config_text = read_text(config_path);
-    req.cache_dir = (data_dir() / game->id).string();
-    req.compiler = compiler_path();
-    req.sdk_dir = (base_dir() / "sdk").string();
-    req.force = rebuild;
-    prepare_compiler_environment();
-    req.captures_dir = (data_dir() / game->id / "captures").string();
-    SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "NATIVETM_CAPTURE_DIR", req.captures_dir.c_str(), true);
-    auto progress = [](const std::string& s) {
-        std::printf("[nativetm] %s\n", s.c_str());
-        std::fflush(stdout);
-    };
-
-    // Memory cards live with the player's other data, one pair per game.
-    for (int slot = 1; slot <= 2; ++slot) {
-        std::string opt = "--memcard" + std::to_string(slot);
-        if (std::find(passthrough.begin(), passthrough.end(), opt) != passthrough.end()) continue;
-        fs::path dir = data_dir() / "memcards";
-        std::error_code ec;
-        fs::create_directories(dir, ec);
-        passthrough.push_back(opt);
-        passthrough.push_back((dir / (std::string(game->id) + "-card" + std::to_string(slot) + ".mcd")).string());
+    int code = play_session(self, session, err);
+    if (code < 0) {
+        fail(err);
+        return 1;
     }
-    std::vector<std::string> game_args = passthrough;
-    game_args.push_back(disc_path);
-    const std::string self = self_path(argv[0]);
-
-    for (int round = 0; round < 64; ++round) {
-        std::string plugin;
-        if (!build_game_plugin(req, plugin, err, progress)) {
-            fail(err);
-            return 1;
-        }
-        req.force = false;
-        int code = run_game(self, plugin, game_args);
-        if (code != RT_EXIT_CAPTURED) return code;
-        std::printf("[nativetm] the game unpacked new code: rebuilding and starting again\n");
-    }
-    fail("the game kept unpacking new code; giving up");
-    return 1;
+    return code;
 }

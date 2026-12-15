@@ -1,11 +1,13 @@
-# NativeTM: the one-click player shipped in releases (see tools/player/player.cpp).
+# NativeTM: the one-click player shipped in releases (see tools/player/player.cpp),
+# with the XMB menu it opens when started without a disc (launcher_app.cpp).
 add_executable(nativetm-player
   player.cpp
+  launcher_app.cpp
   build_game.cpp
   ${PROJECT_SOURCE_DIR}/src/runtime/main_game.c)
 set_target_properties(nativetm-player PROPERTIES OUTPUT_NAME NativeTM)
 target_compile_definitions(nativetm-player PRIVATE NATIVETM_PLAYER=1)
-target_link_libraries(nativetm-player PRIVATE nativetm_recomp_lib nativetm_plugin_host SDL3::SDL3-static)
+target_link_libraries(nativetm-player PRIVATE nativetm_recomp_lib nativetm_plugin_host nativetm_launcher SDL3::SDL3-static)
 
 # What the player reads next to itself: the files a game plugin is compiled
 # with, and each game's recompiler settings.

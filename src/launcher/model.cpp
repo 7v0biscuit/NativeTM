@@ -1,0 +1,348 @@
+#include "model.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <sstream>
+
+namespace nativetm::launcher {
+
+namespace {
+
+std::string file_name(const std::string& path) {
+    const size_t cut = path.find_last_of("/\\");
+    return cut == std::string::npos ? path : path.substr(cut + 1);
+}
+
+bool same_text(const std::string& a, const char* b) {
+    const size_t n = std::strlen(b);
+    if (a.size() != n) return false;
+    for (size_t i = 0; i < n; ++i) {
+        char x = a[i], y = b[i];
+        if (x >= 'a' && x <= 'z') x = char(x - 32);
+        if (y >= 'a' && y <= 'z') y = char(y - 32);
+        if (x != y) return false;
+    }
+    return true;
+}
+
+float approach(float at, float target, double dt, bool snap, float rate = 13.f) {
+    if (snap) return target;
+    const float k = 1.f - float(std::exp(-dt * rate));
+    const float next = at + (target - at) * k;
+    return std::fabs(target - next) < 0.0005f ? target : next;
+}
+
+}  // namespace
+
+Model::Model(bool windows) {
+    categories_ = {{Icon::wheel, "Games"}, {Icon::sliders, "Settings"}, {Icon::gamepad, "Controls"},
+                   {Icon::memcard, "Saves"}, {Icon::gear, "System"}};
+    games_ = {
+        {"SCUS_943.04", "tm1", "Twisted Metal", "1", "", false},
+        {"SCUS_943.06", "tm2", "Twisted Metal 2", "2", "", false},
+        {"SCUS_942.49", "tm3", "Twisted Metal III", "III", "", false},
+        {"SCUS_945.60", "tm4", "Twisted Metal 4", "4", "", false},
+        {"SCUS_946.42", "smallbrawl", "Twisted Metal: Small Brawl", "SB", "", false},
+    };
+    const std::vector<std::pair<std::string, std::string>> on_off = {{"Off", "off"}, {"On", "on"}};
+    std::vector<std::pair<std::string, std::string>> renderers = {{"Automatic", "auto"}};
+    if (windows) renderers.push_back({"Direct3D 12", "dx12"});
+    renderers.push_back({"Vulkan", "vulkan"});
+    renderers.push_back({"Software", "software"});
+    std::vector<std::pair<std::string, std::string>> scales, speeds;
+    for (int i = 1; i <= 8; ++i) {
+        scales.push_back({std::to_string(i) + "\xC3\x97  (" + std::to_string(320 * i) + "\xC3\x97" +
+                              std::to_string(240 * i) + ")",
+                          std::to_string(i)});
+        speeds.push_back({std::to_string(i) + "\xC3\x97 the console", std::to_string(i)});
+    }
+    const std::vector<std::pair<std::string, std::string>> tri = {{"Automatic", "auto"}, {"On", "on"}, {"Off", "off"}};
+    options_ = {
+        {"renderer", "Renderer", "What draws the game. Automatic picks the first that works.", "--renderer",
+         renderers, 0, 0, false},
+        {"scale", "Resolution", "Internal resolution as a multiple of the console's.", "--scale", scales, 3, 3, false},
+        {"widescreen", "Widescreen", "The 3D view at a true 16:9, with more of the arena on both sides.",
+         "--widescreen", on_off, 0, 0, false},
+        {"filter", "Picture scaling", "How the picture is stretched to fit the window.", "--filter",
+         {{"Sharp pixels", "nearest"}, {"Smooth", "bilinear"}}, 0, 0, false},
+        {"fullscreen", "Full screen", "Open the game full screen.", "--fullscreen", on_off, 0, 0, true},
+        {"frame-limit", "Frame limit", "Run at the console's 60 frames a second.", "--frame-limit",
+         {{"On", "on"}, {"Off, as fast as possible", "off"}}, 0, 0, false},
+        {"cpu-speed", "CPU speed", "Runs busy scenes faster so they keep up. Waits keep their timing.",
+         "--cpu-speed", speeds, 3, 3, false},
+        {"true-colour", "True colour", "Full 8-bit colour instead of the console's 5 bits.", "--true-colour", tri,
+         0, 0, false},
+        {"precise-vertices", "Precise vertices", "Stops polygons wobbling as they move.", "--precise-vertices",
+         tri, 0, 0, false},
+        {"motion", "Background motion", "How much the launcher's background moves.", "",
+         {{"Full", "full"}, {"Reduced", "reduced"}}, 0, 0, false},
+        {"rebuild", "Rebuild games", "Recompile a game from its disc the next time it starts.", "",
+         {{"Only when needed", "auto"}, {"On next start", "next"}}, 0, 0, false},
+    };
+    for (size_t i = 0; i < options_.size(); ++i) {
+        if (std::strcmp(options_[i].key, "rebuild") == 0) system_shown_.push_back(int(i));
+        else settings_shown_.push_back(int(i));
+    }
+    item_.assign(categories_.size(), 0);
+    item_at_.assign(categories_.size(), 0.f);
+}
+
+int Model::option_index(const char* key) const {
+    for (size_t i = 0; i < options_.size(); ++i)
+        if (std::strcmp(options_[i].key, key) == 0) return int(i);
+    return 0;
+}
+
+void Model::set_option(const char* key, int value) {
+    Option& o = options_[size_t(option_index(key))];
+    value = std::clamp(value, 0, int(o.choices.size()) - 1);
+    if (o.value != value) dirty_ = true;
+    o.value = value;
+}
+
+std::vector<Item> Model::items(int category) const {
+    std::vector<Item> out;
+    auto option_item = [&](int index, Icon icon) {
+        const Option& o = options_[size_t(index)];
+        out.push_back({icon, o.title, o.choices[size_t(o.value)].first + "  \xC2\xB7  " + o.about, Action::option,
+                       index});
+    };
+    switch (category) {
+    case 0:
+        for (size_t g = 0; g < games_.size(); ++g) {
+            const GameSlot& s = games_[g];
+            std::string detail = s.disc.empty()   ? "Add your disc image to play"
+                                 : s.disc_found ? "Ready  \xC2\xB7  " + file_name(s.disc)
+                                                : "Disc image not found  \xC2\xB7  choose it again";
+            out.push_back({Icon::play, s.title, detail, Action::play, int(g)});
+        }
+        out.push_back({Icon::disc, "Add a disc image", "Pick a .cue, .bin or .iso and NativeTM finds the game",
+                       Action::add_disc, 0});
+        break;
+    case 1:
+        for (int index : settings_shown_) {
+            const char* key = options_[size_t(index)].key;
+            const Icon icon = std::strcmp(key, "renderer") == 0 || std::strcmp(key, "scale") == 0 ? Icon::monitor
+                              : std::strcmp(key, "cpu-speed") == 0                               ? Icon::chip
+                              : std::strcmp(key, "motion") == 0                                  ? Icon::motion
+                                                                                                 : Icon::option;
+            option_item(index, icon);
+        }
+        break;
+    case 2:
+        out.push_back({Icon::keyboard, "Keyboard", "Arrow keys drive  \xC2\xB7  Z X A S for the face buttons",
+                       Action::info, int(InfoKind::keyboard)});
+        out.push_back({Icon::gamepad, "Gamepad", "Any controller SDL knows, matched by button position", Action::info,
+                       int(InfoKind::gamepad)});
+        break;
+    case 3:
+        out.push_back({Icon::memcard, "Memory cards", "Open the folder with each game's two memory cards",
+                       Action::open_folder, int(Folder::memcards)});
+        out.push_back({Icon::folder, "Game data", "Built games, captured code and the compiler's cache",
+                       Action::open_folder, int(Folder::data)});
+        break;
+    default:
+        for (int index : system_shown_) option_item(index, Icon::wrench);
+        out.push_back({Icon::chip, "Check the compiler", "Build a tiny test program to make sure games can be built",
+                       Action::self_test, 0});
+        out.push_back({Icon::info, "About NativeTM", "Twisted Metal, recompiled to run natively", Action::info,
+                       int(InfoKind::about)});
+        out.push_back({Icon::power, "Quit", "Close NativeTM", Action::quit, 0});
+        break;
+    }
+    return out;
+}
+
+void Model::clamp_items() {
+    for (size_t c = 0; c < categories_.size(); ++c) {
+        const int n = int(items(int(c)).size());
+        item_[c] = std::clamp(item_[c], 0, std::max(0, n - 1));
+    }
+}
+
+Request Model::activate(const Item& it) {
+    switch (it.action) {
+    case Action::option:
+        panel_ = Panel::options;
+        panel_option_ = it.arg;
+        panel_choice_ = options_[size_t(it.arg)].value;
+        panel_choice_at_ = float(panel_choice_);
+        panel_open_ = 0;
+        return {};
+    case Action::info:
+        panel_ = Panel::info;
+        panel_info_ = InfoKind(it.arg);
+        panel_open_ = 0;
+        return {};
+    default:
+        return {it.action, it.arg};
+    }
+}
+
+Request Model::input(Input in) {
+    if (panel_ == Panel::options) {
+        const Option& o = options_[size_t(panel_option_)];
+        const int n = int(o.choices.size());
+        switch (in) {
+        case Input::up: panel_choice_ = std::max(0, panel_choice_ - 1); break;
+        case Input::down: panel_choice_ = std::min(n - 1, panel_choice_ + 1); break;
+        case Input::confirm:
+            set_option(o.key, panel_choice_);
+            panel_ = Panel::none;
+            break;
+        case Input::back:
+        case Input::left: panel_ = Panel::none; break;
+        default: break;
+        }
+        return {};
+    }
+    if (panel_ == Panel::info) {
+        if (in == Input::back || in == Input::confirm || in == Input::left) panel_ = Panel::none;
+        return {};
+    }
+    const int nc = int(categories_.size());
+    const std::vector<Item> list = items(category_);
+    int& it = item_[size_t(category_)];
+    switch (in) {
+    case Input::left: category_ = std::max(0, category_ - 1); break;
+    case Input::right: category_ = std::min(nc - 1, category_ + 1); break;
+    case Input::up: it = std::max(0, it - 1); break;
+    case Input::down: it = std::min(int(list.size()) - 1, it + 1); break;
+    case Input::confirm:
+        if (it >= 0 && it < int(list.size())) return activate(list[size_t(it)]);
+        break;
+    case Input::back: it = 0; break;
+    }
+    return {};
+}
+
+void Model::point(int category, int item) {
+    if (panel_ != Panel::none) return;
+    if (category < 0 || category >= int(categories_.size())) return;
+    category_ = category;
+    if (item >= 0) item_[size_t(category)] = std::clamp(item, 0, int(items(category).size()) - 1);
+}
+
+Request Model::press(int category, int item) {
+    if (panel_ != Panel::none) return {};
+    if (category < 0 || category >= int(categories_.size())) return {};
+    const bool same = category == category_ && (item < 0 || item == item_[size_t(category)]);
+    point(category, item);
+    if (item < 0 || !same) return {};
+    const std::vector<Item> list = items(category);
+    return activate(list[size_t(item_[size_t(category)])]);
+}
+
+void Model::point_choice(int choice) {
+    if (panel_ != Panel::options) return;
+    const int n = int(options_[size_t(panel_option_)].choices.size());
+    if (choice >= 0 && choice < n) panel_choice_ = choice;
+}
+
+Request Model::press_choice(int choice) {
+    if (panel_ != Panel::options) return {};
+    point_choice(choice);
+    return input(Input::confirm);
+}
+
+void Model::update(double dt, bool reduce) {
+    clamp_items();
+    category_at_ = approach(category_at_, float(category_), dt, reduce);
+    for (size_t c = 0; c < categories_.size(); ++c)
+        item_at_[c] = approach(item_at_[c], float(item_[c]), dt, reduce);
+    panel_choice_at_ = approach(panel_choice_at_, float(panel_choice_), dt, reduce, 18.f);
+    panel_open_ = approach(panel_open_, panel_ == Panel::none ? 0.f : 1.f, dt, reduce, 16.f);
+}
+
+const char* Model::info_title(InfoKind kind) {
+    switch (kind) {
+    case InfoKind::keyboard: return "Keyboard";
+    case InfoKind::gamepad: return "Gamepad";
+    default: return "About NativeTM";
+    }
+}
+
+std::vector<InfoLine> Model::info(InfoKind kind) const {
+    switch (kind) {
+    case InfoKind::keyboard:
+        return {{"D-pad", "Arrow keys"}, {"Cross", "Z"},       {"Circle", "X"},      {"Square", "A"},
+                {"Triangle", "S"},       {"L1  /  R1", "Q  /  W"}, {"L2  /  R2", "1  /  2"}, {"Start", "Enter"},
+                {"Select", "Right Shift"}};
+    case InfoKind::gamepad:
+        return {{"Cross", "Bottom face button"},
+                {"Circle", "Right face button"},
+                {"Square", "Left face button"},
+                {"Triangle", "Top face button"},
+                {"L1  /  R1", "Shoulder buttons"},
+                {"L2  /  R2", "Triggers"},
+                {"Select", "Back / View"},
+                {"L3  /  R3", "Stick clicks"},
+                {"Players", "First pad port 1, second port 2"}};
+    default:
+        return {{"Games", "Twisted Metal, 2, III, 4 and Small Brawl (USA)"},
+                {"How", "Your disc's code is recompiled to C and built on this PC"},
+                {"Game data", "Never included: everything comes from your own disc"},
+                {"Licence", "MIT for NativeTM's code; fonts under the SIL OFL"},
+                {"Note", "An independent fan project, not affiliated with Sony"}};
+    }
+}
+
+std::vector<std::string> Model::game_args() const {
+    std::vector<std::string> out;
+    for (const Option& o : options_) {
+        if (!o.flag[0]) continue;
+        const std::string& v = o.choices[size_t(o.value)].second;
+        if (o.flag_only) {
+            if (v == "on") out.push_back(o.flag);
+            continue;
+        }
+        if (o.value == o.def || v == "auto") continue;
+        out.push_back(o.flag);
+        out.push_back(v);
+    }
+    return out;
+}
+
+bool Model::reduce_motion() const { return option("motion").value == 1; }
+bool Model::rebuild_next() const { return option("rebuild").value == 1; }
+
+std::string Model::save() const {
+    std::ostringstream out;
+    out << "# NativeTM launcher settings\n";
+    for (const Option& o : options_) out << o.key << '=' << o.choices[size_t(o.value)].second << '\n';
+    for (const GameSlot& g : games_)
+        if (!g.disc.empty()) out << "disc." << g.id << '=' << g.disc << '\n';
+    return out.str();
+}
+
+void Model::load(const std::string& text) {
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = line.substr(0, eq), value = line.substr(eq + 1);
+        if (key.rfind("disc.", 0) == 0) {
+            for (GameSlot& g : games_)
+                if (key.substr(5) == g.id) g.disc = value;
+            continue;
+        }
+        for (Option& o : options_) {
+            if (key != o.key) continue;
+            for (size_t c = 0; c < o.choices.size(); ++c)
+                if (o.choices[c].second == value) o.value = int(c);
+        }
+    }
+    dirty_ = false;
+}
+
+int Model::game_for_boot(const std::string& boot_file) const {
+    for (size_t g = 0; g < games_.size(); ++g)
+        if (same_text(boot_file, games_[g].boot)) return int(g);
+    return -1;
+}
+
+}  // namespace nativetm::launcher

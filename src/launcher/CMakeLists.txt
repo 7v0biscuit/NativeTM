@@ -1,0 +1,25 @@
+# The launcher's drawing, text and menus. It needs no window library, so the
+# tests can draw it without a display; the player adds the window (SDL3).
+set(fonts
+  "display|${PROJECT_SOURCE_DIR}/third_party/fonts/NewRocker-Regular.ttf"
+  "ui|${PROJECT_SOURCE_DIR}/third_party/fonts/RussoOne-Regular.ttf"
+  "body|${PROJECT_SOURCE_DIR}/third_party/fonts/BarlowCondensed-Medium.ttf")
+set(font_sources)
+foreach(entry ${fonts})
+  string(REPLACE "|" ";" entry "${entry}")
+  list(GET entry 0 name)
+  list(GET entry 1 file)
+  set(out ${CMAKE_CURRENT_BINARY_DIR}/font_${name}.c)
+  add_custom_command(
+    OUTPUT ${out}
+    COMMAND nativetm-embed ${file} ${out} nativetm_font_${name}
+    DEPENDS nativetm-embed ${file}
+    VERBATIM)
+  list(APPEND font_sources ${out})
+endforeach()
+
+add_library(nativetm_launcher STATIC canvas.cpp text.cpp chrome.cpp model.cpp scene.cpp ${font_sources})
+target_include_directories(nativetm_launcher PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+                           PRIVATE ${PROJECT_SOURCE_DIR}/third_party/stb)
+find_package(Threads REQUIRED)
+target_link_libraries(nativetm_launcher PUBLIC Threads::Threads)

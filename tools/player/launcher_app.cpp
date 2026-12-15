@@ -1,0 +1,566 @@
+// The window around the XMB menu: input from keyboard, mouse and gamepads,
+// the clock, the file dialog, and the slow work (building a game, checking
+// the compiler) done on a worker thread so the menu keeps moving.
+#include "launcher_app.h"
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <mutex>
+#include <sstream>
+#include <thread>
+
+#include "canvas.h"
+#include "model.h"
+#include "scene.h"
+#include "text.h"
+
+namespace fs = std::filesystem;
+using namespace nativetm::launcher;
+
+namespace {
+
+std::string read_file(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    std::ostringstream s;
+    s << f.rdbuf();
+    return s.str();
+}
+
+bool write_file(const fs::path& p, const std::string& text) {
+    std::error_code ec;
+    fs::create_directories(p.parent_path(), ec);
+    const fs::path tmp = p.string() + ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        if (!(f << text)) return false;
+    }
+    fs::rename(tmp, p, ec);
+    if (ec) {
+        fs::remove(p, ec);
+        fs::rename(tmp, p, ec);
+    }
+    return !ec;
+}
+
+std::string file_url(const fs::path& p) {
+    std::string s = fs::absolute(p).generic_string();
+    std::string out = "file://";
+    if (!s.empty() && s[0] != '/') out += '/';  // C:/...
+    for (unsigned char ch : s) {
+        if (std::isalnum(ch) || std::strchr("/-_.~:", ch)) {
+            out += char(ch);
+        } else {
+            char buf[4];
+            std::snprintf(buf, sizeof buf, "%%%02X", ch);
+            out += buf;
+        }
+    }
+    return out;
+}
+
+// Work done off the main thread, with a line of progress the menu can show.
+class Worker {
+public:
+    ~Worker() { join(); }
+    bool busy() const { return running_.load(); }
+    void start(std::function<bool(std::string& err)> job, std::function<void(bool ok, const std::string& err)> done) {
+        join();
+        running_ = true;
+        finished_ = false;
+        done_ = std::move(done);
+        thread_ = std::thread([this, job = std::move(job)] {
+            std::string err;
+            const bool ok = job(err);
+            std::lock_guard<std::mutex> lock(mutex_);
+            ok_ = ok;
+            err_ = err;
+            finished_ = true;
+        });
+    }
+    // Runs the done callback on the calling thread once the job has finished.
+    void poll() {
+        bool fin;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            fin = finished_;
+        }
+        if (!fin) return;
+        join();
+        finished_ = false;
+        running_ = false;
+        auto done = std::move(done_);
+        done_ = nullptr;
+        if (done) done(ok_, err_);
+    }
+    void set_status(const std::string& s) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        status_ = s;
+    }
+    std::string status() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return status_;
+    }
+    void join() {
+        if (thread_.joinable()) thread_.join();
+    }
+
+private:
+    std::thread thread_;
+    std::mutex mutex_;
+    std::atomic<bool> running_{false};
+    bool finished_ = false, ok_ = false;
+    std::string err_, status_;
+    std::function<void(bool, const std::string&)> done_;
+};
+
+// The file dialog answers on another thread on some systems.
+struct DialogResult {
+    std::mutex mutex;
+    bool ready = false, open = false;
+    std::string path;
+    int target = -1;  // the game slot it was opened for, or -1
+};
+
+const char* kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+const char* kDays[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+
+void format_clock(SceneState& st, bool twelve_hour) {
+    SDL_Time now = 0;
+    SDL_DateTime dt{};
+    if (!SDL_GetCurrentTime(&now) || !SDL_TimeToDateTime(now, &dt, true)) return;
+    char buf[32];
+    if (twelve_hour) {
+        int h = dt.hour % 12;
+        if (h == 0) h = 12;
+        std::snprintf(buf, sizeof buf, "%d:%02d %s", h, dt.minute, dt.hour < 12 ? "AM" : "PM");
+    } else {
+        std::snprintf(buf, sizeof buf, "%02d:%02d", dt.hour, dt.minute);
+    }
+    st.clock = buf;
+    std::snprintf(buf, sizeof buf, "%s %d %s", kDays[std::clamp(dt.day_of_week, 0, 6)], dt.day,
+                  kMonths[std::clamp(dt.month - 1, 0, 11)]);
+    st.date = buf;
+}
+
+}  // namespace
+
+int run_launcher(const LauncherHost& host) {
+    if (!SDL_WasInit(SDL_INIT_VIDEO) && !SDL_InitSubSystem(SDL_INIT_VIDEO)) return -1;
+    SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+
+    Fonts fonts;
+    if (!fonts.load_embedded()) {
+        std::fprintf(stderr, "[nativetm] the menu's fonts did not load\n");
+        return -1;
+    }
+
+    Model model(host.windows);
+    const fs::path ini = host.data_dir / "launcher.ini";
+    const bool first_run = !fs::exists(ini);
+    model.load(read_file(ini));
+    auto check_discs = [&] {
+        for (GameSlot& g : model.games()) {
+            std::error_code ec;
+            g.disc_found = !g.disc.empty() && fs::is_regular_file(g.disc, ec);
+        }
+    };
+    // Before the menu, NativeTM remembered only the disc played last.
+    if (first_run && !host.last_disc.empty() && fs::exists(host.last_disc)) {
+        std::string err;
+        const int g = model.game_for_boot(fs::path(host.identify(host.last_disc, err)).filename().string());
+        if (g >= 0) model.games()[size_t(g)].disc = host.last_disc;
+    }
+    check_discs();
+    auto save = [&] {
+        if (!write_file(ini, model.save()))
+            std::fprintf(stderr, "[nativetm] could not save %s\n", ini.string().c_str());
+        model.clear_dirty();
+    };
+
+    SDL_Window* window = SDL_CreateWindow("NativeTM", 1280, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN);
+    if (!window) {
+        std::fprintf(stderr, "[nativetm] %s\n", SDL_GetError());
+        return -1;
+    }
+    SDL_SetWindowMinimumSize(window, 640, 360);
+    SDL_Renderer* renderer = SDL_CreateRenderer(window, nullptr);
+    if (!renderer) {
+        std::fprintf(stderr, "[nativetm] %s\n", SDL_GetError());
+        SDL_DestroyWindow(window);
+        return -1;
+    }
+    SDL_SetRenderVSync(renderer, 1);
+    SDL_ShowWindow(window);
+
+    Scene scene(fonts);
+    Canvas canvas;
+    SDL_Texture* texture = nullptr;
+    int tex_w = 0, tex_h = 0;
+    std::vector<SDL_Gamepad*> pads;
+
+    SDL_DateFormat date_format;
+    SDL_TimeFormat time_format = SDL_TIME_FORMAT_24HR;
+    SDL_GetDateTimeLocalePreferences(&date_format, &time_format);
+    const bool twelve_hour = time_format == SDL_TIME_FORMAT_12HR;
+
+    SceneState st;
+    Worker worker;
+    DialogResult dialog;
+    double status_until = 0;
+    bool running = true, play_ready = false;
+    int exit_code = 0;
+    const Uint64 start = SDL_GetTicksNS();
+    Uint64 last = start;
+
+    auto set_status = [&](const std::string& text, bool error, double secs) {
+        st.status = text;
+        st.error = error;
+        status_until = secs > 0 ? st.time + secs : 1e30;
+    };
+
+    auto open_dialog = [&](int target) {
+        {
+            std::lock_guard<std::mutex> lock(dialog.mutex);
+            if (dialog.open) return;
+            dialog.open = true;
+            dialog.target = target;
+        }
+        static const SDL_DialogFileFilter filters[] = {
+            {"PlayStation disc images", "cue;bin;iso"},
+            {"All files", "*"},
+        };
+        SDL_ShowOpenFileDialog(
+            [](void* user, const char* const* list, int) {
+                auto* d = static_cast<DialogResult*>(user);
+                std::lock_guard<std::mutex> lock(d->mutex);
+                d->path = list && list[0] ? list[0] : "";
+                d->ready = true;
+            },
+            &dialog, window, filters, 2, nullptr, false);
+    };
+
+    auto start_game = [&](int g) {
+        GameSlot& slot = model.games()[size_t(g)];
+        if (!slot.disc_found) {
+            open_dialog(g);
+            return;
+        }
+        const std::string disc = slot.disc, title = slot.title;
+        const bool rebuild = model.rebuild_next();
+        const std::vector<std::string> args = model.game_args();
+        st.busy = true;
+        set_status("Getting " + title + " ready", false, 0);
+        worker.set_status("");
+        worker.start(
+            [&host, &worker, disc, rebuild, args](std::string& err) {
+                return host.prepare(disc, rebuild, args, [&worker](const std::string& line) { worker.set_status(line); },
+                                    err);
+            },
+            [&, title, rebuild](bool ok, const std::string& err) {
+                st.busy = false;
+                if (!ok) {
+                    set_status(err.empty() ? title + " could not be built" : err, true, 12);
+                    return;
+                }
+                if (rebuild) {
+                    model.set_option("rebuild", 0);
+                    save();
+                }
+                set_status("Starting " + title, false, 2);
+                play_ready = true;
+            });
+    };
+
+    auto take_disc = [&](const std::string& path, int target) {
+        std::string err;
+        const std::string boot = host.identify(path, err);
+        const int g = boot.empty() ? -1 : model.game_for_boot(fs::path(boot).filename().string());
+        if (g < 0) {
+            set_status(err.empty() ? "That disc is not one of the supported Twisted Metal games" : err, true, 10);
+            return;
+        }
+        GameSlot& slot = model.games()[size_t(g)];
+        slot.disc = path;
+        slot.disc_found = true;
+        save();
+        if (target >= 0 && target != g)
+            set_status("That disc is " + std::string(slot.title) + ", so it was added there", false, 6);
+        else
+            set_status(std::string(slot.title) + " is ready to play", false, 4);
+        if (target >= 0) start_game(g);
+    };
+
+    auto handle = [&](Request r) {
+        if (r.action == Action::none) return;
+        if (worker.busy() && r.action != Action::quit && r.action != Action::open_folder) {
+            set_status("Please wait: " + st.status, false, 3);
+            st.busy = true;
+            return;
+        }
+        switch (r.action) {
+        case Action::play: start_game(r.arg); break;
+        case Action::add_disc: open_dialog(-1); break;
+        case Action::open_folder: {
+            const fs::path dir = Folder(r.arg) == Folder::memcards ? host.data_dir / "memcards" : host.data_dir;
+            std::error_code ec;
+            fs::create_directories(dir, ec);
+            if (!SDL_OpenURL(file_url(dir).c_str())) set_status("Could not open " + dir.string(), true, 8);
+            break;
+        }
+        case Action::self_test:
+            st.busy = true;
+            set_status("Checking the compiler", false, 0);
+            worker.start([&host](std::string& err) { return host.self_test(err); },
+                         [&](bool ok, const std::string& err) {
+                             st.busy = false;
+                             if (ok)
+                                 set_status("The compiler works", false, 6);
+                             else
+                                 set_status("The compiler check failed: " + err, true, 12);
+                         });
+            break;
+        case Action::quit: running = false; break;
+        default: break;
+        }
+    };
+
+    // Gamepad sticks: a push past the threshold moves once, then repeats.
+    int stick_dir = -1;
+    double stick_next = 0;
+    auto stick_input = [&](SDL_Gamepad* pad) -> int {
+        const float x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.f;
+        const float y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.f;
+        if (std::max(std::fabs(x), std::fabs(y)) < 0.55f) return -1;
+        if (std::fabs(x) > std::fabs(y)) return x < 0 ? int(Input::left) : int(Input::right);
+        return y < 0 ? int(Input::up) : int(Input::down);
+    };
+
+    // The tests open the menu without a screen and close it after a few frames.
+    long frame_limit = -1, frames = 0;
+    if (const char* f = SDL_getenv("NATIVETM_MENU_FRAMES")) frame_limit = std::strtol(f, nullptr, 10);
+
+    float mouse_x = -1, mouse_y = -1;
+    while (running) {
+        if (frame_limit >= 0 && frames >= frame_limit) {
+            std::printf("[nativetm] the menu drew %ld frames\n", frames);
+            save();
+            break;
+        }
+        ++frames;
+        const Uint64 now = SDL_GetTicksNS();
+        const double dt = std::min(0.1, double(now - last) / 1e9);
+        last = now;
+        st.time = double(now - start) / 1e9;
+
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            switch (e.type) {
+            case SDL_EVENT_QUIT: running = false; break;
+            case SDL_EVENT_KEY_DOWN: {
+                st.pad_hints = false;
+                const SDL_Keycode k = e.key.key;
+                if (k == SDLK_F11 || (k == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
+                    const bool fs_now = SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN;
+                    SDL_SetWindowFullscreen(window, !fs_now);
+                    break;
+                }
+                if (k == SDLK_LEFT) handle(model.input(Input::left));
+                else if (k == SDLK_RIGHT) handle(model.input(Input::right));
+                else if (k == SDLK_UP) handle(model.input(Input::up));
+                else if (k == SDLK_DOWN) handle(model.input(Input::down));
+                else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
+                    if (!e.key.repeat) handle(model.input(Input::confirm));
+                } else if (k == SDLK_ESCAPE || k == SDLK_BACKSPACE) {
+                    if (!e.key.repeat) handle(model.input(Input::back));
+                }
+                break;
+            }
+            case SDL_EVENT_GAMEPAD_ADDED:
+                if (SDL_Gamepad* p = SDL_OpenGamepad(e.gdevice.which)) pads.push_back(p);
+                break;
+            case SDL_EVENT_GAMEPAD_REMOVED:
+                for (size_t i = 0; i < pads.size(); ++i)
+                    if (SDL_GetGamepadID(pads[i]) == e.gdevice.which) {
+                        SDL_CloseGamepad(pads[i]);
+                        pads.erase(pads.begin() + long(i));
+                        break;
+                    }
+                break;
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+                st.pad_hints = true;
+                switch (e.gbutton.button) {
+                case SDL_GAMEPAD_BUTTON_DPAD_LEFT: handle(model.input(Input::left)); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: handle(model.input(Input::right)); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_UP: handle(model.input(Input::up)); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_DOWN: handle(model.input(Input::down)); break;
+                case SDL_GAMEPAD_BUTTON_SOUTH:
+                case SDL_GAMEPAD_BUTTON_START: handle(model.input(Input::confirm)); break;
+                case SDL_GAMEPAD_BUTTON_EAST:
+                case SDL_GAMEPAD_BUTTON_BACK: handle(model.input(Input::back)); break;
+                default: break;
+                }
+                break;
+            case SDL_EVENT_MOUSE_MOTION:
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            case SDL_EVENT_MOUSE_WHEEL: {
+                SDL_ConvertEventToRenderCoordinates(renderer, &e);
+                int ow = 1, oh = 1;
+                SDL_GetCurrentRenderOutputSize(renderer, &ow, &oh);
+                const float sx = float(tex_w) / float(std::max(1, ow)), sy = float(tex_h) / float(std::max(1, oh));
+                if (e.type == SDL_EVENT_MOUSE_WHEEL) {
+                    st.pad_hints = false;
+                    if (e.wheel.y > 0) handle(model.input(Input::up));
+                    if (e.wheel.y < 0) handle(model.input(Input::down));
+                    break;
+                }
+                const float x = (e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.x : e.button.x) * sx;
+                const float y = (e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.y : e.button.y) * sy;
+                if (e.type == SDL_EVENT_MOUSE_MOTION) {
+                    // Small jitters from a resting mouse are not a choice.
+                    if (std::fabs(x - mouse_x) + std::fabs(y - mouse_y) < 2.f) break;
+                    mouse_x = x;
+                    mouse_y = y;
+                }
+                st.pad_hints = false;
+                const Hit* hit = nullptr;
+                for (const Hit& h : scene.hits())
+                    if (x >= h.area.x && y >= h.area.y && x < h.area.x + h.area.w && y < h.area.y + h.area.h) {
+                        // Choices and items are drawn over the panel's own area: prefer them.
+                        if (!hit || h.choice >= 0 || (hit->panel && hit->choice < 0 && !h.panel)) hit = &h;
+                    }
+                if (e.type == SDL_EVENT_MOUSE_MOTION) {
+                    if (!hit) break;
+                    if (hit->choice >= 0) model.point_choice(hit->choice);
+                    else if (!hit->panel && hit->item >= 0 && model.panel() == Model::Panel::none)
+                        model.point(hit->category, hit->item);
+                    break;
+                }
+                if (e.button.button == SDL_BUTTON_RIGHT) {
+                    handle(model.input(Input::back));
+                } else if (e.button.button == SDL_BUTTON_LEFT) {
+                    if (hit && hit->choice >= 0) handle(model.press_choice(hit->choice));
+                    else if (hit && hit->panel) {
+                    } else if (model.panel() != Model::Panel::none) handle(model.input(Input::back));
+                    else if (hit) handle(model.press(hit->category, hit->item));
+                }
+                break;
+            }
+            default: break;
+            }
+        }
+
+        // Left sticks.
+        int dir = -1;
+        for (SDL_Gamepad* p : pads)
+            if ((dir = stick_input(p)) >= 0) break;
+        if (dir < 0) {
+            stick_dir = -1;
+        } else if (dir != stick_dir || st.time >= stick_next) {
+            stick_next = st.time + (dir != stick_dir ? 0.38 : 0.12);
+            stick_dir = dir;
+            st.pad_hints = true;
+            handle(model.input(Input(dir)));
+        }
+        st.controllers = int(pads.size());
+
+        // A disc chosen in the file dialog.
+        {
+            std::string path;
+            int target = -1;
+            bool ready = false;
+            {
+                std::lock_guard<std::mutex> lock(dialog.mutex);
+                if (dialog.ready) {
+                    ready = true;
+                    path = dialog.path;
+                    target = dialog.target;
+                    dialog.ready = dialog.open = false;
+                }
+            }
+            if (ready && !path.empty()) take_disc(path, target);
+        }
+
+        worker.poll();
+        if (worker.busy()) {
+            const std::string line = worker.status();
+            if (!line.empty()) st.status = line;
+        }
+        if (!st.busy && st.time > status_until) st.status.clear();
+
+        if (play_ready) {
+            play_ready = false;
+            SDL_HideWindow(window);
+            std::string err;
+            const int code = host.play(err);
+            SDL_ShowWindow(window);
+            SDL_RaiseWindow(window);
+            check_discs();
+            if (code < 0)
+                set_status(err, true, 12);
+            else if (code != 0)
+                set_status("The game closed with an error (code " + std::to_string(code) + ")", true, 10);
+            else
+                st.status.clear();
+            last = SDL_GetTicksNS();
+            continue;
+        }
+
+        model.update(dt, model.reduce_motion());
+        if (model.dirty()) save();
+        format_clock(st, twelve_hour);
+
+        // Draw at the window's size, but no larger than 1080 rows: above
+        // that the picture is scaled up smoothly instead.
+        int ow = 1280, oh = 720;
+        SDL_GetCurrentRenderOutputSize(renderer, &ow, &oh);
+        int w = std::max(1, ow), h = std::max(1, oh);
+        if (h > 1080) {
+            w = int(std::lround(double(w) * 1080.0 / h));
+            h = 1080;
+        }
+        if (w != tex_w || h != tex_h || !texture) {
+            if (texture) SDL_DestroyTexture(texture);
+            texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+            if (!texture) {
+                std::fprintf(stderr, "[nativetm] %s\n", SDL_GetError());
+                break;
+            }
+            SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
+            tex_w = w;
+            tex_h = h;
+            canvas.resize(w, h);
+        }
+        scene.draw(canvas, model, st);
+        void* pixels = nullptr;
+        int pitch = 0;
+        if (SDL_LockTexture(texture, nullptr, &pixels, &pitch)) {
+            auto* out = static_cast<uint32_t*>(pixels);
+            const int stride = pitch / 4;
+            parallel_rows(h, [&](int y0, int y1) { canvas.to_argb(out, stride, y0, y1); });
+            SDL_UnlockTexture(texture);
+        }
+        SDL_RenderClear(renderer);
+        SDL_RenderTexture(renderer, texture, nullptr, nullptr);
+        SDL_RenderPresent(renderer);
+    }
+
+    if (worker.busy()) {
+        // Let a build that is under way finish rather than cut it off.
+        SDL_HideWindow(window);
+        worker.join();
+    }
+    if (model.dirty()) save();
+    for (SDL_Gamepad* p : pads) SDL_CloseGamepad(p);
+    if (texture) SDL_DestroyTexture(texture);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    return exit_code;
+}

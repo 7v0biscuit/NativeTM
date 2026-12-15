@@ -424,3 +424,22 @@ if(NATIVETM_WINDOW AND NATIVETM_PLUGIN_CC)
   add_test(NAME player_self_test COMMAND nativetm-player --self-test)
   set_tests_properties(player_self_test PROPERTIES ENVIRONMENT "${player_env}" PASS_REGULAR_EXPRESSION "self-test passed")
 endif()
+
+# Started without a disc, the player opens its menu.
+if(TARGET nativetm-player)
+  add_test(NAME player_opens_the_menu COMMAND nativetm-player)
+  set_tests_properties(player_opens_the_menu PROPERTIES
+                       ENVIRONMENT "SDL_VIDEODRIVER=offscreen;NATIVETM_MENU_FRAMES=30;NATIVETM_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/player_menu_data"
+                       PASS_REGULAR_EXPRESSION "the menu drew 30 frames" TIMEOUT 120)
+endif()
+
+# The XMB menu shown when NativeTM starts without a disc: menus, settings and
+# drawing, all without a window.
+add_executable(test_launcher launcher/test_launcher.cpp)
+target_link_libraries(test_launcher PRIVATE nativetm_launcher)
+add_test(NAME xmb_menu COMMAND test_launcher)
+add_executable(nativetm-launcher-snapshot launcher/snapshot.cpp)
+target_link_libraries(nativetm-launcher-snapshot PRIVATE nativetm_launcher)
+add_test(NAME xmb_menu_draws_frames
+         COMMAND nativetm-launcher-snapshot ${CMAKE_CURRENT_BINARY_DIR}/launcher_frames)
+set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 6 frames")

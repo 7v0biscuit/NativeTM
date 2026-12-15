@@ -32,12 +32,12 @@
 **Requires Windows 10 or 11 (64-bit), Linux (x64) or an Apple Silicon Mac, and your own copy of the game.** NativeTM never includes game data: everything that touches the game is built on your machine, from your disc image.
 
 1. Download the zip for your system from the [latest release](https://github.com/7v0biscuit/NativeTM/releases) and unzip it anywhere.
-2. Run **NativeTM** (`NativeTM.exe` on Windows) and pick your disc image (`.cue`, `.bin` or `.iso`).
-3. The first launch of each game recompiles it and compiles it on your PC, which takes a minute or two. After that it starts straight away.
+2. Run **NativeTM** (`NativeTM.exe` on Windows). Its menu opens: choose **Add a disc image** under Games and pick your disc image (`.cue`, `.bin` or `.iso`).
+3. Pick the game and press Enter or Cross. The first launch of each game recompiles it and compiles it on your PC, which takes a minute or two. After that it starts straight away.
 
-NativeTM recognises the game from the disc and remembers the last disc you played. Your saves and the built game are kept in your user data folder (`%APPDATA%\NativeTM` on Windows, `~/.local/share/NativeTM` on Linux, `~/Library/Application Support/NativeTM` on macOS).
+NativeTM recognises the game from the disc and remembers each game's disc. The menu also holds the graphics and game settings, the controls and the memory card folder; it works with a keyboard, a mouse or a controller. Your saves and the built game are kept in your user data folder (`%APPDATA%\NativeTM` on Windows, `~/.local/share/NativeTM` on Linux, `~/Library/Application Support/NativeTM` on macOS).
 
-Options go before the disc image, for example `NativeTM --scale 4 --widescreen on "your disc.cue"`. The [full guide](docs/building.md) lists every option and how to build NativeTM from source.
+Given a disc image, NativeTM skips the menu and starts the game. Options go before the disc image, for example `NativeTM --scale 4 --widescreen on "your disc.cue"`. The [full guide](docs/building.md) lists every option and how to build NativeTM from source.
 
 | Download | What it contains |
 | --- | --- |
