@@ -369,6 +369,32 @@ float drip_x(int i, float W) {
     const float slot = W / float(kDrips);
     return slot * (float(i) + 0.18f + 0.64f * hash01(h + 1u));
 }
+// The thin runners that creep down the wall now and then. Each one follows
+// the stain that earlier runners left, so the wall and the blood agree.
+struct RunnerPath {
+    float x, top, len, phase, period, offset;
+};
+constexpr int kRunners = 3;
+RunnerPath runner_path(int k, float W, float H, float u) {
+    const float xs[kRunners] = {0.23f, 0.71f, 0.88f};
+    const uint32_t h = uint32_t(k) * 362437u + 911u;
+    return {W * xs[k], 8.f * u, 6.f * u + H * (0.2f + 0.14f * hash01(h + 2u)), hash01(h + 3u) * 6.28f,
+            15.f + 7.f * hash01(h), hash01(h + 1u)};
+}
+float runner_wobble(const RunnerPath& r, float y, float u) {
+    const float q = clamp01((y - r.top) / r.len);
+    return (1.4f * u * std::sin(y / (21.f * u) + r.phase) + 0.6f * u * std::sin(y / (7.f * u) + r.phase * 2.f)) * q;
+}
+// Dusty light falling from a high window at the top left: how much of it
+// reaches a point, before the dust in the air is counted.
+float light_shaft(float fx, float fy, float W, float H) {
+    const float dx = fx - W * 0.12f, dy = fy + H * 0.12f;
+    const float along = dx * 0.4f + dy * 0.92f;
+    const float across = (dx * 0.92f - dy * 0.4f) / std::max(1.f, along);
+    const float fan = smoothstep(0.5f, 0.2f, std::fabs(across - 0.1f));
+    const float bars = 0.55f + 0.45f * std::sin(across * 38.f + 1.3f);
+    return fan * bars * std::exp(-along / (H * 0.75f)) * smoothstep(0.f, H * 0.2f, along);
+}
 }  // namespace
 
 void Scene::build_backdrop(int w, int h) {
@@ -429,14 +455,8 @@ void Scene::build_backdrop(int w, int h) {
             col = scale(col, vig);
             // Faint dusty light falling from a high window at the top left.
             {
-                const float dx = fx - W * 0.12f, dy = fy + H * 0.12f;
-                const float along = dx * 0.4f + dy * 0.92f;
-                const float across = (dx * 0.92f - dy * 0.4f) / std::max(1.f, along);
-                const float fan = smoothstep(0.5f, 0.2f, std::fabs(across - 0.1f));
-                const float bars = 0.55f + 0.45f * std::sin(across * 38.f + 1.3f);
                 const float dust = 0.6f + 0.4f * sample(haze, fx * 0.8f, fy * 1.3f);
-                const float shaft = fan * bars * dust * std::exp(-along / (H * 0.75f)) * smoothstep(0.f, H * 0.2f, along);
-                col = mix(col, rgb(150, 116, 118), 0.16f * shaft);
+                col = mix(col, rgb(150, 116, 118), 0.16f * light_shaft(fx, fy, W, H) * dust);
             }
             // The top of the wall is soaked where the blood has run for years.
             const float soak = smoothstep(H * 0.16f, 0.f, fy) * (0.55f + 0.45f * sample(haze, fx * 1.7f, fy));
@@ -467,7 +487,8 @@ void Scene::add_dried_blood(float W, float H) {
     };
     const Color dried = rgb(54, 6, 10), fresh = rgb(92, 10, 16);
     // A streak: a thin run that wanders, thins and fades, ending in a dried bead.
-    auto streak = [&](float cx, float w, float top, float len, float strength, uint32_t seed) {
+    auto streak = [&](float cx, float w, float top, float len, float strength, uint32_t seed,
+                      const RunnerPath* path = nullptr) {
         const float bead_r = w * 1.25f;
         const int x0 = int(cx - w * 3.f - 3.f * u) - 1, x1 = int(cx + w * 3.f + 3.f * u) + 2;
         const int y0 = int(top), y1 = int(top + len + bead_r * 2.f) + 2;
@@ -475,7 +496,8 @@ void Scene::add_dried_blood(float W, float H) {
         for (int y = std::max(0, y0); y < std::min(bh_, y1); ++y) {
             const float fy = float(y) + 0.5f;
             const float q = clamp01((fy - top) / len);
-            const float xc = cx + 1.4f * u * std::sin(fy / (21.f * u) + ph) * q + 0.6f * u * std::sin(fy / (7.f * u) + ph * 2.f) * q;
+            const float xc = path ? cx + runner_wobble(*path, fy, u)
+                                  : cx + 1.4f * u * std::sin(fy / (21.f * u) + ph) * q + 0.6f * u * std::sin(fy / (7.f * u) + ph * 2.f) * q;
             const float r = w * (1.f - 0.55f * q);
             // Patchy, the way blood dries: some lengths darker, some nearly gone.
             const float patch = 0.55f + 0.45f * value_noise(fy / (11.f * u), ph, 1 << 12, seed + 3u);
@@ -508,6 +530,11 @@ void Scene::add_dried_blood(float W, float H) {
             const float ox = (hash01(h + 9u) - 0.5f) * 18.f * u;
             streak(cx + ox, w * 0.6f, 4.f * u, len * (0.4f + 0.5f * hash01(h + 10u)), 0.45f, h + 21u);
         }
+    }
+    // The paths the runners take, dried in by the ones before.
+    for (int k = 0; k < kRunners; ++k) {
+        const RunnerPath r = runner_path(k, W, H, u);
+        streak(r.x, 0.9f * u, r.top, r.len, 0.35f, uint32_t(k) * 977u + 5u, &r);
     }
     // Streaks from drips that are long gone.
     for (int i = 0; i < 12; ++i) {
@@ -618,6 +645,30 @@ void Scene::draw_embers(Canvas& c, double t, bool still) {
         const Color col = red ? rgb(200, 30, 38) : rgb(150, 144, 146);
         if (red) glow(c, x, y, size * 5.f, col, 0.18f * a);
         fill_circle(c, x, y, size, col, (red ? 0.8f : 0.45f) * a);
+    }
+    // Fine dust hanging in the air, seen only where the light from the top
+    // left catches it, glinting as it turns.
+    const float lit = room_light(t, still);
+    const int motes = still ? 40 : 90;
+    for (int i = 0; i < motes; ++i) {
+        const uint32_t h = uint32_t(i) * 2654435761u + 1213u;
+        const float tt = still ? 0.f : float(t);
+        // Placed along the beams, so the dust gathers where the light is.
+        const float along = H * (0.22f + 0.75f * hash01(h + 1u));
+        const float across = -0.3f + 0.75f * hash01(h + 4u);
+        const float x = W * 0.12f + along * (0.4f + 0.92f * across) +
+                        40.f * u_ * std::sin(tt * (0.05f + 0.08f * hash01(h + 2u)) + 6.28f * hash01(h + 3u));
+        const float y = -H * 0.12f + along * (0.92f - 0.4f * across) +
+                        30.f * u_ * std::sin(tt * (0.04f + 0.07f * hash01(h + 5u)) + 6.28f * hash01(h + 6u));
+        const float shaft = light_shaft(x, y, W, H);
+        if (shaft < 0.04f) continue;
+        const float over_text = smoothstep(150.f * u_, 125.f * u_, y) * smoothstep(470.f * u_, 430.f * u_, x);
+        const float twinkle = still ? 0.7f : 0.5f + 0.5f * std::sin(tt * (1.1f + 2.2f * hash01(h + 7u)) + 6.28f * hash01(h + 8u));
+        const float a = std::min(1.f, shaft * 2.4f) * (0.25f + 0.75f * twinkle * twinkle) * (1.f - over_text) * lit;
+        if (a < 0.03f) continue;
+        const float size = (0.55f + 0.75f * hash01(h + 9u)) * u_;
+        if (size > 0.95f * u_ && twinkle > 0.85f) glow(c, x, y, size * 4.f, rgb(255, 220, 210), 0.12f * a);
+        fill_circle(c, x, y, size, rgb(255, 236, 228), 0.75f * a);
     }
 }
 
@@ -1242,25 +1293,18 @@ void Scene::draw_blood(Canvas& c, double t, bool still) {
     // and creeps down the wall, slowing as it goes, then dries where it stops.
     if (!still) {
         const Liquid thin{1.6f * u, 0.7f * u, 1.1f * u, 0.4f, 0.f, 0.6f, 0.4f, 0.1f};
-        const float xs[3] = {0.23f, 0.71f, 0.88f};
-        for (int k = 0; k < 3; ++k) {
-            const uint32_t h = uint32_t(k) * 362437u + 911u;
-            const float period = 15.f + 7.f * hash01(h);
-            const float p = std::fmod(tt / period + hash01(h + 1u), 1.f);
+        for (int k = 0; k < kRunners; ++k) {
+            const RunnerPath path = runner_path(k, W, H, u);
+            const float p = std::fmod(tt / path.period + path.offset, 1.f);
             if (p > 0.8f) continue;
-            const float x0 = W * xs[k];
-            const float y0 = 8.f * u;
-            const float L = H * (0.2f + 0.14f * hash01(h + 2u));
+            const float x0 = path.x, y0 = path.top, L = path.len - 6.f * u;
             const float q = std::min(1.f, p / 0.55f);
             const float head = y0 + 6.f * u + L * (1.f - std::pow(1.f - q, 2.2f));
             const float dry = 1.f - smoothstep(0.55f, 0.8f, p);
             const float w0 = 1.3f * u * dry, wh = 0.65f * u * dry;
             const float rb = (1.1f + 0.9f * (1.f - q)) * u * dry;
             if (rb < 0.3f * u) continue;
-            const float seed = hash01(h + 3u) * 6.28f;
-            auto wob = [&](float y) {
-                return 1.3f * u * std::sin(y / (37.f * u) + seed) + 0.5f * u * std::sin(y / (13.f * u) + seed * 2.f);
-            };
+            auto wob = [&](float y) { return runner_wobble(path, y, u); };
             const int bx = int(6.f * u) + 2;
             const int by0 = int(y0) - 2, by1 = int(head + rb * 2.f + 3.f * u);
             if (by1 < c.clip_y0() || by0 > c.clip_y1()) continue;
