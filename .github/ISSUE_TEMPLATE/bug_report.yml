@@ -1,0 +1,68 @@
+name: Bug report
+description: Something doesn't work, crashes, looks wrong or sounds wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please **never attach game files** (disc images, executables, extracted or recompiled game code). Screenshots and logs are fine.
+  - type: input
+    id: version
+    attributes:
+      label: NativeTM version
+      placeholder: e.g. v0.1.2
+    validations:
+      required: true
+  - type: dropdown
+    id: game
+    attributes:
+      label: Game
+      options:
+        - Twisted Metal
+        - Twisted Metal 2
+        - Twisted Metal III
+        - Twisted Metal 4
+        - "Twisted Metal: Small Brawl"
+        - Not game-specific
+    validations:
+      required: true
+  - type: input
+    id: disc
+    attributes:
+      label: Disc region and serial
+      placeholder: e.g. USA, SCUS-94304
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options:
+        - Windows
+        - Linux
+        - macOS
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Graphics card and renderer
+      placeholder: e.g. RTX 3060, Direct3D 12 at 4x
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Paste the console output from NativeTM.
+      render: text
+  - type: checkboxes
+    id: own
+    attributes:
+      label: Confirmation
+      options:
+        - label: I'm using my own copy of the game and haven't attached any game files.
+          required: true

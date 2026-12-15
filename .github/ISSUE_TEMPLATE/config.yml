@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Build and usage guide
+    url: https://github.com/7v0biscuit/NativeTM/blob/main/docs/building.md
+    about: How to build NativeTM and every command-line option.
+  - name: Latest release
+    url: https://github.com/7v0biscuit/NativeTM/releases
+    about: Downloads and release notes.
