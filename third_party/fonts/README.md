@@ -6,9 +6,9 @@ the SIL Open Font License 1.1; the licence text for each sits next to it.
 
 | File | Font | Used for | Licence |
 | --- | --- | --- | --- |
-| `Kanit-BlackItalic.ttf` | Kanit Black Italic, by Cadson Demak | The NativeTM name, game titles and panel titles | `Kanit-OFL.txt` |
-| `ChakraPetch-BoldItalic.ttf` | Chakra Petch Bold Italic, by Cadson Demak | Category names, menu items, the clock | `ChakraPetch-OFL.txt` |
-| `BarlowCondensed-Medium.ttf` | Barlow Condensed Medium, by Jeremy Tribby | Details, hints and the status line | `BarlowCondensed-OFL.txt` |
+| `Bangers-Regular.ttf` | Bangers, by Vernon Adams | The NativeTM name, titles and menu items, as in OpenKai2 | `Bangers-OFL.txt` |
+| `Inter-SemiBold.ttf` | Inter SemiBold, by Rasmus Andersson | Category names, the clock and key hints | `Inter-OFL.txt` |
+| `Inter-Regular.ttf` | Inter, by Rasmus Andersson | Details, descriptions and the status line | `Inter-OFL.txt` |
 
 `third_party/stb/stb_truetype.h` (public domain or MIT, at your choice) reads
 them.

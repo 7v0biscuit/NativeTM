@@ -55,10 +55,10 @@ private:
 };
 
 struct Fonts {
-    Font display;  // the brand, focused titles and big numbers: spiky, drawn in chrome
+    Font display;  // the brand, titles and menu items: Bangers, as in OpenKai2
     Font title;    // the same face as display, for titles
-    Font ui;       // labels and item names: heavy and square
-    Font body;     // details and hints: condensed, for reading
+    Font ui;       // labels, the clock and key hints: Inter SemiBold
+    Font body;     // details and hints: Inter, for reading
     bool load_embedded();
 };
 

@@ -1,6 +1,5 @@
 #include "scene.h"
 
-#include "chrome.h"
 
 
 #include <cmath>
@@ -14,13 +13,13 @@ namespace {
 constexpr float kPi = 3.14159265358979f;
 
 // The palette: smoke, steel and fire.
-const Color kInk = rgb(255, 247, 238);       // main text
-const Color kWarm = rgb(246, 220, 196);      // details
-const Color kMuted = rgb(196, 170, 152);     // hints
-const Color kAccent = rgb(255, 112, 36);     // selection, focus
-const Color kEmber = rgb(255, 150, 60);
-const Color kHot = rgb(255, 222, 160);
-const Color kBlood = rgb(176, 32, 10);
+const Color kInk = rgb(246, 242, 240);       // main text
+const Color kWarm = rgb(214, 204, 202);      // details
+const Color kMuted = rgb(158, 146, 146);     // hints
+const Color kAccent = rgb(196, 20, 30);      // selection, focus: blood red
+const Color kEmber = rgb(214, 48, 52);
+const Color kHot = rgb(255, 190, 188);
+const Color kBlood = rgb(92, 4, 8);
 
 uint32_t hash(uint32_t x) {
     x ^= x >> 16;
@@ -63,11 +62,6 @@ float ease(float t) {
     return 1 - (1 - t) * (1 - t) * (1 - t);
 }
 
-// Whether a shape centred at y could touch the canvas's clip rows.
-bool cy_visible(const Canvas& c, float y, float size) {
-    return y + size >= float(c.clip_y0()) && y - size <= float(c.clip_y1());
-}
-
 // A damped spring: 0 at rest, swinging either side for a moment after age 0.
 float punch(float age) {
     if (age < 0 || age > 0.9f) return 0;
@@ -77,9 +71,9 @@ float punch(float age) {
 // Fire colour for a heat from 0 (dark red) to 1 (white-hot).
 Color fire(float heat) {
     heat = clamp01(heat);
-    if (heat < 0.45f) return mix(kBlood, rgb(255, 96, 22), heat / 0.45f);
-    if (heat < 0.8f) return mix(rgb(255, 96, 22), rgb(255, 176, 70), (heat - 0.45f) / 0.35f);
-    return mix(rgb(255, 176, 70), kHot, (heat - 0.8f) / 0.2f);
+    if (heat < 0.45f) return mix(kBlood, rgb(170, 12, 20), heat / 0.45f);
+    if (heat < 0.8f) return mix(rgb(170, 12, 20), rgb(220, 40, 46), (heat - 0.45f) / 0.35f);
+    return mix(rgb(220, 40, 46), kHot, (heat - 0.8f) / 0.2f);
 }
 
 // exp(-1.4 d^2) from a table: the fire ribbons ask for it a million times a frame.
@@ -376,7 +370,7 @@ void Scene::build_backdrop(int w, int h) {
         const float c = m[size_t(iy + 1) * size_t(sw) + size_t(ix)], d = m[size_t(iy + 1) * size_t(sw) + size_t(ix + 1)];
         return (a + (b - a) * tx) + ((c + (d - c) * tx) - (a + (b - a) * tx)) * ty;
     };
-    const Color top = rgb(12, 10, 10), upper = rgb(22, 14, 13), low = rgb(56, 20, 11), floor_ = rgb(98, 30, 9);
+    const Color top = rgb(7, 7, 8), upper = rgb(13, 12, 13), low = rgb(24, 13, 14), floor_ = rgb(44, 7, 10);
     for (int y = 0; y < h; ++y) {
         float* p = backdrop_.row(y);
         const float v = float(y) / H;
@@ -386,21 +380,21 @@ void Scene::build_backdrop(int w, int h) {
         for (int x = 0; x < w; ++x, p += 3) {
             const float fx = float(x) + 0.5f, fy = float(y) + 0.5f;
             Color col = base;
-            // Fire light from below the horizon, warmest a little right of centre.
+            // A dull red light from below, strongest a little right of centre.
             const float ex = (fx - W * 0.62f) / (W * 0.75f), ey = (fy - H * 1.1f) / (H * 0.55f);
             const float heat = std::exp(-(ex * ex + ey * ey));
-            col.r += 0.42f * heat;
-            col.g += 0.13f * heat;
-            col.b += 0.02f * heat;
+            col.r += 0.20f * heat;
+            col.g += 0.01f * heat;
+            col.b += 0.025f * heat;
             // Smoke: lighter billows lit from below, dark gaps above.
             const float s = sample(smoke, fx, fy);
             const float billow = smoothstep(0.48f, 0.82f, s);
-            const Color lit = mix(rgb(70, 58, 54), rgb(130, 72, 46), clamp01(v * 1.2f));
+            const Color lit = mix(rgb(52, 52, 56), rgb(74, 40, 44), clamp01(v * 1.2f));
             col = mix(col, lit, billow * (0.10f + 0.16f * v));
             col = scale(col, 1.f - 0.30f * smoothstep(0.55f, 0.15f, s) * (1.f - v));
-            // Thin streaks of haze, like heat over asphalt.
+            // Thin streaks of haze.
             const float hz = sample(haze, fx, fy);
-            col = mix(col, rgb(160, 84, 52), smoothstep(0.62f, 0.9f, hz) * 0.06f * v);
+            col = mix(col, rgb(110, 36, 42), smoothstep(0.62f, 0.9f, hz) * 0.06f * v);
             // Brushed-metal grain, very faint.
             const float grain = hash01(uint32_t(x / 3) * 2654435761u ^ uint32_t(y) * 40503u) - 0.5f;
             col = scale(col, 1.f + grain * 0.035f);
@@ -473,24 +467,24 @@ void Scene::draw_fire(Canvas& c, double t, bool still) {
 }
 
 void Scene::draw_embers(Canvas& c, double t, bool still) {
+    // Ash drifting down through the dark, a few flecks of it red.
     const float W = float(c.width()), H = float(c.height());
-    const int count = still ? 26 : 70;
+    const int count = still ? 26 : 60;
     for (int i = 0; i < count; ++i) {
-        const float period = 7.f + 9.f * hash01(uint32_t(i) * 31u + 3u);
+        const float period = 11.f + 12.f * hash01(uint32_t(i) * 31u + 3u);
         const float phase = hash01(uint32_t(i) * 17u + 11u);
         const float p = still ? phase : std::fmod(float(t) / period + phase, 1.f);
         const float x0 = hash01(uint32_t(i) * 7u + 1u) * W;
-        const float sway = std::sin(float(t) * (0.6f + hash01(uint32_t(i)) * 0.8f) + float(i)) * 22.f * u_;
-        const float x = x0 + (still ? 0.f : sway) + p * 60.f * u_ * (hash01(uint32_t(i) * 5u) - 0.35f);
-        const float y = H * (1.03f - p * (0.55f + 0.4f * hash01(uint32_t(i) * 13u)));
-        const float size = (0.9f + 1.8f * hash01(uint32_t(i) * 19u + 5u)) * u_ * (1.f - p * 0.5f);
-        const float flicker = still ? 0.8f : 0.65f + 0.35f * std::sin(float(t) * (7.f + float(i % 5)) + float(i));
-        const float life = std::sin(p * kPi);
-        const float a = life * flicker;
+        const float sway = std::sin(float(t) * (0.4f + hash01(uint32_t(i)) * 0.6f) + float(i)) * 26.f * u_;
+        const float x = x0 + (still ? 0.f : sway) + p * 80.f * u_ * (hash01(uint32_t(i) * 5u) - 0.5f);
+        const float y = H * (-0.03f + p * (0.7f + 0.3f * hash01(uint32_t(i) * 13u)));
+        const float size = (0.7f + 1.4f * hash01(uint32_t(i) * 19u + 5u)) * u_;
+        const float a = std::sin(p * kPi);
         if (a < 0.02f) continue;
-        const Color col = fire(0.6f + 0.4f * hash01(uint32_t(i) * 23u));
-        glow(c, x, y, size * 6.f, col, 0.30f * a);
-        fill_circle(c, x, y, size, mix(col, kHot, 0.5f), 0.9f * a, Blend::screen);
+        const bool red = hash01(uint32_t(i) * 23u) > 0.78f;
+        const Color col = red ? rgb(200, 30, 38) : rgb(150, 144, 146);
+        if (red) glow(c, x, y, size * 5.f, col, 0.18f * a);
+        fill_circle(c, x, y, size, col, (red ? 0.8f : 0.45f) * a);
     }
 }
 
@@ -530,7 +524,7 @@ void Scene::draw_selection(Canvas& c, Rect r, float strength, double t, bool sti
             const float v = (y - r.y) / r.h;
             const float f = fade(x);
             // Darker, smoky glass at the bottom; warm light at the top.
-            const Color col = mix(rgb(255, 150, 80), rgb(150, 50, 18), v);
+            const Color col = mix(rgb(214, 44, 50), rgb(84, 6, 12), v);
             a *= strength * f * (0.34f - 0.10f * v);
             return col;
         },
@@ -541,7 +535,7 @@ void Scene::draw_selection(Canvas& c, Rect r, float strength, double t, bool sti
         [&](float x, float y, float& a) {
             const float v = clamp01((y - r.y) / r.h);
             a *= strength * fade(x) * (0.62f - 0.40f * v);
-            return mix(rgb(255, 226, 196), kAccent, v);
+            return mix(rgb(255, 214, 214), kAccent, v);
         },
         Blend::screen);
     // Sheen: a hairline of light just inside the top edge.
@@ -594,7 +588,7 @@ static void key_cap(Canvas& c, Rect cap, float u, float alpha) {
         [&](float, float y, float& a) {
             const float v = clamp01((y - cap.y) / cap.h);
             a *= alpha * (0.82f - 0.1f * v);
-            return mix(rgb(70, 52, 46), rgb(26, 18, 16), v);
+            return mix(rgb(58, 52, 54), rgb(20, 17, 18), v);
         });
     stroke_round_rect(c, cap, r, std::max(1.f, 0.9f * u), rgb(255, 214, 190), 0.38f * alpha);
     // Hairline of light at the top.
@@ -651,7 +645,7 @@ void Scene::draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float s
             const float k = std::fmod((x - band.x) + (y - band.y) + 1000.f, band_h * 1.4f) / (band_h * 1.4f);
             const float stripe = smoothstep(0.46f, 0.54f, k) - smoothstep(0.96f, 1.f, k);
             a *= alpha * (ready ? 0.9f : 0.45f);
-            return mix(rgb(24, 18, 14), ready ? rgb(255, 170, 40) : rgb(130, 120, 112), stripe);
+            return mix(rgb(18, 14, 15), ready ? rgb(196, 24, 34) : rgb(120, 114, 116), stripe);
         });
     // Rivets.
     const float inset = size * 0.11f;
@@ -662,15 +656,14 @@ void Scene::draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float s
             fill_circle(c, x, y, size * 0.03f, rgb(150, 146, 148), alpha);
             fill_circle(c, x - size * 0.008f, y - size * 0.01f, size * 0.012f, rgb(240, 236, 236), 0.8f * alpha);
         }
-    // The number, in chrome; it flares white hot when the game is picked.
+    // The number; it flushes red when the game is picked.
     const std::string badge = g.badge;
     const float px = size * (badge.size() <= 1 ? 0.60f : badge.size() == 2 ? 0.44f : 0.38f);
     const Font& f = fonts_.display;
     const float tw = f.width(badge, px);
     const float baseline = plate.y + size * 0.40f + f.ascent(px) * 0.5f;
     if (ready) {
-        chrome_text(c, f, badge, px, cx - tw * 0.5f, baseline, 0, ignite > 0 ? 1.2f - ignite * 1.4f : -1,
-                    ignite * 0.9f, 0.35f + 0.6f * ignite, alpha);
+        display_text(c, f, badge, px, cx - tw * 0.5f, baseline, 0, ignite * 0.9f, alpha, kInk, rgb(200, 192, 192));
     } else {
         const float top = baseline - f.ascent(px), bottom = baseline;
         f.draw(c, badge, px, cx - tw * 0.5f + 1.2f * u_, baseline + 1.6f * u_, rgb(0, 0, 0), 0.6f * alpha);
@@ -686,30 +679,30 @@ void Scene::draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float s
 
 void Scene::draw_header(Canvas& c, const SceneState& s, float enter) {
     const float W = float(c.width());
-    // The brand lands from above, white hot, and cools to chrome.
+    // The brand lands from above: NATIVE in white, TM in blood red.
     const float age = still_ ? 10.f : float(s.time);
     const float land = clamp01(age / 0.34f);
     const float scale_by = 1.f + 0.55f * (1.f - land) * (1.f - land) * (1.f - land) + 0.04f * punch(age - 0.34f);
-    const float px = 32 * u_ * scale_by;
+    const float px = 40 * u_ * scale_by;
     const Font& d = fonts_.display;
     const float track = 1.2f * u_;
-    const float w0 = d.width("NATIVETM", 32 * u_, track);
+    const float w0 = d.width("NATIVETM", 40 * u_, track);
     const float cx = 46 * u_ + w0 * 0.5f, cy = 44 * u_;
     const float w = d.width("NATIVETM", px, track * scale_by);
     const float base = cy + px * 0.36f;
-    const float heat = clamp01(1.f - (age - 0.3f) / 0.9f);
-    float glint = -1;
-    const float cycle = std::fmod(std::max(0.f, age - 1.2f), 7.f);
-    if (age > 1.2f && cycle < 1.1f) glint = cycle / 1.1f * 1.5f - 0.25f;
-    chrome_text(c, d, "NATIVETM", px, cx - w * 0.5f, base, track * scale_by, glint, heat, 0.55f + 0.6f * heat,
-                clamp01(age / 0.12f));
-    if (!still_) draw_sparks(c, cx, base + 2 * u_, age - 0.34f, 91u, 30, -kPi * 0.5f, kPi * 1.7f, 560.f);
-    fonts_.ui.draw(c, "TWISTED METAL  \xC2\xB7  RECOMPILED", 9.5f * u_, 48 * u_, 44 * u_ + 32 * u_ * 0.36f + 19 * u_,
-                   kEmber, 0.85f * enter, 2.2f * u_);
+    const float fade = clamp01(age / 0.12f);
+    const float x0 = cx - w * 0.5f;
+    const float tw = d.width("NATIVE", px, track * scale_by) + track * scale_by;
+    display_text(c, d, "NATIVE", px, x0, base, track * scale_by, 0, fade, kInk, rgb(206, 198, 198));
+    display_text(c, d, "TM", px, x0 + tw, base, track * scale_by, 0, fade, rgb(236, 44, 52), rgb(150, 10, 18));
+    if (!still_) draw_sparks(c, x0 + tw + d.width("TM", px) * 0.5f, base - px * 0.3f, age - 0.34f, 91u, 22,
+                             -kPi * 0.5f, kPi * 1.7f, 420.f);
+    fonts_.ui.draw(c, "TWISTED METAL  \xC2\xB7  RECOMPILED", 9 * u_, 48 * u_, 44 * u_ + 32 * u_ * 0.36f + 19 * u_,
+                   kMuted, 0.9f * enter, 2.4f * u_);
 
     const float right = W - 48 * u_;
     const Font& ui = fonts_.ui;
-    const float cpx = 22 * u_;
+    const float cpx = 21 * u_;
     const float cw = ui.width(s.clock, cpx);
     ui.draw(c, s.clock, cpx, right - cw + 1.2f * u_, 54 * u_ + 1.6f * u_, rgb(0, 0, 0), 0.5f * enter);
     ui.draw(c, s.clock, cpx, right - cw, 54 * u_, kInk, 0.95f * enter);
@@ -724,22 +717,19 @@ void Scene::draw_header(Canvas& c, const SceneState& s, float enter) {
     }
 }
 
-void Scene::chrome_text(Canvas& c, const Font& f, const std::string& text, float px, float x, float y,
-                        float tracking, float glint, float heat, float glow, float alpha) {
+void Scene::display_text(Canvas& c, const Font& f, const std::string& text, float px, float x, float y,
+                          float tracking, float heat, float alpha, Color top, Color bottom) {
     if (alpha <= 0.01f || text.empty()) return;
-    const float outline = std::max(1.f, px * 0.055f);
-    const Mask m = text_mask(f, text, px, x, y, tracking, int(std::ceil(outline * 2 + 4 * u_)));
-    ChromeStyle st;
-    st.top = y - px * 0.70f;
-    st.bottom = y + px * 0.06f;
-    st.outline = outline;
-    st.shadow = std::max(1.f, px * 0.07f);
-    st.bevel = std::max(1.f, px * 0.035f);
-    st.glint = glint;
-    st.heat = heat;
-    st.glow = glow;
-    st.alpha = alpha;
-    draw_chrome(c, m, st);
+    // A soft drop shadow, then the letters with a gentle top-to-bottom shade.
+    // When heat is up (just picked), they flush blood red and settle.
+    const float o = std::max(1.f, px * 0.045f);
+    f.draw(c, text, px, x + o * 0.5f, y + o * 2.2f, rgb(0, 0, 0), 0.28f * alpha, tracking);
+    f.draw(c, text, px, x + o * 0.4f, y + o * 1.1f, rgb(0, 0, 0), 0.55f * alpha, tracking);
+    const float t = y - f.ascent(px), b = y;
+    f.draw(c, text, px, x, y, top, alpha, tracking, Blend::over, [&](float, float yy) {
+        const float v = clamp01((yy - t) / std::max(1.f, b - t));
+        return mix(mix(top, bottom, v), mix(rgb(255, 120, 120), kAccent, v), clamp01(heat));
+    });
 }
 
 void Scene::draw_sparks(Canvas& c, float x, float y, float age, uint32_t seed, int count, float dir, float spread,
@@ -764,90 +754,124 @@ void Scene::draw_sparks(Canvas& c, float x, float y, float age, uint32_t seed, i
     }
 }
 
-// A wall of flame along the bottom of the screen, like the menus of old.
-void Scene::draw_flames(Canvas& c, double t, bool still) {
-    // Tiling fire noise, made once.
-    static constexpr int N = 128;
-    static const std::vector<float> noise = [] {
-        std::vector<float> n(size_t(N) * N);
-        for (int y = 0; y < N; ++y)
-            for (int x = 0; x < N; ++x)
-                n[size_t(y) * N + size_t(x)] = fbm(float(x) / 16.f, float(y) / 16.f, N / 16, 4242u);
-        return n;
-    }();
-    auto sample = [&](float x, float y) {
-        // N is a power of two, so wrapping is a mask.
-        const float fx = std::floor(x), fy = std::floor(y);
-        const int x0 = int(int64_t(fx) & (N - 1)), y0 = int(int64_t(fy) & (N - 1));
-        const int x1 = (x0 + 1) & (N - 1), y1 = (y0 + 1) & (N - 1);
-        const float tx = x - fx, ty = y - fy;
-        const float* r0 = &noise[size_t(y0) * N];
-        const float* r1 = &noise[size_t(y1) * N];
-        const float top = r0[x0] + (r0[x1] - r0[x0]) * tx;
-        const float bot = r1[x0] + (r1[x1] - r1[x0]) * tx;
-        return top + (bot - top) * ty;
-    };
+// Blood: a smear along the top edge with drips running down from it, and a
+// dark pool along the bottom. Drawn in place of the XMB's lower waves.
+namespace {
+float smin(float a, float b, float k) {
+    const float h = clamp01(0.5f + 0.5f * (b - a) / k);
+    return b + (a - b) * h - k * h * (1.f - h);
+}
+// Lit like a thick liquid: dark at the edges, a soft sheen down the left.
+Color blood_body(float n) {
+    const float side = clamp01(1.f - std::fabs(n));
+    Color col = mix(rgb(34, 0, 4), rgb(132, 6, 14), std::pow(side, 0.6f));
+    const float spec = std::exp(-((n + 0.42f) / 0.17f) * ((n + 0.42f) / 0.17f));
+    return mix(col, rgb(236, 120, 124), 0.38f * spec);
+}
+}  // namespace
+
+void Scene::draw_blood(Canvas& c, double t, bool still) {
     const float W = float(c.width()), H = float(c.height());
-    const float tt = still ? 3.f : float(t);
-    const float fh = H * 0.30f;
-    const float cell = 2.6f * u_;  // screen pixels per noise texel
-    const int y0 = std::max(c.clip_y0(), int(H - fh)), y1 = c.clip_y1();
-    if (y0 >= y1) return;
-    std::vector<float> reach(size_t(c.width()));
-    for (int x = std::max(0, (c.clip_x0() & ~1)); x < c.width() && x < c.clip_x1() + 3; ++x) {
-        const float fx = float(x) + 0.5f;
-        // Taller tongues in places, low embers in others; rising at the sides.
-        const float roll = sample(fx / (cell * 9.f) + tt * 0.9f, 37.f + tt * 0.35f);
-        const float side = 0.35f + 0.65f * std::pow(std::fabs(fx / W * 2.f - 1.f), 1.6f);
-        reach[size_t(x)] = (0.25f + 0.75f * roll) * (0.45f + 0.55f * side);
-    }
-    // The flames are soft, so their heat is worked out on a grid of every
-    // other pixel and row (fixed to the screen, so bands agree) and blended
-    // between; that is a quarter of the work.
-    const int cx0 = c.clip_x0(), cx1 = c.clip_x1();
-    const int gx0 = cx0 & ~1, gn = (cx1 - gx0) / 2 + 2;
-    auto heat_at = [&](float fx, float fy) {
-        const float h = (H - fy) / fh;
-        const int xi = std::clamp(int(fx), 0, c.width() - 1);
-        const float sway = (sample(fx / (cell * 6.f), fy / (cell * 6.f) + tt * 4.f) - 0.5f) * 10.f;
-        const float n1 = sample(fx / cell + sway, fy / (cell * 2.8f) + tt * 11.f);
-        const float n2 = sample(fx / (cell * 0.45f) + 51.f + sway * 2.f, fy / (cell * 1.1f) + tt * 26.f);
-        const float n = n1 * 0.7f + n2 * 0.3f;
-        const float lift = std::max(0.f, h) / std::max(0.05f, reach[size_t(xi)]);
-        return (n - 0.22f) * 1.9f - lift * lift * 1.1f - lift * 0.25f;
-    };
-    std::vector<float> rowA(static_cast<size_t>(gn)), rowB(static_cast<size_t>(gn));
-    auto fill_row = [&](std::vector<float>& row, int gy) {
-        for (int i = 0; i < gn; ++i) row[size_t(i)] = heat_at(float(gx0 + 2 * i) + 0.5f, float(gy) + 0.5f);
-    };
-    int have = -1000;
-    for (int y = y0; y < y1; ++y) {
-        const int ga = y & ~1;
-        if (ga != have) {
-            if (ga == have + 2) {
-                rowA.swap(rowB);
-            } else {
-                fill_row(rowA, ga);
+    const float tt = float(t);
+    // The smear along the top, its lower edge worked out once per column.
+    const float smear = 26.f * u_;
+    if (c.clip_y0() < smear) {
+        const int x0 = c.clip_x0(), x1 = c.clip_x1();
+        for (int x = x0; x < x1; ++x) {
+            const float edge = (6.f + 16.f * fbm((float(x) + 0.5f) / (55.f * u_), 0.5f, 1 << 12, 811u)) * u_;
+            for (int y = c.clip_y0(); y < std::min(c.clip_y1(), int(edge) + 1); ++y) {
+                const float fy = float(y) + 0.5f;
+                const float cover = clamp01(edge - fy + 0.5f);
+                const float k = clamp01(fy / edge);
+                const float rim = std::exp(-((edge - fy) / (2.f * u_)) * ((edge - fy) / (2.f * u_)));
+                c.put(x, y, mix(mix(rgb(26, 0, 4), rgb(124, 6, 14), k * k), rgb(220, 96, 100), 0.3f * rim),
+                      cover * 0.97f);
             }
-            fill_row(rowB, ga + 2);
-            have = ga;
         }
-        const float fyv = float(y - ga) * 0.5f;
+    }
+    // Drips: each keeps a short stain and sends a drop down it now and then,
+    // which swells at the tip, falls away, and its fresh trail fades.
+    const int count = 14;
+    for (int i = 0; i < count; ++i) {
+        const uint32_t h = uint32_t(i) * 2654435761u + 977u;
+        const float slot = W / float(count);
+        const float cx = slot * (float(i) + 0.15f + 0.7f * hash01(h + 1u));
+        const float w = (3.2f + 5.f * hash01(h + 2u)) * u_;
+        // Over the brand and the clock, drips stay short so the text reads.
+        const bool header = cx < 300.f * u_ || cx > W - 190.f * u_;
+        const float reach = header ? 9.f * u_ + 7.f * u_ * hash01(h + 3u) : H * (0.04f + 0.08f * hash01(h + 3u));
+        const float period = 9.f + 9.f * hash01(h + 4u);
+        const float phase = hash01(h + 5u);
+        const float p = still ? 0.6f * phase : std::fmod(tt / period + phase, 1.f);
+        const float stain = reach * 0.32f;
+        const float tip = stain + (reach - stain) * smoothstep(0.f, 0.78f, p);
+        const float swell = 1.f + 0.55f * smoothstep(0.4f, 0.78f, p) * (p < 0.82f ? 1.f : 0.f);
+        const float trail_a = p < 0.82f ? 1.f : smoothstep(1.f, 0.86f, p);
+        auto drip = [&](float y0, float y1, float bulb, float alpha) {
+            if (alpha < 0.02f) return;
+            const float r_top = w, r_tip = w * 0.62f;
+            const Rect box{cx - bulb - 2 * u_, y0 - 1, 2 * bulb + 4 * u_, y1 - y0 + bulb * 2 + 2};
+            if (box.y > float(c.clip_y1()) || box.y + box.h < float(c.clip_y0())) return;
+            auto radius = [&](float y) { return r_top + (r_tip - r_top) * clamp01((y - y0) / std::max(1.f, y1 - y0)); };
+            c.shade(
+                box,
+                [&](float x, float y) {
+                    const float yc = std::clamp(y, y0, y1);
+                    const float d1 = std::hypot(x - cx, y - yc) - radius(yc);
+                    const float d2 = std::hypot(x - cx, (y - (y1 + bulb * 0.55f)) * 0.85f) - bulb;
+                    return smin(d1, d2, w * 0.9f);
+                },
+                [&](float x, float y, float& a) {
+                    const float r = y > y1 ? bulb : radius(std::clamp(y, y0, y1));
+                    a *= alpha;
+                    return blood_body((x - cx) / std::max(1.f, r));
+                });
+        };
+        drip(0.f, stain, w * 1.15f, 1.f);
+        if (!still) drip(stain - w, tip, w * swell, trail_a);
+        // The drop that broke away.
+        if (!still && p > 0.82f) {
+            const float dt = (p - 0.82f) * period;
+            const float fy = tip + w + 0.5f * 1400.f * u_ * dt * dt;
+            const float fa = clamp01(1.f - (fy - tip) / (H * 0.5f));
+            const float r = w * 1.35f;
+            if (fa > 0.02f && fy - 2 * r < float(c.clip_y1()) && fy + 2 * r > float(c.clip_y0()))
+                c.shade(
+                    {cx - r - 2, fy - r * 1.8f, 2 * r + 4, r * 3.2f},
+                    [&](float x, float y) { return std::hypot(x - cx, (y - fy) * (y < fy ? 0.6f : 1.f)) - r; },
+                    [&](float x, float, float& a) {
+                        a *= fa;
+                        return blood_body((x - cx) / r);
+                    });
+        }
+    }
+    // The pool along the bottom, its surface rippling slowly.
+    const float depth = H * 0.075f;
+    const float top = H - depth - 6.f * u_;
+    if (c.clip_y1() <= int(top)) return;
+    const int x0 = c.clip_x0(), x1 = c.clip_x1();
+    std::vector<float> surf(size_t(std::max(0, x1 - x0))), streaks(surf.size());
+    for (int x = x0; x < x1; ++x) {
+        streaks[size_t(x - x0)] = 0.45f + 0.55f * fbm(float(x) / (40.f * u_), 1.7f, 1 << 12, 59u);
+        const float fx = float(x) + 0.5f;
+        const float slow = still ? 0.f : tt;
+        surf[size_t(x - x0)] = H - depth + 2.2f * u_ * std::sin(fx / (90.f * u_) + slow * 0.7f) +
+                               5.f * u_ * (fbm(fx / (160.f * u_) + slow * 0.02f, 3.3f, 1 << 12, 433u) - 0.5f);
+    }
+    for (int y = std::max(c.clip_y0(), int(top)); y < c.clip_y1(); ++y) {
         const float fy = float(y) + 0.5f;
-        const float h = (H - fy) / fh;
-        const float bed = std::max(0.f, 0.32f - h * 0.9f);
-        for (int x = cx0; x < cx1; ++x) {
-            const int i = (x - gx0) >> 1;
-            const float fxv = float((x - gx0) & 1) * 0.5f;
-            const float top = rowA[size_t(i)] + (rowA[size_t(i) + 1] - rowA[size_t(i)]) * fxv;
-            const float bot = rowB[size_t(i)] + (rowB[size_t(i) + 1] - rowB[size_t(i)]) * fxv;
-            const float heat = top + (bot - top) * fyv;
-            if (heat <= 0.f) {
-                if (bed > 0.f) c.put(x, y, kBlood, bed * 0.8f, Blend::screen);
-                continue;
-            }
-            const float a = smoothstep(0.f, 0.22f, heat);
-            c.put(x, y, fire(std::min(0.92f, heat * 0.95f + 0.08f)), std::max(bed, a * 0.78f), Blend::screen);
+        for (int x = x0; x < x1; ++x) {
+            const float sy = surf[size_t(x - x0)];
+            const float d = fy - sy;
+            const float cover = clamp01(d + 0.5f);
+            if (cover <= 0.f) continue;
+            const float k = clamp01(d / depth);
+            Color col = mix(rgb(120, 6, 14), rgb(22, 0, 4), std::pow(k, 0.5f));
+            // A thin sheen along the surface, broken up so it reads as wet.
+            const float sheen = std::exp(-((d - 1.6f * u_) / (1.3f * u_)) * ((d - 1.6f * u_) / (1.3f * u_)));
+            const float streak = streaks[size_t(x - x0)];
+            col = mix(col, rgb(236, 110, 116), 0.5f * sheen * streak);
+            c.put(x, y, col, cover * 0.97f);
         }
     }
 }
@@ -883,25 +907,12 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             glow(c, cx, rowY, 50.f * u_ * focus, kAccent, 0.36f * focus * enter);
             glow(c, cx, rowY, 22.f * u_ * focus, kHot, (0.16f + 0.25f * std::max(0.f, kick)) * focus * enter);
         }
-        // The focused category is a chrome emblem; the rest stay flat and
-        // cross-fade into it as they come into focus.
-        const float flat = 1.f - smoothstep(0.35f, 0.9f, focus);
-        if (flat > 0.01f) draw_icon(c, cats[size_t(i)].icon, cx, rowY, sz, rgb(236, 220, 210), alpha * flat);
-        if (flat < 0.99f && cy_visible(c, rowY, sz)) {
-            const int pad = int(std::ceil(8 * u_));
-            const Mask mk = icon_mask(cats[size_t(i)].icon, cx, rowY, sz, pad);
-            ChromeStyle st;
-            st.top = rowY - sz * 0.5f;
-            st.bottom = rowY + sz * 0.5f;
-            st.outline = std::max(1.2f, 2.0f * u_);
-            st.shadow = std::max(1.f, 2.4f * u_);
-            st.bevel = std::max(1.f, 1.3f * u_);
-            st.heat = current ? clamp01(1.f - age / 0.45f) * 0.8f : 0.f;
-            st.glint = current && age < 0.9f ? age / 0.9f * 1.5f - 0.25f : -1.f;
-            st.glow = 0.25f;
-            st.alpha = alpha * (1.f - flat);
-            draw_chrome(c, mk, st);
-        }
+        // The focused category grows and brightens, with a red pulse when
+        // it is picked.
+        const float heat = current ? clamp01(1.f - age / 0.45f) : 0.f;
+        draw_icon(c, cats[size_t(i)].icon, cx + 1.f * u_, rowY + 2.f * u_, sz, rgb(0, 0, 0), alpha * 0.45f * focus);
+        draw_icon(c, cats[size_t(i)].icon, cx, rowY, sz,
+                  mix(mix(rgb(190, 182, 182), kInk, focus), rgb(255, 90, 96), heat * 0.8f), alpha);
         if (current && !still_) draw_sparks(c, cx, rowY, age, moves_ * 31u + 7u, 16, -kPi * 0.5f, kPi * 2.f, 380.f);
         if (focus > 0.02f) {
             const std::string name = upper(cats[size_t(i)].name);
@@ -910,7 +921,7 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             fonts_.ui.draw(c, name, px, cx - tw * 0.5f + 1.f * u_, ly + 1.2f * u_, rgb(0, 0, 0), 0.7f * alpha * focus, tr);
             fonts_.ui.draw(c, name, px, cx - tw * 0.5f, ly, kInk, alpha * focus, tr, Blend::over, [&](float, float y) {
                 const float v = clamp01((y - (ly - px * 0.72f)) / (px * 0.72f));
-                return mix(rgb(255, 250, 240), rgb(255, 160, 70), v * v);
+                return mix(rgb(250, 246, 246), rgb(214, 180, 182), v * v);
             });
         }
     }
@@ -968,7 +979,7 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
         const float textX = colX + tile * 0.5f + 16 * u_;
         const float textW = std::max(0.f, rowRight - textX - 16 * u_);
         if (focus > 0.5f) {
-            const float tpx = 27 * u_, dpx = 13.5f * u_, tr = 0.8f * u_;
+            const float tpx = 30 * u_, dpx = 13.5f * u_, tr = 0.6f * u_;
             const std::string title = ellipsize(fonts_.title, upper(it.title), tpx, textW - tr * 24);
             const float block = fonts_.title.ascent(tpx) + 8 * u_ + fonts_.body.ascent(dpx);
             const float top = cy - block * 0.5f;
@@ -976,25 +987,19 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             const float a = std::min(1.f, alpha * (0.4f + 0.6f * focus));
             const bool current = j == m.item(shown);
             const float since = still_ ? 10.f : float(s.time - std::max(item_moved_, category_moved_));
-            float glint = -1, heat = 0;
-            if (current && since < 0.8f) {
-                glint = since / 0.8f * 1.5f - 0.25f;
-                heat = clamp01(1.f - since / 0.35f) * 0.7f;
-            } else if (current && !still_) {
-                const float cyc = std::fmod(since - 0.8f, 6.f);
-                if (cyc < 1.2f) glint = cyc / 1.2f * 1.5f - 0.25f;
-            }
-            chrome_text(c, fonts_.title, title, tpx, textX, tb, tr, glint, heat, 0.25f + heat * 0.5f, a);
+            const float heat = current ? clamp01(1.f - since / 0.4f) * 0.8f : 0.f;
+            display_text(c, fonts_.title, title, tpx, textX, tb, tr, heat, a, kInk, rgb(208, 200, 200));
             if (current && !still_ && since < 1.f)
                 draw_sparks(c, textX - 6 * u_, cy, since, moves_ * 131u + 3u, 12, 0.f, kPi * 0.9f, 340.f);
             const std::string detail = ellipsize(fonts_.body, it.detail, dpx, textW);
             fonts_.body.draw(c, detail, dpx, textX, tb + 8 * u_ + fonts_.body.ascent(dpx), kWarm, a * 0.88f * focus);
         } else {
-            const float ipx = 16 * u_, tr = 0.9f * u_;
-            const std::string title = ellipsize(fonts_.ui, upper(it.title), ipx, textW - tr * 20);
-            const float base = cy + fonts_.ui.ascent(ipx) * 0.36f;
-            fonts_.ui.draw(c, title, ipx, textX + 0.8f * u_, base + 1.2f * u_, rgb(0, 0, 0), 0.55f * alpha, tr);
-            fonts_.ui.draw(c, title, ipx, textX, base, rgb(238, 226, 216), alpha, tr);
+            const Font& f = fonts_.display;
+            const float ipx = 21 * u_, tr = 0.6f * u_;
+            const std::string title = ellipsize(f, upper(it.title), ipx, textW - tr * 20);
+            const float base = cy + f.ascent(ipx) * 0.36f;
+            f.draw(c, title, ipx, textX + 0.8f * u_, base + 1.4f * u_, rgb(0, 0, 0), 0.55f * alpha, tr);
+            f.draw(c, title, ipx, textX, base, rgb(226, 220, 220), alpha, tr);
         }
     }
     draw_panel(c, m, s, rowY, enter);
@@ -1072,19 +1077,20 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
         [&](float x, float y, float& a) {
             const float k = clamp01(((x - panel.x) / panel.w + (y - panel.y) / panel.h) * 0.6f);
             a *= alpha * (0.7f - 0.55f * k);
-            return mix(kAccent, rgb(255, 230, 210), k);
+            return mix(kAccent, rgb(236, 220, 222), k);
         });
     // Header.
     const float tx = panel.x + pad;
-    const float tpx = 20 * u_;
+    const float tpx = 24 * u_;
     const std::string head = ellipsize(fonts_.title, upper(title), tpx, pw - 2 * pad);
-    chrome_text(c, fonts_.title, head, tpx, tx, panel.y + 20 * u_ + fonts_.title.ascent(tpx), 0.6f * u_, -1, 0, 0.12f, alpha);
+    display_text(c, fonts_.title, head, tpx, tx, panel.y + 20 * u_ + fonts_.title.ascent(tpx), 0.6f * u_, 0, alpha, kInk,
+                 rgb(208, 200, 200));
     float y = panel.y + 52 * u_;
     for (const std::string& l : about_lines) {
         fonts_.body.draw(c, l, apx, tx, y + fonts_.body.ascent(apx) - 3 * u_, kWarm, alpha * 0.85f);
         y += aline;
     }
-    line(c, tx, y + 4 * u_, panel.x + pw - pad, y + 4 * u_, 1.f * u_, rgb(255, 160, 110), 0.18f * alpha);
+    line(c, tx, y + 4 * u_, panel.x + pw - pad, y + 4 * u_, 1.f * u_, rgb(220, 200, 204), 0.16f * alpha);
     y += 10 * u_;
     const float list_top = y, list_h = std::max(0.f, panel.y + panel.h - y - 8 * u_);
     // Long lists scroll to keep the choice in view, with a slim rail on the right.
@@ -1093,7 +1099,7 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
     if (show_options && content > list_h + 0.5f) {
         scroll = std::clamp(m.panel_choice_at() * rowH - (list_h - rowH) * 0.5f, 0.f, content - list_h);
         const float rail_x = panel.x + pw - 8 * u_, rail_w = std::max(2.f, 3.f * u_);
-        fill_round_rect(c, {rail_x, list_top, rail_w, list_h}, rail_w * 0.5f, rgb(255, 220, 200), 0.10f * alpha);
+        fill_round_rect(c, {rail_x, list_top, rail_w, list_h}, rail_w * 0.5f, rgb(236, 220, 222), 0.10f * alpha);
         const float thumb_h = std::max(18.f * u_, list_h * list_h / content);
         const float thumb_y = list_top + (list_h - thumb_h) * (scroll / (content - list_h));
         fill_round_rect(c, {rail_x, thumb_y, rail_w, thumb_h}, rail_w * 0.5f, mix(kHot, kAccent, 0.4f), 0.85f * alpha);
@@ -1110,11 +1116,12 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
                 const float t0 = std::max(ry, list_top), t1 = std::min(ry + rowH, list_top + list_h);
                 add_hit({{panel.x, t0, pw, t1 - t0}, -1, -1, i, true});
             }
-            const float ipx = 16 * u_;
+            const Font& f = fonts_.display;
+            const float ipx = 20 * u_;
             const float focus = std::max(0.f, 1.f - std::fabs(float(i) - m.panel_choice_at()));
-            const std::string text = ellipsize(fonts_.ui, choices[size_t(i)], ipx, pw - 2 * pad - 30 * u_);
-            fonts_.ui.draw(c, text, ipx, tx + 10 * u_, ry + rowH * 0.5f + fonts_.ui.ascent(ipx) * 0.36f, kInk,
-                           alpha * (0.72f + 0.28f * focus));
+            const std::string text = ellipsize(f, choices[size_t(i)], ipx, pw - 2 * pad - 30 * u_);
+            f.draw(c, text, ipx, tx + 10 * u_, ry + rowH * 0.5f + f.ascent(ipx) * 0.36f, kInk,
+                   alpha * (0.72f + 0.28f * focus), 0.5f * u_);
             if (i == current) {
                 // A check mark for the value in use.
                 const float mx = panel.x + pw - pad - 8 * u_, my = ry + rowH * 0.5f;
@@ -1132,7 +1139,7 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
             fonts_.ui.draw(c, ellipsize(fonts_.ui, lines[size_t(i)].value, vpx, pw - 2 * pad - label_w), vpx,
                            tx + label_w, base, kInk, alpha, 0.3f * u_);
             if (i + 1 < rows)
-                line(c, tx, ry + rowH, panel.x + pw - pad, ry + rowH, 1.f * u_, rgb(255, 200, 170), 0.06f * alpha);
+                line(c, tx, ry + rowH, panel.x + pw - pad, ry + rowH, 1.f * u_, rgb(236, 220, 222), 0.06f * alpha);
         }
     }
     c.reset_clip();
@@ -1153,7 +1160,7 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
     };
     std::vector<Hint> hints;
     const bool panel = m.panel() != Model::Panel::none;
-    // A soft shadow along the bottom keeps the hints readable over the flames.
+    // A soft shadow along the bottom keeps the hints readable over the blood.
     const float band = 68 * u_;
     c.shade(
         {0, H - band, W, band}, [&](float, float y) { return (H - band) - y; },
@@ -1206,7 +1213,7 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
                     a *= enter * 0.82f;
                     return mix(rgb(70, 52, 46), rgb(26, 18, 16), v);
                 });
-            stroke_circle(c, bx, cy, r, std::max(1.f, 0.9f * u_), rgb(255, 214, 190), 0.4f * enter);
+            stroke_circle(c, bx, cy, r, std::max(1.f, 0.9f * u_), rgb(236, 220, 222), 0.4f * enter);
             if (it->glyph == 1) {
                 const float k = 3.8f * u_;
                 line(c, bx - k, cy - k, bx + k, cy + k, 1.6f * u_, rgb(150, 190, 255), enter);
@@ -1224,10 +1231,10 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
     const float dot_x = 52 * u_;
     if (s.busy) {
         const float a0 = float(s.time) * 5.f;
-        stroke_circle(c, dot_x, cy, 6 * u_, 1.8f * u_, rgb(255, 200, 150), 0.18f * enter);
+        stroke_circle(c, dot_x, cy, 6 * u_, 1.8f * u_, rgb(236, 220, 222), 0.18f * enter);
         stroke_arc(c, dot_x, cy, 6 * u_, 1.8f * u_, a0, a0 + kPi * 1.1f, kEmber, enter);
     } else {
-        const Color dot = s.error ? rgb(255, 92, 72) : rgb(255, 176, 70);
+        const Color dot = s.error ? rgb(255, 92, 92) : rgb(220, 40, 46);
         glow(c, dot_x, cy, 12 * u_, dot, 0.35f * enter);
         fill_circle(c, dot_x, cy, 3.5f * u_, dot, enter);
     }
@@ -1275,7 +1282,7 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s) {
         t_record_hits = y0 == 0;
         band.copy_rows(backdrop_);
         draw_fire(band, s.time, still);
-        draw_flames(band, s.time, still);
+        draw_blood(band, s.time, still);
         draw_embers(band, s.time, still);
         draw_header(band, s, enter);
         draw_xmb(band, m, s, enter);

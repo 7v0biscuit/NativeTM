@@ -1,6 +1,7 @@
-// Draws the launcher: a burnt-orange XMB. A smoky arena sky, ribbons of fire in
-// place of the XMB's waves, a wall of flame and rising embers, with the
-// category row and item column on top.
+// Draws the launcher: a dark XMB in black and blood red. A cold smoky sky,
+// red ribbons in place of the XMB's waves, blood dripping from the top and
+// pooled along the bottom, and falling ash, with the category row and item
+// column on top.
 #pragma once
 #include <cstdint>
 #include <string>
@@ -46,13 +47,13 @@ private:
     void draw_footer(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_selection(Canvas& c, Rect r, float strength, double t, bool still);
     void draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float size, float alpha, float ignite);
-    void draw_flames(Canvas& c, double t, bool still);
+    void draw_blood(Canvas& c, double t, bool still);
     // A shower of sparks thrown from (x, y), age seconds after it started.
     void draw_sparks(Canvas& c, float x, float y, float age, uint32_t seed, int count, float dir, float spread,
                      float speed);
     // Chrome text with its baseline at y.
-    void chrome_text(Canvas& c, const Font& f, const std::string& text, float px, float x, float y, float tracking,
-                     float glint, float heat, float glow, float alpha);
+    void display_text(Canvas& c, const Font& f, const std::string& text, float px, float x, float y, float tracking,
+                      float heat, float alpha, Color top, Color bottom);
 
     const Fonts& fonts_;
     Canvas backdrop_;
