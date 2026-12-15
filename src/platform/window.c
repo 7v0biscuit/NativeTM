@@ -1,5 +1,6 @@
 /* The game window, through SDL3: each frame arrives as RGB pixels and is drawn
    by SDL's renderer into the 4:3 picture rectangle. */
+#include "audio_sync.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,7 +25,7 @@ static FramePacer s_pacer;
 static uint64_t s_opened_ns;
 
 #define AUDIO_RATE 44100
-#define AUDIO_MAX_QUEUED (AUDIO_RATE / 4 * 4) /* bytes: a quarter second */
+#define AUDIO_TARGET_FRAMES (AUDIO_RATE / 10) /* 100 ms queued */
 
 static void add_gamepad(SDL_JoystickID id) {
     for (int i = 0; i < 2; ++i)
@@ -170,7 +171,9 @@ double window_seconds(void) { return (double)(SDL_GetTicksNS() - s_opened_ns) / 
 
 void window_audio_push(const int16_t* samples, int frames) {
     if (!s_audio || frames <= 0) return;
-    if (SDL_GetAudioStreamQueued(s_audio) > AUDIO_MAX_QUEUED) return;
+    int queued = SDL_GetAudioStreamQueued(s_audio) / 4;
+    if (audio_sync_should_drop(queued, AUDIO_TARGET_FRAMES)) return;
+    SDL_SetAudioStreamFrequencyRatio(s_audio, audio_sync_ratio(queued, AUDIO_TARGET_FRAMES));
     SDL_PutAudioStreamData(s_audio, samples, frames * 4);
 }
 

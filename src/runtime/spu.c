@@ -6,12 +6,14 @@
 
    Interpolation uses a 4-point Gaussian-shaped kernel computed here; it is
    close to the console's but not its exact ROM table. XA audio is resampled
-   to 44 100 Hz by linear interpolation. */
+   to 44 100 Hz with a windowed-sinc filter (resample.c), so high notes stay
+   clean instead of picking up the hiss linear interpolation adds. */
 #include <math.h>
 #include <string.h>
 
 #include "psx_io.h"
 #include "psx_runtime.h"
+#include "resample.h"
 #include "spu_internal.h"
 
 #define IRQ_SPU 9
@@ -60,10 +62,9 @@ static uint32_t s_out_head, s_out_tail;
 static int16_t s_cd[CD_FRAMES * 2];
 static uint32_t s_cd_head, s_cd_tail;
 static int16_t s_xa_hist[2][2];
-static int16_t s_xa_prev[2];
+static Resampler s_xa_rs;
 static uint8_t s_cdv[4] = {0x80, 0, 0, 0x80}; /* LL, LR, RL, RR */
 static int s_cd_mute, s_xa_mute, s_pushing_xa;
-static uint32_t s_xa_frac;
 static int16_t s_gauss[256][4];
 
 /* ---- helpers ----------------------------------------------------------- */
@@ -366,6 +367,7 @@ static int spu_cd_xa_decode(const uint8_t sector[2352]) {
     uint32_t rate = half ? 18900 : 37800;
     int units = bits8 ? 4 : 8;
     int produced = 0;
+    resampler_set_rate(&s_xa_rs, rate);
     for (int g = 0; g < 18; ++g) {
         const uint8_t* portion = sector + 24 + g * 128;
         for (int u = 0; u < units; u += stereo ? 2 : 1) {
@@ -374,19 +376,10 @@ static int spu_cd_xa_decode(const uint8_t sector[2352]) {
             if (stereo) xa_unit(portion, u + 1, bits8, s_xa_hist[1], r);
             else memcpy(r, l, sizeof(r));
             for (int i = 0; i < 28; ++i) {
-                /* Linear resampling to 44 100 Hz: emit while the output clock
-                   is behind this input sample. */
-                while (s_xa_frac < 44100) {
-                    int32_t t = (int32_t)s_xa_frac;
-                    int16_t ol = (int16_t)(s_xa_prev[0] + (l[i] - s_xa_prev[0]) * t / 44100);
-                    int16_t orr = (int16_t)(s_xa_prev[1] + (r[i] - s_xa_prev[1]) * t / 44100);
-                    cd_push(ol, orr);
-                    ++produced;
-                    s_xa_frac += rate;
-                }
-                s_xa_frac -= 44100;
-                s_xa_prev[0] = l[i];
-                s_xa_prev[1] = r[i];
+                int16_t out[4 * 2];
+                int n = resampler_push(&s_xa_rs, l[i], r[i], out, 4);
+                for (int k = 0; k < n; ++k) cd_push(out[k * 2], out[k * 2 + 1]);
+                produced += n;
             }
         }
     }
@@ -501,8 +494,7 @@ void spu_reset(void) {
     spu_cd_set_volume(0x80, 0, 0, 0x80);
     spu_cd_set_mute(0, 0);
     memset(s_xa_hist, 0, sizeof(s_xa_hist));
-    memset(s_xa_prev, 0, sizeof(s_xa_prev));
-    s_xa_frac = 0;
+    resampler_init(&s_xa_rs, 37800, 44100);
 }
 
 static void xfer_write(uint16_t v) {

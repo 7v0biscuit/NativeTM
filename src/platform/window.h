@@ -39,8 +39,9 @@ void window_wait_frame(uint64_t period_ns);
 double window_seconds(void);
 
 /* Plays interleaved 44100 Hz stereo samples through the default output.
-   Sound is optional: with no audio device this does nothing. Keeps at most
-   a quarter of a second queued, dropping the rest, so sound can't lag. */
+   Sound is optional: with no audio device this does nothing. Keeps about
+   100 ms queued by nudging playback speed by up to half a percent; sound is
+   only dropped after a long stall, so it neither lags nor clicks. */
 void window_audio_push(const int16_t* samples, int frames);
 
 /* What one controller port is doing, from the host's gamepads and keyboard
