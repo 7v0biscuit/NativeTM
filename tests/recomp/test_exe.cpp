@@ -54,4 +54,30 @@ TEST(rejects_short_file) {
     CHECK(!parse_psx_exe(std::vector<uint8_t>(100, 0), exe, err));
 }
 
+TEST(code_patches_replace_instruction_words) {
+    ExeSpec s;
+    s.words = {0x11111111, 0x22222222, 0x33333333};
+    PsxExe exe;
+    std::string err;
+    CHECK(parse_psx_exe(build_exe(s), exe, err));
+    CHECK(apply_code_patches(exe, {0x80010004, 0x24030000, 0x80010008, 0xAAAAAAAA}, err));
+    CHECK_EQ(exe.word_at(0x80010000), 0x11111111u);
+    CHECK_EQ(exe.word_at(0x80010004), 0x24030000u);
+    CHECK_EQ(exe.word_at(0x80010008), 0xAAAAAAAAu);
+}
+
+TEST(code_patches_reject_bad_addresses) {
+    ExeSpec s;
+    s.words = {0x11111111};
+    PsxExe exe;
+    std::string err;
+    CHECK(parse_psx_exe(build_exe(s), exe, err));
+    CHECK(!apply_code_patches(exe, {0x80010004}, err));             // address without a word
+    CHECK(!apply_code_patches(exe, {0x80010002, 0}, err));          // not word-aligned
+    CHECK(err.find("80010002") != std::string::npos);
+    CHECK(!apply_code_patches(exe, {0x80020000, 0}, err));          // outside the executable
+    CHECK(err.find("80020000") != std::string::npos);
+    CHECK_EQ(exe.word_at(0x80010000), 0x11111111u);
+}
+
 int main() { return run_all_tests(); }

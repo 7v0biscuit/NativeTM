@@ -99,8 +99,36 @@ TEST(backward_branches_advance_time_by_the_loop_length) {
     a.jr(RA);
     a.nop();
     auto e = emit(a, {}, "loop_tick");
-    CHECK(contains(e.code, "if (c) { rt_loop_tick(4u); goto L_80010000; }"));
+    // The loop only reads: it is waiting, so it keeps the console's timing.
+    CHECK(contains(e.code, "if (c) { rt_wait_tick(4u); goto L_80010000; }"));
     CHECK(contains(e.code, "if (c) goto L_80010018;"));
+}
+
+TEST(loops_that_only_count_on_the_stack_are_still_waiting) {
+    Asm a(kBase);
+    a.label("loop");
+    a.lw(T1, 0x10, SP);
+    a.addiu(T1, T1, -1);
+    a.sw(T1, 0x10, SP);
+    a.bne(T1, ZERO, "loop");
+    a.nop();
+    a.jr(RA);
+    a.nop();
+    auto e = emit(a, {}, "stack_wait");
+    CHECK(contains(e.code, "if (c) { rt_wait_tick(5u); goto L_80010000; }"));
+}
+
+TEST(loops_that_store_are_charged_as_work) {
+    Asm a(kBase);
+    a.label("loop");
+    a.sw(ZERO, 0, T0);
+    a.addiu(T0, T0, 4);
+    a.bne(T0, T1, "loop");
+    a.nop();
+    a.jr(RA);
+    a.nop();
+    auto e = emit(a, {}, "work_tick");
+    CHECK(contains(e.code, "if (c) { rt_loop_tick(4u); goto L_80010000; }"));
 }
 
 TEST(writes_to_register_zero_are_dropped) {

@@ -108,6 +108,7 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
         else if (key == "output.dir") ok = parse_string(value, s) && (out.output_dir = resolve(s), true);
         else if (key == "functions.entries") ok = parse_list(value, out.entries);
         else if (key == "functions.skip") ok = parse_list(value, out.skip);
+        else if (key == "patches.code") ok = parse_list(value, out.code_patches);
         else {
             err = where() + "unknown setting '" + key + "'";
             return false;

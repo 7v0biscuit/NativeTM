@@ -18,3 +18,13 @@ dir = "../../generated/tm1"
 entries = []
 # Functions replaced by a logging stub.
 skip = []
+
+[patches]
+# Instruction words replaced before recompiling, as pairs of
+# address, replacement word.
+code = [
+  # The main loop waits until the frame rate drops to the cap read here
+  # (20 on the original disc). Load 60 instead, so the game updates every
+  # frame: `addiu $v1, $zero, 60` in place of `lw $v1, ...`.
+  0x800FFA58, 0x2403003C,
+]

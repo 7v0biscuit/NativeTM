@@ -11,6 +11,7 @@ struct RecompConfig {
     std::string output_dir;     // where generated C goes
     std::vector<uint32_t> entries;  // extra function entry points
     std::vector<uint32_t> skip;     // functions replaced by a logging stub
+    std::vector<uint32_t> code_patches;  // (address, replacement instruction) pairs
 };
 
 // Reads a config file. Supported syntax: [section], key = "string" | integer |

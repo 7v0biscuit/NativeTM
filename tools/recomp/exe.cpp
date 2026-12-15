@@ -1,5 +1,6 @@
 #include "exe.h"
 
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 
@@ -50,5 +51,27 @@ bool load_file(const std::string& path, std::vector<uint8_t>& out, std::string& 
         return false;
     }
     out.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    return true;
+}
+
+bool apply_code_patches(PsxExe& exe, const std::vector<uint32_t>& pairs, std::string& err) {
+    if (pairs.size() % 2) {
+        err = "code patches must be pairs of address and word";
+        return false;
+    }
+    char buf[96];
+    for (size_t i = 0; i < pairs.size(); i += 2) {
+        uint32_t addr = pairs[i];
+        if ((addr & 3) || !exe.contains(addr)) {
+            std::snprintf(buf, sizeof buf, "code patch address %08X is %s", addr,
+                          (addr & 3) ? "not word-aligned" : "outside the executable");
+            err = buf;
+            return false;
+        }
+    }
+    for (size_t i = 0; i < pairs.size(); i += 2) {
+        uint32_t off = pairs[i] - exe.t_addr, w = pairs[i + 1];
+        for (int b = 0; b < 4; ++b) exe.text[off + b] = static_cast<uint8_t>(w >> (8 * b));
+    }
     return true;
 }

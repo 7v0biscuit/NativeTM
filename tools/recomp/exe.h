@@ -21,4 +21,7 @@ struct PsxExe {
 };
 
 bool parse_psx_exe(const std::vector<uint8_t>& file, PsxExe& out, std::string& err);
+// Replaces instruction words before analysis. `pairs` is a flat list of
+// (address, word); each address must be word-aligned and inside the text.
+bool apply_code_patches(PsxExe& exe, const std::vector<uint32_t>& pairs, std::string& err);
 bool load_file(const std::string& path, std::vector<uint8_t>& out, std::string& err);
