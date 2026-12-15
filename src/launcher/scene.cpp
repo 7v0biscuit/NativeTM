@@ -754,125 +754,398 @@ void Scene::draw_sparks(Canvas& c, float x, float y, float age, uint32_t seed, i
     }
 }
 
-// Blood: a smear along the top edge with drips running down from it, and a
-// dark pool along the bottom. Drawn in place of the XMB's lower waves.
+// Blood: a thick run along the top edge with drips creeping down from it,
+// spatter, and a deep pool along the bottom. Each part is a smooth field
+// (negative inside) turned into a liquid surface: its height gives a normal,
+// so the blood is lit with a glossy highlight, and its depth decides how dark
+// it is, bright and see-through at the thin edges, near black where it is deep.
 namespace {
+float mix_f(float a, float b, float t) { return a + (b - a) * t; }
+// Value noise without wrapping, cheap enough to ask for every pixel.
+float vnoise(float x, float y, uint32_t seed) {
+    const float fx0 = std::floor(x), fy0 = std::floor(y);
+    const uint32_t xi = uint32_t(int32_t(fx0)), yi = uint32_t(int32_t(fy0));
+    const float fx = x - fx0, fy = y - fy0;
+    auto at = [&](uint32_t ix, uint32_t iy) { return hash01(ix * 73856093u ^ iy * 19349663u ^ seed); };
+    const float sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const float a = at(xi, yi), b = at(xi + 1, yi), c = at(xi, yi + 1), d = at(xi + 1, yi + 1);
+    const float top = a + (b - a) * sx;
+    return top + ((c + (d - c) * sx) - top) * sy;
+}
+float sq(float v) { return v * v; }
 float smin(float a, float b, float k) {
     const float h = clamp01(0.5f + 0.5f * (b - a) / k);
     return b + (a - b) * h - k * h * (1.f - h);
 }
-// Lit like a thick liquid: dark at the edges, a soft sheen down the left.
-Color blood_body(float n) {
-    const float side = clamp01(1.f - std::fabs(n));
-    Color col = mix(rgb(34, 0, 4), rgb(132, 6, 14), std::pow(side, 0.6f));
-    const float spec = std::exp(-((n + 0.42f) / 0.17f) * ((n + 0.42f) / 0.17f));
-    return mix(col, rgb(236, 120, 124), 0.38f * spec);
+
+struct Liquid {
+    float T = 6.f;              // depth at which the liquid looks fully thick
+    float shadow_x = 1.5f;      // where its shadow falls, in pixels
+    float shadow_y = 2.5f;
+    float shadow = 0.45f;
+    float detail = 0.f;         // ripple height added inside, in pixels
+    float rim = 0.5f;           // red light picked up where the surface curves away
+    float stripe = 0.5f;        // a long reflection down the left of each run
+    float sheen = 0.1f;         // soft shine around the highlight
+    float mirror = 0.f;         // how much of the room it reflects
+};
+
+thread_local std::vector<float> t_field, t_height;
+thread_local std::vector<int> t_limit;
+
+// Shades the liquid whose field is `field(x, y)` inside the rows and columns
+// given (clipped to the canvas). `ripple(x, y)` adds height for a moving
+// surface, `mirror` gives what a deep surface reflects, and `limit(x)` gives
+// the row below which a column holds no liquid, so empty rows cost nothing.
+template <class Field, class Ripple, class Mirror, class Limit>
+void shade_liquid(Canvas& c, int bx0, int by0, int bx1, int by1, const Liquid& lq, Field&& field, Ripple&& ripple,
+                  Mirror&& mirror, Limit&& limit) {
+    const int x0 = std::max(bx0, c.clip_x0()), x1 = std::min(bx1, c.clip_x1());
+    const int y0 = std::max(by0, c.clip_y0()), y1 = std::min(by1, c.clip_y1());
+    if (x0 >= x1 || y0 >= y1) return;
+    const int sx = int(std::ceil(lq.shadow_x)), sy = int(std::ceil(lq.shadow_y));
+    const int gx0 = x0 - sx - 1, gy0 = y0 - sy - 1, gx1 = x1 + 1, gy1 = y1 + 1;
+    const int gw = gx1 - gx0, gh = gy1 - gy0;
+    t_field.resize(size_t(gw) * size_t(gh));
+    t_height.resize(t_field.size());
+    t_limit.resize(size_t(gw));
+    for (int x = gx0; x < gx1; ++x) t_limit[size_t(x - gx0)] = limit(x);
+    const float hmax = 1.3f * lq.T;
+    for (int y = gy0; y < gy1; ++y) {
+        float* f = &t_field[size_t(y - gy0) * size_t(gw)];
+        float* h = &t_height[size_t(y - gy0) * size_t(gw)];
+        for (int x = gx0; x < gx1; ++x) {
+            if (y >= t_limit[size_t(x - gx0)]) {
+                f[x - gx0] = 1e3f;
+                h[x - gx0] = 0.f;
+                continue;
+            }
+            const float v = field(float(x) + 0.5f, float(y) + 0.5f);
+            f[x - gx0] = v;
+            // A rounded bead of liquid: steep at the edge, flattening as it deepens.
+            const float d = -v;
+            if (d <= 0.f) {
+                h[x - gx0] = 0.f;
+                continue;
+            }
+            float hv = d > 5.f * lq.T ? hmax : hmax * std::tanh(std::sqrt(d / lq.T));
+            if (lq.detail > 0.f) hv += lq.detail * smoothstep(0.f, 3.f, d) * ripple(float(x), float(y));
+            h[x - gx0] = hv;
+        }
+    }
+    // Light from the upper left, seen from straight on.
+    const float Lx = -0.32f, Ly = -0.5f, Lz = 0.805f;
+    const float Hx0 = Lx, Hy0 = Ly, Hz0 = Lz + 1.f;
+    const float hl = 1.f / std::sqrt(Hx0 * Hx0 + Hy0 * Hy0 + Hz0 * Hz0);
+    const float Hx = Hx0 * hl, Hy = Hy0 * hl, Hz = Hz0 * hl;
+    const Color thin = rgb(196, 22, 30), mid = rgb(124, 6, 14), deep = rgb(46, 1, 6);
+    const Color gloss = rgb(255, 238, 236), warm = rgb(255, 150, 150), rim = rgb(214, 40, 50);
+    const float deep_absorb = 1.f - std::exp(-2.6f);
+    for (int y = y0; y < y1; ++y) {
+        const size_t row = size_t(y - gy0) * size_t(gw);
+        for (int x = x0; x < x1; ++x) {
+            const size_t i = row + size_t(x - gx0);
+            const float f = t_field[i];
+            if (f >= 1e3f) continue;
+            const float cover = clamp01(0.5f - f);
+            // The liquid's shadow on the wall behind it.
+            if (cover < 1.f && lq.shadow > 0.f) {
+                const float fs = t_field[size_t(y - sy - gy0) * size_t(gw) + size_t(x - sx - gx0)];
+                const float sh = clamp01(0.5f - fs * 0.5f) * lq.shadow * (1.f - cover);
+                if (sh > 0.f) c.put(x, y, rgb(0, 0, 0), sh);
+            }
+            if (cover <= 0.f) continue;
+            const float gxv = 0.5f * (t_height[i + 1] - t_height[i - 1]);
+            const float gyv = 0.5f * (t_height[i + size_t(gw)] - t_height[i - size_t(gw)]);
+            const float g2 = gxv * gxv + gyv * gyv;
+            const float nl = 1.f / std::sqrt(g2 + 1.f);
+            const float nx = -gxv * nl, ny = -gyv * nl, nz = nl;
+            // Deeper liquid swallows more light.
+            const float s = clamp01(-f / lq.T);
+            const float absorb = s >= 1.f ? deep_absorb : 1.f - std::exp(-2.6f * s);
+            Color col = absorb < 0.55f ? mix(thin, mid, absorb / 0.55f) : mix(mid, deep, (absorb - 0.55f) / 0.45f);
+            const float ndl = std::max(0.f, nx * Lx + ny * Ly + nz * Lz);
+            col = scale(col, 0.45f + 0.75f * ndl);
+            // A deep, still surface works like a dark mirror.
+            if (lq.mirror > 0.f && s > 0.2f)
+                col = mix(col, mirror(float(x), float(y), nx, ny), lq.mirror * smoothstep(0.2f, 0.9f, s));
+            // Only curved liquid shows the light; flat, deep blood stays dark.
+            const float bend = 1.f - nz;
+            if (bend > 0.004f) {
+                // Where the surface curves away, it picks up the red room around it.
+                col = mix(col, rim, clamp01(bend * bend * lq.rim));
+                // The bright window of the room, caught down one side of every run.
+                if (bend > 0.015f) {
+                    const float st = std::exp(-sq((nx + 0.36f) / 0.12f)) * smoothstep(0.015f, 0.08f, bend) *
+                                     smoothstep(0.5f, 0.1f, ny);
+                    col = mix(col, rgb(250, 196, 196), clamp01(st * lq.stripe));
+                }
+                // The wet shine: a sharp highlight and a softer sheen around it.
+                const float ndh = std::max(0.f, nx * Hx + ny * Hy + nz * Hz);
+                float p8 = ndh * ndh;
+                p8 *= p8;
+                p8 *= p8;
+                float p64 = p8 * p8;
+                p64 *= p64;
+                p64 *= p64;
+                const float curved = smoothstep(0.004f, 0.04f, bend);
+                col = mix(col, warm, clamp01(lq.sheen * p8 * (0.4f + 0.6f * s) * curved));
+                col = mix(col, gloss, clamp01(0.95f * p64 * curved));
+            }
+            c.put(x, y, col, cover * (0.78f + 0.22f * smoothstep(0.f, 0.3f, s)));
+        }
+    }
 }
+
+// A noise sampled every fourth column and blended between, for patterns
+// that change slowly across the screen but are needed at every pixel.
+struct Coarse {
+    int x0 = 0, y0 = 0, w = 0, h = 0;
+    std::vector<float> v;
+    template <class Fn>
+    void fill(int px0, int py0, int px1, int py1, Fn&& fn) {
+        x0 = px0 - 4;
+        y0 = py0;
+        w = (px1 - x0) / 4 + 3;
+        h = std::max(1, py1 - py0);
+        v.resize(size_t(w) * size_t(h));
+        for (int y = 0; y < h; ++y)
+            for (int i = 0; i < w; ++i) v[size_t(y) * size_t(w) + size_t(i)] = fn(float(x0 + i * 4), float(y0 + y) + 0.5f);
+    }
+    float at(float x, float y) const {
+        const int yi = std::clamp(int(y) - y0, 0, h - 1);
+        const float fx = std::clamp((x - float(x0)) * 0.25f, 0.f, float(w - 1) - 0.001f);
+        const int i = int(fx);
+        const float* r = &v[size_t(yi) * size_t(w)];
+        return r[i] + (r[i + 1] - r[i]) * (fx - float(i));
+    }
+};
+
+struct Drip {
+    float cx, w, len, bulb, seed;
+};
+struct Spot {
+    float cx, cy, r;
+};
 }  // namespace
 
 void Scene::draw_blood(Canvas& c, double t, bool still) {
     const float W = float(c.width()), H = float(c.height());
     const float tt = float(t);
-    // The smear along the top, its lower edge worked out once per column.
-    const float smear = 26.f * u_;
-    if (c.clip_y0() < smear) {
-        const int x0 = c.clip_x0(), x1 = c.clip_x1();
-        for (int x = x0; x < x1; ++x) {
-            const float edge = (6.f + 16.f * fbm((float(x) + 0.5f) / (55.f * u_), 0.5f, 1 << 12, 811u)) * u_;
-            for (int y = c.clip_y0(); y < std::min(c.clip_y1(), int(edge) + 1); ++y) {
-                const float fy = float(y) + 0.5f;
-                const float cover = clamp01(edge - fy + 0.5f);
-                const float k = clamp01(fy / edge);
-                const float rim = std::exp(-((edge - fy) / (2.f * u_)) * ((edge - fy) / (2.f * u_)));
-                c.put(x, y, mix(mix(rgb(26, 0, 4), rgb(124, 6, 14), k * k), rgb(220, 96, 100), 0.3f * rim),
-                      cover * 0.97f);
+    const float u = u_;
+    // Keep clear of the brand (top left) and the clock (top right).
+    auto over_header = [&](float x) {
+        return std::max(smoothstep(330.f * u, 290.f * u, x), smoothstep(W - 220.f * u, W - 180.f * u, x));
+    };
+
+    // ---- The drips. Each creeps down slowly from the run along the top,
+    // swells at its tip, lets a drop go, and draws back to start again.
+    constexpr int kDrips = 15;
+    Drip drips[kDrips];
+    struct Fall {
+        float cx, y, r, stretch, landed_at;
+    };
+    Fall falls[kDrips];
+    int nfall = 0;
+    const float pool_depth = H * 0.072f;
+    const float pool_level = H - pool_depth;
+    for (int i = 0; i < kDrips; ++i) {
+        const uint32_t h = uint32_t(i) * 2654435761u + 4099u;
+        const float slot = W / float(kDrips);
+        const float cx = slot * (float(i) + 0.18f + 0.64f * hash01(h + 1u));
+        const float w = (2.6f + 4.4f * hash01(h + 2u)) * u;
+        const float head = over_header(cx);
+        const float reach = mix_f(H * (0.05f + 0.085f * hash01(h + 3u)), (10.f + 6.f * hash01(h + 3u)) * u, head);
+        const float period = 10.f + 10.f * hash01(h + 4u);
+        const float p = still ? 0.25f + 0.5f * hash01(h + 5u) : std::fmod(tt / period + hash01(h + 5u), 1.f);
+        const float rest = reach * 0.45f;
+        float len, bulb;
+        if (p < 0.8f) {
+            // Thick blood moves slowly at first and faster as the tip gets heavy.
+            const float q = p / 0.8f;
+            len = rest + (reach - rest) * (0.55f * q + 0.45f * q * q);
+            bulb = w * (1.f + 0.7f * smoothstep(0.35f, 0.8f, p));
+        } else {
+            // The drop lets go; what is left of the run draws back and thickens again.
+            const float q = (p - 0.8f) / 0.2f;
+            len = reach + (rest - reach) * smoothstep(0.f, 1.f, q);
+            bulb = w * (0.55f + 0.45f * smoothstep(0.15f, 1.f, q));
+            if (!still && nfall < kDrips) {
+                const float dt = (p - 0.8f) * period;
+                const float g = 1900.f * u;
+                const float y = reach + w * 1.2f + 0.5f * g * dt * dt;
+                const float r = w * 1.45f;
+                const float v = g * dt;
+                // Where it reaches the pool, it is swallowed and leaves a ripple.
+                const float land_t = std::sqrt(2.f * std::max(0.f, pool_level - reach - w * 1.2f) / g);
+                falls[nfall++] = {cx, y, r, 1.f + std::min(1.4f, v / (900.f * u)), (0.8f * period + land_t) - p * period};
             }
         }
+        drips[i] = {cx, w, len, bulb, hash01(h + 6u) * 6.28f};
     }
-    // Drips: each keeps a short stain and sends a drop down it now and then,
-    // which swells at the tip, falls away, and its fresh trail fades.
-    const int count = 14;
-    for (int i = 0; i < count; ++i) {
-        const uint32_t h = uint32_t(i) * 2654435761u + 977u;
-        const float slot = W / float(count);
-        const float cx = slot * (float(i) + 0.15f + 0.7f * hash01(h + 1u));
-        const float w = (3.2f + 5.f * hash01(h + 2u)) * u_;
-        // Over the brand and the clock, drips stay short so the text reads.
-        const bool header = cx < 300.f * u_ || cx > W - 190.f * u_;
-        const float reach = header ? 9.f * u_ + 7.f * u_ * hash01(h + 3u) : H * (0.04f + 0.08f * hash01(h + 3u));
-        const float period = 9.f + 9.f * hash01(h + 4u);
-        const float phase = hash01(h + 5u);
-        const float p = still ? 0.6f * phase : std::fmod(tt / period + phase, 1.f);
-        const float stain = reach * 0.32f;
-        const float tip = stain + (reach - stain) * smoothstep(0.f, 0.78f, p);
-        const float swell = 1.f + 0.55f * smoothstep(0.4f, 0.78f, p) * (p < 0.82f ? 1.f : 0.f);
-        const float trail_a = p < 0.82f ? 1.f : smoothstep(1.f, 0.86f, p);
-        auto drip = [&](float y0, float y1, float bulb, float alpha) {
-            if (alpha < 0.02f) return;
-            const float r_top = w, r_tip = w * 0.62f;
-            const Rect box{cx - bulb - 2 * u_, y0 - 1, 2 * bulb + 4 * u_, y1 - y0 + bulb * 2 + 2};
-            if (box.y > float(c.clip_y1()) || box.y + box.h < float(c.clip_y0())) return;
-            auto radius = [&](float y) { return r_top + (r_tip - r_top) * clamp01((y - y0) / std::max(1.f, y1 - y0)); };
-            c.shade(
-                box,
-                [&](float x, float y) {
-                    const float yc = std::clamp(y, y0, y1);
-                    const float d1 = std::hypot(x - cx, y - yc) - radius(yc);
-                    const float d2 = std::hypot(x - cx, (y - (y1 + bulb * 0.55f)) * 0.85f) - bulb;
-                    return smin(d1, d2, w * 0.9f);
-                },
-                [&](float x, float y, float& a) {
-                    const float r = y > y1 ? bulb : radius(std::clamp(y, y0, y1));
-                    a *= alpha;
-                    return blood_body((x - cx) / std::max(1.f, r));
-                });
+
+    // ---- The run along the top edge, worked out once per column.
+    const int cx0 = c.clip_x0(), cx1 = c.clip_x1();
+    const float top_band = H * 0.15f;
+    if (c.clip_y0() < int(top_band)) {
+        static thread_local std::vector<float> edge;
+        static thread_local std::vector<int> close_by;
+        edge.assign(size_t(std::max(0, cx1 - cx0 + 2)), 0.f);
+        close_by.assign(edge.size() * 2, -1);
+        for (int x = cx0 - 1; x < cx1 + 1; ++x) {
+            const float fx = float(x) + 0.5f;
+            const float n = fbm(fx / (70.f * u), 0.5f, 1 << 12, 811u);
+            const float n2 = fbm(fx / (23.f * u), 2.5f, 1 << 12, 337u);
+            const float tall = (9.f + 17.f * n * n + 3.f * n2) * u;
+            const float low = (5.f + 6.f * n + 1.5f * n2) * u;
+            edge[size_t(x - cx0 + 1)] = mix_f(tall, low, over_header(fx));
+        }
+        // Spatter flung along the top, smaller and higher over the text.
+        std::vector<Spot> spots;
+        for (int i = 0; i < 46; ++i) {
+            const uint32_t h = uint32_t(i) * 2246822519u + 77u;
+            const float x = W * hash01(h + 1u);
+            const float head = over_header(x);
+            const float yr = mix_f(H * 0.105f, 14.f * u, head);
+            const float y = 10.f * u + (yr - 10.f * u) * std::pow(hash01(h + 2u), 1.8f);
+            const float r = (0.7f + 2.4f * std::pow(hash01(h + 3u), 2.2f)) * u * (1.f - 0.5f * head);
+            spots.push_back({x, y, r});
+        }
+        float bottom = 0.f;
+        for (const Drip& d : drips) bottom = std::max(bottom, d.len + d.bulb * 2.6f);
+        for (const Spot& s : spots) bottom = std::max(bottom, s.cy + s.r + 2.f);
+        bottom = std::min(bottom + 4.f * u, top_band);
+        // Which drips can reach each column.
+        for (int x = cx0 - 1; x < cx1 + 1; ++x) {
+            int k = 0;
+            for (int i = 0; i < kDrips && k < 2; ++i)
+                if (std::fabs(float(x) + 0.5f - drips[i].cx) < drips[i].bulb * 1.6f + 8.f * u)
+                    close_by[size_t(x - cx0 + 1) * 2 + size_t(k++)] = i;
+        }
+        auto field = [&](float x, float y) {
+            const int xi = std::clamp(int(x) - cx0 + 1, 0, int(edge.size()) - 1);
+            float f = y - edge[size_t(xi)];
+            for (int k = 0; k < 2; ++k) {
+                const int i = close_by[size_t(xi) * 2 + size_t(k)];
+                if (i < 0) break;
+                const Drip& d = drips[i];
+                // A wavering run that thins as it goes, with beads where it slows.
+                const float yc = std::clamp(y, 0.f, d.len);
+                const float q = yc / std::max(1.f, d.len);
+                const float bead = 0.28f * d.w * (std::exp(-sq((yc - d.len * 0.48f) / (d.w * 1.6f))) +
+                                                  std::exp(-sq((yc - d.len * 0.74f) / (d.w * 1.3f))));
+                const float r = d.w * (1.f - 0.42f * q) + bead;
+                const float xc = d.cx + 0.7f * u * std::sin(yc / (13.f * u) + d.seed) * q;
+                const float run = std::hypot(x - xc, y - yc) - r;
+                // The heavy drop at the tip, longer than it is wide.
+                const float by = d.len + d.bulb * 0.75f;
+                const float dy = (y - by) * (y < by ? 0.62f : 1.05f);
+                const float tip = std::hypot(x - (d.cx + 0.7f * u * std::sin(d.len / (13.f * u) + d.seed)), dy) - d.bulb;
+                f = smin(f, smin(run, tip, d.w * 0.9f), 5.f * u);
+            }
+            return f;
         };
-        drip(0.f, stain, w * 1.15f, 1.f);
-        if (!still) drip(stain - w, tip, w * swell, trail_a);
-        // The drop that broke away.
-        if (!still && p > 0.82f) {
-            const float dt = (p - 0.82f) * period;
-            const float fy = tip + w + 0.5f * 1400.f * u_ * dt * dt;
-            const float fa = clamp01(1.f - (fy - tip) / (H * 0.5f));
-            const float r = w * 1.35f;
-            if (fa > 0.02f && fy - 2 * r < float(c.clip_y1()) && fy + 2 * r > float(c.clip_y0()))
-                c.shade(
-                    {cx - r - 2, fy - r * 1.8f, 2 * r + 4, r * 3.2f},
-                    [&](float x, float y) { return std::hypot(x - cx, (y - fy) * (y < fy ? 0.6f : 1.f)) - r; },
-                    [&](float x, float, float& a) {
-                        a *= fa;
-                        return blood_body((x - cx) / r);
-                    });
+        const Liquid lq{9.f * u, 1.4f * u, 2.6f * u, 0.5f, 0.7f * u, 0.5f, 0.55f, 0.1f};
+        auto none = [](float, float) { return 0.f; };
+        auto no_mirror = [](float, float, float, float) { return Color{}; };
+        auto all_rows = [](int) { return 1 << 30; };
+        // Blood dries unevenly, so the run is not quite smooth.
+        auto clots = [&](float x, float y) { return vnoise(x / (16.f * u), y / (8.f * u), 23u); };
+        // Below the run and its drips, a column is empty.
+        auto reach_of = [&](int x) {
+            const int xi = std::clamp(x - cx0 + 1, 0, int(edge.size()) - 1);
+            float r = edge[size_t(xi)] + 8.f * u;
+            for (int k = 0; k < 2; ++k) {
+                const int i = close_by[size_t(xi) * 2 + size_t(k)];
+                if (i >= 0) r = std::max(r, drips[i].len + drips[i].bulb * 2.6f + 4.f * u);
+            }
+            return int(r) + 2;
+        };
+        shade_liquid(c, cx0, 0, cx1, int(std::ceil(bottom)), lq, field, clots, no_mirror, reach_of);
+        // Spatter: small round beads, each with its own shine.
+        const Liquid dots{2.2f * u, 0.8f * u, 1.4f * u, 0.4f, 0.f};
+        for (const Spot& s : spots) {
+            if (s.cy - edge[size_t(std::clamp(int(s.cx) - cx0 + 1, 0, int(edge.size()) - 1))] < s.r) continue;
+            const int b = int(std::ceil(s.r + 3.f * u));
+            shade_liquid(c, int(s.cx) - b, int(s.cy) - b, int(s.cx) + b + 1, int(s.cy) + b + 1, dots,
+                         [&](float x, float y) { return std::hypot(x - s.cx, (y - s.cy) * 0.9f) - s.r; }, none,
+                         no_mirror, all_rows);
         }
     }
-    // The pool along the bottom, its surface rippling slowly.
-    const float depth = H * 0.075f;
-    const float top = H - depth - 6.f * u_;
-    if (c.clip_y1() <= int(top)) return;
-    const int x0 = c.clip_x0(), x1 = c.clip_x1();
-    std::vector<float> surf(size_t(std::max(0, x1 - x0))), streaks(surf.size());
-    for (int x = x0; x < x1; ++x) {
-        streaks[size_t(x - x0)] = 0.45f + 0.55f * fbm(float(x) / (40.f * u_), 1.7f, 1 << 12, 59u);
-        const float fx = float(x) + 0.5f;
+
+    // ---- Drops falling through, stretched by their speed.
+    const Liquid drop{3.f * u, 1.2f * u, 2.f * u, 0.35f, 0.f};
+    for (int i = 0; i < nfall; ++i) {
+        const Fall& f = falls[i];
+        if (f.landed_at < 0.f) continue;  // already in the pool
+        const float rx = f.r / std::sqrt(f.stretch), ry = f.r * f.stretch;
+        const int bx = int(rx + 4.f * u), by = int(ry * 1.6f + 4.f * u);
+        shade_liquid(c, int(f.cx) - bx, int(f.y) - by, int(f.cx) + bx + 1, int(f.y) + by / 2 + 1, drop,
+                     [&](float x, float y) {
+                         const float dy = (y - f.y) / ry;
+                         // Round below, drawn to a point above.
+                         const float k = dy < 0.f ? 1.f + 0.9f * std::min(1.f, -dy) : 1.f;
+                         return (std::hypot((x - f.cx) / rx * k, dy) - 1.f) * std::min(rx, ry);
+                     },
+                     [](float, float) { return 0.f; }, [](float, float, float, float) { return Color{}; },
+                     [](int) { return 1 << 30; });
+    }
+
+    // ---- The pool along the bottom: a slow swell, with rings where drops land.
+    const float pool_top = pool_level - 9.f * u;
+    if (c.clip_y1() > int(pool_top)) {
+        static thread_local std::vector<float> surf;
+        surf.assign(size_t(std::max(0, cx1 - cx0 + 2)), 0.f);
         const float slow = still ? 0.f : tt;
-        surf[size_t(x - x0)] = H - depth + 2.2f * u_ * std::sin(fx / (90.f * u_) + slow * 0.7f) +
-                               5.f * u_ * (fbm(fx / (160.f * u_) + slow * 0.02f, 3.3f, 1 << 12, 433u) - 0.5f);
-    }
-    for (int y = std::max(c.clip_y0(), int(top)); y < c.clip_y1(); ++y) {
-        const float fy = float(y) + 0.5f;
-        for (int x = x0; x < x1; ++x) {
-            const float sy = surf[size_t(x - x0)];
-            const float d = fy - sy;
-            const float cover = clamp01(d + 0.5f);
-            if (cover <= 0.f) continue;
-            const float k = clamp01(d / depth);
-            Color col = mix(rgb(120, 6, 14), rgb(22, 0, 4), std::pow(k, 0.5f));
-            // A thin sheen along the surface, broken up so it reads as wet.
-            const float sheen = std::exp(-((d - 1.6f * u_) / (1.3f * u_)) * ((d - 1.6f * u_) / (1.3f * u_)));
-            const float streak = streaks[size_t(x - x0)];
-            col = mix(col, rgb(236, 110, 116), 0.5f * sheen * streak);
-            c.put(x, y, col, cover * 0.97f);
+        for (int x = cx0 - 1; x < cx1 + 1; ++x) {
+            const float fx = float(x) + 0.5f;
+            float s = pool_level + 2.f * u * std::sin(fx / (110.f * u) + slow * 0.55f) +
+                      6.5f * u * (fbm(fx / (190.f * u) + slow * 0.015f, 3.3f, 1 << 12, 433u) - 0.5f);
+            // A few places where the pool has crept higher up the wall.
+            s -= 5.f * u * std::pow(fbm(fx / (60.f * u), 7.1f, 1 << 12, 91u), 3.f);
+            surf[size_t(x - cx0 + 1)] = s;
         }
+        // Each landed drop raises a ring that spreads and settles.
+        for (int i = 0; i < nfall; ++i) {
+            const float age = -falls[i].landed_at;
+            if (age <= 0.f || age > 1.6f) continue;
+            const float front = age * 120.f * u, fade = 3.f * u * std::exp(-age * 2.2f);
+            const int r0 = std::max(cx0 - 1, int(falls[i].cx - front - 30.f * u));
+            const int r1 = std::min(cx1 + 1, int(falls[i].cx + front + 30.f * u));
+            for (int x = r0; x < r1; ++x) {
+                const float d = std::fabs(float(x) + 0.5f - falls[i].cx);
+                surf[size_t(x - cx0 + 1)] -= fade * std::exp(-sq((d - front) / (9.f * u))) * std::cos((d - front) / (4.f * u));
+            }
+        }
+        auto field = [&](float x, float y) {
+            return surf[size_t(std::clamp(int(x) - cx0 + 1, 0, int(surf.size()) - 1))] - y;
+        };
+        static thread_local Coarse waves, glints;
+        const int ry0 = std::max(c.clip_y0(), int(pool_top)) - 6, ry1 = c.clip_y1() + 2;
+        waves.fill(cx0 - 8, ry0, cx1 + 8, ry1, [&](float x, float y) {
+            const float a = vnoise(x / (90.f * u) + slow * 0.12f, y / (26.f * u), 5u);
+            const float b = vnoise(x / (40.f * u) - slow * 0.2f, y / (14.f * u) + slow * 0.1f, 19u);
+            return a * 0.7f + b * 0.3f;
+        });
+        glints.fill(cx0 - 8, ry0, cx1 + 8, ry1, [&](float x, float y) {
+            return vnoise(x / (46.f * u) + slow * 0.18f, y / (2.6f * u) + slow * 0.05f, 401u);
+        });
+        auto ripple = [&](float x, float y) { return waves.at(x, y); };
+        const Liquid lq{3.5f * u, 0.f, 3.f * u, 0.55f, 1.f * u, 0.15f, 0.3f, 0.05f, 0.7f};
+        // The room seen upside down in the pool, wobbling with its surface.
+        const Canvas& room = backdrop_;
+        auto mirror = [&](float x, float y, float nx, float ny) {
+            const int mx = std::clamp(int(x + nx * 40.f * u), 0, room.width() - 1);
+            const int my = std::clamp(int(2.f * pool_level - y + ny * 60.f * u), 0, room.height() - 1);
+            const float* p = room.row(my) + size_t(mx) * 3;
+            Color m{p[0] * 0.8f, p[1] * 0.35f, p[2] * 0.4f};
+            // Light caught on the moving surface, in long thin streaks.
+            const float depth = clamp01((y - pool_level) / (pool_depth * 0.9f));
+            float g = glints.at(x, y);
+            g = smoothstep(0.7f, 0.95f, g) * (1.f - 0.75f * depth);
+            return mix(m, rgb(236, 120, 124), 0.55f * g);
+        };
+        shade_liquid(c, cx0, int(pool_top), cx1, c.height(), lq, field, ripple, mirror, [](int) { return 1 << 30; });
     }
 }
 
