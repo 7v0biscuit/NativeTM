@@ -130,6 +130,13 @@ void sio_reset(void) {
     s_old_dest = 0;
 }
 
+/* NATIVETM_TRACE_PAD=1 prints every controller and memory card port access. */
+static int trace_on(void) {
+    static int on = -1;
+    if (on < 0) on = getenv("NATIVETM_TRACE_PAD") != NULL;
+    return on;
+}
+
 static int port(void) { return (s_ctrl >> 13) & 1; }
 
 /* Pad: prepares the bytes that follow the ID for command s_cmd. */
@@ -299,6 +306,9 @@ void sio_update(void) {
         if (s_ctrl & 0x1000) {
             s_stat_irq = 1;
             irq_raise(IRQ_SIO);
+            if (trace_on())
+                printf("[pad] c%llu irq raised, I_STAT %X I_MASK %X\n", (unsigned long long)rt_cycles(),
+                       (unsigned)irq_read(0x1F801070u), (unsigned)irq_read(0x1F801074u));
         }
     }
 }
@@ -307,7 +317,20 @@ static uint32_t stat(void) {
     return 0x05u | (s_rx_full ? 0x02u : 0) | (s_stat_ack ? 0x80u : 0) | (s_stat_irq ? 0x200u : 0);
 }
 
+static uint32_t sio_read_inner(uint32_t phys, int width);
+
 uint32_t sio_read(uint32_t phys, int width) {
+    uint32_t v = sio_read_inner(phys, width);
+    static uint32_t last_reg = 0xFF, last_v;
+    /* Repeated identical reads (status polling) are shown once. */
+    if (trace_on() && !((phys & 0xF) == last_reg && v == last_v))
+        printf("[pad] c%llu read %X = %X\n", (unsigned long long)rt_cycles(), (unsigned)(phys & 0xF), (unsigned)v);
+    last_reg = phys & 0xF;
+    last_v = v;
+    return v;
+}
+
+static uint32_t sio_read_inner(uint32_t phys, int width) {
     switch (phys & 0xF) {
         case 0x0: {
             uint8_t v = s_rx;
@@ -328,8 +351,12 @@ void sio_write(uint32_t phys, uint32_t v, int width) {
         case 0x0: {
             int ack = 0;
             s_stat_ack = 0;
-            s_rx = (s_ctrl & 0x0002) ? exchange((uint8_t)v, &ack) : 0xFF;
+            int sel = (s_ctrl & 0x0002) != 0, step = s_step;
+            s_rx = sel ? exchange((uint8_t)v, &ack) : 0xFF;
             s_rx_full = 1;
+            if (trace_on())
+                printf("[pad] c%llu port %d sel %d step %d tx %02X rx %02X ack %d\n", (unsigned long long)rt_cycles(), port(),
+                       sel, step, (unsigned)(v & 0xFF), s_rx, ack);
             if (ack) {
                 s_ack_pending = 1;
                 s_ack_due = rt_cycles() + ACK_DELAY;
@@ -352,6 +379,8 @@ void sio_write(uint32_t phys, uint32_t v, int width) {
                 s_rx_full = 0;
             }
             if (v & 0x10) s_stat_irq = 0; /* acknowledge */
+            if (trace_on())
+                printf("[pad] c%llu ctrl %04X\n", (unsigned long long)rt_cycles(), (unsigned)v);
             if (!(v & 0x0002) || ((v ^ s_ctrl) & 0x2000)) s_step = 0; /* deselected */
             s_ctrl = (uint16_t)(v & ~0x50u);
             break;

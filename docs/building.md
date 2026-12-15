@@ -159,7 +159,9 @@ through a pointer). Add that address to `entries` in the game's
 `games/<game>/config.toml` and recompile.
 
 `NATIVETM_TRACE_CD=1` prints every command the game sends the CD drive,
-which helps when a game waits forever on a read.
+which helps when a game waits forever on a read. `NATIVETM_TRACE_PAD=1`
+does the same for the controller and memory card ports: every byte
+exchanged, control register writes, and status reads (repeats shown once).
 
 Game configs can also replace individual instructions before recompiling,
 under `[patches]`, as `code = [address, replacement word, ...]`.
