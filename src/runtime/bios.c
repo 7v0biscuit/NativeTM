@@ -1,6 +1,7 @@
 /* High-level replacements for the BIOS functions games call through the
    0xA0/0xB0/0xC0 vectors. Function number is in t1, arguments in a0-a3. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "gpu.h"
@@ -83,6 +84,18 @@ size_t rt_bios_format(CPUContext* ctx, char* out, size_t cap) {
 static void bios_a0(CPUContext* ctx, uint32_t fn) {
     uint32_t a0 = ctx->r[A0], a1 = ctx->r[A1], a2 = ctx->r[A2], i;
     switch (fn) {
+        case 0x13: /* setjmp: ra, sp, fp, s0-s7, gp */
+            mem_write32(a0 + 0, ctx->r[31]);
+            mem_write32(a0 + 4, ctx->r[29]);
+            mem_write32(a0 + 8, ctx->r[30]);
+            for (i = 0; i < 8; ++i) mem_write32(a0 + 12 + 4 * i, ctx->r[16 + i]);
+            mem_write32(a0 + 44, ctx->r[28]);
+            ctx->r[V0] = 0;
+            break;
+        case 0x14: /* longjmp: recompiled code cannot jump into another
+                      function's middle, so a game that uses it stops here. */
+            fprintf(stderr, "[nativetm] longjmp to %08X is not supported\n", mem_read32(a0));
+            abort();
         case 0x17: { /* strcmp */
             for (i = 0;; ++i) {
                 uint8_t x = mem_read8(a0 + i), y = mem_read8(a1 + i);

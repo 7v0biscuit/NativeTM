@@ -144,4 +144,19 @@ TEST(outdated_pad_start_writes_inverted_buttons_each_frame) {
     CHECK_EQ(call(0xB0, 0x16), mem_read32(dest));  // OutdatedPadGetButtons
 }
 
+TEST(setjmp_saves_the_callee_saved_registers_and_returns_zero) {
+    start();
+    ctx.r[31] = 0x80012345;
+    ctx.r[29] = 0x801FFE00;
+    ctx.r[30] = 0x801FFE40;
+    for (int i = 0; i < 8; ++i) ctx.r[16 + i] = 0x1000u + uint32_t(i);
+    ctx.r[28] = 0x8001F000;
+    CHECK_EQ(a0(0x13, S1), 0u);
+    CHECK_EQ(mem_read32(S1 + 0), 0x80012345u);   // ra
+    CHECK_EQ(mem_read32(S1 + 4), 0x801FFE00u);   // sp
+    CHECK_EQ(mem_read32(S1 + 8), 0x801FFE40u);   // fp
+    for (int i = 0; i < 8; ++i) CHECK_EQ(mem_read32(S1 + 12 + 4 * uint32_t(i)), 0x1000u + uint32_t(i));
+    CHECK_EQ(mem_read32(S1 + 44), 0x8001F000u);  // gp
+}
+
 int main() { return run_all_tests(); }
