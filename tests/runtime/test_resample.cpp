@@ -4,6 +4,9 @@
 
 #include "../testing.h"
 #include "resample.h"
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
 // Pushes a sine at `hz` sampled at in_rate, and returns how far the output is
 // from the best-fitting sine at the same frequency (RMS, after the start-up).
