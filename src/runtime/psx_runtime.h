@@ -55,6 +55,12 @@ void rt_call_indirect(CPUContext* ctx, uint32_t target);
    calls the target if it is a known function or BIOS vector, otherwise treats
    the jump as a return (compilers sometimes return through a copy of $ra). */
 void rt_jr_external(CPUContext* ctx, uint32_t target);
+/* Saves the filled block of RAM around target (code the game unpacked at run
+   time, which the recompiler never saw) as dir/ovl_<target>.bin, for the
+   player to recompile. Returns 0 on success. */
+int rt_capture_code(uint32_t target, const char* dir);
+/* Exit status of a run that stopped to capture new code. */
+#define RT_EXIT_CAPTURED 75
 /* BIOS function call through vector 0xA0, 0xB0 or 0xC0; function number in t1. */
 void rt_bios_call(CPUContext* ctx, uint32_t table);
 /* Formats the guest printf call in a0.. into out (used by BIOS printf). */

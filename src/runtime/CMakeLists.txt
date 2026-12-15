@@ -15,6 +15,7 @@ add_library(nativetm_runtime STATIC
   wav.c
   input_script.c
   dispatch.c
+  capture.c
   log.c
 )
 target_include_directories(nativetm_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

@@ -1,0 +1,55 @@
+// Capturing game code the recompiler never saw (code unpacked into RAM).
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <vector>
+
+#include "../testing.h"
+#include "psx_runtime.h"
+
+namespace fs = std::filesystem;
+
+// The runtime library needs these from the recompiled program; none here.
+extern "C" RecompFunc recomp_lookup(uint32_t) { return nullptr; }
+extern "C" const uint32_t recomp_entry_pc = 0x80010000;
+
+static std::vector<uint8_t> read_file(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+
+static uint32_t le32(const std::vector<uint8_t>& v, size_t at) {
+    return v[at] | (v[at + 1] << 8) | (v[at + 2] << 16) | (uint32_t(v[at + 3]) << 24);
+}
+
+TEST(captures_the_filled_block_around_the_target) {
+    mem_reset();
+    // Code unpacked into two pages, with empty memory on both sides.
+    for (uint32_t a = 0x80101000u; a < 0x80103000u; a += 4) mem_write32(a, a ^ 0x5A5A5A5Au);
+    fs::path dir = fs::temp_directory_path() / "nativetm_capture_test";
+    fs::remove_all(dir);
+    CHECK(rt_capture_code(0x80102010u, dir.string().c_str()) == 0);
+    std::vector<uint8_t> f = read_file(dir / "ovl_80102010.bin");
+    CHECK_EQ(f.size(), 20u + 0x2000u);
+    CHECK(std::memcmp(f.data(), "NTMOVL1", 8) == 0);
+    CHECK_EQ(le32(f, 8), 0x80102010u);   // target
+    CHECK_EQ(le32(f, 12), 0x80101000u);  // base
+    CHECK_EQ(le32(f, 16), 0x2000u);      // size
+    CHECK_EQ(le32(f, 20), 0x80101000u ^ 0x5A5A5A5Au);
+    fs::remove_all(dir);
+}
+
+TEST(refuses_targets_outside_ram) {
+    fs::path dir = fs::temp_directory_path() / "nativetm_capture_test2";
+    CHECK(rt_capture_code(0x1F801000u, dir.string().c_str()) != 0);
+    CHECK(rt_capture_code(0xBFC00000u, dir.string().c_str()) != 0);
+}
+
+TEST(refuses_an_empty_target) {
+    mem_reset();
+    fs::path dir = fs::temp_directory_path() / "nativetm_capture_test3";
+    CHECK(rt_capture_code(0x80150000u, dir.string().c_str()) != 0);
+}
+
+int main() { return run_all_tests(); }

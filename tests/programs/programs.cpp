@@ -361,6 +361,40 @@ void display(Prog& p) {
     a.nop();
 }
 
+// Unpacks a function into free RAM at run time and calls it, as games do with
+// code stored packed in their executable. The recompiler cannot see it, so the
+// player captures it the first time it runs and recompiles it.
+void unpack(Prog& p) {
+    constexpr uint32_t kDest = kData + 0x10000;
+    Asm payload(kDest);
+    payload.sll(V0, A0, 1);   // v0 = a0 * 2 + 1
+    payload.jr(RA);
+    payload.addiu(V0, V0, 1);
+    std::vector<uint32_t> code = payload.finish();
+
+    Asm& a = p.a;
+    p.begin();
+    a.la(T0, "packed");
+    a.li(T1, kDest);
+    a.addiu(T2, ZERO, static_cast<int32_t>(code.size()));
+    a.label("copy");
+    a.lw(T3, 0, T0);
+    a.addiu(T0, T0, 4);
+    a.sw(T3, 0, T1);
+    a.addiu(T2, T2, -1);
+    a.bne(T2, ZERO, "copy");
+    a.addiu(T1, T1, 4);
+    a.li(T4, kDest);
+    a.jalr(T4);
+    a.addiu(A0, ZERO, 20);
+    a.move(T5, V0);
+    p.expect(T5, 41);
+    p.end();
+
+    a.label("packed");
+    for (uint32_t w : code) a.word(w);
+}
+
 }  // namespace
 
 std::vector<std::string> program_names() { return {"alu", "branches", "memory", "calls", "indirect", "bios"}; }
@@ -374,6 +408,7 @@ bool build_program(const std::string& name, ExeSpec& out) {
     else if (name == "indirect") indirect(p);
     else if (name == "bios") bios(p);
     else if (name == "display") display(p);
+    else if (name == "unpack") unpack(p);
     else return false;
     out = ExeSpec{};
     out.words = p.a.finish();

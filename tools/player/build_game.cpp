@@ -15,6 +15,7 @@
 #include "analysis.h"
 #include "emit.h"
 #include "exe.h"
+#include "recompile.h"
 
 namespace fs = std::filesystem;
 
@@ -22,7 +23,7 @@ namespace {
 
 // Bumped whenever generated code or the plugin interface changes, so plugins
 // built by an older player are rebuilt.
-constexpr const char* kBuildVersion = "nativetm-plugin-1";
+constexpr const char* kBuildVersion = "nativetm-plugin-2";
 
 uint64_t fnv1a(uint64_t h, const void* data, size_t n) {
     const uint8_t* p = static_cast<const uint8_t*>(data);
@@ -33,11 +34,16 @@ uint64_t fnv1a(uint64_t h, const void* data, size_t n) {
     return h;
 }
 
-std::string cache_key(const BuildRequest& req) {
+std::string cache_key(const BuildRequest& req, const std::vector<CodeBlock>& blocks) {
     uint64_t h = 1469598103934665603ull;
     h = fnv1a(h, kBuildVersion, std::strlen(kBuildVersion));
     h = fnv1a(h, req.exe.data(), req.exe.size());
     h = fnv1a(h, req.config_text.data(), req.config_text.size());
+    for (const CodeBlock& b : blocks) {
+        h = fnv1a(h, &b.base, sizeof b.base);
+        h = fnv1a(h, b.bytes.data(), b.bytes.size());
+        for (uint32_t t : b.targets) h = fnv1a(h, &t, sizeof t);
+    }
     std::ostringstream s;
     s << kBuildVersion << ' ' << std::hex << h << '\n';
     return s.str();
@@ -87,7 +93,7 @@ bool compile_all(const BuildRequest& req, const fs::path& src, const fs::path& o
                  std::vector<fs::path>& objects, std::string& err,
                  const std::function<void(const std::string&)>& progress) {
     std::vector<fs::path> sources;
-    for (const auto& e : fs::directory_iterator(src)) {
+    for (const auto& e : fs::recursive_directory_iterator(src)) {
         std::string name = e.path().filename().string();
         if (name == "recomp_funcs.c" || name.rfind("recomp_code_", 0) == 0) sources.push_back(e.path());
     }
@@ -151,7 +157,9 @@ bool build_game_plugin(const BuildRequest& req, std::string& plugin_path, std::s
     fs::create_directories(cache, ec);
     fs::path plugin = cache / plugin_file_name();
     fs::path key_file = cache / "build.key";
-    std::string key = cache_key(req);
+    std::vector<CodeBlock> blocks;
+    if (!load_code_blocks(req.captures_dir, blocks, err)) return false;
+    std::string key = cache_key(req, blocks);
     plugin_path = plugin.string();
     if (!req.force && fs::exists(plugin) && read_text(key_file) == key) return true;
 
@@ -159,15 +167,16 @@ bool build_game_plugin(const BuildRequest& req, std::string& plugin_path, std::s
     PsxExe exe;
     if (!parse_psx_exe(req.exe, exe, err)) return false;
     if (!apply_code_patches(exe, req.code_patches, err)) return false;
-    std::vector<Function> functions = discover_functions(exe, req.entries);
     fs::path src = cache / "src", obj = cache / "obj";
     fs::remove_all(src, ec);
     fs::remove_all(obj, ec);
     fs::create_directories(obj, ec);
-    EmitOptions options;
-    options.skip = req.skip;
-    if (!emit_c(exe, functions, src.string(), options, err)) return false;
-    progress("Recompiled " + std::to_string(functions.size()) + " functions");
+    RecompileResult result;
+    if (!recompile_program(exe, req.entries, req.skip, blocks, src.string(), result, err)) return false;
+    progress("Recompiled " + std::to_string(result.functions) + " functions" +
+             (result.blocks ? " and " + std::to_string(result.block_functions) + " in " +
+                                  std::to_string(result.blocks) + " unpacked code blocks"
+                            : ""));
 
     progress("Compiling (this takes a few minutes, once)");
     std::vector<fs::path> objects;

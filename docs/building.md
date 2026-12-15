@@ -13,6 +13,22 @@ packaged next to it, caches the result in your user data folder, and loads it.
 packaged compiler works. Set `NATIVETM_CC` to use a different compiler (`zig`,
 `clang` or `gcc`). This guide is for building NativeTM itself from source.
 
+### Code a game unpacks while it runs
+
+Some games (Twisted Metal III among them) keep part of their code packed and
+unpack it into RAM at run time, where the recompiler cannot see it. When the
+game first jumps into such code, the runtime saves that block of RAM
+(`ovl_<address>.bin`) to the folder named by `NATIVETM_CAPTURE_DIR` and exits
+with status 75. The player does this for you: it recompiles the captured
+blocks alongside the main program and starts the game again, and it keeps the
+blocks in your user data folder. Each recompiled function first checks that
+the code in RAM still matches what it was built from, because a game can load
+different code at the same address. Captured blocks are the game's own code:
+they stay on your machine and git ignores them.
+
+By hand, pass the folder to the recompiler:
+`nativetm-recomp recompile games/tm3/config.toml --captures captures/tm3`.
+
 ## Requirements
 
 - CMake 3.16 or newer

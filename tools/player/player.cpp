@@ -181,9 +181,50 @@ int self_test() {
     return 0;
 }
 
+// The game runs in a child process (`--play-plugin <plugin> ...`), so that when
+// it reaches code it unpacked at run time the player can capture it, rebuild
+// and start the game again.
+int play_plugin(int argc, char** argv) {
+    char lerr[1024];
+    if (plugin_load(argv[2], lerr, sizeof lerr) != 0) {
+        std::fprintf(stderr, "[nativetm] %s\n", lerr);
+        return 1;
+    }
+    std::vector<char*> args{argv[0]};
+    for (int i = 3; i < argc; ++i) args.push_back(argv[i]);
+    args.push_back(nullptr);
+    return nativetm_main(static_cast<int>(args.size()) - 1, args.data());
+}
+
+std::string self_path(const char* argv0) {
+    fs::path name = fs::path(argv0).filename();
+#ifdef _WIN32
+    if (name.extension() != ".exe") name += ".exe";
+#endif
+    return (base_dir() / name).string();
+}
+
+int run_game(const std::string& self, const std::string& plugin, const std::vector<std::string>& game_args) {
+    std::vector<std::string> args{self, "--play-plugin", plugin};
+    args.insert(args.end(), game_args.begin(), game_args.end());
+    std::vector<const char*> argv;
+    for (const std::string& a : args) argv.push_back(a.c_str());
+    argv.push_back(nullptr);
+    SDL_Process* p = SDL_CreateProcess(argv.data(), false);
+    if (!p) {
+        fail(std::string("cannot start the game: ") + SDL_GetError());
+        return 1;
+    }
+    int code = 1;
+    SDL_WaitProcess(p, true, &code);
+    SDL_DestroyProcess(p);
+    return code;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc >= 3 && std::strcmp(argv[1], "--play-plugin") == 0) return play_plugin(argc, argv);
     std::vector<std::string> passthrough;
     std::string disc_path;
     bool rebuild = false;
@@ -264,21 +305,12 @@ int main(int argc, char** argv) {
     req.sdk_dir = (base_dir() / "sdk").string();
     req.force = rebuild;
     prepare_compiler_environment();
-    std::string plugin;
-    if (!build_game_plugin(req, plugin, err, [](const std::string& s) { std::printf("[nativetm] %s\n", s.c_str()); std::fflush(stdout); })) {
-        fail(err);
-        return 1;
-    }
-    char lerr[1024];
-    if (plugin_load(plugin.c_str(), lerr, sizeof lerr) != 0) {
-        // A plugin from an older player: build it again once.
-        req.force = true;
-        if (!build_game_plugin(req, plugin, err, [](const std::string& s) { std::printf("[nativetm] %s\n", s.c_str()); }) ||
-            plugin_load(plugin.c_str(), lerr, sizeof lerr) != 0) {
-            fail(err.empty() ? std::string(lerr) : err);
-            return 1;
-        }
-    }
+    req.captures_dir = (data_dir() / game->id / "captures").string();
+    SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "NATIVETM_CAPTURE_DIR", req.captures_dir.c_str(), true);
+    auto progress = [](const std::string& s) {
+        std::printf("[nativetm] %s\n", s.c_str());
+        std::fflush(stdout);
+    };
 
     // Memory cards live with the player's other data, one pair per game.
     for (int slot = 1; slot <= 2; ++slot) {
@@ -290,12 +322,21 @@ int main(int argc, char** argv) {
         passthrough.push_back(opt);
         passthrough.push_back((dir / (std::string(game->id) + "-card" + std::to_string(slot) + ".mcd")).string());
     }
+    std::vector<std::string> game_args = passthrough;
+    game_args.push_back(disc_path);
+    const std::string self = self_path(argv[0]);
 
-    std::vector<std::string> args{argv[0]};
-    args.insert(args.end(), passthrough.begin(), passthrough.end());
-    args.push_back(disc_path);
-    std::vector<char*> cargs;
-    for (std::string& a : args) cargs.push_back(a.data());
-    cargs.push_back(nullptr);
-    return nativetm_main(static_cast<int>(args.size()), cargs.data());
+    for (int round = 0; round < 64; ++round) {
+        std::string plugin;
+        if (!build_game_plugin(req, plugin, err, progress)) {
+            fail(err);
+            return 1;
+        }
+        req.force = false;
+        int code = run_game(self, plugin, game_args);
+        if (code != RT_EXIT_CAPTURED) return code;
+        std::printf("[nativetm] the game unpacked new code: rebuilding and starting again\n");
+    }
+    fail("the game kept unpacking new code; giving up");
+    return 1;
 }

@@ -21,6 +21,9 @@ SCPS_*
 extracted/
 assets/
 generated/
+# Game code captured from RAM while a game runs
+captures/
+ovl_*.bin
 
 # Build output
 build/

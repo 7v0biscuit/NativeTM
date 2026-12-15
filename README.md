@@ -25,7 +25,7 @@
 </p>
 
 > [!NOTE]
-> **Early development prerelease.** [Pre-release v0.1.1](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.1.1) is one-click: download, run NativeTM and pick your own disc image. It builds a playable **Twisted Metal** that boots through the menus into full matches with sound, controllers, memory cards, upscaled Direct3D 12 or Vulkan graphics and true 16:9 widescreen, with the game logic running at a steady 60 updates a second (the original runs at 20). **Twisted Metal 2** plays its intro movie and reaches matches too. Twisted Metal III, 4 and Small Brawl are next. [Release notes](docs/releases/v0.1.1.md)
+> **Early development prerelease.** [Pre-release v0.1.1](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.1.1) is one-click: download, run NativeTM and pick your own disc image. It builds a playable **Twisted Metal** that boots through the menus into full matches with sound, controllers, memory cards, upscaled Direct3D 12 or Vulkan graphics and true 16:9 widescreen, with the game logic running at a steady 60 updates a second (the original runs at 20). **Twisted Metal 2** plays its intro movie and reaches matches too, and **Twisted Metal III** boots to its title screen and attract mode. Twisted Metal 4 and Small Brawl are next. [Release notes](docs/releases/v0.1.1.md)
 
 ## Quick start
 
@@ -78,7 +78,8 @@ Over 70 automated tests check the recompiler, the hardware emulation and every r
 
 - **Direct3D 12.** Built and tested on Windows with Microsoft's software device in CI, but not yet tried with a real game on a real graphics card. Vulkan is the tested hardware renderer. [Renderer options](docs/building.md#options)
 - **Twisted Metal 2.** Plays its intro movie and goes through the menus and car selection into a match, with driving, the radar and the HUD, from your own disc. Tested with scripted input so far. [Supported games](docs/building.md#supported-games)
-- **Twisted Metal III, 4 and Small Brawl.** Their discs extract and recompile. Getting each one through its first boot comes next.
+- **Twisted Metal III** boots through its logos to the title screen and attract mode. It unpacks part of its code while it runs; NativeTM captures that code on your machine and recompiles it automatically.
+- **Twisted Metal 4 and Small Brawl.** Their discs extract and recompile. Getting each one through its first boot comes next.
 
 ## Known issues and workarounds
 
@@ -93,7 +94,7 @@ Over 70 automated tests check the recompiler, the hardware emulation and every r
 | --- | --- |
 | **Twisted Metal** | **Playable in testing.** Boots from your own disc through the menus into matches, with driving, combat, the HUD, sound, controllers and memory cards, at 60 updates a second, upscaled and in 16:9. Next: testing with real controllers and graphics cards on Windows. |
 | **Twisted Metal 2** | **Playable in early testing.** Boots from your own disc, plays its intro movie, and goes through the menus and car selection into a Tournament match with driving, the radar and the HUD. Next: longer play-testing, sound and the game's frame rate. |
-| **Twisted Metal III** | **In development next.** The toolchain is ready for it; work starts now that Twisted Metal 2 reaches matches. |
+| **Twisted Metal III** | **In development.** Boots to the title screen and attract mode; code it unpacks at run time is captured and recompiled automatically. Menus and matches come next. |
 | **Twisted Metal 4** | **Planned.** The toolchain is ready for it; work starts after Twisted Metal III. |
 | **Twisted Metal: Small Brawl** | **Planned.** The toolchain is ready for it; work starts after Twisted Metal 4. |
 | **240 updates a second** | **Planned, for every game.** Game logic, not just drawing, running at 240 updates a second: movement, physics, weapons, AI, timers and animation all stepped 4× finer, checked against the original at 60 so each game plays at the same speed. |

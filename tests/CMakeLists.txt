@@ -20,6 +20,9 @@ add_test(NAME disc_tracks COMMAND test_disc_tracks)
 add_executable(test_runtime runtime/test_runtime.cpp)
 target_link_libraries(test_runtime PRIVATE nativetm_runtime)
 add_test(NAME runtime COMMAND test_runtime)
+add_executable(test_capture runtime/test_capture.cpp)
+target_link_libraries(test_capture PRIVATE nativetm_runtime)
+add_test(NAME capture COMMAND test_capture)
 add_executable(test_bios runtime/test_bios.cpp)
 target_link_libraries(test_bios PRIVATE nativetm_runtime)
 add_test(NAME bios COMMAND test_bios)
@@ -379,6 +382,30 @@ if(NATIVETM_WINDOW AND NATIVETM_PLUGIN_CC)
   set_tests_properties(player_reuses_its_build PROPERTIES ENVIRONMENT "${player_env}"
                        FIXTURES_REQUIRED player_frames FAIL_REGULAR_EXPRESSION "Recompiling"
                        PASS_REGULAR_EXPRESSION "stopped after 1 frames")
+  # A program that unpacks code into RAM and calls it: the first run captures
+  # the code, the player recompiles it and starts again, and the program's
+  # own checks pass on the second run.
+  set(unpack_exe ${CMAKE_CURRENT_BINARY_DIR}/e2e/unpack.exe)
+  set(unpack_image ${CMAKE_CURRENT_BINARY_DIR}/unpack_image)
+  add_custom_command(
+    OUTPUT ${unpack_exe}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/e2e
+    COMMAND make_test_exes unpack ${unpack_exe}
+    DEPENDS make_test_exes)
+  add_custom_command(
+    OUTPUT ${unpack_image}/test.cue ${unpack_image}/test.bin
+    COMMAND make_test_disc ${unpack_image} ${unpack_exe}
+    DEPENDS make_test_disc ${unpack_exe})
+  add_custom_target(unpack_image_files ALL DEPENDS ${unpack_image}/test.cue)
+  set(unpack_env "NATIVETM_CC=${NATIVETM_PLUGIN_CC}" "NATIVETM_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/player_unpack_data"
+                 "NATIVETM_TEST_GAME=${CMAKE_CURRENT_SOURCE_DIR}/plugin/test_game.toml")
+  add_test(NAME player_unpack_clean COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_CURRENT_BINARY_DIR}/player_unpack_data)
+  set_tests_properties(player_unpack_clean PROPERTIES FIXTURES_SETUP player_unpack_clean)
+  add_test(NAME player_recompiles_unpacked_code
+           COMMAND nativetm-player --headless --renderer software ${unpack_image}/test.cue)
+  set_tests_properties(player_recompiles_unpacked_code PROPERTIES ENVIRONMENT "${unpack_env}"
+                       FIXTURES_REQUIRED player_unpack_clean TIMEOUT 900
+                       PASS_REGULAR_EXPRESSION "captured new game code at 80110000.*1 in 1 unpacked code blocks.*game code returned \\(v0 = 00000000\\)")
   add_test(NAME player_self_test COMMAND nativetm-player --self-test)
   set_tests_properties(player_self_test PROPERTIES ENVIRONMENT "${player_env}" PASS_REGULAR_EXPRESSION "self-test passed")
 endif()

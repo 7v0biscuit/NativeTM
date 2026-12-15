@@ -12,6 +12,14 @@ void rt_call_indirect(CPUContext* ctx, uint32_t target) {
     RecompFunc fn = recomp_lookup(target);
     if (!fn) fn = recomp_lookup((target & 0x1FFFFFFFu) | 0x80000000u);
     if (!fn) {
+        /* Code the game unpacked at run time: the player asks for it to be
+           saved, recompiles it and starts the game again. */
+        const char* dir = getenv("NATIVETM_CAPTURE_DIR");
+        if (dir && rt_capture_code(target, dir) == 0) {
+            printf("[nativetm] captured new game code at %08X\n", target);
+            fflush(stdout);
+            exit(RT_EXIT_CAPTURED);
+        }
         fprintf(stderr, "[nativetm] no recompiled function at %08X (add it as an entry in the game config)\n",
                 target);
         abort();

@@ -9,6 +9,7 @@
 #include "disc.h"
 #include "emit.h"
 #include "exe.h"
+#include "recompile.h"
 
 namespace {
 
@@ -16,7 +17,7 @@ int usage() {
     std::fprintf(stderr,
                  "usage:\n"
                  "  nativetm-recomp extract <disc.cue|disc.bin|disc.iso> <out-dir>\n"
-                 "  nativetm-recomp recompile <config.toml>\n"
+                 "  nativetm-recomp recompile <config.toml> [--captures <dir>]\n"
                  "  nativetm-recomp recompile --exe <file> --out <dir> [--entry 0xADDRESS]...\n");
     return 2;
 }
@@ -34,7 +35,8 @@ bool parse_address(const char* s, uint32_t& out) {
 }
 
 int recompile(const std::string& exe_path, const std::string& out_dir, const std::vector<uint32_t>& entries,
-              const std::vector<uint32_t>& skip, const std::vector<uint32_t>& patches) {
+              const std::vector<uint32_t>& skip, const std::vector<uint32_t>& patches,
+              const std::string& captures_dir) {
     std::string err;
     std::vector<uint8_t> data;
     PsxExe exe;
@@ -47,20 +49,25 @@ int recompile(const std::string& exe_path, const std::string& out_dir, const std
         return 1;
     }
     if (!patches.empty()) std::printf("Applied %zu code patches\n", patches.size() / 2);
-    std::vector<Function> functions = discover_functions(exe, entries);
-    EmitOptions options;
-    options.skip = skip;
-    if (!emit_c(exe, functions, out_dir, options, err)) {
+    std::vector<CodeBlock> blocks;
+    RecompileResult result;
+    if (!load_code_blocks(captures_dir, blocks, err) ||
+        !recompile_program(exe, entries, skip, blocks, out_dir, result, err)) {
         std::fprintf(stderr, "recompile: %s\n", err.c_str());
         return 1;
     }
-    std::printf("Recompiled %s: %zu functions, entry %08X -> %s\n", exe_path.c_str(), functions.size(), exe.pc0,
+    std::printf("Recompiled %s: %zu functions, entry %08X -> %s\n", exe_path.c_str(), result.functions, exe.pc0,
                 out_dir.c_str());
+    if (result.blocks)
+        std::printf("Recompiled %zu captured code blocks: %zu functions\n", result.blocks, result.block_functions);
     return 0;
 }
 
 int cmd_recompile(int argc, char** argv) {
-    if (argc == 3 && std::strncmp(argv[2], "--", 2) != 0) {
+    if (argc >= 3 && std::strncmp(argv[2], "--", 2) != 0) {
+        std::string captures;
+        if (argc == 5 && std::strcmp(argv[3], "--captures") == 0) captures = argv[4];
+        else if (argc != 3) return usage();
         RecompConfig cfg;
         std::string err;
         if (!load_config(argv[2], cfg, err) || !resolve_exe_path(cfg, err)) {
@@ -71,7 +78,7 @@ int cmd_recompile(int argc, char** argv) {
             std::fprintf(stderr, "recompile: %s does not set output.dir\n", argv[2]);
             return 1;
         }
-        return recompile(cfg.exe_path, cfg.output_dir, cfg.entries, cfg.skip, cfg.code_patches);
+        return recompile(cfg.exe_path, cfg.output_dir, cfg.entries, cfg.skip, cfg.code_patches, captures);
     }
     std::string exe, out;
     std::vector<uint32_t> entries;
@@ -92,7 +99,7 @@ int cmd_recompile(int argc, char** argv) {
         }
     }
     if (exe.empty() || out.empty()) return usage();
-    return recompile(exe, out, entries, {}, {});
+    return recompile(exe, out, entries, {}, {}, "");
 }
 
 }  // namespace

@@ -10,6 +10,13 @@
 struct EmitOptions {
     std::vector<uint32_t> skip;        // functions replaced by a logging stub
     size_t functions_per_file = 200;
+    // Empty for the main program. Otherwise the name of a block of code the
+    // game unpacks at run time (an overlay): its functions are named
+    // <module>_f_<address>, its table is <module>_lookup(), and each lookup
+    // checks the code in RAM still matches what was recompiled.
+    std::string module;
+    // For the main program: overlay modules recomp_lookup() falls back to.
+    std::vector<std::string> overlay_modules;
 };
 
 // Writes recomp.h, recomp_funcs.c, recomp_code_NNN.c and recomp_all.c into out_dir.
