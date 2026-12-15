@@ -40,6 +40,7 @@ private:
     void add_hit(const Hit& hit);
     void build_backdrop(int w, int h);
     void add_dried_blood(float W, float H);
+    void add_fence(float W, float H);
     void draw_fire(Canvas& c, double t, bool still);
     void draw_embers(Canvas& c, double t, bool still);
     void draw_header(Canvas& c, const SceneState& s, float enter);
