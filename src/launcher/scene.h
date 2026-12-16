@@ -108,21 +108,13 @@ private:
     // Pads plugged in or pulled out: when, and how many there were before.
     int seen_pads_ = -1, old_pads_ = 0;
     double pads_at_ = -10;
-    // The ribbons drift with the bar and swell when it moves quickly.
-    float drift_ = 0, swell_ = 0;
     // The light for the time of day, and the ribbons' fire colours under it.
     struct Light { Color hue{1, 1, 1}; float amount = 0, bright = 1; } day_;
     Color fire_lut_[64];
     // The welcome line in the footer, and the one it replaced as it changes.
     std::string whisper_, old_whisper_;
     double whisper_at_ = -10;
-    // Each move sends a wave of light along the ribbons, running the way the
-    // selection went, and stirs up a breath of wind in the ash.
-    struct Ripple { double at = -10; float x0 = 0, dir = 1, strength = 0; };
-    Ripple ripples_[4];
-    int next_ripple_ = 0;
-    void add_ripple(double at, float x0, float dir, float strength);
-    float ripple(float x, float W, double t, float& glow) const;
+    // Each move stirs up a breath of wind in the ash.
     float wind_vx_ = 0, wind_vy_ = 0, wind_x_ = 0, wind_y_ = 0;
     // Each game lends the room a little of its own colour while it is picked.
     Color mood_{1, 1, 1};

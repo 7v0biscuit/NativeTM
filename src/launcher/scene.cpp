@@ -621,30 +621,6 @@ void Scene::build_backdrop(int w, int h) {
 // ---------------------------------------------------------------------------
 // Moving parts of the background.
 
-void Scene::add_ripple(double at, float x0, float dir, float strength) {
-    ripples_[size_t(next_ripple_)] = {at, x0, dir, strength};
-    next_ripple_ = (next_ripple_ + 1) % 4;
-}
-
-// How far the waves from recent moves lift the ribbons at x (in ribbon
-// heights), and how brightly they light them there. Each wave runs out from
-// where the move began, the way it went, spreading and fading as it goes.
-float Scene::ripple(float x, float W, double t, float& light) const {
-    float lift = 0.f;
-    light = 0.f;
-    for (const Ripple& r : ripples_) {
-        const float age = float(t - r.at);
-        if (age < 0.f || age > 2.4f) continue;
-        const float front = r.x0 + r.dir * W * 0.8f * age;
-        const float d = (x - front) / (W * (0.09f + 0.06f * age));
-        const float env = std::exp(-d * d) * std::exp(-age * 1.6f) * r.strength * clamp01(age / 0.06f);
-        if (env < 0.002f) continue;
-        lift += env * std::sin(d * 4.5f * r.dir + age * 4.f);
-        light += env;
-    }
-    return lift;
-}
-
 void Scene::draw_fire(Canvas& c, double t, bool still) {
     const float W = float(c.width()), H = float(c.height());
     const float tt = still ? 0.f : float(t);
@@ -657,27 +633,16 @@ void Scene::draw_fire(Canvas& c, double t, bool still) {
         {0.73f, 0.070f, 1.70f, 0.13f, 0.018f, 0.44f, -0.26f, 0.028f, 0.40f, 0.30f},
         {0.68f, 0.045f, 0.92f, 0.26f, 0.015f, 0.38f, 0.42f, 0.006f, 1.00f, 0.70f},
     };
-    // The ribbons slide a little as the bar moves along, each at its own
-    // depth, and swell for a moment when the selection moves quickly.
-    const float drift = still ? 0.f : drift_, swell = still ? 0.f : swell_;
-    // The waves sent along the ribbons by recent moves, worked out once per
-    // column: how far they lift the ribbons, and how much they light them.
+    // The ribbons keep their own slow roll and don't react to moves.
     const int cx0 = c.clip_x0(), cx1 = c.clip_x1();
-    std::vector<float> lift(size_t(std::max(0, cx1 - cx0))), flare(lift.size());
-    for (int x = cx0; x < cx1; ++x)
-        lift[size_t(x - cx0)] = still ? 0.f : ripple(float(x) + 0.5f, W, t, flare[size_t(x - cx0)]);
     auto centre = [&](const Ribbon& r, int i, float x) {
         const float k1 = 2 * kPi / (W * r.len1), k2 = 2 * kPi / (W * r.len2);
-        const float wave = lift[size_t(std::clamp(int(x) - cx0, 0, int(lift.size()) - 1))];
-        const float xs = x + drift * W * (0.035f + 0.02f * float(i));
-        const float grow = 1.f + 0.32f * swell * (0.6f + 0.4f * float(i & 1));
-        return H * r.base + H * r.amp1 * grow * std::sin(k1 * xs + tt * r.speed1 + float(i) * 1.7f) +
-               H * r.amp2 * std::sin(k2 * xs + tt * r.speed2 + float(i) * 0.9f) - H * 0.04f * (x / W) +
-               H * 0.034f * wave * (0.55f + 0.2f * float(i));
+        return H * r.base + H * r.amp1 * std::sin(k1 * x + tt * r.speed1 + float(i) * 1.7f) +
+               H * r.amp2 * std::sin(k2 * x + tt * r.speed2 + float(i) * 0.9f) - H * 0.04f * (x / W);
     };
     const Color sheet = daylit(rgb(200, 24, 36), DayLight{day_.hue, day_.amount, day_.bright});
-    // Lower while the menu rests, brighter for a moment when it moves.
-    const float lit = room_light(t, still) * (1.f - 0.3f * rest_) * (1.f + 0.18f * swell);
+    // Lower while the menu rests.
+    const float lit = room_light(t, still) * (1.f - 0.3f * rest_);
     // A faint sheet of light between the first two ribbons.
     for (int x = cx0; x < cx1; ++x) {
         const float fx = float(x) + 0.5f;
@@ -688,7 +653,7 @@ void Scene::draw_fire(Canvas& c, double t, bool still) {
             const float fy = float(y) + 0.5f;
             const float inside = clamp01(fy - y0) * clamp01(y1 - fy);
             const float mid = 1.f - std::fabs((fy - (y0 + y1) * 0.5f) / std::max(1.f, (y1 - y0) * 0.5f));
-            c.put(x, y, sheet, inside * (0.03f + 0.04f * mid) * edge * lit * (1.f + 1.5f * flare[size_t(x - cx0)]),
+            c.put(x, y, sheet, inside * (0.03f + 0.04f * mid) * edge * lit,
                   Blend::screen);
         }
     }
@@ -700,8 +665,7 @@ void Scene::draw_fire(Canvas& c, double t, bool still) {
             const float k3 = 2 * kPi / (W * 0.33f);
             const float th = std::max(0.6f * u_, 0.6f * H * r.thick * (0.75f + 0.25f * std::sin(k3 * fx + tt * 0.5f + float(i))));
             const float edge = smoothstep(0.f, 0.22f, fx / W) * smoothstep(1.f, 0.78f, fx / W);
-            const float pulse = (0.85f + 0.15f * std::sin(fx / W * 9.f - tt * 1.3f + float(i) * 2.f)) *
-                                (1.f + 1.3f * flare[size_t(x - cx0)]);
+            const float pulse = 0.85f + 0.15f * std::sin(fx / W * 9.f - tt * 1.3f + float(i) * 2.f);
             const float reach = th * 3.2f + 1.5f;
             const int y0 = std::max(c.clip_y0(), int(cy - reach)), y1 = std::min(c.clip_y1() - 1, int(cy + reach));
             if (y0 > y1) continue;
@@ -2363,10 +2327,6 @@ void Scene::prepare(const Model& m, const SceneState& s) {
     };
     follow(float_, still_ ? 0.f : smoothstep(9.f, 13.f, idle_), 0.5f);
     follow(rest_, still_ ? 0.f : smoothstep(48.f, 62.f, idle_), 0.35f);
-    // A quick move makes the ribbons swell; they calm down slowly after.
-    const float push = std::min(1.f, std::fabs(m.category_speed()) * 0.3f + std::fabs(m.item_speed(m.category())) * 0.07f);
-    swell_ = push > swell_ ? swell_ + (push - swell_) * std::min(1.f, dt * 14.f) : std::max(push, swell_ - dt / 1.4f);
-    drift_ = m.category_at();
     // The wind a move stirs up dies away over a second or two.
     const float calm = std::exp(-dt * 1.7f);
     wind_vx_ *= calm;
@@ -2487,7 +2447,6 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
             category_moved_ = s.time;
             ++moves_;
             const float dir = m.category() > last_category_ ? 1.f : -1.f;
-            add_ripple(s.time, float(w) * 0.27f, dir, 1.f);
             wind_vx_ -= dir * 320.f * u_;
         } else {
             category_moved_ = s.time - 0.4;  // first frame: the menu deals in with the brand
@@ -2498,7 +2457,6 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
         item_moved_ = s.time;
         ++moves_;
         const float dir = m.item(m.category()) > last_item_ ? 1.f : -1.f;
-        add_ripple(s.time, dir > 0 ? float(w) * 0.1f : float(w) * 0.9f, dir, 0.6f);
         wind_vy_ -= dir * 150.f * u_;
         last_item_ = m.item(m.category());
     }
