@@ -38,8 +38,9 @@ struct SceneState {
     // PlayStation buttons held right now, from the keyboard and from pads
     // (bits from launcher::button), lit on the Keyboard and Gamepad pages.
     unsigned held = 0;
-    // The name of the first pad plugged in, or empty when there is none.
-    std::string pad_name;
+    // A file is being dragged over the window: the edges light up to show
+    // that letting go here adds it.
+    bool drop_hover = false;
 };
 
 class Scene {
@@ -65,6 +66,7 @@ private:
     void draw_footer(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_busy_card(Canvas& c, const SceneState& s);
     void draw_launch(Canvas& c, const SceneState& s);
+    void draw_drop(Canvas& c);
     // A small card that says welcome back after a game closes.
     void draw_welcome_back(Canvas& c, const Model& m, const SceneState& s, float enter);
     // press runs from 0 (just pressed) to 1 (settled).
@@ -115,6 +117,9 @@ private:
     // pressed something there, so the page stops demonstrating keys itself.
     float button_lit_[16] = {};
     double tried_at_ = -100;
+    // How lit the edges are for a file dragged over the window, 0 to 1.
+    float drop_ = 0;
+    double drop_last_ = -1;
     // When each button was first pressed since the page opened (below 0: not
     // yet), so a row gets its tick once all its keys have been tried.
     double first_tried_[16] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};

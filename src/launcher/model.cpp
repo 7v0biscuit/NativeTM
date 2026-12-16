@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
@@ -270,6 +271,7 @@ void Model::open_menu(const Item& it) {
         menu_.push_back({Icon::play, g.disc_found ? "Play" : "Find its disc and play", {Action::play, it.arg}});
         menu_.push_back({Icon::disc, g.disc.empty() ? "Choose its disc image" : "Choose another disc image",
                          {Action::change_disc, it.arg}});
+        if (g.disc_found) menu_.push_back({Icon::folder, "Show its disc in the folder", {Action::show_disc, it.arg}});
         menu_.push_back({Icon::memcard, "Memory cards", {Action::open_folder, int(Folder::memcards)}});
         if (!g.disc.empty())
             menu_.push_back({Icon::remove, "Remove its disc from the list", {Action::forget_disc, it.arg}, true});
@@ -499,26 +501,7 @@ std::vector<std::string> Model::welcome_back() const {
     const std::string title = g.title;
     if (session_secs_ < 60) return {"Back already?", title + " closed after less than a minute"};
     std::vector<std::string> out{"Welcome back", duration(session_secs_) + " of " + title + " this time"};
-    // A round number of hours passed in this session gets a word of its own.
-    static const int marks[] = {500, 250, 100, 50, 25, 10, 5};
-    const long long before = g.play_secs - session_secs_;
-    int mark = 0;
-    for (int h : marks)
-        if (before < h * 3600LL && g.play_secs >= h * 3600LL) {
-            mark = h;
-            break;
-        }
-    std::string more;
-    if (mark > 0)
-        more = "That makes " + std::to_string(mark) + " hours in all.";
-    else if (g.play_secs >= session_secs_ + 60)
-        out.back() += "  \xC2\xB7  " + duration(g.play_secs) + " in all";
-    // Saved during this session: say so, so there's no need to wonder.
-    if (g.saved_at > 0 && g.saved_at >= g.last_played - session_secs_ - 5) {
-        const std::string saved = "Progress saved " + ago(now_, g.saved_at) + ".";
-        more = more.empty() ? "Your progress was saved " + ago(now_, g.saved_at) + "." : more + "  " + saved;
-    }
-    if (!more.empty()) out.push_back(more);
+    if (g.play_secs >= session_secs_ + 60) out.back() += "  \xC2\xB7  " + duration(g.play_secs) + " in all";
     if (session_secs_ >= 2 * 3600) out.push_back("That was a long one. Good moment to stretch.");
     return out;
 }
@@ -713,6 +696,16 @@ std::vector<std::string> Model::game_args() const {
 bool Model::reduce_motion() const { return option("motion").value == 1; }
 bool Model::rebuild_next() const { return option("rebuild").value == 1; }
 
+void Model::set_window_place(const WindowPlace& w) {
+    if (w.w < 320 || w.h < 180) return;
+    if (window_.known && w.x == window_.x && w.y == window_.y && w.w == window_.w && w.h == window_.h &&
+        w.full == window_.full)
+        return;
+    window_ = w;
+    window_.known = true;
+    dirty_ = true;
+}
+
 std::string Model::save() const {
     std::ostringstream out;
     out << "# NativeTM launcher settings\n";
@@ -721,6 +714,9 @@ std::string Model::save() const {
         if (!g.disc.empty()) out << "disc." << g.id << '=' << g.disc << '\n';
     for (const GameSlot& g : games_)
         if (g.last_played > 0) out << "played." << g.id << '=' << g.last_played << ',' << g.play_secs << '\n';
+    if (window_.known)
+        out << "window=" << window_.x << ',' << window_.y << ',' << window_.w << ',' << window_.h << ','
+            << (window_.full ? 1 : 0) << '\n';
     return out.str();
 }
 
@@ -739,6 +735,19 @@ void Model::load(const std::string& text) {
                 const size_t comma = value.find(',');
                 g.last_played = std::atoll(value.substr(0, comma).c_str());
                 g.play_secs = comma == std::string::npos ? 0 : std::atoll(value.substr(comma + 1).c_str());
+            }
+            continue;
+        }
+        if (key == "window") {
+            int v[5] = {0, 0, 0, 0, 0};
+            if (std::sscanf(value.c_str(), "%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4]) == 5 && v[2] >= 320 &&
+                v[3] >= 180) {
+                window_.known = true;
+                window_.x = v[0];
+                window_.y = v[1];
+                window_.w = v[2];
+                window_.h = v[3];
+                window_.full = v[4] != 0;
             }
             continue;
         }

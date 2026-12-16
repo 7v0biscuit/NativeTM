@@ -23,6 +23,7 @@ enum class Action {
     reset_option,    // put one setting back to its default (handled in the model)
     reset_settings,  // ask, then put every setting back (handled in the model)
     surprise,        // let the launcher pick one of the ready games and start it
+    show_disc,       // open the folder a game's disc image is in
 };
 
 // The PlayStation buttons, as bits, for showing which ones are held down on
@@ -200,6 +201,15 @@ public:
     // launcher.ini: settings and each game's disc.
     std::string save() const;
     void load(const std::string& text);
+    // Where the launcher's own window was last, so it opens there again.
+    struct WindowPlace {
+        bool known = false;
+        int x = 0, y = 0, w = 1280, h = 720;
+        bool full = false;
+    };
+    const WindowPlace& window_place() const { return window_; }
+    void set_window_place(const WindowPlace& w);
+
     bool dirty() const { return dirty_; }
     void clear_dirty() { dirty_ = false; }
 
@@ -233,6 +243,7 @@ private:
     float menu_choice_at_ = 0, menu_choice_vel_ = 0, menu_choice_aim_ = 0;
     long long now_ = 0;
     bool dirty_ = false;
+    WindowPlace window_;
     int sessions_ = 0, session_game_ = -1;
     long long session_secs_ = 0;
 };

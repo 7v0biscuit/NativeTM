@@ -677,26 +677,60 @@ TEST(says_welcome_back_after_a_game) {
     CHECK(m.welcome_back().size() == 3);
 }
 
-TEST(welcome_back_marks_milestones_and_saves) {
+TEST(welcome_back_stays_short) {
     Model m(false);
     m.set_now(100000);
     m.record_play(1, 9 * 3600);
     m.set_now(200000);
     m.games()[1].saved_at = 200000 - 300;
-    m.record_play(1, 2 * 3600);  // passes 10 hours in all
+    m.record_play(1, 2 * 3600);
     const std::vector<std::string> w = m.welcome_back();
-    bool mark = false, saved = false, stretch = false;
+    CHECK(w.size() == 3);  // greeting, time played, stretch
     for (const std::string& l : w) {
-        mark |= l.find("That makes 10 hours in all") != std::string::npos;
-        saved |= l.find("rogress saved") != std::string::npos || l.find("progress was saved") != std::string::npos;
-        stretch |= l.find("stretch") != std::string::npos;
+        CHECK(l.find("That makes") == std::string::npos);
+        CHECK(l.find("saved") == std::string::npos);
     }
-    CHECK(mark && saved && stretch);
-    // A save from before the session isn't mentioned.
-    m.games()[1].saved_at = 1000;
-    m.set_now(300000);
-    m.record_play(1, 600);
-    for (const std::string& l : m.welcome_back()) CHECK(l.find("saved") == std::string::npos);
+    CHECK(w[1].find("in all") != std::string::npos);
+}
+
+TEST(games_menu_can_show_the_disc_in_its_folder) {
+    Model m(false);
+    m.input(Input::options);
+    CHECK(find_entry(m, Action::show_disc) < 0);  // no disc yet
+    m.input(Input::back);
+    m.games()[0].disc = "/discs/tm1.cue";
+    m.games()[0].disc_found = true;
+    m.input(Input::options);
+    const int show = find_entry(m, Action::show_disc);
+    CHECK(show >= 0);
+    const Request r = m.press_menu(show);
+    CHECK(r.action == Action::show_disc);
+    CHECK_EQ(r.arg, 0);
+}
+
+TEST(remembers_where_the_window_was) {
+    Model m(false);
+    CHECK(!m.window_place().known);
+    CHECK(m.save().find("window=") == std::string::npos);
+    Model::WindowPlace w;
+    w.x = 140;
+    w.y = 90;
+    w.w = 1600;
+    w.h = 900;
+    w.full = true;
+    m.set_window_place(w);
+    CHECK(m.dirty());
+    Model back(false);
+    back.load(m.save());
+    CHECK(back.window_place().known);
+    CHECK_EQ(back.window_place().x, 140);
+    CHECK_EQ(back.window_place().w, 1600);
+    CHECK_EQ(back.window_place().h, 900);
+    CHECK(back.window_place().full);
+    // A size too small to use is ignored.
+    Model odd(false);
+    odd.load("window=0,0,20,10,0\n");
+    CHECK(!odd.window_place().known);
 }
 
 int main() { return run_all_tests(); }

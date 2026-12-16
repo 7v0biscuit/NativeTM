@@ -231,7 +231,40 @@ int run_launcher(const LauncherHost& host) {
         return -1;
     }
     SDL_SetRenderVSync(renderer, 1);
+    // Open where the window was left last time, if that spot is still on a
+    // screen that is plugged in.
+    Model::WindowPlace place = model.window_place();
+    if (place.known) {
+        bool on_screen = false;
+        int n = 0;
+        if (SDL_DisplayID* ids = SDL_GetDisplays(&n)) {
+            for (int i = 0; i < n; ++i) {
+                SDL_Rect b;
+                if (!SDL_GetDisplayBounds(ids[i], &b)) continue;
+                const int cx = place.x + std::min(place.w, 200) / 2, cy = place.y + 20;
+                if (cx >= b.x && cx < b.x + b.w && cy >= b.y && cy < b.y + b.h) on_screen = true;
+            }
+            SDL_free(ids);
+        }
+        SDL_SetWindowSize(window, place.w, place.h);
+        if (on_screen) SDL_SetWindowPosition(window, place.x, place.y);
+        if (place.full) SDL_SetWindowFullscreen(window, true);
+    }
+    // Keeps the window's size and spot while it is neither full screen nor
+    // maximised, so going back to a window returns to the same place.
+    auto note_place = [&] {
+        const SDL_WindowFlags f = SDL_GetWindowFlags(window);
+        place.full = (f & SDL_WINDOW_FULLSCREEN) != 0;
+        if (f & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) return;
+        int x = 0, y = 0, w = 0, h = 0;
+        if (!SDL_GetWindowPosition(window, &x, &y) || !SDL_GetWindowSize(window, &w, &h)) return;
+        place.x = x;
+        place.y = y;
+        place.w = w;
+        place.h = h;
+    };
     SDL_ShowWindow(window);
+    note_place();
 
     Scene scene(fonts);
     Canvas canvas;
@@ -251,6 +284,7 @@ int run_launcher(const LauncherHost& host) {
     bool running = true, play_ready = false;
     int playing = -1;           // the game being got ready or played
     double launch_at = -1;      // when the fade into the game started
+    double drop_seen = -10;     // when a dragged file last moved over the window
     int exit_code = 0;
     const Uint64 start = SDL_GetTicksNS();
     Uint64 last = start;
@@ -362,6 +396,13 @@ int run_launcher(const LauncherHost& host) {
             break;
         case Action::add_disc: open_dialog(-1); break;
         case Action::change_disc: open_dialog(-2 - r.arg); break;
+        case Action::show_disc: {
+            const fs::path dir = fs::path(model.games()[size_t(r.arg)].disc).parent_path();
+            std::error_code ec;
+            if (dir.empty() || !fs::is_directory(dir, ec) || !SDL_OpenURL(file_url(dir).c_str()))
+                set_status("Could not open the folder that disc is in", true, 8);
+            break;
+        }
         case Action::open_folder: {
             const fs::path dir = Folder(r.arg) == Folder::memcards ? host.data_dir / "memcards" : host.data_dir;
             std::error_code ec;
@@ -437,6 +478,9 @@ int run_launcher(const LauncherHost& host) {
         last = now;
         st.time = double(now - start) / 1e9;
 
+        // Some systems never say a drag left the window; let the edges go
+        // dark again once it has stopped moving over it for a while.
+        if (st.drop_hover && st.time - drop_seen > 1.5) st.drop_hover = false;
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             switch (e.type) {
@@ -450,6 +494,42 @@ int run_launcher(const LauncherHost& host) {
             }
             switch (e.type) {
             case SDL_EVENT_QUIT: running = false; break;
+            case SDL_EVENT_WINDOW_MOVED:
+            case SDL_EVENT_WINDOW_RESIZED:
+            case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+            case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+                note_place();
+                break;
+            case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                // A disc may have been moved, renamed or put back while the
+                // launcher was in the background; and saves made elsewhere.
+                if (launch_at < 0 && !worker.busy()) {
+                    check_discs();
+                    check_cards();
+                }
+                break;
+            case SDL_EVENT_DROP_BEGIN:
+            case SDL_EVENT_DROP_POSITION:
+                st.drop_hover = true;
+                drop_seen = st.time;
+                break;
+            case SDL_EVENT_DROP_COMPLETE:
+                st.drop_hover = false;
+                break;
+            case SDL_EVENT_DROP_FILE: {
+                st.drop_hover = false;
+                if (!e.drop.data) break;
+                const std::string path = e.drop.data;
+                std::error_code ec;
+                if (launch_at >= 0) break;
+                if (worker.busy())
+                    set_status("One moment: a game is still being got ready", false, 4);
+                else if (fs::is_directory(path, ec))
+                    set_status("That's a folder. Drop the disc image itself", true, 6);
+                else
+                    take_disc(path, -1);
+                break;
+            }
             case SDL_EVENT_KEY_DOWN: {
                 st.pad_hints = false;
                 const SDL_Keycode k = e.key.key;
@@ -565,8 +645,6 @@ int run_launcher(const LauncherHost& host) {
                 if (SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000) held |= button::r2;
             }
             st.held = held;
-            const char* name = pads.empty() ? nullptr : SDL_GetGamepadName(pads[0]);
-            st.pad_name = name ? name : (pads.empty() ? "" : "Your pad");
         }
 
         // Left sticks.
@@ -704,6 +782,8 @@ int run_launcher(const LauncherHost& host) {
         }
     }
 
+    note_place();
+    model.set_window_place(place);
     if (worker.busy()) {
         // Let a build that is under way finish rather than cut it off.
         SDL_HideWindow(window);

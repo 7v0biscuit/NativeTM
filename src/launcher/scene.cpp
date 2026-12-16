@@ -1759,29 +1759,10 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
     } else {
         title = Model::info_title(m.panel_info());
         lines = m.info(m.panel_info());
-        if (m.panel_info() != InfoKind::about) {
-            // How many of the page's keys have been tried so far.
-            int total = 0, tried = 0;
-            for (const InfoLine& l : lines)
-                for (unsigned b : line_buttons(l.label))
-                    for (int q = 0; q < 16; ++q)
-                        if (b == (1u << q)) {
-                            ++total;
-                            tried += first_tried_[q] >= 0 ? 1 : 0;
-                        }
-            const bool pad = m.panel_info() == InfoKind::gamepad;
-            if (pad && s.pad_name.empty())
-                about = "No pad is plugged in yet. Plug one in and its buttons light up here as you press them.";
-            else if (tried == 0)
-                about = pad ? s.pad_name + " is ready. Press a button to try it: it lights up here."
-                            : "Press a key to try it: it lights up here.";
-            else if (tried < total)
-                about = std::to_string(tried) + " of " + std::to_string(total) + (pad ? " buttons" : " keys") +
-                        " tried. Each row gets a tick once all its " + (pad ? "buttons" : "keys") + " work.";
-            else
-                about = std::string("All ") + std::to_string(total) + (pad ? " buttons" : " keys") +
-                        " work. You're all set.";
-        }
+        if (m.panel_info() == InfoKind::keyboard)
+            about = "Press a key to try it: it lights up here. Esc closes this page.";
+        else if (m.panel_info() == InfoKind::gamepad)
+            about = "Press a button to try it: it lights up here. Circle closes this page.";
     }
     const float pad = 22 * u_;
     const float apx = 13.5f * u_, aline = 18 * u_;
@@ -2219,12 +2200,14 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
     }
     // With nothing else to say, a quiet line of welcome: the time of day and
     // where the player left off. It eases in once the menu has opened, and
-    // a new line takes over from the old one with a short crossfade.
+    // a new line takes over once the old one has lifted away, so the two
+    // never sit on top of each other.
     if (s.status.empty() && !s.busy) {
         const float maxw = std::max(0.f, x - 48 * u_ - 24 * u_);
         const float since = still_ ? 10.f : float(s.time - whisper_at_);
         const float shown = still_ ? 1.f : clamp01((float(s.time) - 1.3f) / 0.8f);
-        const float in = ease(clamp01(since / 0.6f)), out = 1.f - clamp01(since / 0.35f);
+        const float out = 1.f - clamp01(since / 0.3f);
+        const float in = ease(clamp01((since - (old_whisper_.empty() ? 0.f : 0.28f)) / 0.5f));
         const float a = 0.78f * enter * shown * (1.f + 0.15f * rest_);
         if (!old_whisper_.empty() && out > 0.f)
             body.draw(c, ellipsize(body, old_whisper_, hpx, maxw), hpx, 48 * u_, base - (1.f - out) * 6.f * u_, kWarm,
@@ -2368,6 +2351,26 @@ void Scene::draw_busy_card(Canvas& c, const SceneState& s) {
         body.draw(c, foot, fpx, right - body.width(foot, fpx), by + bh + 17 * u_, kMuted, 0.9f * a);
 }
 
+void Scene::draw_drop(Canvas& c) {
+    if (drop_ <= 0.01f) return;
+    const float k = ease(drop_);
+    const float W = float(c.width()), H = float(c.height());
+    // The room dims a touch and a soft frame lights around it, with a disc
+    // in the middle that breathes, so letting go reads as putting it in.
+    fill_round_rect(c, {0, 0, W, H}, 0, rgb(0, 0, 0), 0.42f * k);
+    const float in = 14 * u_ + 6 * u_ * (1.f - k);
+    const Rect r{in, in, W - 2 * in, H - 2 * in};
+    stroke_round_rect(c, r, 20 * u_, 2.2f * u_, mix(accent_, rgb(255, 190, 180), 0.35f), 0.85f * k);
+    stroke_round_rect(c, r, 20 * u_, 7 * u_, accent_, 0.16f * k);
+    const float cx = W * 0.5f, cy = H * 0.5f;
+    const float breathe = still_ ? 0.f : 0.5f + 0.5f * float(std::sin(drop_last_ * 2.6));
+    glow(c, cx, cy, (150 + 24 * breathe) * u_, accent_, 0.32f * k);
+    const float rr = (46 + 3 * breathe) * u_ * (0.85f + 0.15f * k);
+    fill_circle(c, cx, cy, rr, rgb(20, 8, 10), 0.6f * k);
+    stroke_circle(c, cx, cy, rr, 2.f * u_, mix(accent_, rgb(255, 190, 180), 0.35f), 0.9f * k);
+    draw_icon(c, Icon::disc, cx, cy, rr * 1.15f, kInk, 0.95f * k);
+}
+
 void Scene::draw_launch(Canvas& c, const SceneState& s) {
     if (s.launch_at < 0) return;
     const float k = still_ ? 1.f : clamp01(float(s.time - s.launch_at) / 0.6f);
@@ -2409,6 +2412,11 @@ void Scene::prepare(const Model& m, const SceneState& s) {
         for (int b = 0; b < 16; ++b)
             if (((s.held >> b) & 1u) && first_tried_[b] < 0) first_tried_[b] = s.time;
     }
+    // A file dragged over the window lights the edges; they fade when it
+    // leaves or is let go.
+    drop_ = s.drop_hover ? std::min(1.f, drop_ + (still_ ? 1.f : dt / 0.18f))
+                         : std::max(0.f, drop_ - (still_ ? 1.f : dt / 0.25f));
+    drop_last_ = s.time;
     // A game has just closed: say welcome back.
     if (m.sessions() != seen_sessions_) {
         if (seen_sessions_ >= 0) back_at_ = s.time;
@@ -2660,6 +2668,7 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
         draw_welcome_back(band, m, s, enter);
         draw_busy_card(band, s);
         draw_launch(band, s);
+        draw_drop(band);
         if (out) band.to_argb(out, stride, y0, y1);
         t_record_hits = false;
     });
