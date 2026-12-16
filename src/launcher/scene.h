@@ -121,6 +121,17 @@ private:
     float wind_vx_ = 0, wind_vy_ = 0, wind_x_ = 0, wind_y_ = 0;
     // Each game lends the room a little of its own colour while it is picked.
     Color mood_{1, 1, 1};
+    // The red used for focus and selection, turned a little towards the
+    // picked game's own colour so the whole menu shares it.
+    Color accent_ = rgb(196, 20, 30);
+    // The footer's main hint rolls to its new word when it changes.
+    const char* main_action(const Model& m) const;
+    // The progress card's line and count, read from the status line, and
+    // the share of the work done as shown (eased; below 0 when unknown).
+    std::string busy_detail_, busy_count_;
+    float busy_shown_ = -1;
+    std::string act_, old_act_;
+    double act_at_ = -10;
     float mood_amount_ = 0;
     // The selected title's letters arrive one after another, just after a move.
     void cascade_text(Canvas& c, const Font& f, const std::string& text, float px, float x, float y, float tracking,

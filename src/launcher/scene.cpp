@@ -2,6 +2,7 @@
 
 
 
+#include <cstdio>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -894,11 +895,11 @@ void Scene::draw_selection(Canvas& c, Rect r, float strength, double t, bool sti
             const float d = sd_round_rect(x, y, r, radius);
             if (d <= 0) {
                 a = 0;
-                return kAccent;
+                return accent_;
             }
             const float k = 1.f - d / spill;
             a *= k * k * 0.16f * fade(x) * strength;
-            return kAccent;
+            return accent_;
         },
         Blend::screen);
     // The glass.
@@ -919,7 +920,7 @@ void Scene::draw_selection(Canvas& c, Rect r, float strength, double t, bool sti
         [&](float x, float y, float& a) {
             const float v = clamp01((y - r.y) / r.h);
             a *= strength * fade(x) * (0.62f - 0.40f * v);
-            return mix(rgb(255, 214, 214), kAccent, v);
+            return mix(rgb(255, 214, 214), accent_, v);
         },
         Blend::screen);
     // Sheen: a hairline of light just inside the top edge.
@@ -940,9 +941,9 @@ void Scene::draw_selection(Canvas& c, Rect r, float strength, double t, bool sti
     if (bar.h > 2) {
         // The marker glows a little brighter and dimmer, slowly.
         const float beat = still ? 0.f : breath(t, 0.24f, 11u);
-        glow(c, bar.x + edge * 0.5f, r.y + r.h * 0.5f, std::max(bar.h * 0.6f, 12.f * u_) * (1.f + 0.25f * beat), kAccent,
+        glow(c, bar.x + edge * 0.5f, r.y + r.h * 0.5f, std::max(bar.h * 0.6f, 12.f * u_) * (1.f + 0.25f * beat), accent_,
              (0.35f + 0.25f * beat) * strength);
-        fill_round_rect(c, bar, edge * 0.5f, mix(mix(kHot, kAccent, 0.35f), rgb(255, 170, 170), 0.35f * beat), strength);
+        fill_round_rect(c, bar, edge * 0.5f, mix(mix(kHot, accent_, 0.35f), rgb(255, 170, 170), 0.35f * beat), strength);
     }
     // The drifting gleam.
     if (!still && strength > 0.5f) {
@@ -1000,7 +1001,7 @@ void Scene::draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float s
     const float spin_up = picked >= 0.f ? 2.6f * (1.f - std::exp(-picked * 3.f)) : 0.f;
     const float spin = still_ ? 0.f : (float(std::fmod(now_ * 0.7, 2.0 * kPi)) + spin_up) * focus;
     const float breathe = still_ ? 1.f : 0.72f + 0.28f * breath(now_, 0.3f, uint32_t(g.badge[0]));
-    if (focus > 0.05f && ready) glow(c, cx, cy, R * 1.7f, kAccent, 0.16f * focus * breathe * alpha);
+    if (focus > 0.05f && ready) glow(c, cx, cy, R * 1.7f, accent_, 0.16f * focus * breathe * alpha);
     // Soft shadow, as under the category icons.
     stroke_circle(c, cx + 1.f * u_, cy + 2.f * u_, R, wline, rgb(0, 0, 0), 0.45f * alpha);
     stroke_circle(c, cx + 1.f * u_, cy + 2.f * u_, R * 0.3f, wline, rgb(0, 0, 0), 0.35f * alpha);
@@ -1041,7 +1042,7 @@ void Scene::draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float s
     const float th = px * 1.25f, tagw = std::max(th, tw + px * 0.7f);
     const Rect tag{cx + R * 0.82f - tagw * 0.5f, cy + R * 0.62f - th * 0.5f, tagw, th};
     fill_round_rect(c, {tag.x, tag.y + 1.f * u_, tag.w, tag.h}, th * 0.5f, rgb(0, 0, 0), 0.4f * alpha);
-    fill_round_rect(c, tag, th * 0.5f, ready ? mix(kAccent, rgb(255, 90, 96), ignite) : rgb(70, 64, 66), alpha);
+    fill_round_rect(c, tag, th * 0.5f, ready ? mix(accent_, rgb(255, 90, 96), ignite) : rgb(70, 64, 66), alpha);
     f.draw(c, mark, px, tag.x + (tag.w - tw) * 0.5f, tag.y + th * 0.5f + f.ascent(px) * 0.5f, kInk, alpha);
 }
 
@@ -1152,7 +1153,7 @@ void Scene::display_text(Canvas& c, const Font& f, const std::string& text, floa
     const float t = y - f.ascent(px), b = y;
     f.draw(c, text, px, x, y, top, alpha, tracking, Blend::over, [&](float, float yy) {
         const float v = clamp01((yy - t) / std::max(1.f, b - t));
-        return mix(mix(top, bottom, v), mix(rgb(255, 120, 120), kAccent, v), clamp01(heat));
+        return mix(mix(top, bottom, v), mix(rgb(255, 120, 120), accent_, v), clamp01(heat));
     });
 }
 
@@ -1241,7 +1242,7 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
         const float bob = current && float_ > 0.f ? float_ * 2.f * u_ * (breath(s.time, 0.2f, 41u) - 0.5f) : 0.f;
         const float iy = rowY - 14.f * u_ * hop + bob;
         if (focus > 0.05f) {
-            glow(c, cx, rowY, 50.f * u_ * focus, kAccent, 0.36f * focus * enter);
+            glow(c, cx, rowY, 50.f * u_ * focus, accent_, 0.36f * focus * enter);
             glow(c, cx, rowY, 22.f * u_ * focus, kHot, (0.16f + 0.25f * std::max(0.f, kick)) * focus * enter);
         }
         // The focused category grows and brightens, with a red pulse when
@@ -1265,8 +1266,8 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             const float lw = (tw * 0.55f) * grow * focus;
             if (lw > 1.f) {
                 const float ly2 = ly + 8.f * u_, lh = std::max(1.5f, 1.6f * u_);
-                glow(c, cx, ly2, lw * 0.6f, kAccent, 0.22f * alpha * focus);
-                fill_round_rect(c, {cx - lw * 0.5f, ly2 - lh * 0.5f, lw, lh}, lh * 0.5f, mix(kAccent, rgb(255, 120, 124), 0.4f),
+                glow(c, cx, ly2, lw * 0.6f, accent_, 0.22f * alpha * focus);
+                fill_round_rect(c, {cx - lw * 0.5f, ly2 - lh * 0.5f, lw, lh}, lh * 0.5f, mix(accent_, rgb(255, 120, 124), 0.4f),
                                 alpha * focus);
             }
         }
@@ -1414,9 +1415,9 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
                                            ? float(s.time - value_changed_) : 10.f;
                     const float flare = vage < 0.6f ? (1.f - vage / 0.6f) : 0.f;
                     const float roll = ease(clamp01(vage / 0.32f));
-                    const Color rim = lit ? mix(kAccent, rgb(255, 140, 140), 0.35f + 0.5f * flare) : rgb(120, 108, 110);
+                    const Color rim = lit ? mix(accent_, rgb(255, 140, 140), 0.35f + 0.5f * flare) : rgb(120, 108, 110);
                     if (flare > 0.f) {
-                        glow(c, chip.x + chip.w * 0.5f, chip.y + chipH * 0.5f, chip.w * 0.7f, kAccent, 0.5f * flare * ca);
+                        glow(c, chip.x + chip.w * 0.5f, chip.y + chipH * 0.5f, chip.w * 0.7f, accent_, 0.5f * flare * ca);
                         // A thin ring that grows out from the chip and fades.
                         const float grow = (1.f - flare) * 8.f * u_;
                         stroke_round_rect(c, {chip.x - grow, chip.y - grow, chip.w + 2 * grow, chip.h + 2 * grow},
@@ -1428,7 +1429,7 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
                     if (dotW > 0.f) {
                         const float bx = chip.x + padX + 3.f * u_, by = chip.y + chipH * 0.5f;
                         const float pulse = still_ ? 1.f : 0.65f + 0.35f * breath(s.time, 0.26f, 5u);
-                        glow(c, bx, by, 8.f * u_, kAccent, 0.45f * pulse * ca);
+                        glow(c, bx, by, 8.f * u_, accent_, 0.45f * pulse * ca);
                         fill_circle(c, bx, by, 3.f * u_, rgb(255, 110, 116), ca);
                     }
                     const float vb = chip.y + chipH * 0.5f + fonts_.body.ascent(vpx) * 0.36f + (1.f - roll) * 10.f * u_;
@@ -1503,7 +1504,7 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
                     if (warm) {
                         // A small red mark beside a value changed from its default.
                         const float mx = vx - 9.f * u_, my = cy;
-                        glow(c, mx, my, 6.f * u_, kAccent, 0.35f * alpha);
+                        glow(c, mx, my, 6.f * u_, accent_, 0.35f * alpha);
                         fill_circle(c, mx, my, 2.4f * u_, rgb(255, 110, 116), 0.85f * alpha);
                     }
                     fonts_.body.draw(c, value, vpx, vx, vb, warm ? rgb(236, 196, 198) : rgb(196, 182, 184),
@@ -1603,7 +1604,8 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
     if (open <= 0.01f) return;
     const float W = float(c.width()), H = float(c.height());
     const float pw = 400 * u_;
-    const float px = W - 40 * u_ - pw + (1.f - ease(open)) * 60.f * u_;
+    // The spring can carry the panel a little past its place as it lands.
+    const float px = W - 40 * u_ - pw + (1.f - (open < 1.f ? ease(open) : open)) * 60.f * u_;
     const float alpha = ease(open) * enter;
     // While closing, keep drawing what was open.
     const Model::Panel kind = m.panel() != Model::Panel::none ? m.panel() : last_panel_;
@@ -1642,12 +1644,24 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
     add_hit({panel, -1, -1, -1, true});
     // Shadow, glass and edge.
     glass_panel(c, panel, radius, u_, alpha);
-    // Header.
+    // A line of the menu's colour draws along the top edge as it opens.
+    const float opened = still_ ? 10.f : float(s.time - panel_opened_);
+    {
+        const float grow = ease(clamp01((opened - 0.05f) / 0.45f));
+        const float lw = (pw - 2 * radius) * grow;
+        if (lw > 1.f) {
+            const float ly = panel.y + 1.2f * u_;
+            glow(c, panel.x + radius + lw, ly, 10.f * u_, accent_, 0.5f * alpha * (1.f - grow * 0.6f));
+            fill_round_rect(c, {panel.x + radius, ly - 0.8f * u_, lw, 1.6f * u_}, 0.8f * u_,
+                            mix(accent_, rgb(255, 150, 150), 0.3f), 0.8f * alpha);
+        }
+    }
+    // Header, written in letter by letter.
     const float tx = panel.x + pad;
     const float tpx = 24 * u_;
     const std::string head = ellipsize(fonts_.title, upper(title), tpx, pw - 2 * pad);
-    display_text(c, fonts_.title, head, tpx, tx, panel.y + 20 * u_ + fonts_.title.ascent(tpx), 0.6f * u_, 0, alpha, kInk,
-                 rgb(208, 200, 200));
+    cascade_text(c, fonts_.title, head, tpx, tx, panel.y + 20 * u_ + fonts_.title.ascent(tpx), 0.6f * u_, 0, alpha, kInk,
+                 rgb(208, 200, 200), opened - 0.06f);
     float y = panel.y + 52 * u_;
     for (const std::string& l : about_lines) {
         fonts_.body.draw(c, l, apx, tx, y + fonts_.body.ascent(apx) - 3 * u_, kWarm, alpha * 0.85f);
@@ -1700,10 +1714,17 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
             f.draw(c, text, ipx, tx + 10 * u_ + rx, ry + rowH * 0.5f + f.ascent(ipx) * 0.36f, kInk,
                    alpha * deal * (0.72f + 0.28f * focus), 0.5f * u_);
             if (i == current) {
-                // A check mark for the value in use.
+                // A check mark for the value in use, drawn as if by pen: the
+                // short stroke, then the long one.
                 const float mx = panel.x + pw - pad - 8 * u_ + rx, my = ry + rowH * 0.5f;
-                line(c, mx - 6 * u_, my, mx - 2 * u_, my + 4 * u_, 1.8f * u_, kHot, alpha * deal);
-                line(c, mx - 2 * u_, my + 4 * u_, mx + 6 * u_, my - 5 * u_, 1.8f * u_, kHot, alpha * deal);
+                const float since = still_ ? 10.f : float(s.time - std::max(panel_opened_, value_changed_)) - 0.25f;
+                const float k1 = ease(clamp01(since / 0.09f)), k2 = ease(clamp01((since - 0.09f) / 0.16f));
+                if (k1 > 0.f)
+                    line(c, mx - 6 * u_, my, mx - 6 * u_ + 4 * u_ * k1, my + 4 * u_ * k1, 1.8f * u_, kHot, alpha * deal);
+                if (k2 > 0.f)
+                    line(c, mx - 2 * u_, my + 4 * u_, mx - 2 * u_ + 8 * u_ * k2, my + 4 * u_ - 9 * u_ * k2, 1.8f * u_, kHot,
+                         alpha * deal);
+                if (k2 > 0.f && k2 < 1.f) glow(c, mx - 2 * u_ + 8 * u_ * k2, my + 4 * u_ - 9 * u_ * k2, 7 * u_, accent_, 0.6f * alpha);
             }
         }
     } else {
@@ -1734,6 +1755,34 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
 
 // ---------------------------------------------------------------------------
 // Footer: status on the left, button hints on the right.
+
+// What pressing the selected row does, in a word, for the footer's main hint.
+const char* Scene::main_action(const Model& m) const {
+    const bool panel = m.panel() != Model::Panel::none;
+    const char* act = "Select";
+    if (!panel && m.category() >= 0) {
+        const std::vector<Item> list = m.items(m.category());
+        const int sel = m.item(m.category());
+        if (sel >= 0 && sel < int(list.size())) {
+            const Item& it = list[size_t(sel)];
+            switch (it.action) {
+            case Action::play: {
+                const GameSlot& g = m.games()[size_t(it.arg)];
+                act = g.disc.empty() ? "Add disc" : !g.disc_found ? "Find disc" : "Play";
+                break;
+            }
+            case Action::add_disc: act = "Add disc"; break;
+            case Action::option: act = "Change"; break;
+            case Action::info: act = "View"; break;
+            case Action::open_folder: act = "Open"; break;
+            case Action::self_test: act = "Run"; break;
+            case Action::quit: act = "Quit"; break;
+            default: break;
+            }
+        }
+    }
+    return act;
+}
 
 void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float enter) {
     const float W = float(c.width()), H = float(c.height());
@@ -1770,29 +1819,7 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
             },
             Blend::screen);
     }
-    // The main hint names what pressing the selected row does.
-    const char* act = "Select";
-    if (!panel && m.category() >= 0) {
-        const std::vector<Item> list = m.items(m.category());
-        const int sel = m.item(m.category());
-        if (sel >= 0 && sel < int(list.size())) {
-            const Item& it = list[size_t(sel)];
-            switch (it.action) {
-            case Action::play: {
-                const GameSlot& g = m.games()[size_t(it.arg)];
-                act = g.disc.empty() ? "Add disc" : !g.disc_found ? "Find disc" : "Play";
-                break;
-            }
-            case Action::add_disc: act = "Add disc"; break;
-            case Action::option: act = "Change"; break;
-            case Action::info: act = "View"; break;
-            case Action::open_folder: act = "Open"; break;
-            case Action::self_test: act = "Run"; break;
-            case Action::quit: act = "Quit"; break;
-            default: break;
-            }
-        }
-    }
+    const char* act = main_action(m);
     const bool menu = !panel && m.has_menu();
     if (s.pad_hints) {
         if (m.panel() == Model::Panel::info) hints = {{2, "", "Close"}};
@@ -1804,11 +1831,27 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
         if (!panel) hints.insert(hints.begin() + 1, {3, "", "Category"});
         if (menu) hints.insert(hints.begin() + 1, {0, "Tab", "Options"});
     }
+    // The main hint's word rolls to its new one when it changes, and its key
+    // lights for a moment when pressed.
+    const float roll = still_ ? 1.f : ease(clamp01(float(s.time - act_at_) / 0.28f));
+    const float flash = still_ ? 0.f : std::max(0.f, 1.f - float(s.time - pressed_at_) / 0.35f);
     float x = W - 48 * u_;
     for (auto it = hints.rbegin(); it != hints.rend(); ++it) {
+        const bool main = it == std::prev(hints.rend());
         const float tw = body.width(it->text, hpx);
         x -= tw;
-        body.draw(c, it->text, hpx, x, base, kWarm, 0.82f * enter);
+        if (main && roll < 1.f) {
+            const float asc = body.ascent(hpx);
+            c.set_clip({x - 4 * u_, base - asc - 4 * u_, W - x, asc * 1.6f + 8 * u_});
+            if (!old_act_.empty())
+                body.draw(c, old_act_, hpx, x + tw - body.width(old_act_, hpx), base - roll * 12.f * u_, kWarm,
+                          0.82f * enter * (1.f - roll));
+            body.draw(c, it->text, hpx, x, base + (1.f - roll) * 12.f * u_, kWarm, 0.82f * enter * roll);
+            c.reset_clip();
+        } else {
+            body.draw(c, it->text, hpx, x, base, main ? mix(kWarm, kInk, flash) : kWarm, 0.82f * enter);
+        }
+        if (main && flash > 0.f) glow(c, x - 18 * u_, base - body.ascent(hpx) * 0.36f, 26 * u_, accent_, 0.5f * flash * enter);
         x -= 7 * u_;
         const float cy = base - body.ascent(hpx) * 0.36f;
         if (it->glyph == 3) {
@@ -1887,66 +1930,117 @@ void Scene::draw_busy_card(Canvas& c, const SceneState& s) {
     const float a = ease(shown);
     if (a <= 0.001f) return;
     const float W = float(c.width()), H = float(c.height());
-    fill_round_rect(c, {0, 0, W, H}, 0, rgb(0, 0, 0), 0.5f * a);
+    fill_round_rect(c, {0, 0, W, H}, 0, rgb(0, 0, 0), 0.55f * a);
 
-    const float cw = 500 * u_, ch = 118 * u_;
-    const Rect card{(W - cw) * 0.5f, (H - ch) * 0.5f + (1 - a) * 14 * u_, cw, ch};
-    // Solid underneath, so nothing of the menu shows through the glass.
-    fill_round_rect(c, card, 14 * u_, rgb(12, 8, 8), a);
-    glass_panel(c, card, 14 * u_, u_, a);
-    // The disc: a white face with grooves, turning, and a red arc that runs
-    // round it while the work goes on.
-    const float r = 34 * u_, dcx = card.x + 26 * u_ + r, dcy = card.y + ch * 0.5f;
-    const float spin = still_ ? 0.f : float(s.time) * 1.6f;
-    glow(c, dcx, dcy, r * 2.0f, kAccent, 0.16f * a);
+    // The card rises into place with a little give.
+    const float cw = 560 * u_, ch = 150 * u_;
+    const float land = still_ ? 1.f : ease_back(shown);
+    const Rect card{(W - cw) * 0.5f, (H - ch) * 0.5f + (1.f - land) * 18 * u_, cw, ch};
+    fill_round_rect(c, card, 16 * u_, rgb(12, 8, 8), a);
+    glass_panel(c, card, 16 * u_, u_, a);
+    const float p = busy_shown_;  // below 0: no count to go by
+    // The disc turns, quicker while there is a lot left to do, and a ring
+    // round it fills as the work goes on, its leading end glowing.
+    const float r = 38 * u_, dcx = card.x + 30 * u_ + r, dcy = card.y + ch * 0.5f;
+    const float spin = still_ ? 0.f : float(s.time) * (p < 0.f ? 1.6f : 2.6f - 1.4f * p);
+    glow(c, dcx, dcy, r * 2.2f, accent_, (0.14f + 0.12f * std::max(0.f, p)) * a);
     fill_circle(c, dcx, dcy, r, rgb(232, 228, 230), 0.95f * a);
     for (int k = 1; k <= 4; ++k)
         stroke_circle(c, dcx, dcy, r * (0.45f + 0.12f * k), 0.8f * u_, rgb(150, 144, 150), 0.35f * a);
-    // A glint that turns with the disc.
     stroke_arc(c, dcx, dcy, r * 0.78f, 3.5f * u_, spin, spin + 0.7f, rgb(255, 255, 255), 0.85f * a);
     stroke_arc(c, dcx, dcy, r * 0.78f, 3.5f * u_, spin + kPi, spin + kPi + 0.7f, rgb(255, 255, 255), 0.6f * a);
     fill_circle(c, dcx, dcy, r * 0.3f, rgb(40, 34, 38), a);
     fill_circle(c, dcx, dcy, r * 0.12f, rgb(10, 8, 10), a);
     stroke_circle(c, dcx, dcy, r * 0.3f, 1.2f * u_, rgb(110, 100, 108), 0.8f * a);
-    const float run = still_ ? 0.f : float(s.time) * 3.2f;
-    stroke_circle(c, dcx, dcy, r + 6 * u_, 2.2f * u_, rgb(236, 220, 222), 0.12f * a);
-    stroke_arc(c, dcx, dcy, r + 6 * u_, 2.2f * u_, run, run + kPi * 0.9f, kAccent, a);
+    const float ring = r + 8 * u_;
+    stroke_circle(c, dcx, dcy, ring, 3.f * u_, rgb(236, 220, 222), 0.1f * a);
+    if (p >= 0.f) {
+        const float a0 = -kPi * 0.5f, a1 = a0 + 2.f * kPi * std::max(0.01f, p);
+        stroke_arc(c, dcx, dcy, ring, 3.f * u_, a0, a1, mix(accent_, rgb(255, 120, 124), 0.25f), a);
+        const float hx = dcx + std::cos(a1) * ring, hy = dcy + std::sin(a1) * ring;
+        const float beat = still_ ? 1.f : 0.75f + 0.25f * breath(s.time, 0.9f, 77u);
+        glow(c, hx, hy, 12 * u_, accent_, 0.7f * beat * a);
+        fill_circle(c, hx, hy, 2.4f * u_, rgb(255, 210, 210), a);
+    } else {
+        const float run = still_ ? 0.f : float(s.time) * 3.2f;
+        stroke_arc(c, dcx, dcy, ring, 3.f * u_, run, run + kPi * 0.9f, accent_, a);
+    }
 
-    // Words.
+    // Words: what is being got ready, what is happening now, and how far along.
     const Font& body = fonts_.body;
-    const float tx = dcx + r + 26 * u_, maxw = card.x + cw - 22 * u_ - tx;
-    const float kpx = 10.5f * u_, tpx = 19 * u_, dpx = 12.5f * u_;
-    fonts_.ui.draw(c, "GETTING READY", kpx, tx, card.y + 32 * u_, kAccent, 0.95f * a, 0.12f * kpx);
-    body.draw(c, ellipsize(body, s.busy_title, tpx, maxw), tpx, tx, card.y + 60 * u_, kInk, a);
-    std::string detail = s.status;
+    const float tx = dcx + ring + 26 * u_, right = card.x + cw - 26 * u_, maxw = right - tx;
+    const float kpx = 10.5f * u_, tpx = 21 * u_, dpx = 13 * u_;
+    fonts_.ui.draw(c, "GETTING READY", kpx, tx, card.y + 34 * u_, accent_, 0.95f * a, 0.12f * kpx);
+    std::string elapsed;
     if (s.busy_since >= 0) {
         const int secs = int(std::max(0.0, s.time - s.busy_since));
         if (secs >= 3) {
             char buf[32];
-            std::snprintf(buf, sizeof buf, "%d:%02d", secs / 60, secs % 60);
-            const float tw = body.width(buf, dpx);
-            body.draw(c, buf, dpx, card.x + cw - 22 * u_ - tw, card.y + 32 * u_, kMuted, 0.9f * a);
+            if (secs < 60) std::snprintf(buf, sizeof buf, "%d s", secs);
+            else std::snprintf(buf, sizeof buf, "%d min %02d s", secs / 60, secs % 60);
+            elapsed = buf;
         }
     }
-    body.draw(c, ellipsize(body, detail, dpx, maxw), dpx, tx, card.y + 86 * u_, kMuted, 0.95f * a);
+    float title_room = maxw;
+    if (p >= 0.f) {
+        // How far along, in large figures at the right.
+        char pct[16];
+        std::snprintf(pct, sizeof pct, "%d%%", int(std::lround(p * 100.f)));
+        const float ppx = 26 * u_, pw = fonts_.title.width(pct, ppx, 0.5f * u_);
+        display_text(c, fonts_.title, pct, ppx, right - pw, card.y + 70 * u_, 0.5f * u_, 0.f, a, kInk, rgb(208, 200, 200));
+        title_room = maxw - pw - 16 * u_;
+    }
+    body.draw(c, ellipsize(body, s.busy_title, tpx, title_room), tpx, tx, card.y + 66 * u_, kInk, a);
+    body.draw(c, ellipsize(body, busy_detail_, dpx, maxw), dpx, tx, card.y + 92 * u_, kWarm, 0.9f * a);
+    // A thin bar under the words, filling with the work, and the count and
+    // time so far beneath it.
+    const float by = card.y + 112 * u_, bh = 4 * u_;
+    fill_round_rect(c, {tx, by, maxw, bh}, bh * 0.5f, rgb(255, 255, 255), 0.07f * a);
+    if (p >= 0.f) {
+        const float fw = std::max(bh, maxw * p);
+        fill_round_rect(c, {tx, by, fw, bh}, bh * 0.5f, mix(accent_, rgb(255, 120, 124), 0.2f), a);
+        glow(c, tx + fw, by + bh * 0.5f, 14 * u_, accent_, 0.55f * a);
+    } else {
+        // No count to go by: a short light runs along the bar instead.
+        const float run = still_ ? 0.3f : std::fmod(float(s.time) * 0.6f, 1.f);
+        const float lw = maxw * 0.22f, lx = tx + (maxw + lw) * run - lw;
+        c.set_clip({tx, by - 6 * u_, maxw, bh + 12 * u_});
+        fill_round_rect(c, {lx, by, lw, bh}, bh * 0.5f, accent_, 0.9f * a);
+        c.reset_clip();
+    }
+    std::string foot = busy_count_;
+    if (!elapsed.empty()) foot += (foot.empty() ? "" : "  \xC2\xB7  ") + elapsed + " so far";
+    const float fpx = 11.5f * u_;
+    if (!foot.empty())
+        body.draw(c, foot, fpx, right - body.width(foot, fpx), by + bh + 17 * u_, kMuted, 0.9f * a);
 }
 
-// The hand-over to a game: the menu fades to black while the game's title
-// rises in the middle, so starting a game never cuts abruptly.
 void Scene::draw_launch(Canvas& c, const SceneState& s) {
     if (s.launch_at < 0) return;
     const float k = still_ ? 1.f : clamp01(float(s.time - s.launch_at) / 0.6f);
     const float W = float(c.width()), H = float(c.height());
+    // The room flares in the game's colour, a ring of light runs outwards,
+    // the name writes itself in the middle, and everything goes dark.
     fill_round_rect(c, {0, 0, W, H}, 0, rgb(0, 0, 0), ease(k));
+    const float cx = W * 0.5f, cy = H * 0.5f;
+    const float bloom = std::sin(kPi * clamp01(k / 0.7f));
+    if (!still_ && bloom > 0.f) {
+        glow(c, cx, cy, (160.f + 420.f * ease(k)) * u_, accent_, 0.35f * bloom);
+        const float rr = (60.f + 520.f * ease(k)) * u_;
+        stroke_circle(c, cx, cy, rr, (3.5f * (1.f - k) + 0.6f) * u_, mix(accent_, rgb(255, 170, 170), 0.4f),
+                      0.8f * (1.f - k));
+    }
     if (s.launch_title.empty()) return;
-    const float t = ease(clamp01(k * 1.6f)), fade = 1.f - clamp01((k - 0.75f) / 0.25f);
-    const float px = 26 * u_;
-    const float tw = fonts_.body.width(s.launch_title, px);
-    const float y = H * 0.5f + (1 - t) * 10 * u_;
-    glow(c, W * 0.5f, y - px * 0.3f, 160 * u_, kAccent, 0.18f * t * fade);
-    fonts_.body.draw(c, s.launch_title, px, (W - tw) * 0.5f, y, kInk, t * fade);
-    const float lw = 120 * u_ * t;
-    fill_round_rect(c, {(W - lw) * 0.5f, y + 14 * u_, lw, 2 * u_}, u_, kAccent, 0.9f * t * fade);
+    const float fade = 1.f - clamp01((k - 0.78f) / 0.22f);
+    const std::string title = upper(s.launch_title);
+    const float px = 34 * u_, tr = 0.8f * u_;
+    const float tw = fonts_.title.width(title, px, tr);
+    const float y = cy + px * 0.36f;
+    glow(c, cx, cy, 200 * u_, accent_, 0.2f * fade * clamp01(k * 3.f));
+    cascade_text(c, fonts_.title, title, px, cx - tw * 0.5f, y, tr, 0.f, fade, kInk, rgb(208, 200, 200),
+                 still_ ? 10.f : k * 0.6f);
+    const float lw = tw * 0.6f * ease(clamp01((k - 0.15f) / 0.5f));
+    fill_round_rect(c, {cx - lw * 0.5f, y + 14 * u_, lw, 2 * u_}, u_, accent_, 0.9f * fade);
 }
 
 // ---------------------------------------------------------------------------
@@ -2003,6 +2097,44 @@ void Scene::prepare(const Model& m, const SceneState& s) {
         d.amount = total;
     }
     day_ = {d.hue, d.amount, d.bright};
+    accent_ = mix(kAccent, scale(mood_, 0.8f), std::min(1.f, mood_amount_ * 1.5f));
+    // How far along the work is, when its line carries a count such as
+    // "(312 of 540)" or "[312/540]". The count moves to under the bar and
+    // the line keeps only its words.
+    busy_detail_ = s.status;
+    busy_count_.clear();
+    float target = -1.f;
+    {
+        long a = 0, b = 0;
+        const size_t open = s.status.find_last_of("([");
+        if (open != std::string::npos) {
+            const size_t close = s.status.find_first_of(")]", open);
+            const std::string inside = s.status.substr(open + 1, close == std::string::npos ? std::string::npos : close - open - 1);
+            if (std::sscanf(inside.c_str(), "%ld of %ld", &a, &b) == 2 || std::sscanf(inside.c_str(), "%ld/%ld", &a, &b) == 2) {
+                if (b > 0 && a >= 0) {
+                    target = std::clamp(float(a) / float(b), 0.f, 1.f);
+                    busy_count_ = std::to_string(a) + " of " + std::to_string(b);
+                    busy_detail_ = s.status.substr(0, open);
+                    busy_detail_ += close == std::string::npos ? std::string() : s.status.substr(close + 1);
+                    while (!busy_detail_.empty() && (busy_detail_.back() == ' ' || busy_detail_.back() == ':'))
+                        busy_detail_.pop_back();
+                    while (!busy_detail_.empty() && busy_detail_.front() == ' ') busy_detail_.erase(0, 1);
+                }
+            }
+        }
+    }
+    if (target < 0.f || !s.busy) busy_shown_ = target;
+    else if (busy_shown_ < 0.f || still_) busy_shown_ = target;
+    else busy_shown_ += (target - busy_shown_) * (1.f - std::exp(-dt * 8.f));
+    // The footer's main word, noted here so its roll is timed once a frame.
+    const std::string act = m.panel() == Model::Panel::info ? "Close"
+                            : m.panel() != Model::Panel::none ? "Choose"
+                                                              : main_action(m);
+    if (act != act_) {
+        old_act_ = act_;
+        act_ = act;
+        act_at_ = old_act_.empty() ? -10.0 : s.time;
+    }
     for (int i = 0; i < 64; ++i) fire_lut_[size_t(i)] = daylit(fire(float(i) / 63.f), d);
     // The footer line: the welcome, then a few things worth knowing, taking
     // turns. When a ready game has been picked for a while with nothing

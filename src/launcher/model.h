@@ -198,6 +198,7 @@ private:
     Panel panel_ = Panel::none;
     int panel_option_ = 0, panel_choice_ = 0;
     float panel_choice_at_ = 0, panel_open_ = 0, panel_choice_vel_ = 0, panel_choice_aim_ = 0;
+    float panel_open_vel_ = 0, panel_open_aim_ = 0;
     InfoKind panel_info_ = InfoKind::about;
     std::string menu_title_;
     std::vector<MenuEntry> menu_;

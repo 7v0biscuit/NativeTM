@@ -458,7 +458,15 @@ void Model::update(double dt, bool reduce) {
     // The side panel's choices are short hops: stiffer, with less give.
     spring(panel_choice_at_, panel_choice_vel_, panel_choice_aim_, float(panel_choice_), dt, reduce, 26.f, 0.8f, 5.f);
     spring(menu_choice_at_, menu_choice_vel_, menu_choice_aim_, float(menu_choice_), dt, reduce, 26.f, 0.8f, 5.f);
-    panel_open_ = approach(panel_open_, panel_ == Panel::none ? 0.f : 1.f, dt, reduce, 16.f);
+    // The panel swings in on a spring, just past its place and back; it
+    // closes with a plain quick fade.
+    if (panel_ == Panel::none) {
+        panel_open_ = approach(panel_open_, 0.f, dt, reduce, 16.f);
+        panel_open_vel_ = 0;
+        panel_open_aim_ = panel_open_;
+    } else {
+        spring(panel_open_, panel_open_vel_, panel_open_aim_, 1.f, dt, reduce, 30.f, 0.62f, 4.f);
+    }
 }
 
 void Model::record_play(int game, long long seconds) {
