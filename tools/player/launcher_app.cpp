@@ -134,7 +134,7 @@ struct DialogResult {
 };
 
 const char* kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-const char* kDays[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+const char* kDays[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
 
 void format_clock(SceneState& st, bool twelve_hour) {
     SDL_Time now = 0;
@@ -149,7 +149,10 @@ void format_clock(SceneState& st, bool twelve_hour) {
         std::snprintf(buf, sizeof buf, "%02d:%02d", dt.hour, dt.minute);
     }
     st.clock = buf;
-    std::snprintf(buf, sizeof buf, "%s %d %s", kDays[std::clamp(dt.day_of_week, 0, 6)], dt.day,
+    // The date reads the way people say it: "Tuesday evening, 15 Dec".
+    const char* part = dt.hour < 5 ? "night" : dt.hour < 12 ? "morning" : dt.hour < 17 ? "afternoon"
+                       : dt.hour < 22 ? "evening" : "night";
+    std::snprintf(buf, sizeof buf, "%s %s, %d %s", kDays[std::clamp(dt.day_of_week, 0, 6)], part, dt.day,
                   kMonths[std::clamp(dt.month - 1, 0, 11)]);
     st.date = buf;
     st.hour = float(dt.hour) + float(dt.minute) / 60.f;

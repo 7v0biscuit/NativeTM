@@ -137,6 +137,25 @@ TEST(welcomes_by_the_time_of_day) {
     CHECK(m.welcome(20.f).find("can't find its disc") != std::string::npos);
 }
 
+TEST(footer_takes_turns_with_small_facts) {
+    Model m(false);
+    CHECK_EQ(int(m.footer_lines(20.f).size()), 1);
+    m.games()[1].disc = "tm2.cue";
+    m.games()[1].disc_found = true;
+    m.games()[2].disc = "tm3.cue";
+    m.games()[2].disc_found = true;
+    m.set_now(100000);
+    m.record_play(1, 3600);
+    m.games()[1].saved_at = 100000;
+    m.set_now(100000 + 30 * 3600);
+    const std::vector<std::string> lines = m.footer_lines(20.f);
+    CHECK_EQ(int(lines.size()), 4);
+    CHECK(lines[0] == m.welcome(20.f));
+    CHECK(lines[1] == "1 h in Twisted Metal 2 so far.");
+    CHECK(lines[2] == "Twisted Metal 2 last saved its progress yesterday.");
+    CHECK(lines[3] == "Twisted Metal III is set up and hasn't been played yet.");
+}
+
 TEST(options_panel_sets_a_value) {
     Model m(true);
     m.input(Input::right);  // Settings, first item: renderer

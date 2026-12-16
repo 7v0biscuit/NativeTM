@@ -126,6 +126,9 @@ public:
     // A short line that greets the player by the time of day (0 to 24, or
     // below 0 when unknown) and says where they left off.
     std::string welcome(float hour) const;
+    // What the footer takes turns saying when nothing else needs saying: the
+    // welcome first, then a few small facts about the player's games.
+    std::vector<std::string> footer_lines(float hour) const;
 
     enum class Panel { none, options, info, menu };
     Panel panel() const { return panel_; }

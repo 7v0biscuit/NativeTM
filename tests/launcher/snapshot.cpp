@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
     SceneState st;
     st.clock = "9:41 PM";
     st.hour = 21.7f;
-    st.date = "Tue 15 Dec";
+    st.date = "Tuesday evening, 15 Dec";
     st.controllers = 1;
 
     int shots = 0;

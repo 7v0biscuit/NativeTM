@@ -547,6 +547,23 @@ std::string Model::welcome(float hour) const {
     return hello + "Add one of your Twisted Metal discs to start playing.";
 }
 
+std::vector<std::string> Model::footer_lines(float hour) const {
+    std::vector<std::string> out{welcome(hour)};
+    const int g = recent_game();
+    if (g >= 0 && games_[size_t(g)].disc_found) {
+        const GameSlot& s = games_[size_t(g)];
+        if (s.play_secs >= 600) out.push_back(duration(s.play_secs) + " in " + s.title + " so far.");
+        if (s.saved_at > 0) out.push_back(std::string(s.title) + " last saved its progress " + ago(now_, s.saved_at) + ".");
+    }
+    // A game that is set up but has never been played gets a mention.
+    for (const GameSlot& s : games_)
+        if (g >= 0 && s.disc_found && s.last_played == 0) {
+            out.push_back(std::string(s.title) + " is set up and hasn't been played yet.");
+            break;
+        }
+    return out;
+}
+
 std::string Model::saves_text(int game) const {
     const GameSlot& g = games_[size_t(game)];
     if (g.cards == 0) return "No saves yet";

@@ -620,6 +620,30 @@ void Scene::build_backdrop(int w, int h) {
 // ---------------------------------------------------------------------------
 // Moving parts of the background.
 
+void Scene::add_ripple(double at, float x0, float dir, float strength) {
+    ripples_[size_t(next_ripple_)] = {at, x0, dir, strength};
+    next_ripple_ = (next_ripple_ + 1) % 4;
+}
+
+// How far the waves from recent moves lift the ribbons at x (in ribbon
+// heights), and how brightly they light them there. Each wave runs out from
+// where the move began, the way it went, spreading and fading as it goes.
+float Scene::ripple(float x, float W, double t, float& light) const {
+    float lift = 0.f;
+    light = 0.f;
+    for (const Ripple& r : ripples_) {
+        const float age = float(t - r.at);
+        if (age < 0.f || age > 2.4f) continue;
+        const float front = r.x0 + r.dir * W * 0.8f * age;
+        const float d = (x - front) / (W * (0.09f + 0.06f * age));
+        const float env = std::exp(-d * d) * std::exp(-age * 1.6f) * r.strength * clamp01(age / 0.06f);
+        if (env < 0.002f) continue;
+        lift += env * std::sin(d * 4.5f * r.dir + age * 4.f);
+        light += env;
+    }
+    return lift;
+}
+
 void Scene::draw_fire(Canvas& c, double t, bool still) {
     const float W = float(c.width()), H = float(c.height());
     const float tt = still ? 0.f : float(t);
@@ -635,14 +659,21 @@ void Scene::draw_fire(Canvas& c, double t, bool still) {
     // The ribbons slide a little as the bar moves along, each at its own
     // depth, and swell for a moment when the selection moves quickly.
     const float drift = still ? 0.f : drift_, swell = still ? 0.f : swell_;
+    // The waves sent along the ribbons by recent moves, worked out once per
+    // column: how far they lift the ribbons, and how much they light them.
+    const int cx0 = c.clip_x0(), cx1 = c.clip_x1();
+    std::vector<float> lift(size_t(std::max(0, cx1 - cx0))), flare(lift.size());
+    for (int x = cx0; x < cx1; ++x)
+        lift[size_t(x - cx0)] = still ? 0.f : ripple(float(x) + 0.5f, W, t, flare[size_t(x - cx0)]);
     auto centre = [&](const Ribbon& r, int i, float x) {
         const float k1 = 2 * kPi / (W * r.len1), k2 = 2 * kPi / (W * r.len2);
+        const float wave = lift[size_t(std::clamp(int(x) - cx0, 0, int(lift.size()) - 1))];
         const float xs = x + drift * W * (0.035f + 0.02f * float(i));
         const float grow = 1.f + 0.32f * swell * (0.6f + 0.4f * float(i & 1));
         return H * r.base + H * r.amp1 * grow * std::sin(k1 * xs + tt * r.speed1 + float(i) * 1.7f) +
-               H * r.amp2 * std::sin(k2 * xs + tt * r.speed2 + float(i) * 0.9f) - H * 0.04f * (x / W);
+               H * r.amp2 * std::sin(k2 * xs + tt * r.speed2 + float(i) * 0.9f) - H * 0.04f * (x / W) +
+               H * 0.034f * wave * (0.55f + 0.2f * float(i));
     };
-    const int cx0 = c.clip_x0(), cx1 = c.clip_x1();
     const Color sheet = daylit(rgb(200, 24, 36), DayLight{day_.hue, day_.amount, day_.bright});
     // Lower while the menu rests, brighter for a moment when it moves.
     const float lit = room_light(t, still) * (1.f - 0.3f * rest_) * (1.f + 0.18f * swell);
@@ -656,7 +687,8 @@ void Scene::draw_fire(Canvas& c, double t, bool still) {
             const float fy = float(y) + 0.5f;
             const float inside = clamp01(fy - y0) * clamp01(y1 - fy);
             const float mid = 1.f - std::fabs((fy - (y0 + y1) * 0.5f) / std::max(1.f, (y1 - y0) * 0.5f));
-            c.put(x, y, sheet, inside * (0.03f + 0.04f * mid) * edge * lit, Blend::screen);
+            c.put(x, y, sheet, inside * (0.03f + 0.04f * mid) * edge * lit * (1.f + 1.5f * flare[size_t(x - cx0)]),
+                  Blend::screen);
         }
     }
     for (int i = 0; i < 4; ++i) {
@@ -667,7 +699,8 @@ void Scene::draw_fire(Canvas& c, double t, bool still) {
             const float k3 = 2 * kPi / (W * 0.33f);
             const float th = std::max(0.6f * u_, 0.6f * H * r.thick * (0.75f + 0.25f * std::sin(k3 * fx + tt * 0.5f + float(i))));
             const float edge = smoothstep(0.f, 0.22f, fx / W) * smoothstep(1.f, 0.78f, fx / W);
-            const float pulse = 0.85f + 0.15f * std::sin(fx / W * 9.f - tt * 1.3f + float(i) * 2.f);
+            const float pulse = (0.85f + 0.15f * std::sin(fx / W * 9.f - tt * 1.3f + float(i) * 2.f)) *
+                                (1.f + 1.3f * flare[size_t(x - cx0)]);
             const float reach = th * 3.2f + 1.5f;
             const int y0 = std::max(c.clip_y0(), int(cy - reach)), y1 = std::min(c.clip_y1() - 1, int(cy + reach));
             if (y0 > y1) continue;
@@ -693,8 +726,14 @@ void Scene::draw_embers(Canvas& c, double t, bool still) {
         const float p = still ? phase : std::fmod(float(t) / period + phase, 1.f);
         const float x0 = hash01(uint32_t(i) * 7u + 1u) * W;
         const float sway = std::sin(float(t) * (0.4f + hash01(uint32_t(i)) * 0.6f) + float(i)) * 26.f * u_;
-        const float x = x0 + (still ? 0.f : sway) + p * 80.f * u_ * (hash01(uint32_t(i) * 5u) - 0.5f);
-        const float y = H * (-0.03f + p * (0.7f + 0.3f * hash01(uint32_t(i) * 13u)));
+        // A move stirs the air: the ash is blown along, nearer flecks further.
+        const float depth = 0.4f + 0.6f * hash01(uint32_t(i) * 29u + 2u);
+        const float span = W + 40.f * u_;
+        float x = x0 + (still ? 0.f : sway) + p * 80.f * u_ * (hash01(uint32_t(i) * 5u) - 0.5f) + wind_x_ * depth;
+        x = std::fmod(x + 20.f * u_, span);
+        if (x < 0) x += span;
+        x -= 20.f * u_;
+        const float y = H * (-0.03f + p * (0.7f + 0.3f * hash01(uint32_t(i) * 13u))) + wind_y_ * depth;
         const float size = (0.7f + 1.4f * hash01(uint32_t(i) * 19u + 5u)) * u_;
         float a = std::sin(p * kPi);
         // Ash fades as it drifts past the brand and the clock, so it never sits on the text.
@@ -718,9 +757,11 @@ void Scene::draw_embers(Canvas& c, double t, bool still) {
         const float along = H * (0.22f + 0.75f * hash01(h + 1u));
         const float across = -0.3f + 0.75f * hash01(h + 4u);
         const float x = W * 0.12f + along * (0.4f + 0.92f * across) +
-                        40.f * u_ * std::sin(tt * (0.05f + 0.08f * hash01(h + 2u)) + 6.28f * hash01(h + 3u));
+                        40.f * u_ * std::sin(tt * (0.05f + 0.08f * hash01(h + 2u)) + 6.28f * hash01(h + 3u)) +
+                        0.3f * wind_x_ * hash01(h + 10u);
         const float y = -H * 0.12f + along * (0.92f - 0.4f * across) +
-                        30.f * u_ * std::sin(tt * (0.04f + 0.07f * hash01(h + 5u)) + 6.28f * hash01(h + 6u));
+                        30.f * u_ * std::sin(tt * (0.04f + 0.07f * hash01(h + 5u)) + 6.28f * hash01(h + 6u)) +
+                        0.3f * wind_y_ * hash01(h + 11u);
         const float shaft = light_shaft(x, y, W, H);
         if (shaft < 0.04f) continue;
         const float over_text = smoothstep(150.f * u_, 125.f * u_, y) * smoothstep(470.f * u_, 430.f * u_, x);
@@ -1115,6 +1156,32 @@ void Scene::display_text(Canvas& c, const Font& f, const std::string& text, floa
     });
 }
 
+void Scene::cascade_text(Canvas& c, const Font& f, const std::string& text, float px, float x, float y,
+                         float tracking, float heat, float alpha, Color top, Color bottom, float age) {
+    const float step = 0.016f, each = 0.24f;
+    if (still_ || age >= each + step * float(text.size())) {
+        display_text(c, f, text, px, x, y, tracking, heat, alpha, top, bottom);
+        return;
+    }
+    // Letter by letter, each rising a touch past its place and settling, so
+    // the name reads as written out rather than switched on.
+    std::string prefix;
+    int n = 0;
+    for (size_t i = 0; i < text.size();) {
+        const unsigned char b0 = static_cast<unsigned char>(text[i]);
+        const size_t len = b0 >= 0xF0 ? 4 : b0 >= 0xE0 ? 3 : b0 >= 0xC0 ? 2 : 1;
+        const std::string g = text.substr(i, len);
+        i += len;
+        const float gx = x + (prefix.empty() ? 0.f : f.width(prefix, px, tracking) + tracking);
+        prefix += g;
+        const float k = clamp01((age - step * float(n++)) / each);
+        if (k <= 0.f || g == " ") continue;
+        const float rise = (1.f - ease_back(k)) * px * 0.32f;
+        display_text(c, f, g, px, gx, y + rise, tracking, std::max(heat, 1.f - k), alpha * std::min(1.f, k * 1.6f), top,
+                     bottom);
+    }
+}
+
 void Scene::draw_sparks(Canvas& c, float x, float y, float age, uint32_t seed, int count, float dir, float spread,
                         float speed) {
     if (age < 0 || age > 1.0f) return;
@@ -1168,6 +1235,11 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
         const float age = still_ ? 10.f : float(s.time - category_moved_);
         const float kick = current ? punch(age) : 0.f;
         const float sz = size * (1.f + 0.16f * kick);
+        // The picked icon hops up as it arrives and lands with a little give,
+        // and while the menu waits it floats with the picked row.
+        const float hop = current && !still_ ? std::sin(kPi * clamp01(age / 0.42f)) * (1.f - clamp01(age / 0.42f)) : 0.f;
+        const float bob = current && float_ > 0.f ? float_ * 2.f * u_ * (breath(s.time, 0.2f, 41u) - 0.5f) : 0.f;
+        const float iy = rowY - 14.f * u_ * hop + bob;
         if (focus > 0.05f) {
             glow(c, cx, rowY, 50.f * u_ * focus, kAccent, 0.36f * focus * enter);
             glow(c, cx, rowY, 22.f * u_ * focus, kHot, (0.16f + 0.25f * std::max(0.f, kick)) * focus * enter);
@@ -1176,7 +1248,7 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
         // it is picked.
         const float heat = current ? clamp01(1.f - age / 0.45f) : 0.f;
         draw_icon(c, cats[size_t(i)].icon, cx + 1.f * u_, rowY + 2.f * u_, sz, rgb(0, 0, 0), alpha * 0.45f * focus);
-        draw_icon(c, cats[size_t(i)].icon, cx, rowY, sz,
+        draw_icon(c, cats[size_t(i)].icon, cx, iy, sz,
                   mix(mix(rgb(190, 182, 182), kInk, focus), rgb(255, 90, 96), heat * 0.8f), alpha);
         if (current && !still_) draw_sparks(c, cx, rowY, age, moves_ * 31u + 7u, 16, -kPi * 0.5f, kPi * 2.f, 380.f);
         if (focus > 0.02f) {
@@ -1283,7 +1355,8 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             const bool current = j == m.item(shown);
             const float since = still_ ? 10.f : float(s.time - std::max(item_moved_, category_moved_));
             const float heat = current ? clamp01(1.f - since / 0.4f) * 0.8f : 0.f;
-            display_text(c, fonts_.title, title, tpx, textX, tb, tr, heat, a, kInk, rgb(208, 200, 200));
+            cascade_text(c, fonts_.title, title, tpx, textX, tb, tr, heat, a, kInk, rgb(208, 200, 200),
+                         current ? since : 10.f);
             if (current && !still_ && since < 1.f)
                 draw_sparks(c, textX - 6 * u_, cy, since, moves_ * 131u + 3u, 12, 0.f, kPi * 0.9f, 340.f);
             float dx = textX;
@@ -1896,12 +1969,48 @@ void Scene::prepare(const Model& m, const SceneState& s) {
     const float push = std::min(1.f, std::fabs(m.category_speed()) * 0.3f + std::fabs(m.item_speed(m.category())) * 0.07f);
     swell_ = push > swell_ ? swell_ + (push - swell_) * std::min(1.f, dt * 14.f) : std::max(push, swell_ - dt / 1.4f);
     drift_ = m.category_at();
+    // The wind a move stirs up dies away over a second or two.
+    const float calm = std::exp(-dt * 1.7f);
+    wind_vx_ *= calm;
+    wind_vy_ *= calm;
+    wind_x_ += wind_vx_ * dt;
+    wind_y_ += wind_vy_ * dt;
+    wind_y_ *= std::exp(-dt * 0.25f);  // the ash drifts back to its own fall
+    // The picked game's own colour, blended in over a moment.
+    Color want = mood_;
+    float amount = 0.f;
+    int picked_game = -1;
+    if (m.category() == 0) {
+        const std::vector<Item> items = m.items(0);
+        const int j = m.item(0);
+        if (j >= 0 && j < int(items.size()) && items[size_t(j)].action == Action::play) picked_game = items[size_t(j)].arg;
+    }
+    if (picked_game >= 0) {
+        const std::string id = m.games()[size_t(picked_game)].id;
+        if (id == "tm2") { want = rgb(255, 92, 26); amount = 0.36f; }
+        else if (id == "tm3") { want = rgb(190, 40, 190); amount = 0.46f; }
+        else if (id == "tm4") { want = rgb(255, 150, 36); amount = 0.40f; }
+        else if (id == "smallbrawl") { want = rgb(255, 60, 120); amount = 0.34f; }
+    }
+    const float blend = still_ ? 1.f : 1.f - std::exp(-dt * 3.f);
+    if (amount > 0.f) mood_ = mood_amount_ <= 0.001f ? want : mix(mood_, want, blend);
+    mood_amount_ += (amount - mood_amount_) * blend;
     // The ribbons' colours for this hour, worked out once for the frame.
-    const DayLight d = day_light(s.hour);
+    DayLight d = day_light(s.hour);
+    if (mood_amount_ > 0.002f) {
+        const float total = d.amount + mood_amount_ * (1.f - d.amount);
+        d.hue = mix(d.hue, mood_, mood_amount_ / std::max(0.001f, d.amount + mood_amount_));
+        d.amount = total;
+    }
     day_ = {d.hue, d.amount, d.bright};
     for (int i = 0; i < 64; ++i) fire_lut_[size_t(i)] = daylit(fire(float(i) / 63.f), d);
-    // The welcome line follows the time of day and what was played last.
-    const std::string w = m.welcome(s.hour);
+    // The footer line: the welcome, then a few things worth knowing, taking
+    // turns. When a ready game has been picked for a while with nothing
+    // pressed, it says so quietly.
+    const std::vector<std::string> lines = m.footer_lines(s.hour);
+    std::string w = lines.empty() ? std::string() : lines[size_t(int(s.time / 9.0) % int(lines.size()))];
+    if (picked_game >= 0 && idle_ > 16.f && idle_ < 48.f && m.games()[size_t(picked_game)].disc_found)
+        w = std::string(m.games()[size_t(picked_game)].title) + " is ready whenever you are.";
     if (w != whisper_) {
         old_whisper_ = whisper_;
         whisper_ = w;
@@ -1928,6 +2037,9 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
         if (last_category_ >= 0) {
             category_moved_ = s.time;
             ++moves_;
+            const float dir = m.category() > last_category_ ? 1.f : -1.f;
+            add_ripple(s.time, float(w) * 0.27f, dir, 1.f);
+            wind_vx_ -= dir * 320.f * u_;
         } else {
             category_moved_ = s.time - 0.4;  // first frame: the menu deals in with the brand
         }
@@ -1936,6 +2048,9 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
     } else if (m.item(m.category()) != last_item_) {
         item_moved_ = s.time;
         ++moves_;
+        const float dir = m.item(m.category()) > last_item_ ? 1.f : -1.f;
+        add_ripple(s.time, dir > 0 ? float(w) * 0.1f : float(w) * 0.9f, dir, 0.6f);
+        wind_vy_ -= dir * 150.f * u_;
         last_item_ = m.item(m.category());
     }
     // A press: remember whether it was made in the side panel or on the bar,
@@ -1972,7 +2087,25 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
     parallel_rows(h, [&](int y0, int y1) {
         Canvas band = c.view(y0, y1);
         t_record_hits = y0 == 0;
-        band.copy_rows(backdrop_);
+        // The picked game's colour washes through the room's red light. Dark
+        // stays dark: each pixel turns towards the hue by its own brightness.
+        // Done while copying the backdrop in, so it costs no extra pass.
+        if (mood_amount_ <= 0.01f) {
+            band.copy_rows(backdrop_);
+        } else {
+            const float peak = std::max(mood_.r, std::max(mood_.g, mood_.b));
+            const float hr = mood_.r / peak, hg = mood_.g / peak, hb = mood_.b / peak, k = mood_amount_ * 0.7f;
+            for (int y = band.clip_y0(); y < band.clip_y1(); ++y) {
+                const float* q = backdrop_.row(y);
+                float* p = band.row(y);
+                for (int x = 0; x < w; ++x, p += 3, q += 3) {
+                    const float v = std::max(q[0], std::max(q[1], q[2]));
+                    p[0] = q[0] + (hr * v - q[0]) * k;
+                    p[1] = q[1] + (hg * v - q[1]) * k;
+                    p[2] = q[2] + (hb * v - q[2]) * k;
+                }
+            }
+        }
         draw_fire(band, s.time, still);
         draw_fog(band, s.time, still);
         draw_embers(band, s.time, still);
