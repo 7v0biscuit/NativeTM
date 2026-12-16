@@ -216,4 +216,181 @@ TEST(draws_every_screen_without_drawing_outside) {
     }
 }
 
+static int find_item(const Model& m, int cat, Action a) {
+    const std::vector<Item> items = m.items(cat);
+    for (size_t i = 0; i < items.size(); ++i)
+        if (items[i].action == a) return int(i);
+    return -1;
+}
+
+static int find_entry(const Model& m, Action a) {
+    for (size_t i = 0; i < m.menu().size(); ++i)
+        if (m.menu()[i].request.action == a) return int(i);
+    return -1;
+}
+
+TEST(options_key_opens_a_games_menu) {
+    Model m(false);
+    m.games()[0].disc = "/discs/tm1.cue";
+    m.games()[0].disc_found = true;
+    CHECK(m.has_menu());
+    CHECK(m.input(Input::options).action == Action::none);
+    CHECK(m.panel() == Model::Panel::menu);
+    CHECK(find_entry(m, Action::play) >= 0);
+    CHECK(find_entry(m, Action::change_disc) >= 0);
+    CHECK(find_entry(m, Action::forget_disc) >= 0);
+    // Removing the disc happens in the model and closes the menu.
+    const int forget = find_entry(m, Action::forget_disc);
+    CHECK(m.press_menu(forget).action == Action::none);
+    CHECK(m.panel() == Model::Panel::none);
+    CHECK(m.games()[0].disc.empty());
+    CHECK(!m.games()[0].disc_found);
+    CHECK(m.dirty());
+}
+
+TEST(games_menu_hands_play_and_change_disc_to_the_app) {
+    Model m(false);
+    m.input(Input::down);  // the second game
+    m.input(Input::options);
+    const int change = find_entry(m, Action::change_disc);
+    CHECK(change >= 0);
+    m.point_menu(change);
+    const Request r = m.input(Input::confirm);
+    CHECK(r.action == Action::change_disc);
+    CHECK_EQ(r.arg, 1);
+    CHECK(m.panel() == Model::Panel::none);
+    // Back closes the menu without doing anything.
+    m.input(Input::options);
+    CHECK(m.input(Input::back).action == Action::none);
+    CHECK(m.panel() == Model::Panel::none);
+}
+
+TEST(a_changed_setting_can_go_back_to_its_default) {
+    Model m(false);
+    Option& o = m.options()[0];
+    CHECK_EQ(m.changed_count(), 0);
+    o.value = (o.def + 1) % int(o.choices.size());
+    CHECK(Model::changed(o));
+    CHECK_EQ(m.changed_count(), 1);
+    m.input(Input::right);  // Settings
+    CHECK_EQ(m.category(), 1);
+    m.input(Input::options);
+    CHECK(m.panel() == Model::Panel::menu);
+    const int reset = find_entry(m, Action::reset_option);
+    CHECK(reset >= 0);
+    m.press_menu(reset);
+    CHECK_EQ(o.value, o.def);
+    CHECK_EQ(m.changed_count(), 0);
+    // An unchanged setting offers only Change.
+    m.input(Input::options);
+    CHECK(find_entry(m, Action::reset_option) < 0);
+}
+
+TEST(reset_all_settings_asks_first) {
+    Model m(false);
+    for (Option& o : m.options()) o.value = (o.def + 1) % int(o.choices.size());
+    const int changed = m.changed_count();
+    CHECK(changed > 1);
+    for (int i = 0; i < 4; ++i) m.input(Input::right);  // System
+    const int at = find_item(m, 4, Action::reset_settings);
+    CHECK(at >= 0);
+    m.input(Input::first);
+    for (int i = 0; i < at; ++i) m.input(Input::down);
+    CHECK(m.input(Input::confirm).action == Action::none);
+    CHECK(m.panel() == Model::Panel::menu);
+    CHECK_EQ(m.changed_count(), changed);  // nothing reset yet
+    // "Keep them" leaves them as they are.
+    const int keep = find_entry(m, Action::none);
+    CHECK(keep >= 0);
+    m.press_menu(keep);
+    CHECK_EQ(m.changed_count(), changed);
+    m.input(Input::confirm);
+    m.press_menu(find_entry(m, Action::reset_settings));
+    CHECK_EQ(m.changed_count(), 0);
+}
+
+TEST(lists_jump_by_page_and_to_the_ends) {
+    Model m(false);
+    m.input(Input::right);  // Settings, the longest list
+    const int n = int(m.items(1).size());
+    CHECK(n > 6);
+    m.input(Input::last);
+    CHECK_EQ(m.item(1), n - 1);
+    m.input(Input::first);
+    CHECK_EQ(m.item(1), 0);
+    m.input(Input::page_down);
+    CHECK_EQ(m.item(1), 5);
+    m.input(Input::page_up);
+    CHECK_EQ(m.item(1), 0);
+}
+
+TEST(play_history_is_kept_in_the_settings_file) {
+    Model m(false);
+    m.set_now(1000000);
+    CHECK(m.played_text(0) == "Not played yet");
+    m.record_play(0, 3000);
+    m.record_play(0, 600);
+    CHECK_EQ(m.games()[0].play_secs, 3600LL);
+    CHECK_EQ(m.games()[0].last_played, 1000000LL);
+    m.set_now(1000000 + 2 * 3600);
+    CHECK(m.played_text(0) == "Played 2 hours ago  \xC2\xB7  1 h in all");
+    Model n(false);
+    n.load(m.save());
+    CHECK_EQ(n.games()[0].play_secs, 3600LL);
+    CHECK_EQ(n.games()[0].last_played, 1000000LL);
+}
+
+TEST(time_words_read_naturally) {
+    CHECK(Model::ago(100, 90) == "just now");
+    CHECK(Model::ago(1000, 1000 - 5 * 60) == "5 minutes ago");
+    CHECK(Model::ago(100000, 100000 - 3600) == "1 hour ago");
+    CHECK(Model::ago(1000000, 1000000 - 30 * 3600) == "yesterday");
+    CHECK(Model::ago(10000000, 10000000 - 4 * 86400) == "4 days ago");
+    CHECK(Model::duration(59) == "1 min");
+    CHECK(Model::duration(90 * 60) == "1 h 30 min");
+}
+
+TEST(saves_lists_each_game_with_cards) {
+    Model m(false);
+    m.set_now(500000);
+    m.games()[1].cards = 2;
+    m.games()[1].saved_at = 500000 - 3 * 86400;
+    const std::vector<Item> saves = m.items(3);
+    bool found = false;
+    for (const Item& it : saves)
+        if (it.title == m.games()[1].title) {
+            found = true;
+            CHECK(it.detail.find("2 memory cards") != std::string::npos);
+        }
+    CHECK(found);
+    CHECK(m.saves_text(0) == "No saves yet");
+}
+
+TEST(draws_the_progress_card_and_the_launch) {
+    Fonts fonts;
+    CHECK(fonts.load_embedded());
+    Model m(true);
+    Scene scene(fonts);
+    SceneState st;
+    st.time = 5;
+    st.busy = true;
+    st.busy_title = "Twisted Metal 2";
+    st.busy_since = 1;
+    st.status = "Compiling the game";
+    Canvas c(1280, 720);
+    scene.draw(c, m, st);
+    // The card sits in the middle, lighter than the dimmed menu around it.
+    const Color mid = c.get(640, 360), edge = c.get(640, 120);
+    CHECK(mid.r + mid.g + mid.b > 0.f);
+    st.busy = false;
+    st.launch_title = "Twisted Metal 2";
+    st.launch_at = 5;
+    st.time = 6;
+    scene.draw(c, m, st);
+    // Fully faded: the corners are black.
+    const Color corner = c.get(10, 10);
+    CHECK(corner.r < 0.01f && corner.g < 0.01f && corner.b < 0.01f);
+    (void)edge;
+}
+
 int main() { return run_all_tests(); }

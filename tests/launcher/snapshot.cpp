@@ -69,6 +69,16 @@ int main(int argc, char** argv) {
     model.games()[0].disc_found = true;
     model.games()[1].disc = "Twisted Metal 2 (USA).cue";
     model.games()[1].disc_found = true;
+    // Some history and saves, so the rows have something to show.
+    const long long now = 1765850000;
+    model.set_now(now - 26 * 3600);
+    model.record_play(0, 5 * 3600 + 20 * 60);
+    model.set_now(now);
+    model.games()[0].cards = 2;
+    model.games()[0].saved_at = now - 26 * 3600;
+    model.games()[1].cards = 1;
+    model.games()[1].saved_at = now - 3 * 86400;
+    model.set_option("widescreen", 1);
     Scene scene(fonts);
     Canvas canvas(w, h);
     std::vector<uint32_t> px(size_t(w) * size_t(h));
@@ -101,20 +111,25 @@ int main(int argc, char** argv) {
 
     settle(2.0);
     if (!shot("home")) return 1;
+    // A game's options menu.
     model.input(Input::down);
+    settle(0.5);
+    model.input(Input::options);
     settle(0.8);
-    if (!shot("games-tm2")) return 1;
+    if (!shot("games-menu")) return 1;
+    model.input(Input::back);
+    // Settings, with a changed setting marked.
     model.input(Input::right);
     settle(0.8);
+    model.input(Input::down);
     model.input(Input::down);
     settle(0.6);
     if (!shot("settings")) return 1;
     model.input(Input::confirm);
     settle(0.8);
-    model.input(Input::down);
-    settle(0.6);
     if (!shot("settings-panel")) return 1;
     model.input(Input::back);
+    // Controls, with the pad's buttons drawn.
     model.input(Input::right);
     settle(0.6);
     model.input(Input::confirm);
@@ -122,12 +137,22 @@ int main(int argc, char** argv) {
     st.pad_hints = true;
     if (!shot("controls-info")) return 1;
     model.input(Input::back);
+    // Saves, one row per game.
     model.input(Input::right);
-    model.input(Input::right);
-    st.busy = true;
-    st.status = "Building Twisted Metal 2 for this computer";
     settle(0.8);
-    if (!shot("system-busy")) return 1;
+    if (!shot("saves")) return 1;
+    // Getting a game ready.
+    st.pad_hints = false;
+    model.input(Input::left);
+    model.input(Input::left);
+    model.input(Input::left);
+    st.busy = true;
+    st.busy_title = "Twisted Metal 2";
+    st.time += 60;
+    st.busy_since = st.time - 47;
+    st.status = "Compiling the game for this computer (312 of 540)";
+    settle(0.8);
+    if (!shot("getting-ready")) return 1;
     std::printf("wrote %d frames to %s\n", shots, dir.c_str());
     return 0;
 }

@@ -446,4 +446,4 @@ add_executable(nativetm-launcher-snapshot launcher/snapshot.cpp)
 target_link_libraries(nativetm-launcher-snapshot PRIVATE nativetm_launcher)
 add_test(NAME xmb_menu_draws_frames
          COMMAND nativetm-launcher-snapshot ${CMAKE_CURRENT_BINARY_DIR}/launcher_frames)
-set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 6 frames")
+set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 7 frames")

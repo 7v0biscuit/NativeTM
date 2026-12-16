@@ -27,6 +27,13 @@ struct SceneState {
     bool pad_hints = false;   // show controller buttons instead of keys
     std::string status;
     bool busy = false, error = false;
+    // While a game is got ready: its title and when the work began. The
+    // launcher shows a progress card instead of the bare status line.
+    std::string busy_title;
+    double busy_since = -1;
+    // When the hand-over to a game began, for the fade into it (-1: none).
+    std::string launch_title;
+    double launch_at = -1;
 };
 
 class Scene {
@@ -45,6 +52,8 @@ private:
     void draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_panel(Canvas& c, const Model& m, const SceneState& s, float rowY, float enter);
     void draw_footer(Canvas& c, const Model& m, const SceneState& s, float enter);
+    void draw_busy_card(Canvas& c, const SceneState& s);
+    void draw_launch(Canvas& c, const SceneState& s);
     void draw_selection(Canvas& c, Rect r, float strength, double t, bool still, float moved = 10.f);
     // A game's icon: a clean disc with a tag carrying its mark.
     void draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float size, float alpha, float ignite,
@@ -62,7 +71,7 @@ private:
     int bw_ = 0, bh_ = 0;
     float u_ = 1;  // layout unit: 1 at 1280x720
     std::vector<Hit> hits_;
-    bool last_was_options_ = false;  // what the panel showed, kept while it closes
+    Model::Panel last_panel_ = Model::Panel::none;  // what the panel showed, kept while it closes
     // When the selection last moved, for the animations that follow a move.
     int last_category_ = -1, last_item_ = -1;
     double category_moved_ = -10, item_moved_ = -10;

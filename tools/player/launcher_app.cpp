@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cmath>
+#include <ctime>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -182,6 +184,26 @@ int run_launcher(const LauncherHost& host) {
         if (g >= 0) model.games()[size_t(g)].disc = host.last_disc;
     }
     check_discs();
+    // Each game's two memory cards: how many exist and when one last changed.
+    auto check_cards = [&] {
+        for (GameSlot& g : model.games()) {
+            g.cards = 0;
+            g.saved_at = 0;
+            for (int slot = 1; slot <= 2; ++slot) {
+                const fs::path card = host.data_dir / "memcards" / (std::string(g.id) + "-card" + std::to_string(slot) + ".mcd");
+                std::error_code ec;
+                if (!fs::is_regular_file(card, ec)) continue;
+                ++g.cards;
+                const auto t = fs::last_write_time(card, ec);
+                if (ec) continue;
+                const auto sys = std::chrono::time_point_cast<std::chrono::seconds>(
+                    t - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
+                g.saved_at = std::max<long long>(g.saved_at, sys.time_since_epoch().count());
+            }
+        }
+    };
+    check_cards();
+    model.set_now(static_cast<long long>(std::time(nullptr)));
     auto save = [&] {
         if (!write_file(ini, model.save()))
             std::fprintf(stderr, "[nativetm] could not save %s\n", ini.string().c_str());
@@ -219,6 +241,8 @@ int run_launcher(const LauncherHost& host) {
     DialogResult dialog;
     double status_until = 0;
     bool running = true, play_ready = false;
+    int playing = -1;           // the game being got ready or played
+    double launch_at = -1;      // when the fade into the game started
     int exit_code = 0;
     const Uint64 start = SDL_GetTicksNS();
     Uint64 last = start;
@@ -257,6 +281,9 @@ int run_launcher(const LauncherHost& host) {
             return;
         }
         const std::string disc = slot.disc, title = slot.title;
+        playing = g;
+        st.busy_title = title;
+        st.busy_since = st.time;
         const bool rebuild = model.rebuild_next();
         const std::vector<std::string> args = model.game_args();
         st.busy = true;
@@ -269,6 +296,8 @@ int run_launcher(const LauncherHost& host) {
             },
             [&, title, rebuild](bool ok, const std::string& err) {
                 st.busy = false;
+                st.busy_title.clear();
+                st.busy_since = -1;
                 if (!ok) {
                     set_status(err.empty() ? title + " could not be built" : err, true, 12);
                     return;
@@ -278,11 +307,17 @@ int run_launcher(const LauncherHost& host) {
                     save();
                 }
                 set_status("Starting " + title, false, 2);
-                play_ready = true;
+                // Fade into the game, then hand over.
+                st.launch_title = title;
+                st.launch_at = launch_at = st.time;
             });
     };
 
+    // target: the game the dialog was opened for, -1 for none, or -2 - game
+    // to set that game's disc without starting it.
     auto take_disc = [&](const std::string& path, int target) {
+        const bool play_after = target >= 0;
+        if (target <= -2) target = -2 - target;
         std::string err;
         const std::string boot = host.identify(path, err);
         const int g = boot.empty() ? -1 : model.game_for_boot(fs::path(boot).filename().string());
@@ -298,11 +333,12 @@ int run_launcher(const LauncherHost& host) {
             set_status("That disc is " + std::string(slot.title) + ", so it was added there", false, 6);
         else
             set_status(std::string(slot.title) + " is ready to play", false, 4);
-        if (target >= 0) start_game(g);
+        if (play_after) start_game(g);
     };
 
     auto handle = [&](Request r) {
         if (r.action == Action::none) return;
+        if (launch_at >= 0 && r.action != Action::quit) return;  // the game is starting
         if (worker.busy() && r.action != Action::quit && r.action != Action::open_folder) {
             set_status("Please wait: " + st.status, false, 3);
             st.busy = true;
@@ -311,6 +347,7 @@ int run_launcher(const LauncherHost& host) {
         switch (r.action) {
         case Action::play: start_game(r.arg); break;
         case Action::add_disc: open_dialog(-1); break;
+        case Action::change_disc: open_dialog(-2 - r.arg); break;
         case Action::open_folder: {
             const fs::path dir = Folder(r.arg) == Folder::memcards ? host.data_dir / "memcards" : host.data_dir;
             std::error_code ec;
@@ -320,10 +357,14 @@ int run_launcher(const LauncherHost& host) {
         }
         case Action::self_test:
             st.busy = true;
+            st.busy_title = "Compiler check";
+            st.busy_since = st.time;
             set_status("Checking the compiler", false, 0);
             worker.start([&host](std::string& err) { return host.self_test(err); },
                          [&](bool ok, const std::string& err) {
                              st.busy = false;
+                             st.busy_title.clear();
+                             st.busy_since = -1;
                              if (ok)
                                  set_status("The compiler works", false, 6);
                              else
@@ -379,6 +420,13 @@ int run_launcher(const LauncherHost& host) {
                 else if (k == SDLK_RIGHT) handle(model.input(Input::right));
                 else if (k == SDLK_UP) handle(model.input(Input::up));
                 else if (k == SDLK_DOWN) handle(model.input(Input::down));
+                else if (k == SDLK_HOME) handle(model.input(Input::first));
+                else if (k == SDLK_END) handle(model.input(Input::last));
+                else if (k == SDLK_PAGEUP) handle(model.input(Input::page_up));
+                else if (k == SDLK_PAGEDOWN) handle(model.input(Input::page_down));
+                else if (k == SDLK_TAB || k == SDLK_MENU || k == SDLK_APPLICATION) {
+                    if (!e.key.repeat) handle(model.input(Input::options));
+                }
                 else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
                     if (!e.key.repeat) handle(model.input(Input::confirm));
                 } else if (k == SDLK_ESCAPE || k == SDLK_BACKSPACE) {
@@ -408,6 +456,9 @@ int run_launcher(const LauncherHost& host) {
                 case SDL_GAMEPAD_BUTTON_START: handle(model.input(Input::confirm)); break;
                 case SDL_GAMEPAD_BUTTON_EAST:
                 case SDL_GAMEPAD_BUTTON_BACK: handle(model.input(Input::back)); break;
+                case SDL_GAMEPAD_BUTTON_NORTH: handle(model.input(Input::options)); break;
+                case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: handle(model.input(Input::page_up)); break;
+                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: handle(model.input(Input::page_down)); break;
                 default: break;
                 }
                 break;
@@ -441,15 +492,25 @@ int run_launcher(const LauncherHost& host) {
                     }
                 if (e.type == SDL_EVENT_MOUSE_MOTION) {
                     if (!hit) break;
-                    if (hit->choice >= 0) model.point_choice(hit->choice);
+                    if (hit->choice >= 0 && model.panel() == Model::Panel::menu) model.point_menu(hit->choice);
+                    else if (hit->choice >= 0) model.point_choice(hit->choice);
                     else if (!hit->panel && hit->item >= 0 && model.panel() == Model::Panel::none)
                         model.point(hit->category, hit->item);
                     break;
                 }
                 if (e.button.button == SDL_BUTTON_RIGHT) {
-                    handle(model.input(Input::back));
+                    // A right click on an item opens its options menu, as the
+                    // triangle button does; anywhere else it goes back.
+                    if (model.panel() == Model::Panel::none && hit && !hit->panel && hit->item >= 0) {
+                        model.point(hit->category, hit->item);
+                        if (model.has_menu()) handle(model.input(Input::options));
+                    } else {
+                        handle(model.input(Input::back));
+                    }
                 } else if (e.button.button == SDL_BUTTON_LEFT) {
-                    if (hit && hit->choice >= 0) handle(model.press_choice(hit->choice));
+                    if (hit && hit->choice >= 0 && model.panel() == Model::Panel::menu)
+                        handle(model.press_menu(hit->choice));
+                    else if (hit && hit->choice >= 0) handle(model.press_choice(hit->choice));
                     else if (hit && hit->panel) {
                     } else if (model.panel() != Model::Panel::none) handle(model.input(Input::back));
                     else if (hit) handle(model.press(hit->category, hit->item));
@@ -498,14 +559,27 @@ int run_launcher(const LauncherHost& host) {
         }
         if (!st.busy && st.time > status_until) st.status.clear();
 
+        if (launch_at >= 0 && (model.reduce_motion() || st.time - launch_at >= 0.6)) {
+            launch_at = -1;
+            play_ready = true;
+        }
         if (play_ready) {
             play_ready = false;
             SDL_HideWindow(window);
             std::string err;
+            const auto began = std::chrono::steady_clock::now();
             const int code = host.play(err);
+            const long long secs =
+                std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - began).count();
+            model.set_now(static_cast<long long>(std::time(nullptr)));
+            if (playing >= 0) model.record_play(playing, secs);
+            st.launch_at = -1;
+            st.launch_title.clear();
             SDL_ShowWindow(window);
             SDL_RaiseWindow(window);
             check_discs();
+            check_cards();
+            if (model.dirty()) save();
             if (code < 0)
                 set_status(err, true, 12);
             else if (code != 0)
@@ -516,6 +590,7 @@ int run_launcher(const LauncherHost& host) {
             continue;
         }
 
+        model.set_now(static_cast<long long>(std::time(nullptr)));
         model.update(dt, model.reduce_motion());
         if (model.dirty()) save();
         format_clock(st, twelve_hour);

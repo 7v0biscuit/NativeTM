@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <sstream>
 
@@ -147,16 +148,34 @@ std::vector<Item> Model::items(int category) const {
         out.push_back({Icon::gamepad, "Gamepad", "Any controller SDL knows, matched by button position", Action::info,
                        int(InfoKind::gamepad)});
         break;
-    case 3:
-        out.push_back({Icon::memcard, "Memory cards", "Open the folder with each game's two memory cards",
-                       Action::open_folder, int(Folder::memcards)});
+    case 3: {
+        // One row per game that has a disc or a save, the way the XMB lists saved data.
+        bool any = false;
+        for (size_t g = 0; g < games_.size(); ++g) {
+            const GameSlot& s = games_[g];
+            if (s.disc.empty() && s.cards == 0) continue;
+            any = true;
+            out.push_back({Icon::memcard, s.title, saves_text(int(g)), Action::open_folder, int(Folder::memcards)});
+        }
+        if (!any)
+            out.push_back({Icon::memcard, "Memory cards", "No saves yet. Each game keeps two memory cards here.",
+                           Action::open_folder, int(Folder::memcards)});
         out.push_back({Icon::folder, "Game data", "Built games, captured code and the compiler's cache",
                        Action::open_folder, int(Folder::data)});
         break;
+    }
     default:
         for (int index : system_shown_) option_item(index, Icon::wrench);
         out.push_back({Icon::chip, "Check the compiler", "Build a tiny test program to make sure games can be built",
                        Action::self_test, 0});
+        {
+            const int n = changed_count();
+            out.push_back({Icon::reset, "Reset all settings",
+                           n == 0   ? std::string("Every setting is at its default")
+                           : n == 1 ? std::string("1 setting is changed from its default")
+                                    : std::to_string(n) + " settings are changed from their defaults",
+                           Action::reset_settings, 0});
+        }
         out.push_back({Icon::info, "About NativeTM", "Twisted Metal, recompiled to run natively", Action::info,
                        int(InfoKind::about)});
         out.push_back({Icon::power, "Quit", "Close NativeTM", Action::quit, 0});
@@ -181,6 +200,9 @@ Request Model::activate(const Item& it) {
         panel_choice_at_ = float(panel_choice_);
         panel_open_ = 0;
         return {};
+    case Action::reset_settings:
+        open_reset_menu();
+        return {};
     case Action::info:
         panel_ = Panel::info;
         panel_info_ = InfoKind(it.arg);
@@ -191,39 +213,164 @@ Request Model::activate(const Item& it) {
     }
 }
 
+bool Model::has_menu() const {
+    if (panel_ != Panel::none) return false;
+    const std::vector<Item> list = items(category_);
+    const int it = item_[size_t(category_)];
+    if (it < 0 || it >= int(list.size())) return false;
+    return list[size_t(it)].action == Action::play || list[size_t(it)].action == Action::option;
+}
+
+void Model::open_menu(const Item& it) {
+    menu_.clear();
+    if (it.action == Action::play) {
+        const GameSlot& g = games_[size_t(it.arg)];
+        menu_title_ = g.title;
+        menu_.push_back({Icon::play, g.disc_found ? "Play" : "Find the disc and play", {Action::play, it.arg}});
+        menu_.push_back({Icon::disc, g.disc.empty() ? "Choose its disc image" : "Choose another disc image",
+                         {Action::change_disc, it.arg}});
+        menu_.push_back({Icon::memcard, "Memory cards", {Action::open_folder, int(Folder::memcards)}});
+        if (!g.disc.empty())
+            menu_.push_back({Icon::remove, "Remove its disc from the list", {Action::forget_disc, it.arg}, true});
+    } else if (it.action == Action::option) {
+        const Option& o = options_[size_t(it.arg)];
+        menu_title_ = o.title;
+        menu_.push_back({Icon::more, "Change", {Action::option, it.arg}});
+        if (changed(o))
+            menu_.push_back({Icon::reset, "Back to " + o.choices[size_t(o.def)].first, {Action::reset_option, it.arg},
+                             true});
+    } else {
+        return;
+    }
+    panel_ = Panel::menu;
+    menu_choice_ = 0;
+    menu_choice_at_ = 0;
+    panel_open_ = 0;
+}
+
+void Model::open_reset_menu() {
+    const int n = changed_count();
+    menu_title_ = "Reset all settings";
+    menu_.clear();
+    menu_.push_back({Icon::reset,
+                     n == 0   ? std::string("Reset every setting")
+                     : n == 1 ? std::string("Reset the 1 changed setting")
+                              : "Reset the " + std::to_string(n) + " changed settings",
+                     {Action::reset_settings, 0}, true});
+    menu_.push_back({Icon::back, "Keep them as they are", {Action::none, 0}});
+    panel_ = Panel::menu;
+    menu_choice_ = n == 0 ? 1 : 0;
+    menu_choice_at_ = float(menu_choice_);
+    panel_open_ = 0;
+}
+
+Request Model::menu_confirm() {
+    if (menu_choice_ < 0 || menu_choice_ >= int(menu_.size())) {
+        panel_ = Panel::none;
+        return {};
+    }
+    const Request r = menu_[size_t(menu_choice_)].request;
+    panel_ = Panel::none;
+    switch (r.action) {
+    case Action::option: return activate({Icon::option, "", "", Action::option, r.arg});
+    case Action::forget_disc: {
+        GameSlot& g = games_[size_t(r.arg)];
+        if (!g.disc.empty()) dirty_ = true;
+        g.disc.clear();
+        g.disc_found = false;
+        return {};
+    }
+    case Action::reset_option: {
+        Option& o = options_[size_t(r.arg)];
+        set_option(o.key, o.def);
+        return {};
+    }
+    case Action::reset_settings:
+        for (Option& o : options_) set_option(o.key, o.def);
+        return {};
+    default: return r;
+    }
+}
+
+int Model::changed_count() const {
+    int n = 0;
+    for (const Option& o : options_) n += changed(o) ? 1 : 0;
+    return n;
+}
+
+namespace {
+
+// Moves an index for the list keys, keeping it inside [0, n).
+int step_index(int at, int n, Input in) {
+    if (n <= 0) return 0;
+    switch (in) {
+    case Input::up: at -= 1; break;
+    case Input::down: at += 1; break;
+    case Input::page_up: at -= 5; break;
+    case Input::page_down: at += 5; break;
+    case Input::first: at = 0; break;
+    case Input::last: at = n - 1; break;
+    default: break;
+    }
+    return std::clamp(at, 0, n - 1);
+}
+
+bool is_list_key(Input in) {
+    return in == Input::up || in == Input::down || in == Input::page_up || in == Input::page_down ||
+           in == Input::first || in == Input::last;
+}
+
+}  // namespace
+
 Request Model::input(Input in) {
+    if (panel_ == Panel::menu) {
+        if (is_list_key(in)) menu_choice_ = step_index(menu_choice_, int(menu_.size()), in);
+        else if (in == Input::confirm) return menu_confirm();
+        else if (in == Input::back || in == Input::left || in == Input::options) panel_ = Panel::none;
+        return {};
+    }
     if (panel_ == Panel::options) {
         const Option& o = options_[size_t(panel_option_)];
         const int n = int(o.choices.size());
+        if (is_list_key(in)) {
+            panel_choice_ = step_index(panel_choice_, n, in);
+            return {};
+        }
         switch (in) {
-        case Input::up: panel_choice_ = std::max(0, panel_choice_ - 1); break;
-        case Input::down: panel_choice_ = std::min(n - 1, panel_choice_ + 1); break;
         case Input::confirm:
             set_option(o.key, panel_choice_);
             panel_ = Panel::none;
             break;
         case Input::back:
+        case Input::options:
         case Input::left: panel_ = Panel::none; break;
         default: break;
         }
         return {};
     }
     if (panel_ == Panel::info) {
-        if (in == Input::back || in == Input::confirm || in == Input::left) panel_ = Panel::none;
+        if (in == Input::back || in == Input::confirm || in == Input::left || in == Input::options)
+            panel_ = Panel::none;
         return {};
     }
     const int nc = int(categories_.size());
     const std::vector<Item> list = items(category_);
     int& it = item_[size_t(category_)];
+    if (is_list_key(in)) {
+        it = step_index(it, int(list.size()), in);
+        return {};
+    }
     switch (in) {
     case Input::left: category_ = std::max(0, category_ - 1); break;
     case Input::right: category_ = std::min(nc - 1, category_ + 1); break;
-    case Input::up: it = std::max(0, it - 1); break;
-    case Input::down: it = std::min(int(list.size()) - 1, it + 1); break;
     case Input::confirm:
         if (it >= 0 && it < int(list.size())) return activate(list[size_t(it)]);
         break;
+    case Input::options:
+        if (it >= 0 && it < int(list.size())) open_menu(list[size_t(it)]);
+        break;
     case Input::back: it = 0; break;
+    default: break;
     }
     return {};
 }
@@ -251,6 +398,16 @@ void Model::point_choice(int choice) {
     if (choice >= 0 && choice < n) panel_choice_ = choice;
 }
 
+void Model::point_menu(int entry) {
+    if (panel_ == Panel::menu && entry >= 0 && entry < int(menu_.size())) menu_choice_ = entry;
+}
+
+Request Model::press_menu(int entry) {
+    if (panel_ != Panel::menu) return {};
+    point_menu(entry);
+    return input(Input::confirm);
+}
+
 Request Model::press_choice(int choice) {
     if (panel_ != Panel::options) return {};
     point_choice(choice);
@@ -263,7 +420,53 @@ void Model::update(double dt, bool reduce) {
     for (size_t c = 0; c < categories_.size(); ++c)
         item_at_[c] = approach(item_at_[c], float(item_[c]), dt, reduce);
     panel_choice_at_ = approach(panel_choice_at_, float(panel_choice_), dt, reduce, 18.f);
+    menu_choice_at_ = approach(menu_choice_at_, float(menu_choice_), dt, reduce, 18.f);
     panel_open_ = approach(panel_open_, panel_ == Panel::none ? 0.f : 1.f, dt, reduce, 16.f);
+}
+
+void Model::record_play(int game, long long seconds) {
+    if (game < 0 || game >= int(games_.size())) return;
+    GameSlot& g = games_[size_t(game)];
+    g.last_played = now_;
+    g.play_secs += std::max(0LL, seconds);
+    dirty_ = true;
+}
+
+std::string Model::ago(long long now, long long then) {
+    const long long d = std::max(0LL, now - then);
+    auto n = [](long long v, const char* one, const char* many) {
+        return v == 1 ? std::string("1 ") + one + " ago" : std::to_string(v) + " " + many + " ago";
+    };
+    if (d < 90) return "just now";
+    if (d < 3600) return n(std::max(1LL, d / 60), "minute", "minutes");
+    if (d < 86400) return n(d / 3600, "hour", "hours");
+    if (d < 2 * 86400) return "yesterday";
+    if (d < 30 * 86400) return n(d / 86400, "day", "days");
+    if (d < 365 * 86400) return n(d / (30 * 86400), "month", "months");
+    return n(d / (365 * 86400), "year", "years");
+}
+
+std::string Model::duration(long long secs) {
+    secs = std::max(0LL, secs);
+    const long long h = secs / 3600, m = (secs % 3600) / 60;
+    if (h == 0) return std::to_string(std::max(1LL, m)) + " min";
+    return m == 0 ? std::to_string(h) + " h" : std::to_string(h) + " h " + std::to_string(m) + " min";
+}
+
+std::string Model::played_text(int game) const {
+    const GameSlot& g = games_[size_t(game)];
+    if (g.last_played == 0) return "Not played yet";
+    std::string out = "Played " + ago(now_, g.last_played);
+    if (g.play_secs >= 60) out += "  \xC2\xB7  " + duration(g.play_secs) + " in all";
+    return out;
+}
+
+std::string Model::saves_text(int game) const {
+    const GameSlot& g = games_[size_t(game)];
+    if (g.cards == 0) return "No saves yet";
+    std::string out = g.cards == 1 ? "1 memory card" : std::to_string(g.cards) + " memory cards";
+    if (g.saved_at > 0) out += "  \xC2\xB7  saved " + ago(now_, g.saved_at);
+    return out;
 }
 
 const char* Model::info_title(InfoKind kind) {
@@ -324,6 +527,8 @@ std::string Model::save() const {
     for (const Option& o : options_) out << o.key << '=' << o.choices[size_t(o.value)].second << '\n';
     for (const GameSlot& g : games_)
         if (!g.disc.empty()) out << "disc." << g.id << '=' << g.disc << '\n';
+    for (const GameSlot& g : games_)
+        if (g.last_played > 0) out << "played." << g.id << '=' << g.last_played << ',' << g.play_secs << '\n';
     return out.str();
 }
 
@@ -336,6 +541,15 @@ void Model::load(const std::string& text) {
         const size_t eq = line.find('=');
         if (eq == std::string::npos) continue;
         const std::string key = line.substr(0, eq), value = line.substr(eq + 1);
+        if (key.rfind("played.", 0) == 0) {
+            for (GameSlot& g : games_) {
+                if (key.substr(7) != g.id) continue;
+                const size_t comma = value.find(',');
+                g.last_played = std::atoll(value.substr(0, comma).c_str());
+                g.play_secs = comma == std::string::npos ? 0 : std::atoll(value.substr(comma + 1).c_str());
+            }
+            continue;
+        }
         if (key.rfind("disc.", 0) == 0) {
             for (GameSlot& g : games_)
                 if (key.substr(5) == g.id) g.disc = value;

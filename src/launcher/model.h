@@ -12,9 +12,16 @@ enum class Icon {
     wheel, sliders, gamepad, memcard, gear,  // categories
     play, disc, option, keyboard, folder, info, wrench, power, monitor, chip, motion,
     resolution, widescreen, pixels, fullscreen, gauge, colour, vertices,  // one per setting
+    remove, reset, more, back,
 };
 
-enum class Action { none, play, add_disc, option, info, open_folder, self_test, quit };
+enum class Action {
+    none, play, add_disc, option, info, open_folder, self_test, quit,
+    change_disc,     // choose another disc image for a game, without starting it
+    forget_disc,     // take a game's disc off the list (handled in the model)
+    reset_option,    // put one setting back to its default (handled in the model)
+    reset_settings,  // ask, then put every setting back (handled in the model)
+};
 enum class InfoKind { keyboard, gamepad, about };
 enum class Folder { memcards, data };
 
@@ -37,6 +44,10 @@ struct GameSlot {
     const char* badge;  // short mark on its tile: 1, 2, III, 4, SB
     std::string disc;   // remembered disc image, empty when not added yet
     bool disc_found = false;
+    long long last_played = 0;  // unix seconds, 0 when never played from the menu
+    long long play_secs = 0;    // time spent in the game from the menu, in total
+    int cards = 0;              // memory card files on disk (filled in by the app)
+    long long saved_at = 0;     // when a card last changed, unix seconds
 };
 
 // One setting with a fixed list of choices.
@@ -51,7 +62,7 @@ struct Option {
     bool flag_only = false;  // the option is only present ("--fullscreen") when on
 };
 
-enum class Input { left, right, up, down, confirm, back };
+enum class Input { left, right, up, down, confirm, back, options, first, last, page_up, page_down };
 
 struct Request {
     Action action = Action::none;
@@ -60,6 +71,14 @@ struct Request {
 
 struct InfoLine {
     std::string label, value;
+};
+
+// One line of an item's options menu (the XMB's triangle menu).
+struct MenuEntry {
+    Icon icon;
+    std::string label;
+    Request request;
+    bool danger = false;  // drawn in red: it removes or resets something
 };
 
 class Model {
@@ -94,17 +113,40 @@ public:
     float category_at() const { return category_at_; }
     float item_at(int category) const { return item_at_[size_t(category)]; }
 
-    enum class Panel { none, options, info };
+    enum class Panel { none, options, info, menu };
     Panel panel() const { return panel_; }
     int panel_option() const { return panel_option_; }
     int panel_choice() const { return panel_choice_; }
     float panel_choice_at() const { return panel_choice_at_; }
     InfoKind panel_info() const { return panel_info_; }
+    // The open options menu: its title and lines, and the line picked.
+    const std::string& menu_title() const { return menu_title_; }
+    const std::vector<MenuEntry>& menu() const { return menu_; }
+    int menu_choice() const { return menu_choice_; }
+    float menu_choice_at() const { return menu_choice_at_; }
+    // Whether the selected item has an options menu.
+    bool has_menu() const;
+    void point_menu(int entry);
+    Request press_menu(int entry);
     float panel_open() const { return panel_open_; }
     void close_panel() { panel_ = Panel::none; }
 
     std::vector<InfoLine> info(InfoKind kind) const;
     static const char* info_title(InfoKind kind);
+
+    // The clock, for "played 2 days ago". The app sets it once a second.
+    void set_now(long long unix_secs) { now_ = unix_secs; }
+    long long now() const { return now_; }
+    // A game was played from the menu for this long, ending now.
+    void record_play(int game, long long seconds);
+    // "Played yesterday  Â·  3 h 10 min", or "Not played yet".
+    std::string played_text(int game) const;
+    std::string saves_text(int game) const;
+    static std::string ago(long long now, long long then);
+    static std::string duration(long long secs);
+    // Settings that differ from their default.
+    static bool changed(const Option& o) { return o.value != o.def; }
+    int changed_count() const;
 
     // The game options for the chosen settings.
     std::vector<std::string> game_args() const;
@@ -122,6 +164,9 @@ public:
 
 private:
     Request activate(const Item& it);
+    void open_menu(const Item& it);
+    void open_reset_menu();
+    Request menu_confirm();
     void clamp_items();
 
     std::vector<Category> categories_;
@@ -136,6 +181,11 @@ private:
     int panel_option_ = 0, panel_choice_ = 0;
     float panel_choice_at_ = 0, panel_open_ = 0;
     InfoKind panel_info_ = InfoKind::about;
+    std::string menu_title_;
+    std::vector<MenuEntry> menu_;
+    int menu_choice_ = 0;
+    float menu_choice_at_ = 0;
+    long long now_ = 0;
     bool dirty_ = false;
 };
 
