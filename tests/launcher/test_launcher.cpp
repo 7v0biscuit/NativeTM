@@ -614,4 +614,67 @@ TEST(rolls_the_clock_digits_that_change) {
     CHECK(diff > 1.f);
 }
 
+TEST(surprise_me_picks_a_ready_game_other_than_the_last) {
+    Model m(false);
+    // With fewer than two ready games there is nothing to choose between.
+    m.games()[1].disc_found = true;
+    bool shown = false;
+    for (const Item& it : m.items(0)) shown |= it.action == Action::surprise;
+    CHECK(!shown);
+    m.games()[2].disc_found = true;
+    m.games()[3].disc_found = true;
+    int row = -1;
+    const std::vector<Item> list = m.items(0);
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].action == Action::surprise) row = int(i);
+    CHECK(row == int(m.games().size()));
+    CHECK(list[size_t(row)].detail.find("3 ready games") != std::string::npos);
+    // It never picks a game without a disc, nor the one played last.
+    m.set_now(5000);
+    m.record_play(2, 600);
+    m.point(0, row);
+    int seen1 = 0, seen3 = 0;
+    for (int i = 0; i < 40; ++i) {
+        m.set_now(5000 + i * 37);
+        const Request r = m.press(0, row);
+        CHECK(r.action == Action::surprise);
+        CHECK(r.arg == 1 || r.arg == 3);
+        seen1 += r.arg == 1;
+        seen3 += r.arg == 3;
+    }
+    CHECK(seen1 > 0 && seen3 > 0);
+}
+
+TEST(keyboard_and_gamepad_pages_stay_open_while_trying_keys) {
+    Model m(false);
+    m.input(Input::right);
+    m.input(Input::right);
+    m.input(Input::confirm);
+    CHECK(m.panel() == Model::Panel::info);
+    m.input(Input::confirm);
+    m.input(Input::left);
+    m.input(Input::up);
+    CHECK(m.panel() == Model::Panel::info);
+    m.input(Input::back);
+    CHECK(m.panel() == Model::Panel::none);
+    CHECK(line_buttons("L1  /  R1").size() == 2);
+    CHECK(line_buttons("D-pad").size() == 4);
+    CHECK(line_buttons("Players").empty());
+}
+
+TEST(says_welcome_back_after_a_game) {
+    Model m(false);
+    CHECK(m.welcome_back().empty());
+    m.set_now(10000);
+    m.record_play(1, 42 * 60);
+    CHECK(m.sessions() == 1);
+    std::vector<std::string> w = m.welcome_back();
+    CHECK(w.size() == 2 && w[0] == "Welcome back");
+    CHECK(w[1].find("42 min") != std::string::npos);
+    m.record_play(1, 30);
+    CHECK(m.welcome_back()[0] == "Back already?");
+    m.record_play(1, 3 * 3600);
+    CHECK(m.welcome_back().size() == 3);
+}
+
 int main() { return run_all_tests(); }

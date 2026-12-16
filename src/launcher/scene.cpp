@@ -477,6 +477,20 @@ void draw_icon(Canvas& c, Icon icon, float cx, float cy, float s, Color col, flo
         fill_circle(c, cx, cy, s * 0.05f, col, alpha * 0.8f);
         break;
     }
+    case Icon::dice: {  // a die showing five, tipped a little
+        const float a = -0.18f, ca = std::cos(a), sa = std::sin(a), h = s * 0.31f, rr = s * 0.08f;
+        float pts[8];
+        const float corner[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+        for (int i = 0; i < 4; ++i) {
+            pts[i * 2] = cx + (corner[i][0] * ca - corner[i][1] * sa) * (h - rr);
+            pts[i * 2 + 1] = cy + (corner[i][0] * sa + corner[i][1] * ca) * (h - rr);
+        }
+        stroke_sdf(c, box, w, [&](float x, float y) { return sd_convex(x, y, pts, 4) - rr; }, col, alpha);
+        const float pip[5][2] = {{0, 0}, {-0.55f, -0.55f}, {0.55f, -0.55f}, {-0.55f, 0.55f}, {0.55f, 0.55f}};
+        for (const auto& p : pip)
+            fill_circle(c, cx + (p[0] * ca - p[1] * sa) * h, cy + (p[0] * sa + p[1] * ca) * h, s * 0.05f, col, alpha);
+        break;
+    }
     case Icon::more: {  // three dots in a ring
         stroke_circle(c, cx, cy, s * 0.36f, w, col, alpha);
         for (int i = -1; i <= 1; ++i) fill_circle(c, cx + float(i) * s * 0.15f, cy, s * 0.045f, col, alpha);
@@ -1394,7 +1408,13 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
                 const float b = breath(s.time, 0.22f, 77u);
                 glow(c, colX, cy, iconSize * 1.3f, accent_, (0.18f + 0.22f * b) * iconAlpha);
             }
-            draw_icon(c, it.icon, colX, cy, iconSize, kInk, iconAlpha);
+            float hop = 0.f;
+            if (it.action == Action::surprise && j == m.item(shown) && !still_) {
+                // The die gives a little hop as the selection lands on it, as if tossed.
+                const float since = float(s.time - std::max(item_moved_, category_moved_));
+                if (since >= 0.f && since < 0.55f) hop = std::sin(since / 0.55f * kPi) * 7.f * u_ * (1.f - since / 0.55f * 0.4f);
+            }
+            draw_icon(c, it.icon, colX, cy - hop, iconSize, kInk, iconAlpha);
         }
         const float textX = colX + tile * 0.5f + 16 * u_;
         const float textW = std::max(0.f, rowRight - textX - 16 * u_);
@@ -1739,6 +1759,10 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
     } else {
         title = Model::info_title(m.panel_info());
         lines = m.info(m.panel_info());
+        if (m.panel_info() == InfoKind::keyboard)
+            about = "Press a key to try it: it lights up here. Esc closes this page.";
+        else if (m.panel_info() == InfoKind::gamepad)
+            about = "Press a button to try it: it lights up here. Circle closes this page.";
     }
     const float pad = 22 * u_;
     const float apx = 13.5f * u_, aline = 18 * u_;
@@ -1873,6 +1897,11 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
                 caps_total += 1;
                 for (size_t a = 0; (a = l.value.find("  /  ", a)) != std::string::npos; a += 5) ++caps_total;
             }
+        auto lit_of = [&](unsigned bit) {
+            for (int b = 0; b < 16; ++b)
+                if (bit == (1u << b)) return button_lit_[b];
+            return 0.f;
+        };
         auto tap = [&](double t, int idx) {
             if (caps_total <= 0 || t < 0.0) return 0.f;
             const double beat = 0.85;
@@ -1893,6 +1922,17 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
             const float deal = ease(dealT);
             const float rx = (1.f - ease_back(dealT)) * 26.f * u_, ra = alpha * deal;
             float lx = tx + rx;
+            // A key or button the player is trying lights its whole row.
+            float row_lit = 0.f;
+            if (info != InfoKind::about)
+                for (unsigned b : line_buttons(lines[size_t(i)].label)) row_lit = std::max(row_lit, lit_of(b));
+            if (row_lit > 0.01f) {
+                const Rect band{tx - 10 * u_ + rx, ry + 3 * u_, panel.x + pw - pad + 10 * u_ - tx, rh - 6 * u_};
+                fill_round_rect(c, band, 8 * u_, accent_, 0.24f * row_lit * ra, Blend::screen);
+                stroke_round_rect(c, band, 8 * u_, std::max(1.f, 1.f * u_), rgb(255, 140, 140), 0.35f * row_lit * ra);
+                if (pad_kind(lines[size_t(i)].label))
+                    glow(c, tx + 8 * u_ + rx, ry + rowH * 0.5f, 16 * u_, accent_, 0.7f * row_lit * ra);
+            }
             if (const int k = pad_kind(lines[size_t(i)].label)) {
                 pad_button(c, k, tx + 8 * u_ + rx, ry + rowH * 0.5f, 8 * u_, u_, ra);
                 lx += 22 * u_;
@@ -1913,12 +1953,15 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
                 }
                 const bool arrows = value == "Arrow keys";
                 const int count = arrows ? 4 : int(keys.size());
+                const std::vector<unsigned> keys_of = line_buttons(lines[size_t(i)].label);
                 const float ch = 22.f * u_, kpx = 12.5f * u_, cyy = ry + rowH * 0.5f;
                 float kx = vx;
                 for (int k = 0; k < count; ++k) {
                     const int idx = cap_index++;
                     // Starting from the first key, a moment after the page opens.
-                    const float pressed = still_ ? 0.f : tap(double(opened) - 0.9, idx);
+                    const bool demo = !still_ && s.time - tried_at_ > 6.0;
+                    float pressed = demo ? tap(double(opened) - 0.9, idx) : 0.f;
+                    if (size_t(k) < keys_of.size()) pressed = std::max(pressed, lit_of(keys_of[size_t(k)]));
                     const std::string name = arrows ? std::string() : keys[size_t(k)];
                     const float cw = arrows ? ch : std::max(ch, fonts_.ui.width(name, kpx, 0.2f * u_) + 14.f * u_);
                     const Rect cap{kx, cyy - ch * 0.5f + pressed * 1.6f * u_, cw, ch};
@@ -2024,6 +2067,7 @@ const char* Scene::main_action(const Model& m) const {
                 break;
             }
             case Action::add_disc: act = "Add disc"; break;
+            case Action::surprise: act = "Pick for me"; break;
             case Action::option: act = "Change"; break;
             case Action::info: act = "View"; break;
             case Action::open_folder: act = "Open"; break;
@@ -2316,6 +2360,15 @@ void Scene::draw_launch(Canvas& c, const SceneState& s) {
 void Scene::prepare(const Model& m, const SceneState& s) {
     const float dt = last_frame_ < 0 ? 0.f : float(std::clamp(s.time - last_frame_, 0.0, 0.25));
     last_frame_ = s.time;
+    // Buttons held light at once and fade out quickly when let go.
+    for (int b = 0; b < 16; ++b)
+        button_lit_[b] = (s.held >> b) & 1u ? 1.f : std::max(0.f, button_lit_[b] - (still_ ? 1.f : dt / 0.3f));
+    if (s.held && m.panel() == Model::Panel::info && m.panel_info() != InfoKind::about) tried_at_ = s.time;
+    // A game has just closed: say welcome back.
+    if (m.sessions() != seen_sessions_) {
+        if (seen_sessions_ >= 0) back_at_ = s.time;
+        seen_sessions_ = m.sessions();
+    }
     // How long since the player last did anything.
     double last = std::max(std::max(category_moved_, item_moved_), std::max(pressed_at_, panel_opened_));
     last = std::max(last, value_changed_);
@@ -2431,6 +2484,43 @@ void Scene::add_hit(const Hit& hit) {
     if (t_record_hits) hits_.push_back(hit);
 }
 
+void Scene::draw_welcome_back(Canvas& c, const Model& m, const SceneState& s, float enter) {
+    const std::vector<std::string> lines = m.welcome_back();
+    if (lines.empty() || s.busy || s.launch_at >= 0 || s.error) return;
+    const float age = float(s.time - back_at_);
+    const float dur = lines.size() > 2 ? 9.f : 6.5f;
+    if (age < 0.f || age > dur) return;
+    const float W = float(c.width());
+    const float drop = still_ ? 1.f : ease_back(clamp01(age / 0.5f));
+    const float a = (still_ ? 1.f : std::min(clamp01(age / 0.25f), clamp01((dur - age) / 0.7f))) * enter;
+    if (a <= 0.01f) return;
+    const float tpx = 19.f * u_, bpx = 13.5f * u_, line_h = 19.f * u_, pad = 20.f * u_, dot = 30.f * u_;
+    float tw = fonts_.title.width(lines[0], tpx, 0.6f * u_);
+    for (size_t i = 1; i < lines.size(); ++i) tw = std::max(tw, fonts_.body.width(lines[i], bpx));
+    const float w = tw + pad * 2 + dot, h = 30.f * u_ + float(lines.size() - 1) * line_h + 14.f * u_;
+    const Rect card{W * 0.5f - w * 0.5f, 22.f * u_ - (1.f - drop) * 16.f * u_, w, h};
+    glass_panel(c, card, 14.f * u_, u_, a);
+    // A line of the game's colour draws itself along the top edge.
+    const GameSlot& g = m.games()[size_t(std::max(0, m.last_session_game()))];
+    const Color col = game_colour(g.id, nullptr);
+    const float run = still_ ? 1.f : ease(clamp01((age - 0.1f) / 0.6f));
+    line(c, card.x + 16 * u_, card.y + 1.5f * u_, card.x + 16 * u_ + (w - 32 * u_) * run, card.y + 1.5f * u_, 1.6f * u_,
+         col, 0.8f * a);
+    // The game's dot, glowing softly, then the words.
+    const float dx = card.x + pad + 6.f * u_, dy = card.y + 22.f * u_;
+    const float beat = still_ ? 1.f : 0.75f + 0.25f * breath(s.time, 0.35f, 91u);
+    glow(c, dx, dy, 14.f * u_, col, 0.55f * beat * a);
+    fill_circle(c, dx, dy, 4.5f * u_, col, a);
+    const float x = card.x + pad + dot;
+    cascade_text(c, fonts_.title, lines[0], tpx, x, card.y + 22.f * u_ + fonts_.title.ascent(tpx) * 0.36f, 0.6f * u_, 0.f,
+                 a, kInk, rgb(208, 200, 200), age - 0.15f);
+    for (size_t i = 1; i < lines.size(); ++i) {
+        const float la = a * (still_ ? 1.f : clamp01((age - 0.35f - 0.15f * float(i)) / 0.35f));
+        fonts_.body.draw(c, lines[i], bpx, x, card.y + 30.f * u_ + float(i) * line_h + fonts_.body.ascent(bpx) * 0.1f,
+                         i == 1 ? kWarm : kMuted, 0.9f * la);
+    }
+}
+
 void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, int stride) {
     hits_.clear();
     const int w = c.width(), h = c.height();
@@ -2521,6 +2611,7 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
         draw_header(band, s, enter);
         draw_xmb(band, m, s, enter);
         draw_footer(band, m, s, enter);
+        draw_welcome_back(band, m, s, enter);
         draw_busy_card(band, s);
         draw_launch(band, s);
         if (out) band.to_argb(out, stride, y0, y1);

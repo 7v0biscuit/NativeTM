@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
@@ -162,6 +163,10 @@ std::vector<Item> Model::items(int category) const {
                                                 : "Can't find the disc image  \xC2\xB7  choose it again";
             out.push_back({Icon::play, s.title, detail, Action::play, int(g)});
         }
+        if (const int ready = ready_count(); ready >= 2)
+            out.push_back({Icon::dice, "Surprise me",
+                           "Can't decide? Let NativeTM pick one of your " + std::to_string(ready) + " ready games",
+                           Action::surprise, 0});
         out.push_back({Icon::disc, "Add a disc image", "Pick a .cue, .bin or .iso and NativeTM works out which game it is",
                        Action::add_disc, 0});
         break;
@@ -234,6 +239,11 @@ Request Model::activate(const Item& it) {
     case Action::reset_settings:
         open_reset_menu();
         return {};
+    case Action::surprise: {
+        const int g = surprise_pick();
+        if (g < 0) return {};
+        return {Action::surprise, g};
+    }
     case Action::info:
         panel_ = Panel::info;
         panel_info_ = InfoKind(it.arg);
@@ -382,7 +392,10 @@ Request Model::input(Input in) {
         return {};
     }
     if (panel_ == Panel::info) {
-        if (in == Input::back || in == Input::confirm || in == Input::left || in == Input::options)
+        // The Keyboard and Gamepad pages let the player try their keys and
+        // buttons, so only Back or the options button closes them.
+        const bool trying = panel_info_ != InfoKind::about;
+        if (in == Input::back || in == Input::options || (!trying && (in == Input::confirm || in == Input::left)))
             panel_ = Panel::none;
         return {};
     }
@@ -475,6 +488,54 @@ void Model::record_play(int game, long long seconds) {
     g.last_played = now_;
     g.play_secs += std::max(0LL, seconds);
     dirty_ = true;
+    session_game_ = game;
+    session_secs_ = std::max(0LL, seconds);
+    ++sessions_;
+}
+
+std::vector<std::string> Model::welcome_back() const {
+    if (session_game_ < 0) return {};
+    const GameSlot& g = games_[size_t(session_game_)];
+    const std::string title = g.title;
+    if (session_secs_ < 60) return {"Back already?", title + " closed after less than a minute"};
+    std::vector<std::string> out{"Welcome back", duration(session_secs_) + " of " + title + " this time"};
+    if (g.play_secs >= session_secs_ + 60) out.back() += "  \xC2\xB7  " + duration(g.play_secs) + " in all";
+    if (session_secs_ >= 2 * 3600) out.push_back("That was a long one. Good moment to stretch.");
+    return out;
+}
+
+int Model::ready_count() const {
+    int n = 0;
+    for (const GameSlot& g : games_) n += g.disc_found ? 1 : 0;
+    return n;
+}
+
+int Model::surprise_pick() const {
+    std::vector<int> ready;
+    const int recent = recent_game();
+    for (size_t g = 0; g < games_.size(); ++g)
+        if (games_[g].disc_found && (int(g) != recent || ready_count() == 1)) ready.push_back(int(g));
+    if (ready.empty()) return -1;
+    uint64_t h = uint64_t(now_) * 0x9E3779B97F4A7C15ull + uint64_t(presses_) * 0xBF58476D1CE4E5B9ull;
+    h ^= h >> 31;
+    h *= 0x94D049BB133111EBull;
+    h ^= h >> 29;
+    return ready[size_t(h % ready.size())];
+}
+
+std::vector<unsigned> line_buttons(const std::string& label) {
+    using namespace button;
+    if (label == "D-pad") return {left, up, down, right};
+    if (label == "Cross") return {cross};
+    if (label == "Circle") return {circle};
+    if (label == "Square") return {square};
+    if (label == "Triangle") return {triangle};
+    if (label == "L1  /  R1") return {l1, r1};
+    if (label == "L2  /  R2") return {l2, r2};
+    if (label == "L3  /  R3") return {l3, r3};
+    if (label == "Start") return {start};
+    if (label == "Select") return {select};
+    return {};
 }
 
 std::string Model::ago(long long now, long long then) {
@@ -601,6 +662,7 @@ std::vector<InfoLine> Model::info(InfoKind kind) const {
                 {"Triangle", "Top face button"},
                 {"L1  /  R1", "Shoulder buttons"},
                 {"L2  /  R2", "Triggers"},
+                {"Start", "Start / Menu"},
                 {"Select", "Back / View"},
                 {"L3  /  R3", "Stick clicks"},
                 {"Players", "First pad port 1, second port 2"}};

@@ -354,6 +354,12 @@ int run_launcher(const LauncherHost& host) {
         }
         switch (r.action) {
         case Action::play: start_game(r.arg); break;
+        case Action::surprise:
+            start_game(r.arg);
+            if (st.busy)
+                set_status("Picked " + std::string(model.games()[size_t(r.arg)].title) + " for you. Getting it ready",
+                           false, 0);
+            break;
         case Action::add_disc: open_dialog(-1); break;
         case Action::change_disc: open_dialog(-2 - r.arg); break;
         case Action::open_folder: {
@@ -521,6 +527,44 @@ int run_launcher(const LauncherHost& host) {
             }
             default: break;
             }
+        }
+
+        // Which PlayStation buttons are held, from the keys the games use and
+        // from every pad, so the Keyboard and Gamepad pages can light them.
+        {
+            unsigned held = 0;
+            if (SDL_GetKeyboardFocus() == window) {
+                const bool* keys = SDL_GetKeyboardState(nullptr);
+                struct KeyBit { SDL_Scancode key; unsigned bit; };
+                static const KeyBit key_bits[] = {
+                    {SDL_SCANCODE_UP, button::up},       {SDL_SCANCODE_DOWN, button::down},
+                    {SDL_SCANCODE_LEFT, button::left},   {SDL_SCANCODE_RIGHT, button::right},
+                    {SDL_SCANCODE_Z, button::cross},     {SDL_SCANCODE_X, button::circle},
+                    {SDL_SCANCODE_A, button::square},    {SDL_SCANCODE_S, button::triangle},
+                    {SDL_SCANCODE_Q, button::l1},        {SDL_SCANCODE_W, button::r1},
+                    {SDL_SCANCODE_1, button::l2},        {SDL_SCANCODE_2, button::r2},
+                    {SDL_SCANCODE_RETURN, button::start}, {SDL_SCANCODE_RSHIFT, button::select},
+                };
+                for (const KeyBit& kb : key_bits)
+                    if (keys[kb.key]) held |= kb.bit;
+            }
+            struct PadBit { SDL_GamepadButton b; unsigned bit; };
+            static const PadBit pad_bits[] = {
+                {SDL_GAMEPAD_BUTTON_DPAD_UP, button::up},       {SDL_GAMEPAD_BUTTON_DPAD_DOWN, button::down},
+                {SDL_GAMEPAD_BUTTON_DPAD_LEFT, button::left},   {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, button::right},
+                {SDL_GAMEPAD_BUTTON_SOUTH, button::cross},      {SDL_GAMEPAD_BUTTON_EAST, button::circle},
+                {SDL_GAMEPAD_BUTTON_WEST, button::square},      {SDL_GAMEPAD_BUTTON_NORTH, button::triangle},
+                {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, button::l1}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, button::r1},
+                {SDL_GAMEPAD_BUTTON_START, button::start},      {SDL_GAMEPAD_BUTTON_BACK, button::select},
+                {SDL_GAMEPAD_BUTTON_LEFT_STICK, button::l3},    {SDL_GAMEPAD_BUTTON_RIGHT_STICK, button::r3},
+            };
+            for (SDL_Gamepad* p : pads) {
+                for (const PadBit& pb : pad_bits)
+                    if (SDL_GetGamepadButton(p, pb.b)) held |= pb.bit;
+                if (SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000) held |= button::l2;
+                if (SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000) held |= button::r2;
+            }
+            st.held = held;
         }
 
         // Left sticks.

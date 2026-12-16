@@ -13,6 +13,7 @@ enum class Icon {
     play, disc, option, keyboard, folder, info, wrench, power, monitor, chip, motion,
     resolution, widescreen, pixels, fullscreen, gauge, colour, vertices,  // one per setting
     remove, reset, more, back,
+    dice,  // "Surprise me"
 };
 
 enum class Action {
@@ -21,7 +22,22 @@ enum class Action {
     forget_disc,     // take a game's disc off the list (handled in the model)
     reset_option,    // put one setting back to its default (handled in the model)
     reset_settings,  // ask, then put every setting back (handled in the model)
+    surprise,        // let the launcher pick one of the ready games and start it
 };
+
+// The PlayStation buttons, as bits, for showing which ones are held down on
+// the Keyboard and Gamepad pages.
+namespace button {
+enum : unsigned {
+    up = 1u << 0, down = 1u << 1, left = 1u << 2, right = 1u << 3,
+    cross = 1u << 4, circle = 1u << 5, square = 1u << 6, triangle = 1u << 7,
+    l1 = 1u << 8, r1 = 1u << 9, l2 = 1u << 10, r2 = 1u << 11,
+    start = 1u << 12, select = 1u << 13, l3 = 1u << 14, r3 = 1u << 15,
+};
+}  // namespace button
+// The buttons an info line on the Keyboard or Gamepad page is about, in the
+// order its keys are listed ("L1  /  R1" gives l1 then r1). Empty for others.
+std::vector<unsigned> line_buttons(const std::string& label);
 enum class InfoKind { keyboard, gamepad, about };
 enum class Folder { memcards, data };
 
@@ -156,6 +172,17 @@ public:
     long long now() const { return now_; }
     // A game was played from the menu for this long, ending now.
     void record_play(int game, long long seconds);
+    // Goes up by one each time a game is played and closed, so the scene can
+    // say welcome back. The last session's game and length, and a line about it.
+    int sessions() const { return sessions_; }
+    int last_session_game() const { return session_game_; }
+    long long last_session_secs() const { return session_secs_; }
+    std::vector<std::string> welcome_back() const;
+    // The games whose disc is ready to play.
+    int ready_count() const;
+    // The game "Surprise me" picks: a ready game, not the one played last when
+    // there is a choice. Changes with the clock and each press. -1 if none.
+    int surprise_pick() const;
     // "Played yesterday  Â·  3 h 10 min", or "Not played yet".
     std::string played_text(int game) const;
     std::string saves_text(int game) const;
@@ -206,6 +233,8 @@ private:
     float menu_choice_at_ = 0, menu_choice_vel_ = 0, menu_choice_aim_ = 0;
     long long now_ = 0;
     bool dirty_ = false;
+    int sessions_ = 0, session_game_ = -1;
+    long long session_secs_ = 0;
 };
 
 }  // namespace nativetm::launcher

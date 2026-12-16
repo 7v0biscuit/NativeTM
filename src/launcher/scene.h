@@ -35,6 +35,9 @@ struct SceneState {
     // When the hand-over to a game began, for the fade into it (-1: none).
     std::string launch_title;
     double launch_at = -1;
+    // PlayStation buttons held right now, from the keyboard and from pads
+    // (bits from launcher::button), lit on the Keyboard and Gamepad pages.
+    unsigned held = 0;
 };
 
 class Scene {
@@ -60,6 +63,8 @@ private:
     void draw_footer(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_busy_card(Canvas& c, const SceneState& s);
     void draw_launch(Canvas& c, const SceneState& s);
+    // A small card that says welcome back after a game closes.
+    void draw_welcome_back(Canvas& c, const Model& m, const SceneState& s, float enter);
     // press runs from 0 (just pressed) to 1 (settled).
     void draw_selection(Canvas& c, Rect r, float strength, double t, bool still, float moved = 10.f, float press = 1.f);
     float press_amount(bool in_panel) const;
@@ -103,6 +108,15 @@ private:
     // wakes smoothly.
     double last_frame_ = -1;
     float idle_ = 0, float_ = 0, rest_ = 0;
+    // Each PlayStation button's light on the Keyboard and Gamepad pages: 1
+    // while held, fading out quickly after. tried_at_: when the player last
+    // pressed something there, so the page stops demonstrating keys itself.
+    float button_lit_[16] = {};
+    double tried_at_ = -100;
+    // Coming back from a game: how many sessions had been seen, and when the
+    // latest one ended.
+    int seen_sessions_ = -1;
+    double back_at_ = -100;
     // Leaving: with Quit picked, the room's lights dim a little.
     float dim_ = 0;
     // Pads plugged in or pulled out: when, and how many there were before.
