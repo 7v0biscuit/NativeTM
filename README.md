@@ -1,115 +1,127 @@
-<h1 align="center"><img src="docs/assets/nativetm-banner.svg" width="900" alt="NativeTM"></h1>
+<p align="center"><img src="docs/images/nativetm-banner.svg" width="900" alt="NativeTM: Twisted Metal, recompiled"></p>
 
-<p align="center">
-  <strong>The PlayStation Twisted Metal series, recompiled to run natively on PC</strong><br>
-  An independent fan project. No emulator: the original game code is translated to C and built for Windows, Linux and macOS.
-</p>
+**NativeTM turns the PlayStation Twisted Metal games into native Windows, Linux and macOS programs.** There is no emulator in between: the game's own code is read from your disc, translated to C and compiled on your PC, so it runs like any other program, with sharper graphics, true widescreen and a faster game loop.
 
-<p align="center">
-  <a href="https://github.com/7v0biscuit/NativeTM/releases"><img src="https://img.shields.io/badge/Download%20NativeTM-D8432B?style=for-the-badge&amp;logo=github&amp;logoColor=white" alt="Download NativeTM"></a>
-</p>
+**[Download Pre-release v0.1.5](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.1.5)** &nbsp;·&nbsp; [What's new in v0.1.5](docs/releases/v0.1.5.md) &nbsp;·&nbsp; [Build it yourself](docs/building.md) &nbsp;·&nbsp; [Report a problem](https://github.com/7v0biscuit/NativeTM/issues/new)
 
-<p align="center">
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#inside-nativetm">Features</a> ·
-  <a href="#experimental-features">Experimental</a> ·
-  <a href="#known-issues-and-workarounds">Known issues</a> ·
-  <a href="#roadmap">Roadmap</a> ·
-  <a href="#support">Support</a>
-</p>
+[![Current prerelease](https://img.shields.io/github/v/release/7v0biscuit/NativeTM?include_prereleases&label=prerelease&color=d8432b)](https://github.com/7v0biscuit/NativeTM/releases)
+[![Build and test status](https://github.com/7v0biscuit/NativeTM/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/7v0biscuit/NativeTM/actions/workflows/ci.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-46566c)](LICENSE)
+![Windows, Linux and macOS](https://img.shields.io/badge/runs%20on-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-2b1a1a)
 
-<p align="center">
-  <a href="https://github.com/7v0biscuit/NativeTM/releases"><img src="https://img.shields.io/github/v/release/7v0biscuit/NativeTM?include_prereleases&amp;label=prerelease&amp;color=b5391f" alt="Current prerelease"></a>
-  <a href="https://github.com/7v0biscuit/NativeTM/actions/workflows/ci.yml"><img src="https://github.com/7v0biscuit/NativeTM/actions/workflows/ci.yml/badge.svg?branch=main" alt="Build and test status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-46566c" alt="MIT license"></a>
-</p>
+> [!IMPORTANT]
+> **Bring your own disc.** NativeTM contains no game code, data or assets, and never will. Everything made from the game is built on your machine, from a disc image you own.
 
-> [!NOTE]
-> **Early development prerelease.** [Pre-release v0.1.4](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.1.4) is one-click: download, run NativeTM and pick your own disc image from its menu. It builds a playable **Twisted Metal** that boots through the menus into full matches with sound, controllers, memory cards, upscaled Direct3D 12 or Vulkan graphics and true 16:9 widescreen, with the game logic running at a steady 60 updates a second (the original runs at 20). **Twisted Metal 2** plays its intro movie and reaches matches too, and **Twisted Metal III** boots to its title screen and attract mode. It has a menu for your games, settings, controls and saves, and a Twisted Metal III controller fix that is still untested in the game; v0.1.4 stops the mouse from scrolling that menu unless you use the scroll wheel. Twisted Metal 4 and Small Brawl are next. [Release notes](docs/releases/v0.1.4.md)
+## The lineup
 
-## Quick start
+Five games, one shared runtime. Every improvement to the runtime reaches all five.
 
-**Requires Windows 10 or 11 (64-bit), Linux (x64) or an Apple Silicon Mac, and your own copy of the game.** NativeTM never includes game data: everything that touches the game is built on your machine, from your disc image.
+| | Game | Disc (USA) | Where it stands in v0.1.5 |
+| :---: | --- | --- | --- |
+| **1** | Twisted Metal (1995) | SCUS-94304 | **Playable.** Menus, full matches, sound, controllers and memory cards, at 60 updates a second, upscaled and in 16:9. |
+| **2** | Twisted Metal 2 (1996) | SCUS-94306 | **Reaches matches.** Intro movie, menus, car selection and Tournament matches with driving, the radar and the HUD. Early testing. |
+| **III** | Twisted Metal III (1998) | SCUS-94249 | **Title screen.** Boots through its logos to the title screen and attract mode. A controller fix is in, not yet tried in the game. |
+| **4** | Twisted Metal 4 (1999) | SCUS-94560 | **Recognised.** The disc extracts and recompiles; its first boot comes next. |
+| **SB** | Twisted Metal: Small Brawl (2001) | SCUS-94642 | **Recognised.** The disc extracts and recompiles; its first boot comes after Twisted Metal 4. |
 
-1. Download the zip for your system from the [latest release](https://github.com/7v0biscuit/NativeTM/releases) and unzip it anywhere.
-2. Run **NativeTM** (`NativeTM.exe` on Windows). Its menu opens: choose **Add a disc image** under Games and pick your disc image (`.cue`, `.bin` or `.iso`).
-3. Pick the game and press Enter or Cross. The first launch of each game recompiles it and compiles it on your PC, which takes a minute or two. After that it starts straight away.
+## Get in
 
-NativeTM recognises the game from the disc and remembers each game's disc. The menu also holds the graphics and game settings, the controls and the memory card folder; it works with a keyboard, a mouse or a controller. Your saves and the built game are kept in your user data folder (`%APPDATA%\NativeTM` on Windows, `~/.local/share/NativeTM` on Linux, `~/Library/Application Support/NativeTM` on macOS).
+**You need** Windows 10 or 11 (64-bit), Linux (x64) or an Apple Silicon Mac, and your own disc image (`.cue`, `.bin` or `.iso`).
 
-Given a disc image, NativeTM skips the menu and starts the game. Options go before the disc image, for example `NativeTM --scale 4 --widescreen on "your disc.cue"`. The [full guide](docs/building.md) lists every option and how to build NativeTM from source.
+1. Download the zip for your system from [Pre-release v0.1.5](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.1.5) and unzip it anywhere.
+2. Run **NativeTM** (`NativeTM.exe` on Windows), then choose **Add a disc image** under Games, or drag the disc image onto the menu.
+3. Pick the game and press **Enter** or **Cross**. The first launch builds that game on your PC, which takes a minute or two. After that it starts straight away.
 
-| Download | What it contains |
+| Download | For |
 | --- | --- |
-| **NativeTM-v0.1.5-windows-x64.zip** | The NativeTM player for Windows, the C compiler it builds games with (Zig), and the recompiler. |
-| **NativeTM-v0.1.5-linux-x64.zip** | The same for Linux. |
-| **NativeTM-v0.1.5-macos-arm64.zip** | The same for Apple Silicon Macs. |
+| `NativeTM-v0.1.5-windows-x64.zip` | Windows 10 and 11, 64-bit |
+| `NativeTM-v0.1.5-linux-x64.zip` | Linux, x64 |
+| `NativeTM-v0.1.5-macos-arm64.zip` | Macs with Apple Silicon |
 
-The downloads contain the tools only, never a game. The playable game is always built on your machine from your own disc.
+Each zip holds the menu and player, the recompiler and the C compiler that builds your games ([Zig](https://ziglang.org) 0.13.0). Your saves, settings and built games live in your user data folder: `%APPDATA%\NativeTM` on Windows, `~/.local/share/NativeTM` on Linux, `~/Library/Application Support/NativeTM` on macOS.
 
-## Inside NativeTM
+Prefer the command line? Give NativeTM a disc image and it skips the menu: `NativeTM --scale 4 --widescreen on "your disc.cue"`. Options go before the disc image; [every option is listed here](docs/building.md#options).
 
-### Native recompilation
+## The menu
 
-`nativetm-recomp` reads the game's PlayStation executable from your disc, finds every function and translates the MIPS machine code to C, which your compiler builds into a native program. Per-game configs add entry points, skip functions or patch individual instructions, which is how Twisted Metal's 20 fps cap is lifted to 60. [How games are configured](docs/building.md#adding-another-game)
+<img src="docs/images/menu-motion.webp" width="520" align="right" alt="The NativeTM menu in motion: the games list, a game's options, the settings and the keyboard test page">
 
-### Graphics
+NativeTM opens on its own XMB-style menu, made for a keyboard, a mouse or a controller.
 
-Choose **Direct3D 12** (Windows), **Vulkan** (Windows and Linux) or the **software** renderer. The hardware renderers draw at 1× to 8× the original resolution (4× by default), keep full 8-bit colour instead of the console's 5 bits, and draw 3D at the unrounded positions the console threw away, which stops polygons wobbling as they move. The software renderer draws pixel-exact at the console's resolution. [Graphics options](docs/building.md#options)
+- **Games** lists all five, each in its own colour. Games you haven't added, ready games and games whose disc has gone missing each look different.
+- **It remembers you.** It opens on the game you played last, greets you for the time of day, and shows a welcome back card with your play time when a game closes.
+- **Surprise me** picks one of your ready games for you.
+- **Settings** for graphics and gameplay, with a line that says what each change did.
+- **Controls** pages light up each key and button as you press it, so you can test them.
+- **Saves** shows each game's two memory cards.
 
-**Widescreen** shows the 3D view at a true 16:9 with more of the arena on both sides, not a stretched picture. The HUD and menus keep their proportions in the middle of the screen.
+<br clear="right">
 
-### Gameplay and timing
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/menu-welcome-back.webp" alt="The games list with a welcome back card after playing Twisted Metal 2"><br><sub>Welcome back, with this session's and total play time.</sub></td>
+    <td width="50%"><img src="docs/images/menu-game-options.webp" alt="A game's options: play, choose another disc image, show its disc in the folder, memory cards, remove"><br><sub>Each game's options: Tab, Triangle or right-click.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/menu-try-your-keys.webp" alt="The keyboard page with keys ticked once they have been pressed"><br><sub>Try your controls: a row gets a tick once all its keys work.</sub></td>
+    <td width="50%"><img src="docs/images/menu-drop-a-disc.webp" alt="A disc image being dropped onto the menu"><br><sub>Drop a disc image straight onto the menu to add it.</sub></td>
+  </tr>
+</table>
 
-The game logic runs at **60 updates a second** in Twisted Metal, up from the original's 20, with game speed unchanged. `--cpu-speed` (default 4×) runs the game's code faster than the console's CPU so busy scenes keep up, while the game's waits keep their original timing.
+## The PlayStation, then and now
 
-### Sound, controllers and saves
+| | On the PlayStation | In NativeTM |
+| --- | --- | --- |
+| **Resolution** | The console's own | 1× to 8× on Direct3D 12 or Vulkan (4× by default), or pixel-exact in software |
+| **Colour** | 5 bits per channel | Full 8-bit colour |
+| **3D models** | Polygons wobble, because positions are rounded | Drawn at their exact positions, so they hold still |
+| **Screen shape** | 4:3 | True 16:9 with more of the arena on both sides; the HUD keeps its proportions |
+| **Twisted Metal's game loop** | 20 updates a second | 60 updates a second, at the same game speed |
+| **Busy scenes** | Limited by the console's CPU | `--cpu-speed` (4× by default) lets them keep up, while the game's own waits keep their timing |
+| **Controllers** | Two pads | Any gamepad SDL recognises, for two players, plus the keyboard |
+| **Memory cards** | Two card slots | Two card files per game, made on first use |
+| **Movies and sound** | The console's decoders and sound chip | Decoded natively and played through your default audio device |
 
-- **Sound:** the console's sound chip, CD audio and streamed music and voices play through your default audio device. `--dump-audio` also saves them to a WAV file.
-- **Movies:** the full-motion videos decode natively.
-- **Controllers:** any gamepad SDL recognises, for two players, plus the keyboard. Buttons are matched by position. [Controls](docs/building.md#controls)
-- **Memory cards:** two card slots saved as files next to the game, created and formatted on first use. Games can reach them through the card port directly, as Twisted Metal does, or through the console's own memory card system calls and save files, as most later games do.
+## How it works
 
-### Testing and tools
+```mermaid
+flowchart LR
+    A["Your disc image"] --> B["nativetm-recomp<br>reads the game's<br>MIPS code"]
+    B --> C["C source"]
+    C --> D["Zig C compiler<br>on your PC"]
+    D --> E["A native game,<br>with the NativeTM runtime"]
+```
 
-Over 70 automated tests check the recompiler, the hardware emulation and every renderer against each other, using small test programs written for this project, so no game data is ever needed. Headless mode, frame dumps and scripted controller input (`--input`) make unattended test runs of the real game possible.
+`nativetm-recomp` finds every function in the game's PlayStation executable and translates its MIPS machine code to C. The NativeTM runtime stands in for the console's hardware: the graphics chip, the 3D maths chip, the CD drive, sound, movies, controllers and memory cards. Each game has a small config that adds entry points, skips functions or patches single instructions; that's how Twisted Metal's 20 updates a second become 60. Twisted Metal III unpacks some of its code while it runs, so NativeTM captures that code on your machine and recompiles it automatically. [How a game is configured](docs/building.md#adding-another-game)
 
-## Experimental features
+More than 75 automated tests check the recompiler, the hardware and every renderer against each other on Windows, Linux and macOS, using small test programs written for this project, so no game data is ever needed. Headless mode, frame dumps and scripted controller input (`--input`) let the real games be tested unattended.
 
-- **Direct3D 12.** Built and tested on Windows with Microsoft's software device in CI, but not yet tried with a real game on a real graphics card. Vulkan is the tested hardware renderer. [Renderer options](docs/building.md#options)
-- **Twisted Metal 2.** Plays its intro movie and goes through the menus and car selection into a match, with driving, the radar and the HUD, from your own disc. Tested with scripted input so far. [Supported games](docs/building.md#supported-games)
-- **Twisted Metal III** boots through its logos to the title screen and attract mode. It unpacks part of its code while it runs; NativeTM captures that code on your machine and recompiles it automatically.
-- **Twisted Metal 4 and Small Brawl.** Their discs extract and recompile. Getting each one through its first boot comes next.
+## Road ahead
 
-## Known issues and workarounds
+1. **Every game running,** in order: longer play-testing of Twisted Metal 2, Twisted Metal III's menus and matches, then Twisted Metal 4 and Small Brawl.
+2. **240 updates a second** for every game: movement, physics, weapons, computer drivers and animation stepped 4× finer, checked against the original so each game plays at the same speed. This starts once all five run.
+3. **Mods:** replacement textures, sounds, music and movies from a mods folder, changes to vehicles, weapons and levels, and code mods.
+4. **Online play:** direct connect between friends first, then public matchmaking.
+5. **Graphics:** anti-aliasing, texture filtering and texture replacement on Direct3D 12 and Vulkan.
 
-- **macOS draws with the software renderer only.** There is no Metal renderer yet, so the picture stays at the console's resolution.
-- **The game logic runs at 60 updates a second, not 240.** The original games count time in whole 1/60ths of a second. Raising that to 240 is planned for every game once they all run. [Roadmap](#roadmap)
-- **Twisted Metal accelerates with Up on the D-pad, not Cross.** That's the original game's default control layout; Cross confirms in menus.
-- **A game stops with `no recompiled function at XXXXXXXX`.** The game called code the recompiler couldn't find on its own. Add the address to `entries` in its `config.toml` and recompile. [Details](docs/building.md#current-state)
+The full plan is in the [roadmap notes](docs/design/roadmap.md).
 
-## Roadmap
+## Rough edges
 
-| Project | Direction |
-| --- | --- |
-| **Twisted Metal** | **Playable in testing.** Boots from your own disc through the menus into matches, with driving, combat, the HUD, sound, controllers and memory cards, at 60 updates a second, upscaled and in 16:9. Next: testing with real controllers and graphics cards on Windows. |
-| **Twisted Metal 2** | **Playable in early testing.** Boots from your own disc, plays its intro movie, and goes through the menus and car selection into a Tournament match with driving, the radar and the HUD. Next: longer play-testing, sound and the game's frame rate. |
-| **Twisted Metal III** | **In development.** Boots to the title screen and attract mode; code it unpacks at run time is captured and recompiled automatically. Menus and matches come next. |
-| **Twisted Metal 4** | **Planned.** The toolchain is ready for it; work starts after Twisted Metal III. |
-| **Twisted Metal: Small Brawl** | **Planned.** The toolchain is ready for it; work starts after Twisted Metal 4. |
-| **240 updates a second** | **Planned, for every game.** Game logic, not just drawing, running at 240 updates a second: movement, physics, weapons, AI, timers and animation all stepped 4× finer, checked against the original at 60 so each game plays at the same speed. |
-| **Mod support** | **Planned, for every game.** Replacement textures, sounds, music and movies dropped into a mods folder; gameplay data changes to vehicles, weapons and levels; and code mods that patch the game itself. |
-| **Online play** | **Planned, for every game.** Direct connect between friends first (host, or join by address or invite code), then public matchmaking on top. |
-| **Graphics enhancements** | **Planned.** Anti-aliasing, texture filtering and texture replacement on Direct3D 12 and Vulkan. |
+- **Twisted Metal accelerates with Up on the D-pad, not Cross.** That's the original game's layout; Cross confirms in menus.
+- **Twisted Metal III's controller fix hasn't been tried in the game yet.** If it ignores your controller, please report it with the console output.
+- **Direct3D 12 has only been tested on Microsoft's software device so far.** Vulkan is the tested hardware renderer.
+- **On macOS,** Vulkan needs MoltenVK installed; without it NativeTM uses the software renderer. The download isn't signed, so run `xattr -dr com.apple.quarantine` on the unzipped folder once if macOS refuses to open it.
+- **On Windows,** SmartScreen may warn about an unrecognised app the first time. Choose *More info*, then *Run anyway*.
+- **A console window shows while a game is built** and stays open while you play. The first Twisted Metal III launch builds the game a few times as it finds unpacked code; that's expected.
+- **A game stops with `no recompiled function at XXXXXXXX`.** It called code the recompiler couldn't find on its own. Add the address to `entries` in its `config.toml` and recompile. [Details](docs/building.md#current-state)
 
-## Support
+## Reporting a problem
 
-- Read the [release notes](https://github.com/7v0biscuit/NativeTM/releases) for changes between builds.
-- When you [report an issue](https://github.com/7v0biscuit/NativeTM/issues/new), include your operating system, the game, the renderer and what you did. The game prints what it was missing or doing when it stopped; paste that output too.
-- Find the [build guide](docs/building.md), the [design documents](docs/design) and the [roadmap notes](docs/design/roadmap.md).
+[Open an issue](https://github.com/7v0biscuit/NativeTM/issues/new) with your system, the game, the renderer and what you did. When a game stops, it prints what it was missing or doing; paste that output too. Changes between builds are in the [release notes](https://github.com/7v0biscuit/NativeTM/releases), and the design of each part is in [docs/design](docs/design).
 
 ## License
 
-NativeTM's source code is licensed under the [MIT License](LICENSE). It covers only the code in this repository, not the original games or any of their code, data or assets, which belong to their respective owners. This repository contains no game code, data or assets, and never will: you need your own legally obtained copy of each game.
+NativeTM's own source code is under the [MIT License](LICENSE). It covers only the code in this repository, not the original games or any of their code, data or assets, which belong to their owners. The menu's fonts, Bangers and Inter, are under the SIL Open Font License; see [third_party/fonts](third_party/fonts).
 
 *Twisted Metal* is a trademark of Sony Interactive Entertainment. NativeTM is an independent fan project, not affiliated with or endorsed by Sony.
