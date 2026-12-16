@@ -48,6 +48,34 @@ float approach(float at, float target, double dt, bool snap, float rate = 13.f) 
     return std::fabs(target - next) < 0.0005f ? target : next;
 }
 
+// A spring with a little give, for things that move from place to place.
+// It starts off quickly (a target change gives it a push, so a key press shows
+// on the very next frame), carries its speed into the next press, overshoots
+// a touch and settles, the way a hand moves rather than a machine.
+void spring(float& at, float& vel, float& aim, float target, double dt, bool snap, float stiff = 22.f,
+            float damping = 0.70f, float push = 7.5f) {
+    if (snap) {
+        at = aim = target;
+        vel = 0;
+        return;
+    }
+    if (target != aim) {
+        vel += (target - aim) * push;
+        aim = target;
+    }
+    // A few small steps keep it steady when a frame runs long.
+    const float step = float(std::min(dt, 0.1)) / 4.f;
+    for (int i = 0; i < 4; ++i) {
+        const float acc = stiff * stiff * (target - at) - 2.f * damping * stiff * vel;
+        vel += acc * step;
+        at += vel * step;
+    }
+    if (std::fabs(target - at) < 0.0005f && std::fabs(vel) < 0.01f) {
+        at = target;
+        vel = 0;
+    }
+}
+
 }  // namespace
 
 Model::Model(bool windows) {
@@ -101,6 +129,8 @@ Model::Model(bool windows) {
     }
     item_.assign(categories_.size(), 0);
     item_at_.assign(categories_.size(), 0.f);
+    item_vel_.assign(categories_.size(), 0.f);
+    item_aim_.assign(categories_.size(), 0.f);
 }
 
 int Model::option_index(const char* key) const {
@@ -127,12 +157,12 @@ std::vector<Item> Model::items(int category) const {
     case 0:
         for (size_t g = 0; g < games_.size(); ++g) {
             const GameSlot& s = games_[g];
-            std::string detail = s.disc.empty()   ? "Add your disc image to play"
+            std::string detail = s.disc.empty()   ? "Needs your disc image before it can play"
                                  : s.disc_found ? "Ready  \xC2\xB7  " + file_name(s.disc)
-                                                : "Disc image not found  \xC2\xB7  choose it again";
+                                                : "Can't find the disc image  \xC2\xB7  choose it again";
             out.push_back({Icon::play, s.title, detail, Action::play, int(g)});
         }
-        out.push_back({Icon::disc, "Add a disc image", "Pick a .cue, .bin or .iso and NativeTM finds the game",
+        out.push_back({Icon::disc, "Add a disc image", "Pick a .cue, .bin or .iso and NativeTM works out which game it is",
                        Action::add_disc, 0});
         break;
     case 1:
@@ -158,7 +188,7 @@ std::vector<Item> Model::items(int category) const {
             out.push_back({Icon::memcard, s.title, saves_text(int(g)), Action::open_folder, int(Folder::memcards)});
         }
         if (!any)
-            out.push_back({Icon::memcard, "Memory cards", "No saves yet. Each game keeps two memory cards here.",
+            out.push_back({Icon::memcard, "Memory cards", "Nothing saved yet. Each game gets two memory cards of its own.",
                            Action::open_folder, int(Folder::memcards)});
         out.push_back({Icon::folder, "Game data", "Built games, captured code and the compiler's cache",
                        Action::open_folder, int(Folder::data)});
@@ -166,19 +196,19 @@ std::vector<Item> Model::items(int category) const {
     }
     default:
         for (int index : system_shown_) option_item(index, Icon::wrench);
-        out.push_back({Icon::chip, "Check the compiler", "Build a tiny test program to make sure games can be built",
+        out.push_back({Icon::chip, "Check the compiler", "Builds a tiny test program to make sure games will build",
                        Action::self_test, 0});
         {
             const int n = changed_count();
             out.push_back({Icon::reset, "Reset all settings",
-                           n == 0   ? std::string("Every setting is at its default")
+                           n == 0   ? std::string("Everything is as it came")
                            : n == 1 ? std::string("1 setting is changed from its default")
                                     : std::to_string(n) + " settings are changed from their defaults",
                            Action::reset_settings, 0});
         }
         out.push_back({Icon::info, "About NativeTM", "Twisted Metal, recompiled to run natively", Action::info,
                        int(InfoKind::about)});
-        out.push_back({Icon::power, "Quit", "Close NativeTM", Action::quit, 0});
+        out.push_back({Icon::power, "Quit", "Close NativeTM for now", Action::quit, 0});
         break;
     }
     return out;
@@ -197,7 +227,8 @@ Request Model::activate(const Item& it) {
         panel_ = Panel::options;
         panel_option_ = it.arg;
         panel_choice_ = options_[size_t(it.arg)].value;
-        panel_choice_at_ = float(panel_choice_);
+        panel_choice_at_ = panel_choice_aim_ = float(panel_choice_);
+        panel_choice_vel_ = 0;
         panel_open_ = 0;
         return {};
     case Action::reset_settings:
@@ -226,7 +257,7 @@ void Model::open_menu(const Item& it) {
     if (it.action == Action::play) {
         const GameSlot& g = games_[size_t(it.arg)];
         menu_title_ = g.title;
-        menu_.push_back({Icon::play, g.disc_found ? "Play" : "Find the disc and play", {Action::play, it.arg}});
+        menu_.push_back({Icon::play, g.disc_found ? "Play" : "Find its disc and play", {Action::play, it.arg}});
         menu_.push_back({Icon::disc, g.disc.empty() ? "Choose its disc image" : "Choose another disc image",
                          {Action::change_disc, it.arg}});
         menu_.push_back({Icon::memcard, "Memory cards", {Action::open_folder, int(Folder::memcards)}});
@@ -244,7 +275,7 @@ void Model::open_menu(const Item& it) {
     }
     panel_ = Panel::menu;
     menu_choice_ = 0;
-    menu_choice_at_ = 0;
+    menu_choice_at_ = menu_choice_aim_ = menu_choice_vel_ = 0;
     panel_open_ = 0;
 }
 
@@ -257,10 +288,11 @@ void Model::open_reset_menu() {
                      : n == 1 ? std::string("Reset the 1 changed setting")
                               : "Reset the " + std::to_string(n) + " changed settings",
                      {Action::reset_settings, 0}, true});
-    menu_.push_back({Icon::back, "Keep them as they are", {Action::none, 0}});
+    menu_.push_back({Icon::back, "Leave them as they are", {Action::none, 0}});
     panel_ = Panel::menu;
     menu_choice_ = n == 0 ? 1 : 0;
-    menu_choice_at_ = float(menu_choice_);
+    menu_choice_at_ = menu_choice_aim_ = float(menu_choice_);
+    menu_choice_vel_ = 0;
     panel_open_ = 0;
 }
 
@@ -420,11 +452,12 @@ Request Model::press_choice(int choice) {
 
 void Model::update(double dt, bool reduce) {
     clamp_items();
-    category_at_ = approach(category_at_, float(category_), dt, reduce);
+    spring(category_at_, category_vel_, category_aim_, float(category_), dt, reduce, 20.f, 0.72f);
     for (size_t c = 0; c < categories_.size(); ++c)
-        item_at_[c] = approach(item_at_[c], float(item_[c]), dt, reduce);
-    panel_choice_at_ = approach(panel_choice_at_, float(panel_choice_), dt, reduce, 18.f);
-    menu_choice_at_ = approach(menu_choice_at_, float(menu_choice_), dt, reduce, 18.f);
+        spring(item_at_[c], item_vel_[c], item_aim_[c], float(item_[c]), dt, reduce);
+    // The side panel's choices are short hops: stiffer, with less give.
+    spring(panel_choice_at_, panel_choice_vel_, panel_choice_aim_, float(panel_choice_), dt, reduce, 26.f, 0.8f, 5.f);
+    spring(menu_choice_at_, menu_choice_vel_, menu_choice_aim_, float(menu_choice_), dt, reduce, 26.f, 0.8f, 5.f);
     panel_open_ = approach(panel_open_, panel_ == Panel::none ? 0.f : 1.f, dt, reduce, 16.f);
 }
 
@@ -463,6 +496,55 @@ std::string Model::played_text(int game) const {
     std::string out = "Played " + ago(now_, g.last_played);
     if (g.play_secs >= 60) out += "  \xC2\xB7  " + duration(g.play_secs) + " in all";
     return out;
+}
+
+int Model::recent_game() const {
+    int best = -1;
+    for (size_t g = 0; g < games_.size(); ++g)
+        if (games_[g].last_played > 0 && (best < 0 || games_[g].last_played > games_[size_t(best)].last_played))
+            best = int(g);
+    return best;
+}
+
+void Model::select_recent() {
+    const int g = recent_game();
+    if (g < 0) return;
+    category_ = 0;
+    item_[0] = g;
+    // Start there rather than sliding down to it.
+    item_at_[0] = item_aim_[0] = float(g);
+    item_vel_[0] = 0;
+    category_at_ = category_aim_ = 0;
+    category_vel_ = 0;
+}
+
+std::string Model::welcome(float hour) const {
+    std::string hello;
+    if (hour >= 0) {
+        hello = hour < 4.5f    ? "Still up? "
+                : hour < 12.f  ? "Good morning. "
+                : hour < 17.f  ? "Good afternoon. "
+                : hour < 22.5f ? "Good evening. "
+                               : "Late one tonight? ";
+    }
+    const int g = recent_game();
+    if (g >= 0) {
+        const GameSlot& s = games_[size_t(g)];
+        if (!s.disc.empty() && !s.disc_found)
+            return hello + s.title + " can't find its disc. Choose it again to keep playing.";
+        const long long d = std::max(0LL, now_ - s.last_played);
+        if (d < 90) return hello + "You were just playing " + s.title + ".";
+        return hello + "You last played " + s.title + " " + ago(now_, s.last_played) + ".";
+    }
+    int ready = 0, first = -1;
+    for (size_t i = 0; i < games_.size(); ++i)
+        if (games_[i].disc_found) {
+            ++ready;
+            if (first < 0) first = int(i);
+        }
+    if (ready == 1) return hello + games_[size_t(first)].title + " is set up and ready to go.";
+    if (ready > 1) return hello + std::to_string(ready) + " games are set up and ready to go.";
+    return hello + "Add one of your Twisted Metal discs to start playing.";
 }
 
 std::string Model::saves_text(int game) const {

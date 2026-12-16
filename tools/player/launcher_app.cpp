@@ -152,6 +152,7 @@ void format_clock(SceneState& st, bool twelve_hour) {
     std::snprintf(buf, sizeof buf, "%s %d %s", kDays[std::clamp(dt.day_of_week, 0, 6)], dt.day,
                   kMonths[std::clamp(dt.month - 1, 0, 11)]);
     st.date = buf;
+    st.hour = float(dt.hour) + float(dt.minute) / 60.f;
 }
 
 }  // namespace
@@ -206,6 +207,8 @@ int run_launcher(const LauncherHost& host) {
     };
     check_cards();
     model.set_now(static_cast<long long>(std::time(nullptr)));
+    // Open on the game played last, the way a console remembers its place.
+    model.select_recent();
     auto save = [&] {
         if (!write_file(ini, model.save()))
             std::fprintf(stderr, "[nativetm] could not save %s\n", ini.string().c_str());
@@ -324,7 +327,7 @@ int run_launcher(const LauncherHost& host) {
         const std::string boot = host.identify(path, err);
         const int g = boot.empty() ? -1 : model.game_for_boot(fs::path(boot).filename().string());
         if (g < 0) {
-            set_status(err.empty() ? "That disc is not one of the supported Twisted Metal games" : err, true, 10);
+            set_status(err.empty() ? "That disc isn't one of the Twisted Metal games NativeTM knows" : err, true, 10);
             return;
         }
         GameSlot& slot = model.games()[size_t(g)];
@@ -332,9 +335,9 @@ int run_launcher(const LauncherHost& host) {
         slot.disc_found = true;
         save();
         if (target >= 0 && target != g)
-            set_status("That disc is " + std::string(slot.title) + ", so it was added there", false, 6);
+            set_status("That disc turned out to be " + std::string(slot.title) + ", so it went there instead", false, 6);
         else
-            set_status(std::string(slot.title) + " is ready to play", false, 4);
+            set_status(std::string(slot.title) + " is in and ready to play", false, 4);
         if (play_after) start_game(g);
     };
 
@@ -342,7 +345,7 @@ int run_launcher(const LauncherHost& host) {
         if (r.action == Action::none) return;
         if (launch_at >= 0 && r.action != Action::quit) return;  // the game is starting
         if (worker.busy() && r.action != Action::quit && r.action != Action::open_folder) {
-            set_status("Please wait: " + st.status, false, 3);
+            set_status("One moment: " + st.status, false, 3);
             st.busy = true;
             return;
         }
@@ -368,7 +371,7 @@ int run_launcher(const LauncherHost& host) {
                              st.busy_title.clear();
                              st.busy_since = -1;
                              if (ok)
-                                 set_status("The compiler works", false, 6);
+                                 set_status("The compiler works, so games will build fine", false, 6);
                              else
                                  set_status("The compiler check failed: " + err, true, 12);
                          });

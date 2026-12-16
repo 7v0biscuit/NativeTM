@@ -1,4 +1,5 @@
 // The launcher's menus, settings file and drawing, all without a window.
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -73,6 +74,67 @@ TEST(play_and_add_disc_go_to_the_app) {
     for (int i = 0; i < 10; ++i) m.input(Input::down);
     r = m.input(Input::confirm);
     CHECK(r.action == Action::add_disc);
+}
+
+TEST(moves_like_a_hand_not_a_machine) {
+    Model m(false);
+    m.input(Input::right);
+    m.update(1.0 / 60, false);
+    // It shows on the very next frame...
+    CHECK(m.category_at() > 0.1f);
+    CHECK(m.category_speed() > 0.f);
+    // ...runs a touch past its place, and settles exactly on it.
+    float most = 0;
+    for (int i = 0; i < 120; ++i) {
+        m.update(1.0 / 60, false);
+        most = std::max(most, m.category_at());
+    }
+    CHECK(most > 1.f && most < 1.08f);
+    CHECK_EQ(m.category_at(), 1.f);
+    CHECK_EQ(m.category_speed(), 0.f);
+    // Quick presses build on the speed already there.
+    Model q(false);
+    q.input(Input::down);
+    q.update(1.0 / 60, false);
+    q.update(1.0 / 60, false);
+    const float one = q.item_speed(0);
+    q.input(Input::down);
+    q.update(1.0 / 60, false);
+    CHECK(q.item_speed(0) > one);
+}
+
+TEST(opens_where_the_player_left_off) {
+    Model m(false);
+    m.select_recent();  // nothing played yet: stays on the first game
+    CHECK_EQ(m.item(0), 0);
+    m.set_now(1000);
+    m.record_play(1, 600);
+    m.set_now(5000);
+    m.record_play(3, 600);
+    m.set_now(9000);
+    CHECK_EQ(m.recent_game(), 3);
+    m.input(Input::right);
+    m.select_recent();
+    CHECK_EQ(m.category(), 0);
+    CHECK_EQ(m.item(0), 3);
+    CHECK_EQ(m.item_at(0), 3.f);  // starts there, without sliding down
+}
+
+TEST(welcomes_by_the_time_of_day) {
+    Model m(false);
+    CHECK(m.welcome(-1) == "Add one of your Twisted Metal discs to start playing.");
+    CHECK(m.welcome(9.5f).rfind("Good morning. ", 0) == 0);
+    CHECK(m.welcome(20.f).rfind("Good evening. ", 0) == 0);
+    CHECK(m.welcome(2.f).rfind("Still up? ", 0) == 0);
+    m.games()[1].disc = "tm2.cue";
+    m.games()[1].disc_found = true;
+    CHECK(m.welcome(14.f) == "Good afternoon. Twisted Metal 2 is set up and ready to go.");
+    m.set_now(100000);
+    m.record_play(1, 3600);
+    m.set_now(100000 + 30 * 3600);
+    CHECK(m.welcome(20.f) == "Good evening. You last played Twisted Metal 2 yesterday.");
+    m.games()[1].disc_found = false;
+    CHECK(m.welcome(20.f).find("can't find its disc") != std::string::npos);
 }
 
 TEST(options_panel_sets_a_value) {

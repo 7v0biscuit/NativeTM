@@ -23,6 +23,7 @@ struct Hit {
 struct SceneState {
     double time = 0;          // seconds since the launcher opened
     std::string clock, date;  // already formatted for the user's locale
+    float hour = -1;          // local time of day, 0 to 24 (below 0: unknown)
     int controllers = 0;
     bool pad_hints = false;   // show controller buttons instead of keys
     std::string status;
@@ -48,6 +49,9 @@ private:
     void add_hit(const Hit& hit);
     void build_backdrop(int w, int h);
     void draw_fire(Canvas& c, double t, bool still);
+    // Works out, once a frame, what the frame's moving parts share: how long
+    // the menu has been left alone, how the room is lit, the line of welcome.
+    void prepare(const Model& m, const SceneState& s);
     void draw_embers(Canvas& c, double t, bool still);
     void draw_fog(Canvas& c, double t, bool still);
     void draw_header(Canvas& c, const SceneState& s, float enter);
@@ -93,6 +97,20 @@ private:
     uint32_t moves_ = 0;
     bool still_ = false;  // reduced motion, for this frame
     double now_ = 0;      // the frame's time, for small idle motions
+    // Life between presses. idle_: seconds since the player last did
+    // anything. float_: 0 to 1, a gentle float that sets in after a while.
+    // rest_: 0 to 1, how far the menu has settled down to wait, eased so it
+    // wakes smoothly.
+    double last_frame_ = -1;
+    float idle_ = 0, float_ = 0, rest_ = 0;
+    // The ribbons drift with the bar and swell when it moves quickly.
+    float drift_ = 0, swell_ = 0;
+    // The light for the time of day, and the ribbons' fire colours under it.
+    struct Light { Color hue{1, 1, 1}; float amount = 0, bright = 1; } day_;
+    Color fire_lut_[64];
+    // The welcome line in the footer, and the one it replaced as it changes.
+    std::string whisper_, old_whisper_;
+    double whisper_at_ = -10;
 };
 
 // Draws one of the launcher's line icons centred on (cx, cy).

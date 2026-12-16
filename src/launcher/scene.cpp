@@ -62,6 +62,64 @@ float ease(float t) {
     return 1 - (1 - t) * (1 - t) * (1 - t);
 }
 
+// Like ease, but it runs a little past the end and comes back, as a thing
+// set down by hand does.
+float ease_back(float t) {
+    t = clamp01(t);
+    const float k = 1.25f, u = t - 1.f;
+    return 1.f + (k + 1.f) * u * u * u + k * u * u;
+}
+
+// A breath, from 0 to 1: a slow rise and an easier fall. Its pace drifts a
+// little from one breath to the next, so a pulse never ticks like a clock.
+float breath(double t, float per_second, uint32_t seed) {
+    const float s = float(seed % 97u);
+    const float wander = 0.16f * std::sin(float(t) * 0.21f + s) + 0.09f * std::sin(float(t) * 0.53f + s * 1.7f);
+    const float ph = float(std::fmod(t * double(per_second) + double(wander) + double(s) * 0.37, 1.0));
+    const float q = ph < 0 ? ph + 1.f : ph;
+    if (q < 0.42f) {
+        const float k = q / 0.42f;
+        return k * k * (3 - 2 * k);
+    }
+    const float k = (q - 0.42f) / 0.58f;
+    return 1.f - k * k * (3 - 2 * k);
+}
+
+// The room's colour through the day, like the XMB's own: a deep crimson late
+// at night, rose with a touch of violet at dawn, a brighter red through the
+// day leaning orange in the afternoon, amber-red towards evening. The light
+// keeps its red; each hour pulls it a little towards its own hue.
+struct DayLight {
+    Color hue;
+    float amount, bright;
+};
+DayLight day_light(float hour) {
+    if (hour < 0) return {rgb(255, 255, 255), 0.f, 1.f};
+    struct Key { float h; DayLight l; };
+    static const Key keys[] = {
+        {0.f, {rgb(150, 14, 70), 0.30f, 0.82f}},   {4.5f, {rgb(150, 14, 70), 0.30f, 0.80f}},
+        {7.f, {rgb(230, 60, 170), 0.42f, 1.00f}},  {11.f, {rgb(255, 54, 44), 0.22f, 1.08f}},
+        {15.f, {rgb(255, 92, 40), 0.36f, 1.12f}},  {18.5f, {rgb(255, 120, 30), 0.40f, 1.06f}},
+        {21.f, {rgb(200, 20, 50), 0.22f, 0.94f}},  {24.f, {rgb(150, 14, 70), 0.30f, 0.82f}},
+    };
+    hour = std::fmod(hour, 24.f);
+    for (size_t i = 0; i + 1 < sizeof keys / sizeof keys[0]; ++i) {
+        const Key& a = keys[i];
+        const Key& b = keys[i + 1];
+        if (hour > b.h) continue;
+        const float k = smoothstep(a.h, b.h, hour);
+        return {mix(a.l.hue, b.l.hue, k), a.l.amount + (b.l.amount - a.l.amount) * k,
+                a.l.bright + (b.l.bright - a.l.bright) * k};
+    }
+    return keys[0].l;
+}
+
+// A colour of the room's light, turned towards the hour's hue.
+Color daylit(Color c, const DayLight& d) {
+    const float peak = std::max(c.r, std::max(c.g, c.b));
+    return scale(mix(c, scale(d.hue, peak / std::max(d.hue.r, std::max(d.hue.g, d.hue.b))), d.amount), d.bright);
+}
+
 // A damped spring: 0 at rest, swinging either side for a moment after age 0.
 float punch(float age) {
     if (age < 0 || age > 0.9f) return 0;
@@ -461,12 +519,20 @@ namespace {
 // quick stutter now and then.
 float room_light(double t, bool still) {
     if (still) return 1.f;
-    const float cyc = float(std::fmod(t, 9.5));
+    // About every ten seconds the light may stutter, though not on a beat:
+    // each stretch of time picks whether it does, when, and for how long.
+    const double span = 9.5;
+    const double n = std::floor(t / span);
+    const float cyc = float(t - n * span);
+    const uint32_t h = uint32_t(int64_t(n)) * 2654435761u + 77u;
     float k = 1.f;
-    if (cyc > 6.2f && cyc < 6.75f) {
-        const float q = (cyc - 6.2f) / 0.55f;
-        const float stutter = std::sin(q * 31.f) * std::sin(q * 13.f);
-        k = 0.72f + 0.28f * std::fabs(stutter) + 0.28f * q * q;
+    if (hash01(h) > 0.3f) {
+        const float start = 2.f + 6.f * hash01(h + 1u), len = 0.3f + 0.4f * hash01(h + 2u);
+        if (cyc > start && cyc < start + len) {
+            const float q = (cyc - start) / len;
+            const float stutter = std::sin(q * (24.f + 14.f * hash01(h + 3u))) * std::sin(q * 13.f);
+            k = 0.72f + 0.28f * std::fabs(stutter) + 0.28f * q * q;
+        }
     }
     return std::min(1.f, k) * (0.97f + 0.03f * std::sin(float(t) * 1.7f));
 }
@@ -566,13 +632,20 @@ void Scene::draw_fire(Canvas& c, double t, bool still) {
         {0.73f, 0.070f, 1.70f, 0.13f, 0.018f, 0.44f, -0.26f, 0.028f, 0.40f, 0.30f},
         {0.68f, 0.045f, 0.92f, 0.26f, 0.015f, 0.38f, 0.42f, 0.006f, 1.00f, 0.70f},
     };
+    // The ribbons slide a little as the bar moves along, each at its own
+    // depth, and swell for a moment when the selection moves quickly.
+    const float drift = still ? 0.f : drift_, swell = still ? 0.f : swell_;
     auto centre = [&](const Ribbon& r, int i, float x) {
         const float k1 = 2 * kPi / (W * r.len1), k2 = 2 * kPi / (W * r.len2);
-        return H * r.base + H * r.amp1 * std::sin(k1 * x + tt * r.speed1 + float(i) * 1.7f) +
-               H * r.amp2 * std::sin(k2 * x + tt * r.speed2 + float(i) * 0.9f) - H * 0.04f * (x / W);
+        const float xs = x + drift * W * (0.035f + 0.02f * float(i));
+        const float grow = 1.f + 0.32f * swell * (0.6f + 0.4f * float(i & 1));
+        return H * r.base + H * r.amp1 * grow * std::sin(k1 * xs + tt * r.speed1 + float(i) * 1.7f) +
+               H * r.amp2 * std::sin(k2 * xs + tt * r.speed2 + float(i) * 0.9f) - H * 0.04f * (x / W);
     };
     const int cx0 = c.clip_x0(), cx1 = c.clip_x1();
-    const float lit = room_light(t, still);
+    const Color sheet = daylit(rgb(200, 24, 36), DayLight{day_.hue, day_.amount, day_.bright});
+    // Lower while the menu rests, brighter for a moment when it moves.
+    const float lit = room_light(t, still) * (1.f - 0.3f * rest_) * (1.f + 0.18f * swell);
     // A faint sheet of light between the first two ribbons.
     for (int x = cx0; x < cx1; ++x) {
         const float fx = float(x) + 0.5f;
@@ -583,7 +656,7 @@ void Scene::draw_fire(Canvas& c, double t, bool still) {
             const float fy = float(y) + 0.5f;
             const float inside = clamp01(fy - y0) * clamp01(y1 - fy);
             const float mid = 1.f - std::fabs((fy - (y0 + y1) * 0.5f) / std::max(1.f, (y1 - y0) * 0.5f));
-            c.put(x, y, rgb(200, 24, 36), inside * (0.03f + 0.04f * mid) * edge * lit, Blend::screen);
+            c.put(x, y, sheet, inside * (0.03f + 0.04f * mid) * edge * lit, Blend::screen);
         }
     }
     for (int i = 0; i < 4; ++i) {
@@ -602,8 +675,9 @@ void Scene::draw_fire(Canvas& c, double t, bool still) {
                 const float d = (float(y) + 0.5f - cy) / th;
                 const float v = gauss(d * d);
                 if (v < 0.004f) continue;
-                c.put(x, y, fire(r.heat * (0.55f + 0.45f * v) + 0.25f * v * v), v * r.strength * 0.7f * edge * pulse * lit,
-                      Blend::screen);
+                const float heat = clamp01(r.heat * (0.55f + 0.45f * v) + 0.25f * v * v);
+                c.put(x, y, fire_lut_[size_t(heat * 63.f + 0.5f)],
+                      v * r.strength * 0.7f * edge * pulse * lit, Blend::screen);
             }
         }
     }
@@ -691,9 +765,9 @@ void Scene::draw_fog(Canvas& c, double t, bool still) {
         return a + (b - a) * ty;
     };
     const float tt = still ? 0.f : float(t);
-    const float lit = room_light(t, still);
+    const float lit = room_light(t, still) * (1.f - 0.15f * rest_);
     const float slide0 = tt * 0.006f, slide1 = -tt * 0.011f;
-    const Color cool = rgb(96, 80, 86), warm = rgb(150, 44, 52);
+    const Color cool = daylit(rgb(96, 80, 86), DayLight{day_.hue, day_.amount, day_.bright}), warm = daylit(rgb(150, 44, 52), DayLight{day_.hue, day_.amount, day_.bright});
     // The fog is soft, so it is worked out every few pixels along a row and
     // blended between; the red tint depends on the column alone.
     const int cx0 = c.clip_x0(), cx1 = c.clip_x1();
@@ -824,7 +898,7 @@ void Scene::draw_selection(Canvas& c, Rect r, float strength, double t, bool sti
     const Rect bar{r.x + 6.f * u_, r.y + inset, edge, r.h - 2 * inset};
     if (bar.h > 2) {
         // The marker glows a little brighter and dimmer, slowly.
-        const float beat = still ? 0.f : 0.5f + 0.5f * std::sin(float(t) * 1.6f);
+        const float beat = still ? 0.f : breath(t, 0.24f, 11u);
         glow(c, bar.x + edge * 0.5f, r.y + r.h * 0.5f, std::max(bar.h * 0.6f, 12.f * u_) * (1.f + 0.25f * beat), kAccent,
              (0.35f + 0.25f * beat) * strength);
         fill_round_rect(c, bar, edge * 0.5f, mix(mix(kHot, kAccent, 0.35f), rgb(255, 170, 170), 0.35f * beat), strength);
@@ -880,8 +954,11 @@ void Scene::draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float s
     const float wline = std::max(1.4f * u_, size * 0.05f);
     const Color ink = mix(ready ? kInk : rgb(176, 168, 170), rgb(255, 90, 96), ignite * 0.8f);
     // The picked disc turns slowly, catching the light as it goes.
-    const float spin = still_ ? 0.f : float(std::fmod(now_ * 0.7, 2.0 * kPi)) * focus;
-    const float breathe = still_ ? 1.f : 0.75f + 0.25f * std::sin(float(now_) * 2.1f);
+    // It spins up quickly when picked, then settles to a slow turn.
+    const float picked = float(now_ - std::max(item_moved_, category_moved_));
+    const float spin_up = picked >= 0.f ? 2.6f * (1.f - std::exp(-picked * 3.f)) : 0.f;
+    const float spin = still_ ? 0.f : (float(std::fmod(now_ * 0.7, 2.0 * kPi)) + spin_up) * focus;
+    const float breathe = still_ ? 1.f : 0.72f + 0.28f * breath(now_, 0.3f, uint32_t(g.badge[0]));
     if (focus > 0.05f && ready) glow(c, cx, cy, R * 1.7f, kAccent, 0.16f * focus * breathe * alpha);
     // Soft shadow, as under the category icons.
     stroke_circle(c, cx + 1.f * u_, cy + 2.f * u_, R, wline, rgb(0, 0, 0), 0.45f * alpha);
@@ -1072,10 +1149,14 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
     const auto& cats = m.categories();
     // Icons the open panel slides over fade out rather than being cut in half.
     const float coverLeft = W - (400.f * u_ + 40.f * u_);
+    // A quick move along the bar leaves the far icons trailing a little
+    // behind the near ones, and they catch up as it settles.
+    const float catSpeed = still_ ? 0.f : std::clamp(m.category_speed(), -14.f, 14.f);
     for (int i = 0; i < int(cats.size()); ++i) {
         const float dist = std::fabs(float(i) - catAt);
         const float focus = std::max(0.f, 1.f - dist);
-        const float cx = baseX + (float(i) - catAt) * spacing + slide * (1.f + float(i) * 0.25f);
+        const float trail = catSpeed * 0.016f * std::min(dist, 3.f);
+        const float cx = baseX + (float(i) - catAt + trail) * spacing + slide * (1.f + float(i) * 0.25f);
         if (cx < -spacing || cx > W + spacing) continue;
         const float size = (36.f + 16.f * focus) * u_;
         const float edge = clamp01(std::min(cx + spacing * 0.5f, W - cx) / spacing);
@@ -1131,26 +1212,44 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
         if (off >= -1) return rowY - 72 * u_ + (off + 1) * (168 * u_);
         return rowY - 72 * u_ + (off + 1) * 46 * u_;
     };
+    const float listSpeed = still_ ? 0.f : std::clamp(m.item_speed(shown), -30.f, 30.f);
     for (int j = 0; j < int(items.size()); ++j) {
         const Item& it = items[size_t(j)];
-        const float off = float(j) - at;
-        const float focus = std::max(0.f, 1.f - std::fabs(off));
-        const float cy = item_y(off);
+        const float off0 = float(j) - at;
+        const float focus = std::max(0.f, 1.f - std::fabs(off0));
+        // Rows further from the selection lag a little behind a quick move,
+        // so the list stretches as it goes and gathers up as it stops.
+        const float off = off0 + listSpeed * 0.012f * std::min(std::fabs(off0), 4.f);
+        // Left alone for a while, the picked row floats gently.
+        const bool picked = j == m.item(shown);
+        const float bob = (picked && float_ > 0.f) ? float_ * 2.4f * u_ * (breath(s.time, 0.2f, 23u) - 0.5f) : 0.f;
+        const float cy = item_y(off) + bob;
         if (cy < 96 * u_ || cy > H - 60 * u_) continue;
         const float crossing = off < 0 && off > -1 ? 1.f - std::sin(-off * kPi) * 0.85f : 1.f;
         const float fade_far = clamp01(1.f - (std::fabs(off) - (off < 0 ? 2.5f : 5.5f)) * 0.5f);
         // Items deal in from the left one after another when a category opens.
-        const float deal = still_ ? 1.f : ease(clamp01((float(s.time - category_moved_) - 0.035f * float(std::max(0, j - int(at) + 1))) / 0.22f));
-        const float alpha = columnAlpha * crossing * (off < -0.5f ? 0.5f : 0.74f + 0.26f * focus) * fade_far * deal;
+        // Each row's delay varies a little, as if set down by hand, and each
+        // runs just past its place before settling into it.
+        const float delay = 0.035f * float(std::max(0, j - int(at) + 1)) +
+                            0.018f * hash01(uint32_t(j) * 977u + uint32_t(shown) * 131u + moves_ * 7u);
+        const float dealT = still_ ? 1.f : clamp01((float(s.time - category_moved_) - delay) / 0.26f);
+        const float deal = ease(dealT);
+        // While the menu rests, the rows other than the picked one dim back.
+        const float resting = picked ? 1.f : 1.f - 0.4f * rest_;
+        const float alpha = columnAlpha * crossing * (off < -0.5f ? 0.5f : 0.74f + 0.26f * focus) * fade_far * deal * resting;
         if (alpha < 0.02f) continue;
-        const float dealX = (1.f - deal) * -40.f * u_;
+        const float dealX = (1.f - ease_back(dealT)) * -40.f * u_;
         const bool game = it.action == Action::play;
         const float tile = game ? (32.f + 30.f * focus) * u_ : (32.f + 10.f * focus) * u_;
         const float colX = columnX + dealX;
         const float rowLeft = colX - 48 * u_;
         const float rowRight = std::min(std::min(W - 24 * u_, panelLeft - 24 * u_), colX + 600 * u_);
         const float rowH = std::max(tile, 46.f * u_) + 14 * u_ * focus;
-        const Rect selection{rowLeft, cy - rowH * 0.5f, std::max(0.f, rowRight - rowLeft), rowH};
+        // The glass stretches along a quick move and springs back as it lands.
+        const float stretch = std::min(1.f, std::fabs(listSpeed) * 0.12f) * focus;
+        const float selH = rowH * (1.f + 0.16f * stretch);
+        const float lean = std::clamp(listSpeed, -8.f, 8.f) * 0.9f * u_ * focus;
+        const Rect selection{rowLeft, cy - selH * 0.5f + lean, std::max(0.f, rowRight - rowLeft), selH};
         if (alpha >= 0.14f) {
             const float hh = std::min(23.f * u_, rowH * 0.5f);
             add_hit({{rowLeft, cy - hh, std::max(0.f, rowRight - rowLeft), 2 * hh}, shown, j, -1, false});
@@ -1255,7 +1354,7 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
                     stroke_round_rect(c, chip, chipH * 0.5f, 1.f * u_, rim, 0.7f * ca);
                     if (dotW > 0.f) {
                         const float bx = chip.x + padX + 3.f * u_, by = chip.y + chipH * 0.5f;
-                        const float pulse = still_ ? 1.f : 0.7f + 0.3f * std::sin(float(s.time) * 1.6f);
+                        const float pulse = still_ ? 1.f : 0.65f + 0.35f * breath(s.time, 0.26f, 5u);
                         glow(c, bx, by, 8.f * u_, kAccent, 0.45f * pulse * ca);
                         fill_circle(c, bx, by, 3.f * u_, rgb(255, 110, 116), ca);
                     }
@@ -1504,8 +1603,11 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
             }
             const float focus = std::max(0.f, 1.f - std::fabs(float(i) - choice_at));
             // Rows deal in from the right, one after another, as the panel opens.
-            const float deal = still_ ? 1.f : ease(clamp01((float(s.time - panel_opened_) - 0.08f - 0.045f * float(i)) / 0.26f));
-            const float rx = (1.f - deal) * 26.f * u_;
+            const float dealT = still_ ? 1.f
+                                       : clamp01((float(s.time - panel_opened_) - 0.08f - 0.045f * float(i) -
+                                                  0.016f * hash01(uint32_t(i) * 613u + moves_)) / 0.28f);
+            const float deal = ease(dealT);
+            const float rx = (1.f - ease_back(dealT)) * 26.f * u_;
             if (show_menu) {
                 // An options menu line: its icon, then what it does, in the
                 // menu's lighter face. Lines that remove or reset are red.
@@ -1536,8 +1638,11 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
         for (int i = 0; i < rows; ++i) {
             const float ry = y + float(i) * rowH;
             const float base = ry + rowH * 0.5f + fonts_.ui.ascent(vpx) * 0.36f;
-            const float deal = still_ ? 1.f : ease(clamp01((float(s.time - panel_opened_) - 0.08f - 0.035f * float(i)) / 0.26f));
-            const float rx = (1.f - deal) * 26.f * u_, ra = alpha * deal;
+            const float dealT = still_ ? 1.f
+                                       : clamp01((float(s.time - panel_opened_) - 0.08f - 0.035f * float(i) -
+                                                  0.016f * hash01(uint32_t(i) * 613u + moves_)) / 0.28f);
+            const float deal = ease(dealT);
+            const float rx = (1.f - ease_back(dealT)) * 26.f * u_, ra = alpha * deal;
             float lx = tx + rx;
             if (const int k = pad_kind(lines[size_t(i)].label)) {
                 pad_button(c, k, tx + 8 * u_ + rx, ry + rowH * 0.5f, 8 * u_, u_, ra);
@@ -1659,6 +1764,21 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
         }
         x -= 18 * u_;
     }
+    // With nothing else to say, a quiet line of welcome: the time of day and
+    // where the player left off. It eases in once the menu has opened, and
+    // a new line takes over from the old one with a short crossfade.
+    if (s.status.empty() && !s.busy) {
+        const float maxw = std::max(0.f, x - 48 * u_ - 24 * u_);
+        const float since = still_ ? 10.f : float(s.time - whisper_at_);
+        const float shown = still_ ? 1.f : clamp01((float(s.time) - 1.3f) / 0.8f);
+        const float in = ease(clamp01(since / 0.6f)), out = 1.f - clamp01(since / 0.35f);
+        const float a = 0.78f * enter * shown * (1.f + 0.15f * rest_);
+        if (!old_whisper_.empty() && out > 0.f)
+            body.draw(c, ellipsize(body, old_whisper_, hpx, maxw), hpx, 48 * u_, base - (1.f - out) * 6.f * u_, kWarm,
+                      a * out);
+        body.draw(c, ellipsize(body, whisper_, hpx, maxw), hpx, 48 * u_, base + (1.f - in) * 6.f * u_, kWarm, a * in);
+        return;
+    }
     // Status. While a game is got ready the progress card carries it instead.
     if (s.status.empty() || (s.busy && !s.busy_title.empty())) return;
     const float cy = base - body.ascent(hpx) * 0.36f;
@@ -1758,6 +1878,37 @@ void Scene::draw_launch(Canvas& c, const SceneState& s) {
 
 // ---------------------------------------------------------------------------
 
+void Scene::prepare(const Model& m, const SceneState& s) {
+    const float dt = last_frame_ < 0 ? 0.f : float(std::clamp(s.time - last_frame_, 0.0, 0.25));
+    last_frame_ = s.time;
+    // How long since the player last did anything.
+    double last = std::max(std::max(category_moved_, item_moved_), std::max(pressed_at_, panel_opened_));
+    last = std::max(last, value_changed_);
+    idle_ = float(std::max(0.0, s.time - last));
+    if (s.busy || s.launch_at >= 0) idle_ = 0;
+    // Settling down is slow; waking up is quick.
+    auto follow = [&](float& v, float want, float wake) {
+        v = want >= v ? want : std::max(want, v - dt / wake);
+    };
+    follow(float_, still_ ? 0.f : smoothstep(9.f, 13.f, idle_), 0.5f);
+    follow(rest_, still_ ? 0.f : smoothstep(48.f, 62.f, idle_), 0.35f);
+    // A quick move makes the ribbons swell; they calm down slowly after.
+    const float push = std::min(1.f, std::fabs(m.category_speed()) * 0.3f + std::fabs(m.item_speed(m.category())) * 0.07f);
+    swell_ = push > swell_ ? swell_ + (push - swell_) * std::min(1.f, dt * 14.f) : std::max(push, swell_ - dt / 1.4f);
+    drift_ = m.category_at();
+    // The ribbons' colours for this hour, worked out once for the frame.
+    const DayLight d = day_light(s.hour);
+    day_ = {d.hue, d.amount, d.bright};
+    for (int i = 0; i < 64; ++i) fire_lut_[size_t(i)] = daylit(fire(float(i) / 63.f), d);
+    // The welcome line follows the time of day and what was played last.
+    const std::string w = m.welcome(s.hour);
+    if (w != whisper_) {
+        old_whisper_ = whisper_;
+        whisper_ = w;
+        whisper_at_ = s.time;
+    }
+}
+
 void Scene::add_hit(const Hit& hit) {
     if (t_record_hits) hits_.push_back(hit);
 }
@@ -1813,6 +1964,7 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
     for (const Option& o : m.options()) values = values * 7 + o.value;
     if (seen_values_ >= 0 && values != seen_values_) value_changed_ = s.time;
     seen_values_ = values;
+    prepare(m, s);
     // Software drawing at 60 frames a second is heavy, so the screen is split
     // into bands of rows drawn on several threads at once. Each band draws the
     // whole scene clipped to its rows; only the first records what can be

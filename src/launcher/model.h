@@ -114,6 +114,18 @@ public:
     int item(int category) const { return item_[size_t(category)]; }
     float category_at() const { return category_at_; }
     float item_at(int category) const { return item_at_[size_t(category)]; }
+    // How fast the bar and a list are moving, in places a second. The scene
+    // uses it to let things lean, stretch and trail behind a quick move.
+    float category_speed() const { return category_vel_; }
+    float item_speed(int category) const { return item_vel_[size_t(category)]; }
+    // Opens the menu on the game played most recently, so it starts where
+    // the player left off. Does nothing when no game has been played.
+    void select_recent();
+    // The game played most recently from the menu, or -1.
+    int recent_game() const;
+    // A short line that greets the player by the time of day (0 to 24, or
+    // below 0 when unknown) and says where they left off.
+    std::string welcome(float hour) const;
 
     enum class Panel { none, options, info, menu };
     Panel panel() const { return panel_; }
@@ -178,16 +190,16 @@ private:
     int presses_ = 0;
     int category_ = 0;
     std::vector<int> item_;
-    float category_at_ = 0;
-    std::vector<float> item_at_;
+    float category_at_ = 0, category_vel_ = 0, category_aim_ = 0;
+    std::vector<float> item_at_, item_vel_, item_aim_;
     Panel panel_ = Panel::none;
     int panel_option_ = 0, panel_choice_ = 0;
-    float panel_choice_at_ = 0, panel_open_ = 0;
+    float panel_choice_at_ = 0, panel_open_ = 0, panel_choice_vel_ = 0, panel_choice_aim_ = 0;
     InfoKind panel_info_ = InfoKind::about;
     std::string menu_title_;
     std::vector<MenuEntry> menu_;
     int menu_choice_ = 0;
-    float menu_choice_at_ = 0;
+    float menu_choice_at_ = 0, menu_choice_vel_ = 0, menu_choice_aim_ = 0;
     long long now_ = 0;
     bool dirty_ = false;
 };
