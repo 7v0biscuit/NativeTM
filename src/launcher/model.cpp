@@ -1,7 +1,6 @@
 #include "model.h"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -633,39 +632,6 @@ std::vector<std::string> Model::footer_lines(float hour) const {
             out.push_back(std::string(s.title) + " is set up and hasn't been played yet.");
             break;
         }
-    return out;
-}
-
-std::vector<std::string> disc_images_among(std::vector<std::string> names) {
-    auto lower = [](std::string t) {
-        for (char& ch : t) ch = char(std::tolower(static_cast<unsigned char>(ch)));
-        return t;
-    };
-    auto ext = [&](const std::string& n) {
-        const size_t dot = n.rfind('.');
-        return dot == std::string::npos ? std::string() : lower(n.substr(dot));
-    };
-    auto stem = [&](const std::string& n) {
-        const size_t dot = n.rfind('.');
-        return lower(dot == std::string::npos ? n : n.substr(0, dot));
-    };
-    std::sort(names.begin(), names.end());
-    std::vector<std::string> cue_stems;
-    for (const std::string& n : names)
-        if (ext(n) == ".cue") cue_stems.push_back(stem(n));
-    // A .bin named after a .cue, or one of its tracks, is part of that disc.
-    auto covered = [&](const std::string& n) {
-        const std::string st = stem(n);
-        for (const std::string& c : cue_stems)
-            if (st.rfind(c, 0) == 0) return true;
-        return false;
-    };
-    std::vector<std::string> out;
-    for (const char* want : {".cue", ".iso"})
-        for (const std::string& n : names)
-            if (ext(n) == want) out.push_back(n);
-    for (const std::string& n : names)
-        if (ext(n) == ".bin" && !covered(n)) out.push_back(n);
     return out;
 }
 

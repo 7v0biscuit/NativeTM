@@ -378,38 +378,6 @@ int run_launcher(const LauncherHost& host) {
         if (play_after) start_game(g);
     };
 
-    // A whole folder: every Twisted Metal disc in it is added, so a library
-    // that moved to another drive is set up again in one go.
-    auto take_folder = [&](const fs::path& dir) {
-        std::vector<std::string> names;
-        std::error_code ec;
-        for (const auto& entry : fs::directory_iterator(dir, ec)) {
-            std::error_code fe;
-            if (entry.is_regular_file(fe)) names.push_back(entry.path().filename().string());
-        }
-        std::vector<int> found;
-        for (const std::string& name : disc_images_among(names)) {
-            const std::string path = (dir / name).string();
-            std::string err;
-            const std::string boot = host.identify(path, err);
-            const int g = boot.empty() ? -1 : model.game_for_boot(fs::path(boot).filename().string());
-            if (g < 0 || std::find(found.begin(), found.end(), g) != found.end()) continue;
-            GameSlot& slot = model.games()[size_t(g)];
-            slot.disc = path;
-            slot.disc_found = true;
-            found.push_back(g);
-        }
-        if (found.empty()) {
-            set_status("No Twisted Metal discs in that folder", true, 6);
-            return;
-        }
-        save();
-        if (found.size() == 1)
-            set_status(std::string(model.games()[size_t(found[0])].title) + " is in and ready to play", false, 4);
-        else
-            set_status(std::to_string(found.size()) + " games are in and ready to play", false, 5);
-    };
-
     auto handle = [&](Request r) {
         if (r.action == Action::none) return;
         if (launch_at >= 0 && r.action != Action::quit) return;  // the game is starting
@@ -491,22 +459,8 @@ int run_launcher(const LauncherHost& host) {
     Uint64 log_since = SDL_GetTicksNS();
     double log_draw = 0, log_lag = 0, log_worst = 0;
     long log_frames = 0, log_inputs = 0;
-    Uint64 rest_last = 0;
 
     while (running) {
-        // Out of sight, the menu rests instead of drawing: it waits for
-        // something to happen. Behind another window it draws less often,
-        // so it leaves the computer quiet while you do something else.
-        {
-            const SDL_WindowFlags wf = SDL_GetWindowFlags(window);
-            if (frame_limit < 0 && launch_at < 0 && (wf & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED | SDL_WINDOW_HIDDEN))) {
-                SDL_WaitEventTimeout(nullptr, 250);
-            } else if (frame_limit < 0 && launch_at < 0 && !(wf & SDL_WINDOW_INPUT_FOCUS) && !st.drop_hover) {
-                const Uint64 since = SDL_GetTicksNS() - rest_last;
-                if (since < 33'000'000) SDL_DelayPrecise(33'000'000 - since);
-            }
-            rest_last = SDL_GetTicksNS();
-        }
         if (pacing) {
             const Uint64 wait = pacer.wait_ns(SDL_GetTicksNS());
             if (wait > 0) SDL_DelayPrecise(wait);
@@ -571,7 +525,7 @@ int run_launcher(const LauncherHost& host) {
                 if (worker.busy())
                     set_status("One moment: a game is still being got ready", false, 4);
                 else if (fs::is_directory(path, ec))
-                    take_folder(path);
+                    set_status("That's a folder. Drop the disc image itself", true, 6);
                 else
                     take_disc(path, -1);
                 break;
@@ -582,12 +536,6 @@ int run_launcher(const LauncherHost& host) {
                 if (k == SDLK_F11 || (k == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
                     const bool fs_now = SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN;
                     SDL_SetWindowFullscreen(window, !fs_now);
-                    break;
-                }
-                if (k == SDLK_F5) {
-                    check_discs();
-                    check_cards();
-                    set_status("Checked your discs and saves again", false, 3);
                     break;
                 }
                 if (k == SDLK_LEFT) handle(model.input(Input::left));
@@ -647,16 +595,6 @@ int run_launcher(const LauncherHost& host) {
                 if (e.wheel.y < 0) handle(pointer(model, Pointer::wheel_down, nullptr));
                 break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN: {
-                // The mouse's back button goes back, and its middle button
-                // opens the options for whatever is picked.
-                if (e.button.button == SDL_BUTTON_X1) {
-                    handle(model.input(Input::back));
-                    break;
-                }
-                if (e.button.button == SDL_BUTTON_MIDDLE) {
-                    handle(model.input(Input::options));
-                    break;
-                }
                 if (e.button.button != SDL_BUTTON_LEFT && e.button.button != SDL_BUTTON_RIGHT) break;
                 SDL_ConvertEventToRenderCoordinates(renderer, &e);
                 int ow = 1, oh = 1;
