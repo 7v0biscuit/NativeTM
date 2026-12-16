@@ -28,6 +28,18 @@ saving progress needs a memory card.
      (IRQ 7) after each byte.
   2. The BIOS pad functions (InitPad, StartPad, StopPad), which fill the
      game's buffers once per frame.
+- Both ways the games reach memory cards are emulated: the serial port
+  above, and the BIOS memory card functions (added 2026-12-16,
+  `src/runtime/bios_card.c`). Those are the sector calls (InitCARD,
+  StartCARD, `_card_info`, `_card_load`, `_card_read`, `_card_write`,
+  `_new_card`), which answer a few milliseconds later with card events
+  (HwCARD for sector reads and writes, SwCARD for `_card_info` and
+  `_card_load`: done, error, no card or new card), and files on the "bu"
+  device (`bu00:` slot 1, `bu10:` slot 2: open, read, write, lseek, close,
+  firstfile, nextfile, rename, erase, format), kept in the console's own
+  directory format on the same card files. A card that hasn't been written
+  since it went in reports "new card" until the game writes to it, as on the
+  console.
 
 ## Approaches
 
@@ -52,7 +64,8 @@ saving progress needs a memory card.
 Without game data: the pad protocol (digital read, the analog-mode switch
 and an analog read), no controller connected, memory card read, write,
 the card's status replies and persistence to the file, a new card being
-formatted, the BIOS pad buffers updating each frame, and the keyboard and
+formatted, the BIOS card calls and their events, files on the card (create,
+write across blocks, list with wildcards, read back, rename, erase, format), the BIOS pad buffers updating each frame, and the keyboard and
 gamepad mappings as plain functions.
 
 ## Not in this project

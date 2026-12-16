@@ -68,7 +68,7 @@ The game logic runs at **60 updates a second** in Twisted Metal, up from the ori
 - **Sound:** the console's sound chip, CD audio and streamed music and voices play through your default audio device. `--dump-audio` also saves them to a WAV file.
 - **Movies:** the full-motion videos decode natively.
 - **Controllers:** any gamepad SDL recognises, for two players, plus the keyboard. Buttons are matched by position. [Controls](docs/building.md#controls)
-- **Memory cards:** two card slots saved as files next to the game, created and formatted on first use.
+- **Memory cards:** two card slots saved as files next to the game, created and formatted on first use. Games can reach them through the card port directly, as Twisted Metal does, or through the console's own memory card system calls and save files, as most later games do.
 
 ### Testing and tools
 

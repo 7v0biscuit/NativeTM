@@ -126,6 +126,27 @@ static void save_frame(Card* c, uint16_t frame) {
     fclose(f);
 }
 
+/* The BIOS memory card functions (bios_card.c) work on the same cards. */
+uint8_t* sio_card_data(int slot) { return slot >= 0 && slot < 2 ? s_cards[slot].data : NULL; }
+
+uint8_t sio_card_flag(int slot) { return slot >= 0 && slot < 2 ? s_cards[slot].flag : 0; }
+
+void sio_card_store(int slot, uint16_t frame, const uint8_t* src) {
+    Card* c = &s_cards[slot];
+    if (!c->data || frame >= CARD_FRAMES) return;
+    memcpy(c->data + (size_t)frame * 128, src, 128);
+    save_frame(c, frame);
+    c->flag = 0x00;
+}
+
+void sio_card_format(int slot) {
+    Card* c = &s_cards[slot];
+    if (!c->data) return;
+    format_card(c->data);
+    for (uint16_t f = 0; f < 64; ++f) save_frame(c, f);
+    c->flag = 0x00;
+}
+
 void sio_reset(void) {
     s_ctrl = s_mode = s_baud = 0;
     s_stat_irq = s_stat_ack = 0;

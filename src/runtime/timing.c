@@ -90,6 +90,8 @@ static void fire_events(uint32_t cls, uint32_t spec) {
     }
 }
 
+void rt_deliver_event(uint32_t cls, uint32_t spec) { fire_events(cls, spec); }
+
 static Event* event_from_handle(uint32_t h) {
     if ((h >> 24) != 0xF1 || (h & 0xFFFF) >= MAX_EVENTS) return NULL;
     Event* e = &s_events[h & 0xFFFF];
@@ -159,6 +161,7 @@ static void advance(uint64_t n) {
     s_cycles += n;
     cdrom_update();
     sio_update();
+    bios_card_update();
     spu_update();
     while (s_cycles >= s_next_vblank) {
         s_next_vblank += CYCLES_PER_FRAME;

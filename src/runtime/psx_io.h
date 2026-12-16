@@ -67,6 +67,18 @@ void sio_write(uint32_t phys, uint32_t v, int width);
 void sio_update(void);  /* delivers the acknowledge interrupt */
 void sio_vblank(void);  /* refreshes the BIOS pad buffers */
 int sio_bios_b0(CPUContext* ctx, uint32_t fn);
+uint8_t* sio_card_data(int slot);  /* 128 KB, or NULL with no card in the slot */
+uint8_t sio_card_flag(int slot);   /* bit 3: not written since it was inserted */
+void sio_card_store(int slot, uint16_t frame, const uint8_t* src); /* writes one 128-byte frame */
+void sio_card_format(int slot);
+
+/* BIOS memory card functions (bios_card.c): the low-level sector calls and
+   file access through the "bu" device. */
+void bios_card_reset(void);
+void bios_card_update(void); /* delivers finished operations' events */
+int bios_card_a0(CPUContext* ctx, uint32_t fn);
+int bios_card_b0(CPUContext* ctx, uint32_t fn);
+void rt_deliver_event(uint32_t cls, uint32_t spec); /* timing.c */
 
 #ifdef __cplusplus
 }

@@ -150,7 +150,7 @@ static void bios_a0(CPUContext* ctx, uint32_t fn) {
             break;
         }
         default:
-            if (bios_libc_a0(ctx, fn)) break;
+            if (bios_libc_a0(ctx, fn) || bios_card_a0(ctx, fn)) break;
             rt_log_once("BIOS function A0:%02X not implemented", fn);
             ctx->r[V0] = 0;
             break;
@@ -195,7 +195,7 @@ void rt_bios_call(CPUContext* ctx, uint32_t table) {
     switch (table) {
         case 0xA0: bios_a0(ctx, fn); break;
         case 0xB0:
-            if (!timing_bios_b0(ctx, fn) && !sio_bios_b0(ctx, fn)) bios_b0(ctx, fn);
+            if (!timing_bios_b0(ctx, fn) && !sio_bios_b0(ctx, fn) && !bios_card_b0(ctx, fn)) bios_b0(ctx, fn);
             break;
         default:
             if (timing_bios_c0(ctx, fn)) break;
