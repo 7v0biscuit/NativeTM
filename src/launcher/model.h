@@ -39,6 +39,10 @@ enum : unsigned {
 // The buttons an info line on the Keyboard or Gamepad page is about, in the
 // order its keys are listed ("L1  /  R1" gives l1 then r1). Empty for others.
 std::vector<unsigned> line_buttons(const std::string& label);
+// Of the file names in a folder, the ones worth trying as disc images, in
+// order: every .cue, then every .iso, then a .bin only when no .cue covers
+// it (one named after a .cue, or after one of its tracks, belongs to it).
+std::vector<std::string> disc_images_among(std::vector<std::string> names);
 enum class InfoKind { keyboard, gamepad, about };
 enum class Folder { memcards, data };
 

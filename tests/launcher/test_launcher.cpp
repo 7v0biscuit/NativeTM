@@ -733,4 +733,20 @@ TEST(remembers_where_the_window_was) {
     CHECK(!odd.window_place().known);
 }
 
+TEST(a_dropped_folder_offers_its_disc_images) {
+    const std::vector<std::string> got = disc_images_among(
+        {"readme.txt", "Twisted Metal 2 (USA).bin", "Twisted Metal 2 (USA).cue", "Twisted Metal III.ISO",
+         "Twisted Metal (USA).bin", "cover.jpg", "Twisted Metal 4 (USA) (Track 1).bin", "Twisted Metal 4 (USA).cue"});
+    // The .bin files a .cue already covers are left out; a lone .bin is kept,
+    // and a .cue is tried before anything else.
+    CHECK_EQ(got.size(), size_t(4));
+    CHECK(got[0].size() > 4 && got[0].substr(got[0].size() - 4) == ".cue");
+    CHECK(std::find(got.begin(), got.end(), "Twisted Metal 4 (USA) (Track 1).bin") == got.end());
+    CHECK(std::find(got.begin(), got.end(), "Twisted Metal 2 (USA).bin") == got.end());
+    CHECK(std::find(got.begin(), got.end(), "Twisted Metal 2 (USA).cue") != got.end());
+    CHECK(std::find(got.begin(), got.end(), "Twisted Metal III.ISO") != got.end());
+    CHECK(std::find(got.begin(), got.end(), "Twisted Metal (USA).bin") != got.end());
+    CHECK(std::find(got.begin(), got.end(), "cover.jpg") == got.end());
+}
+
 int main() { return run_all_tests(); }
