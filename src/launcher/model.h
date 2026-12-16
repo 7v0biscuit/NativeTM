@@ -99,6 +99,8 @@ public:
 
     // Navigation. Returns what the app has to do (play, open a dialog...).
     Request input(Input in);
+    // Goes up by one each time a row is pressed, by key, button or click.
+    int presses() const { return presses_; }
     // Mouse: point at an item (hover) or press it.
     void point(int category, int item);
     Request press(int category, int item);
@@ -173,6 +175,7 @@ private:
     std::vector<GameSlot> games_;
     std::vector<Option> options_;
     std::vector<int> settings_shown_, system_shown_;
+    int presses_ = 0;
     int category_ = 0;
     std::vector<int> item_;
     float category_at_ = 0;

@@ -744,8 +744,26 @@ void Scene::draw_fog(Canvas& c, double t, bool still) {
 // with a thin rim, a sheen along its top, a marker on its left edge and a
 // slow drifting gleam across it.
 
-void Scene::draw_selection(Canvas& c, Rect r, float strength, double t, bool still, float moved) {
+float Scene::press_amount(bool in_panel) const {
+    if (still_ || press_in_panel_ != in_panel) return 1.f;
+    return clamp01(float(now_ - pressed_at_) / 0.42f);
+}
+
+void Scene::draw_selection(Canvas& c, Rect r, float strength, double t, bool still, float moved, float press) {
     if (strength <= 0.01f || r.w <= 2 || r.h <= 2) return;
+    // A press squeezes the pane in and lets it spring back, a little brighter,
+    // while an outline of light spreads out from it and fades.
+    if (press < 1.f) {
+        const float q = 1.f - press;
+        const float squeeze = std::sin(kPi * std::min(1.f, press * 1.7f)) * q * 3.2f * u_;
+        const Rect pane = r;
+        r = {r.x + squeeze, r.y + squeeze * 0.5f, r.w - 2 * squeeze, r.h - squeeze};
+        strength *= 1.f + 0.55f * q * q;
+        const float grow = ease(press) * 16.f * u_;
+        const float rad = std::min(pane.h * 0.5f, 10.f * u_) + grow;
+        stroke_round_rect(c, {pane.x - grow, pane.y - grow, pane.w + 2 * grow, pane.h + 2 * grow}, rad,
+                          1.4f * u_, kHot, 0.7f * q * q * std::min(1.f, strength));
+    }
     const float radius = std::min(r.h * 0.5f, 10.f * u_);
     // How much glass there is across the row: strong at the left, gone by the right.
     auto fade = [&](float x) {
@@ -952,25 +970,46 @@ void Scene::draw_header(Canvas& c, const SceneState& s, float enter) {
     const Font& ui = fonts_.ui;
     const float cpx = 21 * u_;
     const float cw = ui.width(s.clock, cpx);
-    // The colon between hours and minutes beats once a second.
-    const size_t colon = s.clock.find(':');
-    if (colon == std::string::npos || still_) {
-        ui.draw(c, s.clock, cpx, right - cw + 1.2f * u_, 54 * u_ + 1.6f * u_, rgb(0, 0, 0), 0.5f * enter);
-        ui.draw(c, s.clock, cpx, right - cw, 54 * u_, kInk, 0.95f * enter);
-    } else {
-        const std::string hh = s.clock.substr(0, colon), rest = s.clock.substr(colon + 1);
-        const float hw = ui.width(hh, cpx), kw = ui.width(":", cpx);
-        const float ph = float(std::fmod(s.time, 1.0));
-        const float blink = 0.35f + 0.65f * (0.5f + 0.5f * std::cos(ph * 2.f * kPi));
-        float x = right - cw;
-        for (int pass = 0; pass < 2; ++pass) {
-            const float ox = pass == 0 ? 1.2f * u_ : 0.f, oy = pass == 0 ? 1.6f * u_ : 0.f;
-            const Color col = pass == 0 ? rgb(0, 0, 0) : kInk;
-            const float a = (pass == 0 ? 0.5f : 0.95f) * enter;
-            ui.draw(c, hh, cpx, x + ox, 54 * u_ + oy, col, a);
-            ui.draw(c, ":", cpx, x + hw + ox, 54 * u_ + oy, pass == 0 ? col : mix(kInk, rgb(255, 110, 114), 1.f - blink),
-                    a * blink);
-            ui.draw(c, rest, cpx, x + hw + kw + ox, 54 * u_ + oy, col, a);
+    // The colon between hours and minutes beats once a second, and when the
+    // time changes, the digits that changed roll up: the old one rises out of
+    // sight as the new one rises into place.
+    auto glyphs = [](const std::string& str) {
+        std::vector<std::string> g;
+        for (size_t i = 0; i < str.size();) {
+            const unsigned char b0 = static_cast<unsigned char>(str[i]);
+            const size_t n = b0 >= 0xF0 ? 4 : b0 >= 0xE0 ? 3 : b0 >= 0xC0 ? 2 : 1;
+            g.push_back(str.substr(i, n));
+            i += n;
+        }
+        return g;
+    };
+    const std::vector<std::string> now_g = glyphs(s.clock), old_g = glyphs(old_clock_);
+    const float roll = still_ ? 1.f : clamp01(float(s.time - clock_changed_) / 0.5f);
+    const float rolled = ease(roll), rise = cpx * 0.95f;
+    const float blink = still_ ? 1.f : 0.35f + 0.65f * (0.5f + 0.5f * std::cos(float(std::fmod(s.time, 1.0)) * 2.f * kPi));
+    const float base_y = 54 * u_;
+    const Rect line_box{right - cw - 6 * u_, base_y - cpx * 1.02f, cw + 12 * u_, cpx * 1.34f};
+    for (int pass = 0; pass < 2; ++pass) {
+        const float ox = pass == 0 ? 1.2f * u_ : 0.f, oy = pass == 0 ? 1.6f * u_ : 0.f;
+        const Color col = pass == 0 ? rgb(0, 0, 0) : kInk;
+        const float a = (pass == 0 ? 0.5f : 0.95f) * enter;
+        std::string prefix;
+        for (size_t i = 0; i < now_g.size(); ++i) {
+            const std::string& g = now_g[i];
+            const float x = right - cw + ui.width(prefix, cpx) + ox;
+            prefix += g;
+            const bool colon = g == ":";
+            const Color gc = colon && pass == 1 ? mix(kInk, rgb(255, 110, 114), 1.f - blink) : col;
+            const float ga = colon ? a * blink : a;
+            const bool changed = roll < 1.f && (i >= old_g.size() || old_g[i] != g);
+            if (!changed) {
+                ui.draw(c, g, cpx, x, base_y + oy, gc, ga);
+                continue;
+            }
+            c.set_clip(line_box);
+            if (i < old_g.size()) ui.draw(c, old_g[i], cpx, x, base_y + oy - rolled * rise, gc, ga * (1.f - rolled));
+            ui.draw(c, g, cpx, x, base_y + oy + (1.f - rolled) * rise, gc, ga * rolled);
+            c.reset_clip();
         }
     }
     const float dpx = 14 * u_;
@@ -1119,7 +1158,7 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
         const float highlight = focus * focus * (3 - 2 * focus) * columnAlpha;
         if (highlight > 0.01f) {
             const float moved = (still_ || j != m.item(shown)) ? 10.f : float(s.time - std::max(item_moved_, category_moved_)) - 0.05f;
-            draw_selection(c, selection, highlight, s.time, still, moved < 0.f ? 10.f : moved);
+            draw_selection(c, selection, highlight, s.time, still, moved < 0.f ? 10.f : moved, press_amount(false));
         }
         if (game) {
             const float tileAlpha = std::min(1.f, alpha * 1.25f);
@@ -1456,7 +1495,7 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
     if (show_options) {
         const float sel_y = y + choice_at * rowH;
         draw_selection(c, {panel.x + 8 * u_, sel_y + 3 * u_, pw - 22 * u_, rowH - 6 * u_}, alpha, s.time,
-                       m.reduce_motion());
+                       m.reduce_motion(), 10.f, press_amount(true));
         for (int i = 0; i < rows; ++i) {
             const float ry = y + float(i) * rowH;
             if (ry + rowH > list_top && ry < list_top + list_h) {
@@ -1723,7 +1762,7 @@ void Scene::add_hit(const Hit& hit) {
     if (t_record_hits) hits_.push_back(hit);
 }
 
-void Scene::draw(Canvas& c, const Model& m, const SceneState& s) {
+void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, int stride) {
     hits_.clear();
     const int w = c.width(), h = c.height();
     u_ = std::max(0.45f, std::min(float(w) / 1280.f, float(h) / 720.f));
@@ -1747,6 +1786,22 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s) {
         item_moved_ = s.time;
         ++moves_;
         last_item_ = m.item(m.category());
+    }
+    // A press: remember whether it was made in the side panel or on the bar,
+    // going by where the selection was before the press opened anything.
+    if (m.presses() != seen_presses_) {
+        if (seen_presses_ >= 0) {
+            pressed_at_ = s.time;
+            press_in_panel_ = seen_panel_ != Model::Panel::none;
+        }
+        seen_presses_ = m.presses();
+    }
+    if (s.clock != seen_clock_) {
+        if (!seen_clock_.empty()) {
+            old_clock_ = seen_clock_;
+            clock_changed_ = s.time;
+        }
+        seen_clock_ = s.clock;
     }
     // The side panel deals its rows in each time it opens or changes kind.
     if (m.panel() != seen_panel_) {
@@ -1774,6 +1829,7 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s) {
         draw_footer(band, m, s, enter);
         draw_busy_card(band, s);
         draw_launch(band, s);
+        if (out) band.to_argb(out, stride, y0, y1);
         t_record_hits = false;
     });
     if (m.panel() != Model::Panel::none) last_panel_ = m.panel();

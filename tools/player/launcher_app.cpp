@@ -21,6 +21,7 @@
 
 #include "canvas.h"
 #include "model.h"
+#include "menu_pacer.h"
 #include "scene.h"
 #include "text.h"
 
@@ -392,7 +393,27 @@ int run_launcher(const LauncherHost& host) {
     if (const char* f = SDL_getenv("NATIVETM_MENU_FRAMES")) frame_limit = std::strtol(f, nullptr, 10);
 
     float mouse_x = -1, mouse_y = -1;
+    // Read input as late as each refresh allows (see menu_pacer.h).
+    // NATIVETM_MENU_PACING=0 turns this off; NATIVETM_MENU_LATENCY=1 prints,
+    // every two seconds, how long frames take to draw and how long input
+    // waits until the frame that shows it is handed to the screen.
+    MenuPacer pacer;
+    if (const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window)))
+        pacer.set_refresh(mode->refresh_rate);
+    const char* pacing_env = SDL_getenv("NATIVETM_MENU_PACING");
+    const bool pacing = !(pacing_env && pacing_env[0] == '0');
+    const bool log_latency = SDL_getenv("NATIVETM_MENU_LATENCY") != nullptr;
+    Uint64 log_since = SDL_GetTicksNS();
+    double log_draw = 0, log_lag = 0, log_worst = 0;
+    long log_frames = 0, log_inputs = 0;
+
     while (running) {
+        if (pacing) {
+            const Uint64 wait = pacer.wait_ns(SDL_GetTicksNS());
+            if (wait > 0) SDL_DelayPrecise(wait);
+        }
+        const Uint64 frame_began = SDL_GetTicksNS();
+        Uint64 first_input = 0;  // when the oldest input read this frame arrived
         if (frame_limit >= 0 && frames >= frame_limit) {
             std::printf("[nativetm] the menu drew %ld frames\n", frames);
             save();
@@ -406,6 +427,15 @@ int run_launcher(const LauncherHost& host) {
 
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            switch (e.type) {
+            case SDL_EVENT_KEY_DOWN:
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            case SDL_EVENT_MOUSE_WHEEL:
+                if (first_input == 0 || e.common.timestamp < first_input) first_input = e.common.timestamp;
+                break;
+            default: break;
+            }
             switch (e.type) {
             case SDL_EVENT_QUIT: running = false; break;
             case SDL_EVENT_KEY_DOWN: {
@@ -587,6 +617,7 @@ int run_launcher(const LauncherHost& host) {
             else
                 st.status.clear();
             last = SDL_GetTicksNS();
+            pacer.reset();
             continue;
         }
 
@@ -616,18 +647,43 @@ int run_launcher(const LauncherHost& host) {
             tex_h = h;
             canvas.resize(w, h);
         }
-        scene.draw(canvas, model, st);
+        // Each slice of rows goes straight into the texture once drawn.
         void* pixels = nullptr;
         int pitch = 0;
         if (SDL_LockTexture(texture, nullptr, &pixels, &pitch)) {
-            auto* out = static_cast<uint32_t*>(pixels);
-            const int stride = pitch / 4;
-            parallel_rows(h, [&](int y0, int y1) { canvas.to_argb(out, stride, y0, y1); });
+            scene.draw(canvas, model, st, static_cast<uint32_t*>(pixels), pitch / 4);
             SDL_UnlockTexture(texture);
+        } else {
+            scene.draw(canvas, model, st);
         }
         SDL_RenderClear(renderer);
         SDL_RenderTexture(renderer, texture, nullptr, nullptr);
+        const Uint64 present_began = SDL_GetTicksNS();
         SDL_RenderPresent(renderer);
+        const Uint64 presented = SDL_GetTicksNS();
+        pacer.drew(present_began - frame_began);
+        pacer.presented(presented, presented - present_began);
+
+        if (log_latency) {
+            log_draw += double(present_began - frame_began) / 1e6;
+            ++log_frames;
+            if (first_input != 0 && presented > first_input) {
+                const double lag = double(presented - first_input) / 1e6;
+                log_lag += lag;
+                log_worst = std::max(log_worst, lag);
+                ++log_inputs;
+            }
+            if (presented - log_since >= 2000000000ull) {
+                std::printf("[nativetm] menu: draw %.1f ms, input to screen %.1f ms (worst %.1f, %ld inputs), "
+                            "pacing %s, refresh %.2f ms\n",
+                            log_draw / double(log_frames), log_inputs ? log_lag / double(log_inputs) : 0.0, log_worst,
+                            log_inputs, pacing && pacer.active() ? "on" : "off", pacer.period_ms());
+                std::fflush(stdout);
+                log_since = presented;
+                log_draw = log_lag = log_worst = 0;
+                log_frames = log_inputs = 0;
+            }
+        }
     }
 
     if (worker.busy()) {

@@ -29,6 +29,11 @@ as the options listed below; options given on the command line win over them.
 The menu draws itself on the CPU, spread over every core;
 `NATIVETM_LAUNCHER_THREADS` sets how many threads it uses. "Background motion"
 under Settings turns its animations down.
+To answer keys quickly, the menu waits after each refresh and reads input just
+before the next one is due, leaving only the time a frame takes to draw.
+`NATIVETM_MENU_PACING=0` turns this off, and `NATIVETM_MENU_LATENCY=1` prints
+every two seconds how long frames take to draw and how long input waits
+before the frame that shows it goes to the screen.
 
 ### Code a game unpacks while it runs
 

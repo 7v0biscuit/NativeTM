@@ -5,6 +5,7 @@
 
 #include "../testing.h"
 #include "canvas.h"
+#include "menu_pacer.h"
 #include "model.h"
 #include "scene.h"
 #include "text.h"
@@ -391,6 +392,93 @@ TEST(draws_the_progress_card_and_the_launch) {
     const Color corner = c.get(10, 10);
     CHECK(corner.r < 0.01f && corner.g < 0.01f && corner.b < 0.01f);
     (void)edge;
+}
+
+TEST(paces_frames_to_read_input_late) {
+    MenuPacer p(60.0);
+    const uint64_t T = 16666667;
+    // Nothing to go by yet: no wait.
+    CHECK_EQ(int(p.wait_ns(0)), 0);
+    // Presents that wait for the refresh, frames that draw in 6 ms.
+    uint64_t t = 0;
+    for (int i = 0; i < 120; ++i) {
+        p.drew(6000000);
+        t += T;
+        p.presented(t, 9000000);
+    }
+    CHECK(p.active());
+    // Right after a present it waits about a refresh, less the draw and margin.
+    const uint64_t w = p.wait_ns(t + 100000);
+    CHECK(w > 7000000 && w < 10500000);  // 16.7 - 6 - margin
+    // A frame that needs the whole refresh to draw gets no wait at all.
+    p.drew(17000000);
+    CHECK_EQ(int(p.wait_ns(t + 100000)), 0);
+}
+
+TEST(pacing_turns_off_when_present_does_not_wait) {
+    MenuPacer p(60.0);
+    uint64_t t = 0;
+    for (int i = 0; i < 40; ++i) {
+        p.drew(3000000);
+        t += 3000000;
+        p.presented(t, 100000);  // returns at once: no vsync
+    }
+    CHECK(!p.active());
+    CHECK_EQ(int(p.wait_ns(t)), 0);
+}
+
+TEST(a_missed_refresh_widens_the_margin) {
+    MenuPacer p(60.0);
+    const uint64_t T = 16666667;
+    uint64_t t = 0;
+    for (int i = 0; i < 200; ++i) {
+        p.drew(6000000);
+        t += T;
+        p.presented(t, 9000000);
+    }
+    const double before = p.margin_ms();
+    CHECK(p.wait_ns(t) > 0);  // it waits...
+    t += 2 * T;               // ...and the frame lands a refresh late
+    p.presented(t, 9000000);
+    CHECK(p.margin_ms() > before + 0.5);
+}
+
+TEST(counts_presses_for_the_press_animation) {
+    Model m(false);
+    const int before = m.presses();
+    m.input(Input::down);
+    CHECK_EQ(m.presses(), before);
+    m.input(Input::confirm);
+    CHECK_EQ(m.presses(), before + 1);
+}
+
+TEST(rolls_the_clock_digits_that_change) {
+    Fonts fonts;
+    CHECK(fonts.load_embedded());
+    Model m(false);
+    Scene scene(fonts);
+    SceneState st;
+    st.clock = "9:41";
+    Canvas a(1280, 720), b(1280, 720);
+    for (int i = 0; i < 120; ++i) {
+        st.time += 1.0 / 60;
+        scene.draw(a, m, st);
+    }
+    st.clock = "9:42";
+    st.time += 1.0 / 60;
+    scene.draw(a, m, st);  // just changed: the new digit is still low
+    for (int i = 0; i < 60; ++i) {
+        st.time += 1.0 / 60;
+        scene.draw(b, m, st);  // settled
+    }
+    // The clock's line differs while it rolls and matches once it settles.
+    float diff = 0;
+    for (int y = 30; y < 62; ++y)
+        for (int x = 1150; x < 1240; ++x) {
+            const Color p = a.get(x, y), q = b.get(x, y);
+            diff += std::fabs(p.r - q.r) + std::fabs(p.g - q.g) + std::fabs(p.b - q.b);
+        }
+    CHECK(diff > 1.f);
 }
 
 int main() { return run_all_tests(); }

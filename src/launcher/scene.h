@@ -39,7 +39,9 @@ struct SceneState {
 class Scene {
 public:
     explicit Scene(const Fonts& fonts) : fonts_(fonts) {}
-    void draw(Canvas& c, const Model& m, const SceneState& s);
+    // Draws a frame. With out, each slice of rows is also turned into 32-bit
+    // pixels there as soon as it is drawn, while it is still in the cache.
+    void draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out = nullptr, int stride = 0);
     const std::vector<Hit>& hits() const { return hits_; }
 
 private:
@@ -54,7 +56,9 @@ private:
     void draw_footer(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_busy_card(Canvas& c, const SceneState& s);
     void draw_launch(Canvas& c, const SceneState& s);
-    void draw_selection(Canvas& c, Rect r, float strength, double t, bool still, float moved = 10.f);
+    // press runs from 0 (just pressed) to 1 (settled).
+    void draw_selection(Canvas& c, Rect r, float strength, double t, bool still, float moved = 10.f, float press = 1.f);
+    float press_amount(bool in_panel) const;
     // A game's icon: a clean disc with a tag carrying its mark.
     void draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float size, float alpha, float ignite,
                     float focus);
@@ -80,6 +84,12 @@ private:
     double panel_opened_ = -10, value_changed_ = -10;
     Model::Panel seen_panel_ = Model::Panel::none;
     long long seen_values_ = -1;
+    // A press squeezes the selection; the clock's changed digits roll.
+    int seen_presses_ = -1;
+    double pressed_at_ = -10;
+    bool press_in_panel_ = false;
+    std::string seen_clock_, old_clock_;
+    double clock_changed_ = -10;
     uint32_t moves_ = 0;
     bool still_ = false;  // reduced motion, for this frame
     double now_ = 0;      // the frame's time, for small idle motions

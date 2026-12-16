@@ -1,6 +1,10 @@
 #include "canvas.h"
 
 #include <cstdlib>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -57,21 +61,121 @@ void Canvas::to_argb(uint32_t* out, int pitch_pixels, int y0, int y1) const {
     }
 }
 
+namespace {
+
+// A few threads kept waiting for work, so a frame does not pay for starting
+// them. Each thread draws one band of rows. The bands are not equal: after each
+// frame, the time each band took moves the edges so that busy rows, like the
+// menu, are shared out and every thread finishes at about the same moment.
+class RowPool {
+public:
+    explicit RowPool(int threads) : n_(threads), took_(size_t(threads), 0.0) {
+        for (int i = 1; i < threads; ++i) workers_.emplace_back([this, i] { loop(i); });
+    }
+    ~RowPool() {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            quit_ = true;
+        }
+        wake_.notify_all();
+        for (std::thread& t : workers_) t.join();
+    }
+    int threads() const { return n_; }
+
+    void run(int h, const std::function<void(int, int)>& fn) {
+        std::unique_lock<std::mutex> lock(call_);  // one frame at a time
+        if (h != h_) {
+            h_ = h;
+            edges_.assign(size_t(n_) + 1, 0);
+            for (int i = 0; i <= n_; ++i) edges_[size_t(i)] = h * i / n_;
+        } else {
+            rebalance();
+        }
+        {
+            std::lock_guard<std::mutex> l(mutex_);
+            fn_ = &fn;
+            left_ = n_ - 1;
+            ++job_;
+        }
+        wake_.notify_all();
+        band(0);
+        std::unique_lock<std::mutex> l(mutex_);
+        done_.wait(l, [this] { return left_ == 0; });
+        fn_ = nullptr;
+    }
+
+private:
+    void band(int i) {
+        const auto t0 = std::chrono::steady_clock::now();
+        const int y0 = edges_[size_t(i)], y1 = edges_[size_t(i) + 1];
+        if (y1 > y0) (*fn_)(y0, y1);
+        took_[size_t(i)] = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    }
+    // Spreads last frame's cost of each band evenly over its rows, then picks
+    // new edges that give each thread an equal share, moving halfway there so
+    // one slow frame does not throw the split around.
+    void rebalance() {
+        double total = 0;
+        for (double t : took_) total += t;
+        if (total <= 0) return;
+        std::vector<int> next(size_t(n_) + 1, 0);
+        next[size_t(n_)] = h_;
+        int band = 0;
+        double before = 0;  // cost of the bands wholly above the current one
+        for (int k = 1; k < n_; ++k) {
+            const double want = total * k / n_;
+            while (band < n_ - 1 && before + took_[size_t(band)] < want) before += took_[size_t(band++)];
+            const int y0 = edges_[size_t(band)], y1 = edges_[size_t(band) + 1];
+            const double part = took_[size_t(band)] > 0 ? (want - before) / took_[size_t(band)] : 0.5;
+            next[size_t(k)] = y0 + int(std::lround(std::clamp(part, 0.0, 1.0) * (y1 - y0)));
+        }
+        const int least = std::max(8, h_ / (n_ * 8));  // no band gets too thin
+        for (int k = 1; k < n_; ++k) {
+            int e = (edges_[size_t(k)] + next[size_t(k)]) / 2;
+            e = std::max(e, edges_[size_t(k) - 1] + least);
+            edges_[size_t(k)] = std::min(e, h_ - least * (n_ - k));
+        }
+    }
+    void loop(int i) {
+        long seen = 0;
+        for (;;) {
+            {
+                std::unique_lock<std::mutex> l(mutex_);
+                wake_.wait(l, [&] { return quit_ || job_ != seen; });
+                if (quit_) return;
+                seen = job_;
+            }
+            band(i);
+            std::lock_guard<std::mutex> l(mutex_);
+            if (--left_ == 0) done_.notify_all();
+        }
+    }
+
+    const int n_;
+    std::vector<std::thread> workers_;
+    std::mutex mutex_, call_;
+    std::condition_variable wake_, done_;
+    const std::function<void(int, int)>* fn_ = nullptr;
+    int h_ = 0, left_ = 0;
+    std::vector<int> edges_;
+    std::vector<double> took_;
+    long job_ = 0;
+    bool quit_ = false;
+};
+
+}  // namespace
+
 void parallel_rows(int h, const std::function<void(int, int)>& fn) {
-    static const int threads = [] {
+    static RowPool pool([] {
         if (const char* env = std::getenv("NATIVETM_LAUNCHER_THREADS")) return std::clamp(std::atoi(env), 1, 16);
         return std::clamp(int(std::thread::hardware_concurrency()), 1, 8);
-    }();
-    const int n = h < 128 ? 1 : threads;
-    if (n == 1) {
+    }());
+    const int n = pool.threads();
+    if (h < 128 || n == 1) {
         fn(0, h);
         return;
     }
-    std::vector<std::thread> workers;
-    workers.reserve(size_t(n - 1));
-    for (int i = 1; i < n; ++i) workers.emplace_back([&fn, h, n, i] { fn(h * i / n, h * (i + 1) / n); });
-    fn(0, h / n);
-    for (std::thread& t : workers) t.join();
+    pool.run(h, fn);
 }
 
 float sd_convex(float x, float y, const float* pts, int n) {

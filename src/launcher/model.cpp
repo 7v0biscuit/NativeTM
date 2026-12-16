@@ -323,6 +323,7 @@ bool is_list_key(Input in) {
 }  // namespace
 
 Request Model::input(Input in) {
+    if (in == Input::confirm) ++presses_;
     if (panel_ == Panel::menu) {
         if (is_list_key(in)) menu_choice_ = step_index(menu_choice_, int(menu_.size()), in);
         else if (in == Input::confirm) return menu_confirm();
@@ -388,6 +389,7 @@ Request Model::press(int category, int item) {
     const bool same = category == category_ && (item < 0 || item == item_[size_t(category)]);
     point(category, item);
     if (item < 0 || !same) return {};
+    ++presses_;
     const std::vector<Item> list = items(category);
     return activate(list[size_t(item_[size_t(category)])]);
 }
@@ -403,12 +405,14 @@ void Model::point_menu(int entry) {
 }
 
 Request Model::press_menu(int entry) {
+    ++presses_;
     if (panel_ != Panel::menu) return {};
     point_menu(entry);
     return input(Input::confirm);
 }
 
 Request Model::press_choice(int choice) {
+    ++presses_;
     if (panel_ != Panel::options) return {};
     point_choice(choice);
     return input(Input::confirm);
