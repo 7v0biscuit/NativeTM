@@ -1197,7 +1197,20 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
                 const Rect chip{rowRight - 18.f * u_ - vw - 2 * padX - dotW, titleMid - chipH * 0.5f, vw + 2 * padX + dotW, chipH};
                 if (chip.x > textX + fonts_.title.width(title, tpx, tr) + 20.f * u_) {
                     const float ca = a * focus * settle;
-                    const Color rim = lit ? mix(kAccent, rgb(255, 140, 140), 0.35f) : rgb(120, 108, 110);
+                    // Just after the setting changed: the chip flares and its
+                    // new value rolls up into place.
+                    const float vage = (current && it.action == Action::option && !still_)
+                                           ? float(s.time - value_changed_) : 10.f;
+                    const float flare = vage < 0.6f ? (1.f - vage / 0.6f) : 0.f;
+                    const float roll = ease(clamp01(vage / 0.32f));
+                    const Color rim = lit ? mix(kAccent, rgb(255, 140, 140), 0.35f + 0.5f * flare) : rgb(120, 108, 110);
+                    if (flare > 0.f) {
+                        glow(c, chip.x + chip.w * 0.5f, chip.y + chipH * 0.5f, chip.w * 0.7f, kAccent, 0.5f * flare * ca);
+                        // A thin ring that grows out from the chip and fades.
+                        const float grow = (1.f - flare) * 8.f * u_;
+                        stroke_round_rect(c, {chip.x - grow, chip.y - grow, chip.w + 2 * grow, chip.h + 2 * grow},
+                                          chipH * 0.5f + grow, 1.2f * u_, rgb(255, 120, 126), 0.8f * flare * ca);
+                    }
                     fill_round_rect(c, chip, chipH * 0.5f, rgb(22, 8, 10), 0.55f * ca);
                     fill_round_rect(c, {chip.x, chip.y, chip.w, chip.h * 0.5f}, chipH * 0.5f, rgb(255, 255, 255), 0.04f * ca);
                     stroke_round_rect(c, chip, chipH * 0.5f, 1.f * u_, rim, 0.7f * ca);
@@ -1207,8 +1220,11 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
                         glow(c, bx, by, 8.f * u_, kAccent, 0.45f * pulse * ca);
                         fill_circle(c, bx, by, 3.f * u_, rgb(255, 110, 116), ca);
                     }
-                    const float vb = chip.y + chipH * 0.5f + fonts_.body.ascent(vpx) * 0.36f;
-                    fonts_.body.draw(c, value, vpx, chip.x + padX + dotW, vb, lit ? kInk : rgb(200, 190, 192), 0.95f * ca);
+                    const float vb = chip.y + chipH * 0.5f + fonts_.body.ascent(vpx) * 0.36f + (1.f - roll) * 10.f * u_;
+                    if (roll < 1.f) c.set_clip(chip);
+                    fonts_.body.draw(c, value, vpx, chip.x + padX + dotW, vb, lit ? kInk : rgb(200, 190, 192),
+                                     0.95f * ca * roll);
+                    if (roll < 1.f) c.reset_clip();
                 } else if (it.action == Action::option) {
                     body = it.detail;
                 }
@@ -1448,29 +1464,32 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
                 add_hit({{panel.x, t0, pw, t1 - t0}, -1, -1, i, true});
             }
             const float focus = std::max(0.f, 1.f - std::fabs(float(i) - choice_at));
+            // Rows deal in from the right, one after another, as the panel opens.
+            const float deal = still_ ? 1.f : ease(clamp01((float(s.time - panel_opened_) - 0.08f - 0.045f * float(i)) / 0.26f));
+            const float rx = (1.f - deal) * 26.f * u_;
             if (show_menu) {
                 // An options menu line: its icon, then what it does, in the
                 // menu's lighter face. Lines that remove or reset are red.
                 const MenuEntry& e = m.menu()[size_t(i)];
                 const Color col = e.danger ? rgb(255, 150, 152) : kInk;
-                const float la = alpha * (0.66f + 0.34f * focus);
-                draw_icon(c, e.icon, tx + 20 * u_, ry + rowH * 0.5f, 20 * u_, col, la);
+                const float la = alpha * deal * (0.66f + 0.34f * focus);
+                draw_icon(c, e.icon, tx + 20 * u_ + rx, ry + rowH * 0.5f, 20 * u_, col, la);
                 const float lpx = 15.5f * u_;
                 const std::string text = ellipsize(fonts_.ui, e.label, lpx, pw - 2 * pad - 50 * u_);
-                fonts_.ui.draw(c, text, lpx, tx + 44 * u_, ry + rowH * 0.5f + fonts_.ui.ascent(lpx) * 0.36f, col, la,
+                fonts_.ui.draw(c, text, lpx, tx + 44 * u_ + rx, ry + rowH * 0.5f + fonts_.ui.ascent(lpx) * 0.36f, col, la,
                                0.2f * u_);
                 continue;
             }
             const Font& f = fonts_.display;
             const float ipx = 20 * u_;
             const std::string text = ellipsize(f, choices[size_t(i)], ipx, pw - 2 * pad - 30 * u_);
-            f.draw(c, text, ipx, tx + 10 * u_, ry + rowH * 0.5f + f.ascent(ipx) * 0.36f, kInk,
-                   alpha * (0.72f + 0.28f * focus), 0.5f * u_);
+            f.draw(c, text, ipx, tx + 10 * u_ + rx, ry + rowH * 0.5f + f.ascent(ipx) * 0.36f, kInk,
+                   alpha * deal * (0.72f + 0.28f * focus), 0.5f * u_);
             if (i == current) {
                 // A check mark for the value in use.
-                const float mx = panel.x + pw - pad - 8 * u_, my = ry + rowH * 0.5f;
-                line(c, mx - 6 * u_, my, mx - 2 * u_, my + 4 * u_, 1.8f * u_, kHot, alpha);
-                line(c, mx - 2 * u_, my + 4 * u_, mx + 6 * u_, my - 5 * u_, 1.8f * u_, kHot, alpha);
+                const float mx = panel.x + pw - pad - 8 * u_ + rx, my = ry + rowH * 0.5f;
+                line(c, mx - 6 * u_, my, mx - 2 * u_, my + 4 * u_, 1.8f * u_, kHot, alpha * deal);
+                line(c, mx - 2 * u_, my + 4 * u_, mx + 6 * u_, my - 5 * u_, 1.8f * u_, kHot, alpha * deal);
             }
         }
     } else {
@@ -1478,15 +1497,17 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
         for (int i = 0; i < rows; ++i) {
             const float ry = y + float(i) * rowH;
             const float base = ry + rowH * 0.5f + fonts_.ui.ascent(vpx) * 0.36f;
-            float lx = tx;
+            const float deal = still_ ? 1.f : ease(clamp01((float(s.time - panel_opened_) - 0.08f - 0.035f * float(i)) / 0.26f));
+            const float rx = (1.f - deal) * 26.f * u_, ra = alpha * deal;
+            float lx = tx + rx;
             if (const int k = pad_kind(lines[size_t(i)].label)) {
-                pad_button(c, k, tx + 8 * u_, ry + rowH * 0.5f, 8 * u_, u_, alpha);
+                pad_button(c, k, tx + 8 * u_ + rx, ry + rowH * 0.5f, 8 * u_, u_, ra);
                 lx += 22 * u_;
             }
-            fonts_.body.draw(c, ellipsize(fonts_.body, lines[size_t(i)].label, lpx, label_w - 8 * u_ - (lx - tx)),
-                             lpx, lx, base, kMuted, alpha);
+            fonts_.body.draw(c, ellipsize(fonts_.body, lines[size_t(i)].label, lpx, label_w - 8 * u_ - (lx - tx - rx)),
+                             lpx, lx, base, kMuted, ra);
             fonts_.ui.draw(c, ellipsize(fonts_.ui, lines[size_t(i)].value, vpx, pw - 2 * pad - label_w), vpx,
-                           tx + label_w, base, kInk, alpha, 0.3f * u_);
+                           tx + label_w + rx, base, kInk, ra, 0.3f * u_);
             if (i + 1 < rows)
                 line(c, tx, ry + rowH, panel.x + pw - pad, ry + rowH, 1.f * u_, rgb(236, 220, 222), 0.06f * alpha);
         }
@@ -1727,6 +1748,16 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s) {
         ++moves_;
         last_item_ = m.item(m.category());
     }
+    // The side panel deals its rows in each time it opens or changes kind.
+    if (m.panel() != seen_panel_) {
+        if (m.panel() != Model::Panel::none) panel_opened_ = s.time;
+        seen_panel_ = m.panel();
+    }
+    // A setting's chip rolls to its new value when the value changes.
+    long long values = 0;
+    for (const Option& o : m.options()) values = values * 7 + o.value;
+    if (seen_values_ >= 0 && values != seen_values_) value_changed_ = s.time;
+    seen_values_ = values;
     // Software drawing at 60 frames a second is heavy, so the screen is split
     // into bands of rows drawn on several threads at once. Each band draws the
     // whole scene clipped to its rows; only the first records what can be

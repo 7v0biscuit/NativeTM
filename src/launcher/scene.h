@@ -75,6 +75,11 @@ private:
     // When the selection last moved, for the animations that follow a move.
     int last_category_ = -1, last_item_ = -1;
     double category_moved_ = -10, item_moved_ = -10;
+    // When the side panel last opened (its rows deal in one after another),
+    // and when the selected setting's value last changed (its chip rolls).
+    double panel_opened_ = -10, value_changed_ = -10;
+    Model::Panel seen_panel_ = Model::Panel::none;
+    long long seen_values_ = -1;
     uint32_t moves_ = 0;
     bool still_ = false;  // reduced motion, for this frame
     double now_ = 0;      // the frame's time, for small idle motions
