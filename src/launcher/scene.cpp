@@ -988,6 +988,20 @@ static void key_cap(Canvas& c, Rect cap, float u, float alpha) {
 
 // A game's icon, drawn like the XMB's own: a clean white disc with a small
 // tag carrying the game's mark, red once its disc image is ready.
+// Each game's own colour, and how strongly it tints the room when picked.
+static Color game_colour(const std::string& id, float* amount = nullptr) {
+    float a = 0.f;
+    Color col = rgb(232, 44, 50);
+    if (id == "tm2") { col = rgb(255, 92, 26); a = 0.36f; }
+    else if (id == "tm3") { col = rgb(190, 40, 190); a = 0.46f; }
+    else if (id == "tm4") { col = rgb(255, 150, 36); a = 0.40f; }
+    else if (id == "smallbrawl") { col = rgb(255, 60, 120); a = 0.34f; }
+    if (amount) *amount = a;
+    return col;
+}
+
+const Color kAmber = rgb(236, 160, 52);  // a disc that has gone missing
+
 void Scene::draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float size, float alpha, float ignite,
                        float focus) {
     if (alpha <= 0.01f) return;
@@ -1002,6 +1016,36 @@ void Scene::draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float s
     const float spin = still_ ? 0.f : (float(std::fmod(now_ * 0.7, 2.0 * kPi)) + spin_up) * focus;
     const float breathe = still_ ? 1.f : 0.72f + 0.28f * breath(now_, 0.3f, uint32_t(g.badge[0]));
     if (focus > 0.05f && ready) glow(c, cx, cy, R * 1.7f, accent_, 0.16f * focus * breathe * alpha);
+    if (g.disc.empty()) {
+        // An empty slot: a dashed outline waiting for its disc, with a small
+        // plus at its heart. Picked, the dashes walk slowly round.
+        const float n = 12.f;
+        const float turn = still_ ? 0.f : float(std::fmod(now_ * 0.35, 2.0 * kPi)) * focus;
+        const Color dash = rgb(170, 160, 162);
+        // One pass for the whole ring: the dashes are cut from it by angle,
+        // with soft ends, which is much cheaper than drawing each dash.
+        auto dashed = [&](float ox, float oy, Color col, float a0) {
+            const float half = wline * 0.5f, e = R + half + 1.f;
+            c.shade(
+                {cx + ox - e, cy + oy - e, 2 * e, 2 * e},
+                [&](float x, float y) { return std::fabs(sd_circle(x, y, cx + ox, cy + oy, R)) - half; },
+                [&](float x, float y, float& a) {
+                    const float ang = std::atan2(y - cy - oy, x - cx - ox) - turn;
+                    float ph = ang * n / (2.f * kPi);
+                    ph -= std::floor(ph);
+                    // Half of each step is dash, half is gap; edges are about a pixel wide.
+                    const float soft = n / (2.f * kPi * R);
+                    const float on = clamp01((0.5f - ph) / soft + 0.5f) * clamp01(ph / soft + 0.5f);
+                    a *= a0 * on;
+                    return col;
+                });
+        };
+        dashed(1.f * u_, 2.f * u_, rgb(0, 0, 0), 0.35f * alpha);
+        dashed(0.f, 0.f, dash, 0.8f * alpha);
+        const float pk = R * (0.22f + 0.06f * focus * breathe);
+        line(c, cx - pk, cy, cx + pk, cy, wline, dash, (0.55f + 0.35f * focus) * alpha);
+        line(c, cx, cy - pk, cx, cy + pk, wline, dash, (0.55f + 0.35f * focus) * alpha);
+    } else {
     // Soft shadow, as under the category icons.
     stroke_circle(c, cx + 1.f * u_, cy + 2.f * u_, R, wline, rgb(0, 0, 0), 0.45f * alpha);
     stroke_circle(c, cx + 1.f * u_, cy + 2.f * u_, R * 0.3f, wline, rgb(0, 0, 0), 0.35f * alpha);
@@ -1034,6 +1078,7 @@ void Scene::draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float s
         glow(c, cx + R * std::cos(g + 0.17f), cy + R * std::sin(g + 0.17f), 5.f * u_, rgb(255, 210, 210),
              0.3f * focus * alpha);
     }
+    }
     // The game's mark on a small tag at the lower right.
     const std::string mark = g.badge;
     const Font& f = fonts_.ui;
@@ -1042,7 +1087,10 @@ void Scene::draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float s
     const float th = px * 1.25f, tagw = std::max(th, tw + px * 0.7f);
     const Rect tag{cx + R * 0.82f - tagw * 0.5f, cy + R * 0.62f - th * 0.5f, tagw, th};
     fill_round_rect(c, {tag.x, tag.y + 1.f * u_, tag.w, tag.h}, th * 0.5f, rgb(0, 0, 0), 0.4f * alpha);
-    fill_round_rect(c, tag, th * 0.5f, ready ? mix(accent_, rgb(255, 90, 96), ignite) : rgb(70, 64, 66), alpha);
+    const Color tagc = ready ? mix(accent_, rgb(255, 90, 96), ignite)
+                       : g.disc.empty() ? rgb(70, 64, 66)
+                                        : scale(kAmber, 0.62f);
+    fill_round_rect(c, tag, th * 0.5f, tagc, alpha);
     f.draw(c, mark, px, tag.x + (tag.w - tw) * 0.5f, tag.y + th * 0.5f + f.ascent(px) * 0.5f, kInk, alpha);
 }
 
@@ -1134,11 +1182,31 @@ void Scene::draw_header(Canvas& c, const SceneState& s, float enter) {
     const float dpx = 14 * u_;
     const float dw = fonts_.body.width(s.date, dpx);
     fonts_.body.draw(c, s.date, dpx, right - dw, 75 * u_, kWarm, 0.8f * enter);
-    // Controllers connected, as small pad marks before the date.
+    // Controllers connected, as small pad marks before the date. One that
+    // has just been plugged in pops into place with a ring; one pulled out
+    // shrinks away. For a moment, a few words say which happened.
     float mx = right - dw - 14 * u_;
-    for (int i = 0; i < std::min(2, s.controllers); ++i) {
-        draw_icon(c, Icon::gamepad, mx - 9 * u_, 70.5f * u_, 18 * u_, kEmber, 0.9f * enter);
+    const float since = still_ ? 10.f : float(s.time - pads_at_);
+    const int shown = std::min(2, std::max(s.controllers, since < 0.5f ? old_pads_ : 0));
+    for (int i = 0; i < shown; ++i) {
+        float k = 1.f, a = 0.9f;
+        if (since < 0.5f && i >= old_pads_ && i < s.controllers) k = ease_back(clamp01(since / 0.4f));
+        if (i >= s.controllers) { k = 1.f - ease(clamp01(since / 0.5f)); a *= k; }
+        const float px = mx - 9 * u_, py = 70.5f * u_;
+        if (since < 1.f && i >= old_pads_ && i < s.controllers) {
+            const float g = clamp01(since / 0.8f);
+            stroke_circle(c, px, py, (10.f + 16.f * g) * u_, 1.4f * u_, accent_, (1.f - g) * 0.7f * enter);
+            glow(c, px, py, 18.f * u_, accent_, (1.f - g) * 0.5f * enter);
+        }
+        if (k > 0.02f) draw_icon(c, Icon::gamepad, px, py, 18 * u_ * k, kEmber, a * enter);
         mx -= 24 * u_;
+    }
+    if (since < 3.f && old_pads_ != s.controllers) {
+        const std::string note = s.controllers > old_pads_ ? "Pad connected" : "Pad disconnected";
+        const float na = std::min(clamp01(since / 0.25f), clamp01((3.f - since) / 0.6f)) * enter;
+        const float npx = 13 * u_;
+        fonts_.body.draw(c, note, npx, mx - 4 * u_ - fonts_.body.width(note, npx) + (1.f - na) * 8.f * u_, 75 * u_, kWarm,
+                         0.75f * na);
     }
 }
 
@@ -1215,6 +1283,8 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
     const float catAt = m.category_at();
     const float slide = (1.f - enter) * 120.f * u_;
     const auto& cats = m.categories();
+    bool lost_disc = false;
+    for (const GameSlot& g : m.games()) lost_disc = lost_disc || (!g.disc.empty() && !g.disc_found);
     // Icons the open panel slides over fade out rather than being cut in half.
     const float coverLeft = W - (400.f * u_ + 40.f * u_);
     // A quick move along the bar leaves the far icons trailing a little
@@ -1252,6 +1322,14 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
         draw_icon(c, cats[size_t(i)].icon, cx, iy, sz,
                   mix(mix(rgb(190, 182, 182), kInk, focus), rgb(255, 90, 96), heat * 0.8f), alpha);
         if (current && !still_) draw_sparks(c, cx, rowY, age, moves_ * 31u + 7u, 16, -kPi * 0.5f, kPi * 2.f, 380.f);
+        if (i == 0 && lost_disc) {
+            // A small amber light on the Games icon while a disc can't be found.
+            const float nx = cx + sz * 0.46f, ny = iy - sz * 0.42f;
+            const float b = still_ ? 1.f : 0.6f + 0.4f * breath(s.time, 0.35f, 91u);
+            glow(c, nx, ny, 8.f * u_, kAmber, 0.5f * b * alpha);
+            fill_circle(c, nx, ny, 3.4f * u_, kAmber, alpha);
+            stroke_circle(c, nx, ny, 3.4f * u_, std::max(1.f, 1.f * u_), rgb(20, 10, 8), 0.6f * alpha);
+        }
         if (focus > 0.02f) {
             const std::string name = upper(cats[size_t(i)].name);
             const float px = 12.5f * u_, tr = 1.8f * u_, tw = fonts_.ui.width(name, px, tr);
@@ -1278,6 +1356,8 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
     if (columnAlpha <= 0.01f) return;
     const std::vector<Item> items = m.items(shown);
     const float at = m.item_at(shown);
+    bool any_disc = false;
+    for (const GameSlot& g : m.games()) any_disc = any_disc || !g.disc.empty();
     const float columnX = baseX + (float(shown) - catAt) * spacing + slide * 0.6f;
     const float panelLeft = W - (400.f * u_ + 40.f * u_) * m.panel_open();
     auto item_y = [&](float off) {
@@ -1342,6 +1422,12 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
         if (!game) {
             const float iconAlpha = std::min(1.f, alpha * 1.25f);
             const float iconSize = tile * (0.62f + 0.08f * focus);
+            if (it.action == Action::add_disc && !any_disc && !still_) {
+                // With no disc added yet, this row is where to start, so it
+                // glows softly, like a light left on.
+                const float b = breath(s.time, 0.22f, 77u);
+                glow(c, colX, cy, iconSize * 1.3f, accent_, (0.18f + 0.22f * b) * iconAlpha);
+            }
             draw_icon(c, it.icon, colX, cy, iconSize, kInk, iconAlpha);
         }
         const float textX = colX + tile * 0.5f + 16 * u_;
@@ -1437,6 +1523,46 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
                     fonts_.body.draw(c, value, vpx, chip.x + padX + dotW, vb, lit ? kInk : rgb(200, 190, 192),
                                      0.95f * ca * roll);
                     if (roll < 1.f) c.reset_clip();
+                    if (it.action == Action::option) {
+                        // Where this choice sits among the others, as a row of
+                        // small dots; the lit one swells when it changes.
+                        const Option& o = m.options()[size_t(it.arg)];
+                        const int nc = int(o.choices.size());
+                        const float gap = 9.f * u_;
+                        const float pw2 = float(nc - 1) * gap;
+                        const float px0 = chip.x - 14.f * u_ - pw2, py = chip.y + chipH * 0.5f;
+                        if (nc >= 2 && nc <= 9 && px0 > textX + fonts_.title.width(title, tpx, tr) + 20.f * u_) {
+                            for (int q = 0; q < nc; ++q)
+                                fill_circle(c, px0 + float(q) * gap, py, 2.f * u_, rgb(150, 140, 142), 0.55f * ca);
+                            const float from = float(o.value);
+                            const float lx = px0 + from * gap;
+                            const float pop = 1.f + 0.5f * flare;
+                            glow(c, lx, py, 7.f * u_ * pop, accent_, 0.5f * ca);
+                            fill_circle(c, lx, py, 3.f * u_ * pop, rgb(255, 120, 124), ca);
+                        }
+                    }
+                    if (it.action == Action::open_folder && Folder(it.arg) == Folder::memcards)
+                        for (const GameSlot& g : m.games()) {
+                            if (it.title != g.title) continue;
+                            // The game's two memory cards beside the chip, lit
+                            // for each one in use, dealt in one after the other.
+                            for (int k = 0; k < 2; ++k) {
+                                const float cw = 12.f * u_, chh = 16.f * u_;
+                                const float in = still_ ? 1.f : ease_back(clamp01((since - 0.12f - 0.08f * float(k)) / 0.3f));
+                                const Rect card{chip.x - 12.f * u_ - float(2 - k) * (cw + 4.f * u_) + 4.f * u_,
+                                                chip.y + (chipH - chh) * 0.5f + (1.f - in) * 8.f * u_, cw, chh};
+                                const bool used = k < g.cards;
+                                const float aa = ca * clamp01(in);
+                                if (used) {
+                                    glow(c, card.x + cw * 0.5f, card.y + chh * 0.5f, cw, game_colour(g.id), 0.25f * aa);
+                                    fill_round_rect(c, card, 2.f * u_, mix(game_colour(g.id), kInk, 0.2f), 0.8f * aa);
+                                }
+                                stroke_round_rect(c, card, 2.f * u_, std::max(1.f, 1.f * u_), used ? kInk : rgb(150, 140, 142),
+                                                  (used ? 0.55f : 0.65f) * aa);
+                                line(c, card.x + cw * 0.62f, card.y + 0.6f * u_, card.x + cw - 0.6f * u_, card.y + chh * 0.28f,
+                                     std::max(1.f, 1.f * u_), rgb(0, 0, 0), 0.5f * aa);
+                            }
+                        }
                 } else if (it.action == Action::option) {
                     body = it.detail;
                 }
@@ -1471,6 +1597,14 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             // way the XMB does, and a game says when its disc is missing.
             std::string value;
             bool warm = false;
+            // What sits just left of the value: a game's state as a small dot
+            // in its own colour, or a game's two memory cards.
+            int mark = 0;  // 1 game dot, 2 memory cards
+            const GameSlot* slot = nullptr;
+            if (game) { slot = &m.games()[size_t(it.arg)]; mark = 1; }
+            else if (it.action == Action::open_folder && Folder(it.arg) == Folder::memcards)
+                for (const GameSlot& g : m.games())
+                    if (it.title == g.title) { slot = &g; mark = 2; }
             if (it.action == Action::option) {
                 value = it.detail.substr(0, it.detail.find("  \xC2\xB7  "));
                 warm = Model::changed(m.options()[size_t(it.arg)]);
@@ -1506,6 +1640,30 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
                         const float mx = vx - 9.f * u_, my = cy;
                         glow(c, mx, my, 6.f * u_, accent_, 0.35f * alpha);
                         fill_circle(c, mx, my, 2.4f * u_, rgb(255, 110, 116), 0.85f * alpha);
+                    } else if (mark == 1 && slot) {
+                        // Ready games wear their own colour; an empty slot is a
+                        // hollow ring, and a lost disc is amber.
+                        const float mx = vx - 10.f * u_, my = cy;
+                        if (slot->disc.empty()) {
+                            stroke_circle(c, mx, my, 3.f * u_, std::max(1.f, 1.f * u_), rgb(150, 140, 142), 0.7f * alpha);
+                        } else {
+                            const Color col = slot->disc_found ? game_colour(slot->id) : kAmber;
+                            glow(c, mx, my, 7.f * u_, col, 0.3f * alpha);
+                            fill_circle(c, mx, my, 2.8f * u_, mix(col, kInk, 0.25f), 0.9f * alpha);
+                        }
+                    } else if (mark == 2 && slot) {
+                        // Two small memory cards, lit for each one in use.
+                        for (int k = 0; k < 2; ++k) {
+                            const float cw = 8.f * u_, ch = 11.f * u_;
+                            const Rect card{vx - 12.f * u_ - float(2 - k) * (cw + 3.f * u_) + 3.f * u_, cy - ch * 0.5f, cw, ch};
+                            const bool used = k < slot->cards;
+                            if (used) fill_round_rect(c, card, 1.6f * u_, mix(game_colour(slot->id), kInk, 0.2f), 0.75f * alpha);
+                            stroke_round_rect(c, card, 1.6f * u_, std::max(1.f, 0.9f * u_),
+                                              used ? kInk : rgb(150, 140, 142), (used ? 0.5f : 0.6f) * alpha);
+                            // The card's notched corner.
+                            line(c, card.x + cw * 0.62f, card.y + 0.5f * u_, card.x + cw - 0.5f * u_, card.y + ch * 0.28f,
+                                 std::max(1.f, 0.9f * u_), rgb(0, 0, 0), 0.5f * alpha);
+                        }
                     }
                     fonts_.body.draw(c, value, vpx, vx, vb, warm ? rgb(236, 196, 198) : rgb(196, 182, 184),
                                      alpha * (warm ? 0.86f : 0.72f));
@@ -1635,7 +1793,28 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
     const float rowH = show_options ? 38 * u_ : 32 * u_;
     const int rows = show_options ? int(choices.size()) : int(lines.size());
     const float header = 54 * u_ + float(about_lines.size()) * aline;
-    float ph = header + float(rows) * rowH + 18 * u_;
+    // Info values that don't fit run onto a second line rather than being cut.
+    const float info_vpx = 14.5f * u_, info_line = 19.f * u_;
+    std::vector<std::vector<std::string>> info_text(lines.size());
+    float extra = 0.f;
+    if (!show_options)
+        for (size_t i = 0; i < lines.size(); ++i) {
+            const bool plain = m.panel_info() != InfoKind::keyboard &&
+                               !(m.panel_info() == InfoKind::about && lines[i].label == "Games");
+            if (!plain) continue;
+            const float room = pw - 2 * pad - 104 * u_ - (pad_kind(lines[i].label) ? 26.f * u_ : 0.f) - 14.f * u_;
+            std::vector<std::string> w = wrap(fonts_.ui, lines[i].value, info_vpx, room);
+            if (w.size() > 2) {
+                std::string rest = w[1];
+                for (size_t k = 2; k < w.size(); ++k) rest += " " + w[k];
+                w.resize(2);
+                w[1] = ellipsize(fonts_.ui, rest, info_vpx, room);
+            }
+            if (w.empty()) w.push_back(lines[i].value);
+            extra += float(w.size() - 1) * info_line;
+            info_text[i] = std::move(w);
+        }
+    float ph = header + float(rows) * rowH + extra + 18 * u_;
     const float maxH = H - 150 * u_;
     ph = std::min(ph, maxH);
     const float py = std::clamp(rowY - 40 * u_, 104 * u_, H - 46 * u_ - ph);
@@ -1729,8 +1908,30 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
         }
     } else {
         const float label_w = 104 * u_, lpx = 13.5f * u_, vpx = 14.5f * u_;
+        const InfoKind info = m.panel_info();
+        // Key caps on the keyboard page take turns to be pressed: one every
+        // second or so, working down the page and round again.
+        int cap_index = 0;
+        int caps_total = 0;
+        if (info == InfoKind::keyboard)
+            for (const InfoLine& l : lines) {
+                if (l.value == "Arrow keys") { caps_total += 4; continue; }
+                caps_total += 1;
+                for (size_t a = 0; (a = l.value.find("  /  ", a)) != std::string::npos; a += 5) ++caps_total;
+            }
+        auto tap = [&](double t, int idx) {
+            if (caps_total <= 0 || t < 0.0) return 0.f;
+            const double beat = 0.85;
+            const double ph = std::fmod(t / beat, double(caps_total));
+            const float d = float(ph - double(idx));
+            if (d < 0.f || d > 1.f) return 0.f;
+            return d < 0.15f ? d / 0.15f : std::max(0.f, 1.f - (d - 0.15f) / 0.45f);
+        };
+        float row_y = y;
         for (int i = 0; i < rows; ++i) {
-            const float ry = y + float(i) * rowH;
+            const float ry = row_y;
+            const float rh = rowH + (info_text[size_t(i)].empty() ? 0.f : float(info_text[size_t(i)].size() - 1) * info_line);
+            row_y += rh;
             const float base = ry + rowH * 0.5f + fonts_.ui.ascent(vpx) * 0.36f;
             const float dealT = still_ ? 1.f
                                        : clamp01((float(s.time - panel_opened_) - 0.08f - 0.035f * float(i) -
@@ -1744,10 +1945,107 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
             }
             fonts_.body.draw(c, ellipsize(fonts_.body, lines[size_t(i)].label, lpx, label_w - 8 * u_ - (lx - tx - rx)),
                              lpx, lx, base, kMuted, ra);
-            fonts_.ui.draw(c, ellipsize(fonts_.ui, lines[size_t(i)].value, vpx, pw - 2 * pad - label_w), vpx,
-                           tx + label_w + rx, base, kInk, ra, 0.3f * u_);
+            const std::string& value = lines[size_t(i)].value;
+            const float vx = tx + label_w + rx;
+            if (info == InfoKind::keyboard) {
+                // Keys drawn as keys. Every so often one sinks and lights, in
+                // turn down the page, as if someone were trying them out.
+                std::vector<std::string> keys;
+                for (size_t a = 0;;) {
+                    const size_t b = value.find("  /  ", a);
+                    keys.push_back(value.substr(a, b == std::string::npos ? std::string::npos : b - a));
+                    if (b == std::string::npos) break;
+                    a = b + 5;
+                }
+                const bool arrows = value == "Arrow keys";
+                const int count = arrows ? 4 : int(keys.size());
+                const float ch = 22.f * u_, kpx = 12.5f * u_, cyy = ry + rowH * 0.5f;
+                float kx = vx;
+                for (int k = 0; k < count; ++k) {
+                    const int idx = cap_index++;
+                    // Starting from the first key, a moment after the page opens.
+                    const float pressed = still_ ? 0.f : tap(double(opened) - 0.9, idx);
+                    const std::string name = arrows ? std::string() : keys[size_t(k)];
+                    const float cw = arrows ? ch : std::max(ch, fonts_.ui.width(name, kpx, 0.2f * u_) + 14.f * u_);
+                    const Rect cap{kx, cyy - ch * 0.5f + pressed * 1.6f * u_, cw, ch};
+                    if (pressed > 0.f) glow(c, cap.x + cw * 0.5f, cap.y + ch * 0.5f, cw * 0.8f, accent_, 0.45f * pressed * ra);
+                    key_cap(c, cap, u_, ra);
+                    if (pressed > 0.f) {
+                        const float r = std::min(cap.h * 0.5f, 6.f * u_);
+                        fill_round_rect(c, cap, r, accent_, 0.35f * pressed * ra, Blend::screen);
+                        stroke_round_rect(c, cap, r, std::max(1.f, 1.f * u_), rgb(255, 140, 140), 0.7f * pressed * ra);
+                    }
+                    const Color ink = mix(kInk, rgb(255, 150, 150), pressed);
+                    if (arrows) {
+                        // Left, up, down, right.
+                        static const float dir[4][2] = {{-1, 0}, {0, -1}, {0, 1}, {1, 0}};
+                        const float mx = cap.x + cw * 0.5f, my = cap.y + ch * 0.5f, l = 4.5f * u_, lw = 1.4f * u_;
+                        const float dx = dir[k][0], dy = dir[k][1];
+                        line(c, mx - dx * l, my - dy * l, mx + dx * l, my + dy * l, lw, ink, ra);
+                        line(c, mx + dx * l, my + dy * l, mx + dx * l * 0.2f - dy * l * 0.6f, my + dy * l * 0.2f + dx * l * 0.6f,
+                             lw, ink, ra);
+                        line(c, mx + dx * l, my + dy * l, mx + dx * l * 0.2f + dy * l * 0.6f, my + dy * l * 0.2f - dx * l * 0.6f,
+                             lw, ink, ra);
+                    } else {
+                        fonts_.ui.draw(c, name, kpx, cap.x + (cw - fonts_.ui.width(name, kpx, 0.2f * u_)) * 0.5f,
+                                       cap.y + ch * 0.5f + fonts_.ui.ascent(kpx) * 0.38f, ink, ra, 0.2f * u_);
+                    }
+                    kx += cw + (arrows ? 4.f * u_ : 0.f);
+                    if (!arrows && k + 1 < count) {
+                        const float sw = fonts_.body.width("/", lpx, 0.f);
+                        fonts_.body.draw(c, "/", lpx, kx + 7.f * u_, base, kMuted, ra);
+                        kx += sw + 14.f * u_;
+                    }
+                }
+            } else if (info == InfoKind::gamepad && pad_kind(lines[size_t(i)].label)) {
+                // Where the button sits on the pad: four dots in a diamond,
+                // with this one lit in its colour.
+                const int k = pad_kind(lines[size_t(i)].label);
+                static const float spot[5][2] = {{0, 0}, {0, 1}, {1, 0}, {-1, 0}, {0, -1}};
+                static const Color tint[5] = {rgb(0, 0, 0), rgb(150, 190, 255), rgb(255, 120, 120), rgb(240, 150, 210),
+                                              rgb(110, 230, 190)};
+                const float dcx = vx + 9.f * u_, dcy = ry + rowH * 0.5f, d = 6.f * u_;
+                const float pulse = still_ ? 1.f : 0.7f + 0.3f * breath(s.time, 0.3f, uint32_t(k) * 17u);
+                for (int q = 1; q <= 4; ++q) {
+                    const float qx = dcx + spot[q][0] * d, qy = dcy + spot[q][1] * d;
+                    if (q == k) {
+                        glow(c, qx, qy, 7.f * u_, tint[q], 0.5f * pulse * ra);
+                        fill_circle(c, qx, qy, 2.6f * u_, tint[q], ra);
+                    } else {
+                        stroke_circle(c, qx, qy, 2.2f * u_, std::max(1.f, 0.8f * u_), rgb(150, 140, 142), 0.6f * ra);
+                    }
+                }
+                for (size_t q = 0; q < info_text[size_t(i)].size(); ++q)
+                    fonts_.ui.draw(c, info_text[size_t(i)][q], vpx, vx + 26.f * u_, base + float(q) * info_line, kInk, ra,
+                                   0.3f * u_);
+            } else if (info == InfoKind::about && lines[size_t(i)].label == "Games") {
+                // The games as their own small tags, each in its colour once its
+                // disc is ready, popping in one after another.
+                float gx = vx;
+                const float th = 20.f * u_, gpx = 11.5f * u_;
+                int n = 0;
+                for (const GameSlot& g : m.games()) {
+                    const float pop = still_ ? 1.f : ease_back(clamp01((opened - 0.3f - 0.06f * float(n++)) / 0.3f));
+                    const std::string mark = g.badge;
+                    const float tw = std::max(th, fonts_.ui.width(mark, gpx) + 12.f * u_);
+                    const float w2 = tw * pop, h2 = th * pop;
+                    if (pop > 0.02f) {
+                        const Rect tag{gx + (tw - w2) * 0.5f, ry + (rowH - h2) * 0.5f, w2, h2};
+                        const Color col = g.disc_found ? scale(game_colour(g.id), 0.75f) : rgb(70, 64, 66);
+                        fill_round_rect(c, tag, h2 * 0.5f, col, ra);
+                        if (pop > 0.6f)
+                            fonts_.ui.draw(c, mark, gpx, gx + (tw - fonts_.ui.width(mark, gpx)) * 0.5f,
+                                           ry + rowH * 0.5f + fonts_.ui.ascent(gpx) * 0.38f, kInk, ra);
+                    }
+                    gx += tw + 5.f * u_;
+                }
+                fonts_.body.draw(c, "USA", lpx, gx + 3.f * u_, base, kMuted, ra);
+            } else {
+                for (size_t q = 0; q < info_text[size_t(i)].size(); ++q)
+                    fonts_.ui.draw(c, info_text[size_t(i)][q], vpx, vx, base + float(q) * info_line, kInk, ra, 0.3f * u_);
+            }
             if (i + 1 < rows)
-                line(c, tx, ry + rowH, panel.x + pw - pad, ry + rowH, 1.f * u_, rgb(236, 220, 222), 0.06f * alpha);
+                line(c, tx, ry + rh, panel.x + pw - pad, ry + rh, 1.f * u_, rgb(236, 220, 222), 0.06f * alpha);
         }
     }
     c.reset_clip();
@@ -2080,11 +2378,23 @@ void Scene::prepare(const Model& m, const SceneState& s) {
         if (j >= 0 && j < int(items.size()) && items[size_t(j)].action == Action::play) picked_game = items[size_t(j)].arg;
     }
     if (picked_game >= 0) {
-        const std::string id = m.games()[size_t(picked_game)].id;
-        if (id == "tm2") { want = rgb(255, 92, 26); amount = 0.36f; }
-        else if (id == "tm3") { want = rgb(190, 40, 190); amount = 0.46f; }
-        else if (id == "tm4") { want = rgb(255, 150, 36); amount = 0.40f; }
-        else if (id == "smallbrawl") { want = rgb(255, 60, 120); amount = 0.34f; }
+        float a = 0.f;
+        const Color col = game_colour(m.games()[size_t(picked_game)].id, &a);
+        if (a > 0.f) { want = col; amount = a; }
+    }
+    // With Quit picked the room dims, as if the lights were going down.
+    bool quitting = false;
+    {
+        const int cat = m.category();
+        const std::vector<Item> its = m.items(cat);
+        const int j = m.item(cat);
+        quitting = m.panel() == Model::Panel::none && j >= 0 && j < int(its.size()) && its[size_t(j)].action == Action::quit;
+    }
+    dim_ = still_ ? (quitting ? 1.f : 0.f) : dim_ + ((quitting ? 1.f : 0.f) - dim_) * (1.f - std::exp(-dt * 2.5f));
+    if (s.controllers != seen_pads_) {
+        old_pads_ = seen_pads_ < 0 ? s.controllers : seen_pads_;
+        if (seen_pads_ >= 0) pads_at_ = s.time;
+        seen_pads_ = s.controllers;
     }
     const float blend = still_ ? 1.f : 1.f - std::exp(-dt * 3.f);
     if (amount > 0.f) mood_ = mood_amount_ <= 0.001f ? want : mix(mood_, want, blend);
@@ -2135,7 +2445,7 @@ void Scene::prepare(const Model& m, const SceneState& s) {
         act_ = act;
         act_at_ = old_act_.empty() ? -10.0 : s.time;
     }
-    for (int i = 0; i < 64; ++i) fire_lut_[size_t(i)] = daylit(fire(float(i) / 63.f), d);
+    for (int i = 0; i < 64; ++i) fire_lut_[size_t(i)] = scale(daylit(fire(float(i) / 63.f), d), 1.f - 0.45f * dim_);
     // The footer line: the welcome, then a few things worth knowing, taking
     // turns. When a ready game has been picked for a while with nothing
     // pressed, it says so quietly.
@@ -2143,6 +2453,7 @@ void Scene::prepare(const Model& m, const SceneState& s) {
     std::string w = lines.empty() ? std::string() : lines[size_t(int(s.time / 9.0) % int(lines.size()))];
     if (picked_game >= 0 && idle_ > 16.f && idle_ < 48.f && m.games()[size_t(picked_game)].disc_found)
         w = std::string(m.games()[size_t(picked_game)].title) + " is ready whenever you are.";
+    if (quitting) w = "See you next time.";
     if (w != whisper_) {
         old_whisper_ = whisper_;
         whisper_ = w;
@@ -2222,19 +2533,21 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
         // The picked game's colour washes through the room's red light. Dark
         // stays dark: each pixel turns towards the hue by its own brightness.
         // Done while copying the backdrop in, so it costs no extra pass.
-        if (mood_amount_ <= 0.01f) {
+        if (mood_amount_ <= 0.01f && dim_ <= 0.01f) {
             band.copy_rows(backdrop_);
         } else {
             const float peak = std::max(mood_.r, std::max(mood_.g, mood_.b));
-            const float hr = mood_.r / peak, hg = mood_.g / peak, hb = mood_.b / peak, k = mood_amount_ * 0.7f;
+            const float hr = mood_.r / std::max(peak, 1e-4f), hg = mood_.g / std::max(peak, 1e-4f),
+                        hb = mood_.b / std::max(peak, 1e-4f), k = mood_amount_ * 0.7f;
+            const float lit = 1.f - 0.35f * dim_;
             for (int y = band.clip_y0(); y < band.clip_y1(); ++y) {
                 const float* q = backdrop_.row(y);
                 float* p = band.row(y);
                 for (int x = 0; x < w; ++x, p += 3, q += 3) {
                     const float v = std::max(q[0], std::max(q[1], q[2]));
-                    p[0] = q[0] + (hr * v - q[0]) * k;
-                    p[1] = q[1] + (hg * v - q[1]) * k;
-                    p[2] = q[2] + (hb * v - q[2]) * k;
+                    p[0] = (q[0] + (hr * v - q[0]) * k) * lit;
+                    p[1] = (q[1] + (hg * v - q[1]) * k) * lit;
+                    p[2] = (q[2] + (hb * v - q[2]) * k) * lit;
                 }
             }
         }

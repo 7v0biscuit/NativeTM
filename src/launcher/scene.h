@@ -103,6 +103,11 @@ private:
     // wakes smoothly.
     double last_frame_ = -1;
     float idle_ = 0, float_ = 0, rest_ = 0;
+    // Leaving: with Quit picked, the room's lights dim a little.
+    float dim_ = 0;
+    // Pads plugged in or pulled out: when, and how many there were before.
+    int seen_pads_ = -1, old_pads_ = 0;
+    double pads_at_ = -10;
     // The ribbons drift with the bar and swell when it moves quickly.
     float drift_ = 0, swell_ = 0;
     // The light for the time of day, and the ribbons' fire colours under it.
