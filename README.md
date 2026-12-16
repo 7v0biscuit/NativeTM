@@ -41,9 +41,9 @@ Given a disc image, NativeTM skips the menu and starts the game. Options go befo
 
 | Download | What it contains |
 | --- | --- |
-| **NativeTM-v0.1.4-windows-x64.zip** | The NativeTM player for Windows, the C compiler it builds games with (Zig), and the recompiler. |
-| **NativeTM-v0.1.4-linux-x64.zip** | The same for Linux. |
-| **NativeTM-v0.1.4-macos-arm64.zip** | The same for Apple Silicon Macs. |
+| **NativeTM-v0.1.5-windows-x64.zip** | The NativeTM player for Windows, the C compiler it builds games with (Zig), and the recompiler. |
+| **NativeTM-v0.1.5-linux-x64.zip** | The same for Linux. |
+| **NativeTM-v0.1.5-macos-arm64.zip** | The same for Apple Silicon Macs. |
 
 The downloads contain the tools only, never a game. The playable game is always built on your machine from your own disc.
 
