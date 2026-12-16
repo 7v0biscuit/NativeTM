@@ -85,6 +85,47 @@ TEST(digital_read_reports_buttons_active_low) {
     CHECK(!acks[4]);  // no acknowledge after the last byte
 }
 
+// Twisted Metal III reads the controller itself from its VBlank handler, with
+// interrupts off. For each byte it starts a timeout (a root counter read),
+// drops any stale controller interrupt from I_STAT, gives up if the acknowledge
+// line is still held, acknowledges the port, reads the reply, starts a new
+// timeout and expects this byte's interrupt in I_STAT before that runs out.
+// Code that takes microseconds on a console still passes a safe point here,
+// so the acknowledge must not land on the first safe point after the byte.
+const uint32_t TIMER2 = 0x1F801120;
+bool tm3_xfer(uint8_t b, uint8_t* reply) {
+    mem_write8(DATA, b);
+    (void)mem_read32(TIMER2);       // start a timeout
+    mem_write32(I_STAT, ~0x80u);    // a stale controller interrupt
+    if (mem_read16(STAT) & 0x80) return false;  // acknowledge still held: give up
+    mem_write16(CTRL, uint16_t(mem_read16(CTRL) | 0x10));
+    (void)mem_read32(TIMER2);
+    *reply = mem_read8(DATA);
+    (void)mem_read32(TIMER2);       // start the wait for this byte's interrupt
+    return (mem_read32(I_STAT) & 0x80) != 0;  // the next counter read ends the wait
+}
+
+TEST(pad_poll_from_a_vblank_handler_gets_every_byte) {
+    start();
+    RtPad p = pad_with(RT_PAD_START);
+    rt_set_pad(0, &p);
+    mem_write32(I_STAT, 0);
+    select_port(0);
+    const uint8_t send[5] = {0x01, 0x42, 0x00, 0x00, 0x00};
+    uint8_t got[5] = {};
+    int sent = 0;
+    while (sent < 5) {
+        bool more = tm3_xfer(send[sent], &got[sent]);
+        ++sent;
+        if (!more) break;
+    }
+    deselect();
+    CHECK_EQ(sent, 5);
+    CHECK_EQ(int(got[1]), 0x41);
+    CHECK_EQ(int(got[2]), 0x5A);
+    CHECK_EQ(int(uint16_t(got[3] | got[4] << 8)), int(uint16_t(~RT_PAD_START)));
+}
+
 TEST(empty_port_does_not_answer) {
     start();
     std::vector<bool> acks;

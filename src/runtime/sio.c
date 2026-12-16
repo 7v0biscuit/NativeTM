@@ -11,6 +11,14 @@
 
 #define IRQ_SIO 7
 #define ACK_DELAY 1000u
+/* A controller's acknowledge comes about 1 400 cycles after each byte on a
+   console. Time here moves 2 000 cycles at a safe point, and games that poll
+   the port pass one (a root counter read starting a timeout) in the few
+   instructions before they clear stale interrupts and check that the
+   acknowledge line is free. An acknowledge landing on that first safe point
+   is taken for a stale one and the poll is dropped (Twisted Metal III), so
+   it lands on the second. */
+#define PAD_ACK_DELAY 3000u
 #define CARD_SIZE 131072
 #define CARD_FRAMES 1024
 
@@ -359,7 +367,7 @@ void sio_write(uint32_t phys, uint32_t v, int width) {
                        sel, step, (unsigned)(v & 0xFF), s_rx, ack);
             if (ack) {
                 s_ack_pending = 1;
-                s_ack_due = rt_cycles() + ACK_DELAY;
+                s_ack_due = rt_cycles() + (s_device == 1 ? PAD_ACK_DELAY : ACK_DELAY);
             }
             break;
         }
