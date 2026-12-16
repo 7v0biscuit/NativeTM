@@ -22,6 +22,7 @@
 #include "canvas.h"
 #include "model.h"
 #include "menu_pacer.h"
+#include "pointer.h"
 #include "scene.h"
 #include "text.h"
 
@@ -392,7 +393,6 @@ int run_launcher(const LauncherHost& host) {
     long frame_limit = -1, frames = 0;
     if (const char* f = SDL_getenv("NATIVETM_MENU_FRAMES")) frame_limit = std::strtol(f, nullptr, 10);
 
-    float mouse_x = -1, mouse_y = -1;
     // Read input as late as each refresh allows (see menu_pacer.h).
     // NATIVETM_MENU_PACING=0 turns this off; NATIVETM_MENU_LATENCY=1 prints,
     // every two seconds, how long frames take to draw and how long input
@@ -493,58 +493,24 @@ int run_launcher(const LauncherHost& host) {
                 }
                 break;
             case SDL_EVENT_MOUSE_MOTION:
-            case SDL_EVENT_MOUSE_BUTTON_DOWN:
-            case SDL_EVENT_MOUSE_WHEEL: {
+                // Moving the mouse only switches the hints back to keys; it
+                // never moves the selection (see pointer.h).
+                if (std::fabs(e.motion.xrel) + std::fabs(e.motion.yrel) >= 2.f) st.pad_hints = false;
+                break;
+            case SDL_EVENT_MOUSE_WHEEL:
+                st.pad_hints = false;
+                if (e.wheel.y > 0) handle(pointer(model, Pointer::wheel_up, nullptr));
+                if (e.wheel.y < 0) handle(pointer(model, Pointer::wheel_down, nullptr));
+                break;
+            case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+                if (e.button.button != SDL_BUTTON_LEFT && e.button.button != SDL_BUTTON_RIGHT) break;
                 SDL_ConvertEventToRenderCoordinates(renderer, &e);
                 int ow = 1, oh = 1;
                 SDL_GetCurrentRenderOutputSize(renderer, &ow, &oh);
                 const float sx = float(tex_w) / float(std::max(1, ow)), sy = float(tex_h) / float(std::max(1, oh));
-                if (e.type == SDL_EVENT_MOUSE_WHEEL) {
-                    st.pad_hints = false;
-                    if (e.wheel.y > 0) handle(model.input(Input::up));
-                    if (e.wheel.y < 0) handle(model.input(Input::down));
-                    break;
-                }
-                const float x = (e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.x : e.button.x) * sx;
-                const float y = (e.type == SDL_EVENT_MOUSE_MOTION ? e.motion.y : e.button.y) * sy;
-                if (e.type == SDL_EVENT_MOUSE_MOTION) {
-                    // Small jitters from a resting mouse are not a choice.
-                    if (std::fabs(x - mouse_x) + std::fabs(y - mouse_y) < 2.f) break;
-                    mouse_x = x;
-                    mouse_y = y;
-                }
                 st.pad_hints = false;
-                const Hit* hit = nullptr;
-                for (const Hit& h : scene.hits())
-                    if (x >= h.area.x && y >= h.area.y && x < h.area.x + h.area.w && y < h.area.y + h.area.h) {
-                        // Choices and items are drawn over the panel's own area: prefer them.
-                        if (!hit || h.choice >= 0 || (hit->panel && hit->choice < 0 && !h.panel)) hit = &h;
-                    }
-                if (e.type == SDL_EVENT_MOUSE_MOTION) {
-                    if (!hit) break;
-                    if (hit->choice >= 0 && model.panel() == Model::Panel::menu) model.point_menu(hit->choice);
-                    else if (hit->choice >= 0) model.point_choice(hit->choice);
-                    else if (!hit->panel && hit->item >= 0 && model.panel() == Model::Panel::none)
-                        model.point(hit->category, hit->item);
-                    break;
-                }
-                if (e.button.button == SDL_BUTTON_RIGHT) {
-                    // A right click on an item opens its options menu, as the
-                    // triangle button does; anywhere else it goes back.
-                    if (model.panel() == Model::Panel::none && hit && !hit->panel && hit->item >= 0) {
-                        model.point(hit->category, hit->item);
-                        if (model.has_menu()) handle(model.input(Input::options));
-                    } else {
-                        handle(model.input(Input::back));
-                    }
-                } else if (e.button.button == SDL_BUTTON_LEFT) {
-                    if (hit && hit->choice >= 0 && model.panel() == Model::Panel::menu)
-                        handle(model.press_menu(hit->choice));
-                    else if (hit && hit->choice >= 0) handle(model.press_choice(hit->choice));
-                    else if (hit && hit->panel) {
-                    } else if (model.panel() != Model::Panel::none) handle(model.input(Input::back));
-                    else if (hit) handle(model.press(hit->category, hit->item));
-                }
+                const Hit* hit = hit_at(scene.hits(), e.button.x * sx, e.button.y * sy);
+                handle(pointer(model, e.button.button == SDL_BUTTON_RIGHT ? Pointer::right : Pointer::left, hit));
                 break;
             }
             default: break;

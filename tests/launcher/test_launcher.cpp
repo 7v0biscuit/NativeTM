@@ -7,6 +7,7 @@
 #include "canvas.h"
 #include "menu_pacer.h"
 #include "model.h"
+#include "pointer.h"
 #include "scene.h"
 #include "text.h"
 
@@ -174,6 +175,57 @@ TEST(mouse_points_then_presses) {
     CHECK(m.panel() == Model::Panel::options);
     m.press_choice(1);
     CHECK_EQ(m.option("renderer").value, 1);
+}
+
+TEST(moving_the_mouse_never_scrolls) {
+    Model m(false);
+    // Over another game, another category's icon and a row further down.
+    const Hit game{{0, 0, 10, 10}, 0, 4};
+    const Hit icon{{0, 0, 10, 10}, 2, -1};
+    for (const Hit* h : {&game, &icon, static_cast<const Hit*>(nullptr)})
+        CHECK(pointer(m, Pointer::move, h).action == Action::none);
+    CHECK_EQ(m.category(), 0);
+    CHECK_EQ(m.item(0), 0);
+    // Nor in a side panel: the options panel and an options menu.
+    m.input(Input::right);
+    m.input(Input::confirm);
+    CHECK(m.panel() == Model::Panel::options);
+    const int choice = m.panel_choice();
+    Hit other{{0, 0, 10, 10}, -1, -1, choice == 0 ? 1 : 0, true};
+    pointer(m, Pointer::move, &other);
+    CHECK_EQ(m.panel_choice(), choice);
+    m.input(Input::back);
+    m.input(Input::left);
+    m.input(Input::options);
+    CHECK(m.panel() == Model::Panel::menu);
+    const int line = m.menu_choice();
+    Hit entry{{0, 0, 10, 10}, -1, -1, line + 1, true};
+    pointer(m, Pointer::move, &entry);
+    CHECK_EQ(m.menu_choice(), line);
+}
+
+TEST(the_wheel_scrolls_and_clicks_still_pick) {
+    Model m(false);
+    pointer(m, Pointer::wheel_down, nullptr);
+    pointer(m, Pointer::wheel_down, nullptr);
+    CHECK_EQ(m.item(0), 2);
+    pointer(m, Pointer::wheel_up, nullptr);
+    CHECK_EQ(m.item(0), 1);
+    Hit game{{0, 0, 10, 10}, 0, 3};
+    CHECK(pointer(m, Pointer::left, &game).action == Action::none);  // first click picks
+    CHECK_EQ(m.item(0), 3);
+    CHECK(pointer(m, Pointer::left, &game).action == Action::play);  // second click plays
+    CHECK(pointer(m, Pointer::right, &game).action == Action::none);
+    CHECK(m.panel() == Model::Panel::menu);
+    pointer(m, Pointer::right, nullptr);  // goes back
+    CHECK(m.panel() == Model::Panel::none);
+}
+
+TEST(clicks_land_on_the_topmost_area) {
+    std::vector<Hit> hits = {{{0, 0, 100, 100}, -1, -1, -1, true}, {{10, 10, 20, 20}, -1, -1, 2, true}};
+    CHECK(hit_at(hits, 15, 15) == &hits[1]);
+    CHECK(hit_at(hits, 50, 50) == &hits[0]);
+    CHECK(hit_at(hits, 150, 50) == nullptr);
 }
 
 TEST(circles_are_smooth_and_round) {

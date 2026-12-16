@@ -101,7 +101,7 @@ public:
     Request input(Input in);
     // Goes up by one each time a row is pressed, by key, button or click.
     int presses() const { return presses_; }
-    // Mouse: point at an item (hover) or press it.
+    // Mouse clicks: pick an item, or press it. Moving the mouse picks nothing.
     void point(int category, int item);
     Request press(int category, int item);
     // Choosing a value in the open options panel with the mouse.
