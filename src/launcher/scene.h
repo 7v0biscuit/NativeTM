@@ -38,6 +38,8 @@ struct SceneState {
     // PlayStation buttons held right now, from the keyboard and from pads
     // (bits from launcher::button), lit on the Keyboard and Gamepad pages.
     unsigned held = 0;
+    // The name of the first pad plugged in, or empty when there is none.
+    std::string pad_name;
 };
 
 class Scene {
@@ -113,6 +115,9 @@ private:
     // pressed something there, so the page stops demonstrating keys itself.
     float button_lit_[16] = {};
     double tried_at_ = -100;
+    // When each button was first pressed since the page opened (below 0: not
+    // yet), so a row gets its tick once all its keys have been tried.
+    double first_tried_[16] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
     // Coming back from a game: how many sessions had been seen, and when the
     // latest one ended.
     int seen_sessions_ = -1;

@@ -565,6 +565,8 @@ int run_launcher(const LauncherHost& host) {
                 if (SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000) held |= button::r2;
             }
             st.held = held;
+            const char* name = pads.empty() ? nullptr : SDL_GetGamepadName(pads[0]);
+            st.pad_name = name ? name : (pads.empty() ? "" : "Your pad");
         }
 
         // Left sticks.

@@ -499,7 +499,26 @@ std::vector<std::string> Model::welcome_back() const {
     const std::string title = g.title;
     if (session_secs_ < 60) return {"Back already?", title + " closed after less than a minute"};
     std::vector<std::string> out{"Welcome back", duration(session_secs_) + " of " + title + " this time"};
-    if (g.play_secs >= session_secs_ + 60) out.back() += "  \xC2\xB7  " + duration(g.play_secs) + " in all";
+    // A round number of hours passed in this session gets a word of its own.
+    static const int marks[] = {500, 250, 100, 50, 25, 10, 5};
+    const long long before = g.play_secs - session_secs_;
+    int mark = 0;
+    for (int h : marks)
+        if (before < h * 3600LL && g.play_secs >= h * 3600LL) {
+            mark = h;
+            break;
+        }
+    std::string more;
+    if (mark > 0)
+        more = "That makes " + std::to_string(mark) + " hours in all.";
+    else if (g.play_secs >= session_secs_ + 60)
+        out.back() += "  \xC2\xB7  " + duration(g.play_secs) + " in all";
+    // Saved during this session: say so, so there's no need to wonder.
+    if (g.saved_at > 0 && g.saved_at >= g.last_played - session_secs_ - 5) {
+        const std::string saved = "Progress saved " + ago(now_, g.saved_at) + ".";
+        more = more.empty() ? "Your progress was saved " + ago(now_, g.saved_at) + "." : more + "  " + saved;
+    }
+    if (!more.empty()) out.push_back(more);
     if (session_secs_ >= 2 * 3600) out.push_back("That was a long one. Good moment to stretch.");
     return out;
 }

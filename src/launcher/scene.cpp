@@ -1759,10 +1759,29 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
     } else {
         title = Model::info_title(m.panel_info());
         lines = m.info(m.panel_info());
-        if (m.panel_info() == InfoKind::keyboard)
-            about = "Press a key to try it: it lights up here. Esc closes this page.";
-        else if (m.panel_info() == InfoKind::gamepad)
-            about = "Press a button to try it: it lights up here. Circle closes this page.";
+        if (m.panel_info() != InfoKind::about) {
+            // How many of the page's keys have been tried so far.
+            int total = 0, tried = 0;
+            for (const InfoLine& l : lines)
+                for (unsigned b : line_buttons(l.label))
+                    for (int q = 0; q < 16; ++q)
+                        if (b == (1u << q)) {
+                            ++total;
+                            tried += first_tried_[q] >= 0 ? 1 : 0;
+                        }
+            const bool pad = m.panel_info() == InfoKind::gamepad;
+            if (pad && s.pad_name.empty())
+                about = "No pad is plugged in yet. Plug one in and its buttons light up here as you press them.";
+            else if (tried == 0)
+                about = pad ? s.pad_name + " is ready. Press a button to try it: it lights up here."
+                            : "Press a key to try it: it lights up here.";
+            else if (tried < total)
+                about = std::to_string(tried) + " of " + std::to_string(total) + (pad ? " buttons" : " keys") +
+                        " tried. Each row gets a tick once all its " + (pad ? "buttons" : "keys") + " work.";
+            else
+                about = std::string("All ") + std::to_string(total) + (pad ? " buttons" : " keys") +
+                        " work. You're all set.";
+        }
     }
     const float pad = 22 * u_;
     const float apx = 13.5f * u_, aline = 18 * u_;
@@ -1926,6 +1945,28 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
             float row_lit = 0.f;
             if (info != InfoKind::about)
                 for (unsigned b : line_buttons(lines[size_t(i)].label)) row_lit = std::max(row_lit, lit_of(b));
+            // Once every key on the row has been tried, a tick is drawn at its
+            // end, as if by pen.
+            {
+                const std::vector<unsigned> bits = info == InfoKind::about ? std::vector<unsigned>{}
+                                                                           : line_buttons(lines[size_t(i)].label);
+                double done = bits.empty() ? -1 : 0;
+                for (unsigned b : bits)
+                    for (int q = 0; q < 16; ++q)
+                        if (b == (1u << q)) done = first_tried_[q] < 0 || done < 0 ? -1 : std::max(done, first_tried_[q]);
+                if (done >= 0) {
+                    const float mx = panel.x + pw - pad - 8 * u_ + rx, my = ry + rowH * 0.5f;
+                    const float since = still_ ? 10.f : float(s.time - done) - 0.12f;
+                    const float k1 = ease(clamp01(since / 0.09f)), k2 = ease(clamp01((since - 0.09f) / 0.16f));
+                    if (k1 > 0.f)
+                        line(c, mx - 6 * u_, my, mx - 6 * u_ + 4 * u_ * k1, my + 4 * u_ * k1, 1.8f * u_, kHot, ra);
+                    if (k2 > 0.f)
+                        line(c, mx - 2 * u_, my + 4 * u_, mx - 2 * u_ + 8 * u_ * k2, my + 4 * u_ - 9 * u_ * k2, 1.8f * u_,
+                             kHot, ra);
+                    if (k2 > 0.f && k2 < 1.f)
+                        glow(c, mx - 2 * u_ + 8 * u_ * k2, my + 4 * u_ - 9 * u_ * k2, 7 * u_, accent_, 0.6f * ra);
+                }
+            }
             if (row_lit > 0.01f) {
                 const Rect band{tx - 10 * u_ + rx, ry + 3 * u_, panel.x + pw - pad + 10 * u_ - tx, rh - 6 * u_};
                 fill_round_rect(c, band, 8 * u_, accent_, 0.24f * row_lit * ra, Blend::screen);
@@ -2363,7 +2404,11 @@ void Scene::prepare(const Model& m, const SceneState& s) {
     // Buttons held light at once and fade out quickly when let go.
     for (int b = 0; b < 16; ++b)
         button_lit_[b] = (s.held >> b) & 1u ? 1.f : std::max(0.f, button_lit_[b] - (still_ ? 1.f : dt / 0.3f));
-    if (s.held && m.panel() == Model::Panel::info && m.panel_info() != InfoKind::about) tried_at_ = s.time;
+    if (s.held && m.panel() == Model::Panel::info && m.panel_info() != InfoKind::about) {
+        tried_at_ = s.time;
+        for (int b = 0; b < 16; ++b)
+            if (((s.held >> b) & 1u) && first_tried_[b] < 0) first_tried_[b] = s.time;
+    }
     // A game has just closed: say welcome back.
     if (m.sessions() != seen_sessions_) {
         if (seen_sessions_ >= 0) back_at_ = s.time;
@@ -2497,7 +2542,7 @@ void Scene::draw_welcome_back(Canvas& c, const Model& m, const SceneState& s, fl
     const float tpx = 19.f * u_, bpx = 13.5f * u_, line_h = 19.f * u_, pad = 20.f * u_, dot = 30.f * u_;
     float tw = fonts_.title.width(lines[0], tpx, 0.6f * u_);
     for (size_t i = 1; i < lines.size(); ++i) tw = std::max(tw, fonts_.body.width(lines[i], bpx));
-    const float w = tw + pad * 2 + dot, h = 30.f * u_ + float(lines.size() - 1) * line_h + 14.f * u_;
+    const float w = tw + pad * 2 + dot, h = 32.f * u_ + float(lines.size() - 1) * line_h + 12.f * u_;
     const Rect card{W * 0.5f - w * 0.5f, 22.f * u_ - (1.f - drop) * 16.f * u_, w, h};
     glass_panel(c, card, 14.f * u_, u_, a);
     // A line of the game's colour draws itself along the top edge.
@@ -2569,6 +2614,7 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
     // The side panel deals its rows in each time it opens or changes kind.
     if (m.panel() != seen_panel_) {
         if (m.panel() != Model::Panel::none) panel_opened_ = s.time;
+        for (double& t : first_tried_) t = -1;
         seen_panel_ = m.panel();
     }
     // A setting's chip rolls to its new value when the value changes.

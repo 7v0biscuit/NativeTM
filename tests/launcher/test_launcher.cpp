@@ -677,4 +677,26 @@ TEST(says_welcome_back_after_a_game) {
     CHECK(m.welcome_back().size() == 3);
 }
 
+TEST(welcome_back_marks_milestones_and_saves) {
+    Model m(false);
+    m.set_now(100000);
+    m.record_play(1, 9 * 3600);
+    m.set_now(200000);
+    m.games()[1].saved_at = 200000 - 300;
+    m.record_play(1, 2 * 3600);  // passes 10 hours in all
+    const std::vector<std::string> w = m.welcome_back();
+    bool mark = false, saved = false, stretch = false;
+    for (const std::string& l : w) {
+        mark |= l.find("That makes 10 hours in all") != std::string::npos;
+        saved |= l.find("rogress saved") != std::string::npos || l.find("progress was saved") != std::string::npos;
+        stretch |= l.find("stretch") != std::string::npos;
+    }
+    CHECK(mark && saved && stretch);
+    // A save from before the session isn't mentioned.
+    m.games()[1].saved_at = 1000;
+    m.set_now(300000);
+    m.record_play(1, 600);
+    for (const std::string& l : m.welcome_back()) CHECK(l.find("saved") == std::string::npos);
+}
+
 int main() { return run_all_tests(); }
