@@ -1332,7 +1332,9 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
         }
         if (focus > 0.02f) {
             const std::string name = upper(cats[size_t(i)].name);
-            const float px = 12.5f * u_, tr = 1.8f * u_, tw = fonts_.ui.width(name, px, tr);
+            // The picked category's name arrives spread out and draws together.
+            const float gather = (current && !still_) ? 1.f - ease(clamp01(age / 0.5f)) : 0.f;
+            const float px = 12.5f * u_, tr = (1.8f + 2.2f * gather) * u_, tw = fonts_.ui.width(name, px, tr);
             const float ly = rowY + 42 * u_;
             fonts_.ui.draw(c, name, px, cx - tw * 0.5f + 1.f * u_, ly + 1.2f * u_, rgb(0, 0, 0), 0.7f * alpha * focus, tr);
             fonts_.ui.draw(c, name, px, cx - tw * 0.5f, ly, kInk, alpha * focus, tr, Blend::over, [&](float, float y) {
@@ -1459,10 +1461,17 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             const size_t cut = it.detail.find("  \xC2\xB7  ");
             bool dot = false;
             if (it.action == Action::option) {
-                // A changed setting lights its chip, so changes stand out.
                 value = it.detail.substr(0, cut);
                 if (cut != std::string::npos) body = it.detail.substr(cut + 6);
-                lit = dot = Model::changed(m.options()[size_t(it.arg)]);
+                // A changed setting lights its chip, so changes stand out.
+                lit = Model::changed(m.options()[size_t(it.arg)]);
+                // Just after a change, the line under the name says what
+                // happened in plain words, then goes back to its description.
+                if (current && !still_ && s.time - value_changed_ < 2.4 && s.time >= value_changed_) {
+                    std::string v = value;
+                    for (size_t d; (d = v.find("  ")) != std::string::npos;) v.erase(d, 1);
+                    body = std::string(it.title) + " is now " + v + ".";
+                }
             } else if (game) {
                 const GameSlot& g = m.games()[size_t(it.arg)];
                 if (g.disc.empty()) { value = "Not added"; lit = false; }
@@ -1523,24 +1532,6 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
                     fonts_.body.draw(c, value, vpx, chip.x + padX + dotW, vb, lit ? kInk : rgb(200, 190, 192),
                                      0.95f * ca * roll);
                     if (roll < 1.f) c.reset_clip();
-                    if (it.action == Action::option) {
-                        // Where this choice sits among the others, as a row of
-                        // small dots; the lit one swells when it changes.
-                        const Option& o = m.options()[size_t(it.arg)];
-                        const int nc = int(o.choices.size());
-                        const float gap = 9.f * u_;
-                        const float pw2 = float(nc - 1) * gap;
-                        const float px0 = chip.x - 14.f * u_ - pw2, py = chip.y + chipH * 0.5f;
-                        if (nc >= 2 && nc <= 9 && px0 > textX + fonts_.title.width(title, tpx, tr) + 20.f * u_) {
-                            for (int q = 0; q < nc; ++q)
-                                fill_circle(c, px0 + float(q) * gap, py, 2.f * u_, rgb(150, 140, 142), 0.55f * ca);
-                            const float from = float(o.value);
-                            const float lx = px0 + from * gap;
-                            const float pop = 1.f + 0.5f * flare;
-                            glow(c, lx, py, 7.f * u_ * pop, accent_, 0.5f * ca);
-                            fill_circle(c, lx, py, 3.f * u_ * pop, rgb(255, 120, 124), ca);
-                        }
-                    }
                     if (it.action == Action::open_folder && Folder(it.arg) == Folder::memcards)
                         for (const GameSlot& g : m.games()) {
                             if (it.title != g.title) continue;
@@ -1592,7 +1583,11 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             const std::string title = ellipsize(f, upper(it.title), ipx, textW - tr * 20);
             const float base = cy + f.ascent(ipx) * 0.36f;
             f.draw(c, title, ipx, textX + 0.8f * u_, base + 1.4f * u_, rgb(0, 0, 0), 0.55f * alpha, tr);
-            f.draw(c, title, ipx, textX, base, rgb(226, 220, 220), alpha, tr);
+            // Games still waiting for their disc sit back a little, so the
+            // ready ones stand out.
+            const bool waiting = game && m.games()[size_t(it.arg)].disc.empty();
+            f.draw(c, title, ipx, textX, base, waiting ? rgb(176, 166, 168) : rgb(226, 220, 220), alpha * (waiting ? 0.8f : 1.f),
+                   tr);
             // A setting shows its current choice at the right of its row, the
             // way the XMB does, and a game says when its disc is missing.
             std::string value;
@@ -1635,12 +1630,7 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
                 const float vx = rowRight - 22.f * u_ - fonts_.body.width(value, vpx, 0.f);
                 if (vx > textX + f.width(title, ipx, tr) + 28.f * u_) {
                     const float vb = cy + fonts_.body.ascent(vpx) * 0.36f;
-                    if (warm) {
-                        // A small red mark beside a value changed from its default.
-                        const float mx = vx - 9.f * u_, my = cy;
-                        glow(c, mx, my, 6.f * u_, accent_, 0.35f * alpha);
-                        fill_circle(c, mx, my, 2.4f * u_, rgb(255, 110, 116), 0.85f * alpha);
-                    } else if (mark == 1 && slot) {
+                    if (mark == 1 && slot) {
                         // Ready games wear their own colour; an empty slot is a
                         // hollow ring, and a lost disc is amber.
                         const float mx = vx - 10.f * u_, my = cy;
@@ -2306,8 +2296,24 @@ void Scene::draw_busy_card(Canvas& c, const SceneState& s) {
         fill_round_rect(c, {lx, by, lw, bh}, bh * 0.5f, accent_, 0.9f * a);
         c.reset_clip();
     }
+    // Once the count has moved far enough to judge by, a rough guess at what
+    // is left takes the place of the time so far, rounded the way a person
+    // would say it.
+    std::string left;
+    if (p >= 0.12f && p < 0.98f && s.busy_since >= 0) {
+        const double spent = std::max(0.0, s.time - s.busy_since);
+        const double rest = spent * (1.0 - double(p)) / double(p);
+        if (spent >= 5.0) {
+            char buf[40];
+            if (rest < 10.0) std::snprintf(buf, sizeof buf, "nearly there");
+            else if (rest < 60.0) std::snprintf(buf, sizeof buf, "about %d s to go", int(std::lround(rest / 5.0)) * 5);
+            else std::snprintf(buf, sizeof buf, "about %d min to go", int(std::lround(rest / 60.0)));
+            left = buf;
+        }
+    }
     std::string foot = busy_count_;
-    if (!elapsed.empty()) foot += (foot.empty() ? "" : "  \xC2\xB7  ") + elapsed + " so far";
+    if (!left.empty()) foot += (foot.empty() ? "" : "  \xC2\xB7  ") + left;
+    else if (!elapsed.empty()) foot += (foot.empty() ? "" : "  \xC2\xB7  ") + elapsed + " so far";
     const float fpx = 11.5f * u_;
     if (!foot.empty())
         body.draw(c, foot, fpx, right - body.width(foot, fpx), by + bh + 17 * u_, kMuted, 0.9f * a);
