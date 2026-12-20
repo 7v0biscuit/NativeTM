@@ -185,7 +185,8 @@ through a pointer). Add that address to `entries` in the game's
 `NATIVETM_TRACE_CD=1` prints every command the game sends the CD drive,
 which helps when a game waits forever on a read. `NATIVETM_TRACE_PAD=1`
 does the same for the controller and memory card ports: every byte
-exchanged, control register writes, and status reads (repeats shown once).
+exchanged, control register writes, and status reads (repeats shown once). `NATIVETM_TRACE_BIOS=1` prints every BIOS call with its arguments, result
+and the address it came from.
 
 Game configs can also replace individual instructions before recompiling,
 under `[patches]`, as `code = [address, replacement word, ...]`.

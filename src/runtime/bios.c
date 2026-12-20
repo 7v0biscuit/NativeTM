@@ -189,8 +189,31 @@ static void bios_b0(CPUContext* ctx, uint32_t fn) {
     }
 }
 
+/* NATIVETM_TRACE_BIOS=1 prints every BIOS call with its arguments and result. */
+static int trace_bios(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char* v = getenv("NATIVETM_TRACE_BIOS");
+        on = v && *v && *v != '0';
+    }
+    return on;
+}
+
+static void bios_dispatch(CPUContext* ctx, uint32_t table, uint32_t fn);
+
 void rt_bios_call(CPUContext* ctx, uint32_t table) {
     uint32_t fn = ctx->r[T1] & 0xFF;
+    if (!trace_bios()) {
+        bios_dispatch(ctx, table, fn);
+        return;
+    }
+    uint32_t a0 = ctx->r[A0], a1 = ctx->r[A1], a2 = ctx->r[A2], a3 = ctx->a3, ra = ctx->ra;
+    bios_dispatch(ctx, table, fn);
+    fprintf(stderr, "[bios] %02X:%02X(%08X, %08X, %08X, %08X) = %08X  from %08X\n", table, fn, a0, a1, a2, a3,
+            ctx->r[V0], ra);
+}
+
+static void bios_dispatch(CPUContext* ctx, uint32_t table, uint32_t fn) {
     rt_safe_point();
     switch (table) {
         case 0xA0: bios_a0(ctx, fn); break;
