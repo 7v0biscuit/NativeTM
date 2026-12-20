@@ -338,6 +338,25 @@ TEST(an_overdue_sector_waits_a_moment_after_the_acknowledgement) {
     expect_int(1);
 }
 
+TEST(after_a_late_acknowledgement_sectors_keep_their_spacing) {
+    start();
+    setloc(16);
+    command(0x06);
+    expect_int(3);
+    CHECK_EQ(wait_int(), 1);
+    uint64_t t = rt_cycles();
+    while (rt_cycles() < t + 1000000) rt_safe_point();  // several sectors overdue
+    ack();
+    CHECK_EQ(wait_int(), 1);  // the late sector
+    uint64_t late = rt_cycles();
+    ack();
+    CHECK_EQ(wait_int(), 1);
+    // A drive never sends a burst to catch up: the next sector comes about
+    // one sector time (1/75 s at single speed) after the late one.
+    CHECK(rt_cycles() - late >= 33868800u / 75u * 9 / 10);
+    ack();
+}
+
 TEST(dma_channel_3_copies_the_sector) {
     start();
     setloc(18);

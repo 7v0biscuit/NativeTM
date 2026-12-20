@@ -165,7 +165,7 @@ static void trace_command(uint8_t cmd, const uint8_t* p, int np) {
     if (!trace_cd()) return;
     fprintf(stderr, "[cd] cmd %02X", cmd);
     for (int i = 0; i < np; ++i) fprintf(stderr, " %02X", p[i]);
-    fprintf(stderr, " (mode %02X, sector %u)\n", s_mode, (unsigned)s_pos);
+    fprintf(stderr, " (mode %02X, sector %u, cycle %llu)\n", s_mode, (unsigned)s_pos, (unsigned long long)rt_cycles());
 }
 
 static void command(uint8_t cmd) {
@@ -424,7 +424,9 @@ void cdrom_update(void) {
     if (s_qn || now < s_acked_at + ACK_GAP) return;
     if ((s_reading || s_playing) && s_disc && now >= s_next_sector) {
         s_next_sector += sector_period();
-        if (s_next_sector < now) s_next_sector = now; /* the game kept us waiting */
+        /* A drive that was kept waiting carries on at its own pace: the next
+           sector comes a full sector time later, never in a burst. */
+        if (s_next_sector < now) s_next_sector = now + sector_period();
         if (s_reading) read_sector();
         else play_sector();
     }
@@ -475,7 +477,7 @@ void cdrom_write(int reg, uint8_t v) {
             break;
         case 2 * 4 + 1: s_ienable = v & 0x1F; break;
         case 3 * 4 + 1:
-            if (trace_cd()) fprintf(stderr, "[cd] ack %02X (flag %u)\n", v, s_iflag);
+            if (trace_cd()) fprintf(stderr, "[cd] ack %02X (flag %u, cycle %llu)\n", v, s_iflag, (unsigned long long)rt_cycles());
             if (s_iflag & v & 0x1F) s_acked_at = rt_cycles();
             s_iflag &= (uint8_t)~(v & 0x1F);
             if (v & 0x40) s_param_n = 0;
