@@ -13,7 +13,7 @@ add_library(monocypher STATIC ${monocypher_SOURCE_DIR}/src/monocypher.c)
 target_include_directories(monocypher PUBLIC ${monocypher_SOURCE_DIR}/src)
 set_target_properties(monocypher PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-add_library(nativetm_online STATIC wire.c session.c)
+add_library(nativetm_online STATIC wire.c session.c request.c)
 target_include_directories(nativetm_online PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nativetm_online PUBLIC monocypher nativetm_net)
 if(WIN32)
