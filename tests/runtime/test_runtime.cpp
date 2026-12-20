@@ -16,6 +16,24 @@ static void put_string(uint32_t addr, const char* s) {
     for (size_t i = 0; i <= std::strlen(s); ++i) mem_write8(addr + static_cast<uint32_t>(i), static_cast<uint8_t>(s[i]));
 }
 
+TEST(state_hash_is_stable) {
+    mem_reset();
+    mem_write32(0x80010000u, 0x12345678u);
+    CHECK_EQ(rt_state_hash(), rt_state_hash());
+}
+
+TEST(state_hash_sees_one_byte) {
+    mem_reset();
+    const uint64_t before = rt_state_hash();
+    const uint8_t x = mem_read8(0x80001234u);
+    mem_write8(0x80001234u, uint8_t(x ^ 1));
+    CHECK(rt_state_hash() != before);
+    mem_write8(0x80001234u, x);
+    CHECK_EQ(rt_state_hash(), before);
+    mem_write8(0x1F800010u, 7);  // the scratchpad counts too
+    CHECK(rt_state_hash() != before);
+}
+
 TEST(div_by_zero_matches_r3000) {
     CPUContext c{};
     rt_div(&c, 7, 0);

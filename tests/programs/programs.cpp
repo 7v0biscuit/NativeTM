@@ -400,6 +400,22 @@ void unpack(Prog& p) {
 // A routine that leaves through an outer routine's exit: the inner call never
 // returns, and the exit returns straight to the outer routine's caller (as
 // hand-written game code does). Nothing after the inner call may run.
+// Never ends: adds 1 to a word in RAM and stores it, over and over, so RAM
+// changes every frame. For the determinism and online-play tests, which stop
+// it after a number of frames.
+void spin(Prog& p) {
+    Asm& a = p.a;
+    p.begin();
+    a.li(T0, 0x80100000u);
+    a.move(T1, ZERO);
+    a.label("spin_loop");
+    a.addiu(T1, T1, 1);
+    a.sw(T1, 0, T0);
+    a.b("spin_loop");
+    a.nop();
+    p.end();
+}
+
 void early_exit(Prog& p) {
     Asm& a = p.a;
     p.begin();
@@ -434,7 +450,7 @@ void early_exit(Prog& p) {
 }
 
 std::vector<std::string> program_names() {
-    return {"alu", "branches", "memory", "calls", "indirect", "bios", "early_exit"};
+    return {"alu", "branches", "memory", "calls", "indirect", "bios", "early_exit", "spin"};
 }
 
 bool build_program(const std::string& name, ExeSpec& out) {
@@ -446,6 +462,7 @@ bool build_program(const std::string& name, ExeSpec& out) {
     else if (name == "indirect") indirect(p);
     else if (name == "bios") bios(p);
     else if (name == "early_exit") early_exit(p);
+    else if (name == "spin") spin(p);
     else if (name == "display") display(p);
     else if (name == "unpack") unpack(p);
     else return false;

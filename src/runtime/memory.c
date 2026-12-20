@@ -15,6 +15,13 @@ void mem_reset(void) {
 
 uint8_t* mem_ram(void) { return g_ram; }
 
+uint64_t rt_state_hash(void) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (size_t i = 0; i < sizeof(g_ram); ++i) h = (h ^ g_ram[i]) * 0x100000001b3ull;
+    for (size_t i = 0; i < sizeof(g_scratch); ++i) h = (h ^ g_scratch[i]) * 0x100000001b3ull;
+    return h;
+}
+
 /* Returns a host pointer for plain memory, or NULL for I/O and unmapped space. */
 static uint8_t* host_ptr(uint32_t addr, uint32_t* phys_out) {
     uint32_t phys = addr & 0x1FFFFFFFu;

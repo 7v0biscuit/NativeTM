@@ -55,6 +55,9 @@ void mem_write8(uint32_t addr, uint8_t value);
 void mem_write16(uint32_t addr, uint16_t value);
 void mem_write32(uint32_t addr, uint32_t value);
 uint8_t* mem_ram(void);
+/* A 64-bit FNV-1a hash of guest RAM and the scratchpad: two copies of a game
+   in step give the same value. */
+uint64_t rt_state_hash(void);
 /* Loads a PS-X EXE into guest RAM and sets pc, gp, sp and fp.
    Returns 0 on success, nonzero if the data is not a valid executable. */
 int mem_load_exe(const uint8_t* data, size_t size, CPUContext* ctx);

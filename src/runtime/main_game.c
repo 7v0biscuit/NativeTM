@@ -10,6 +10,8 @@
      --frames N          stop after N frames
      --dump DIR          save every frame as DIR/frame_0001.bmp, ...
      --dump-every N      with --dump, save only every Nth frame
+     --hash-every N      print "[hash] <frame> <hash of RAM>" every N frames, to
+                         check two runs (or two systems) stay identical
      --renderer NAME     dx12, vulkan or software; without it, the first that
                          works of Direct3D 12 (Windows), Vulkan, software
      --scale N           internal resolution, 1-8 times the console's (default 4)
@@ -52,6 +54,7 @@
 static long s_frame_limit;
 static const char* s_dump_dir;
 static long s_dump_every = 1;
+static long s_hash_every;
 static long s_frame;
 static InputScript s_input;
 static int s_have_input;
@@ -159,6 +162,8 @@ static void on_frame(void) {
             rt_set_pad(i, &p);
         }
     }
+    if (s_hash_every > 0 && s_frame % s_hash_every == 0)
+        printf("[hash] %ld %016llx\n", s_frame, (unsigned long long)rt_state_hash());
     if (s_dump_dir && s_frame % s_dump_every == 0) {
         /* Hardware renderers keep VRAM on the card: bring the shown area back
            to the 1x copy first. */
@@ -182,7 +187,8 @@ static void on_frame(void) {
 static int usage(const char* prog) {
     fprintf(stderr,
             "usage: %s [--headless] [--fullscreen] [--filter nearest|bilinear] [--screenshot FILE]\n"
-            "       [--frames N] [--dump DIR] [--dump-every N] [--renderer dx12|vulkan|software] [--scale 1-8]\n"
+            "       [--frames N] [--dump DIR] [--dump-every N] [--hash-every N]\n"
+            "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
             "       [--frame-limit on|off] [--input FILE] [--widescreen on|off]\n"
@@ -418,6 +424,8 @@ int main(int argc, char** argv) {
         } else if (strcmp(a, "--dump-every") == 0 && i + 1 < argc) {
             s_dump_every = atol(argv[++i]);
             if (s_dump_every < 1) s_dump_every = 1;
+        } else if (strcmp(a, "--hash-every") == 0 && i + 1 < argc) {
+            s_hash_every = atol(argv[++i]);
         } else if (strcmp(a, "--renderer") == 0 && i + 1 < argc) {
             renderer = argv[++i];
             renderer_chosen = 1;

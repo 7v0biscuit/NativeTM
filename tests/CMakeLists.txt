@@ -139,6 +139,34 @@ if(NOT MSVC)
   target_compile_options(launcher_test PRIVATE -Wno-unused-label)
 endif()
 add_test(NAME launcher_runs_executable COMMAND launcher_test --headless ${launcher_exe})
+
+# The launcher with the never-ending spin program: two runs must give the same
+# state hashes (the determinism check; CI also compares them across systems).
+set(spin_exe ${CMAKE_CURRENT_BINARY_DIR}/e2e/spin.exe)
+set(spin_gen ${CMAKE_CURRENT_BINARY_DIR}/e2e/spin_gen)
+add_custom_command(
+  OUTPUT ${spin_exe}
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/e2e
+  COMMAND make_test_exes spin ${spin_exe}
+  DEPENDS make_test_exes
+  COMMENT "Building test program spin")
+add_custom_command(
+  OUTPUT ${spin_gen}/recomp_all.c
+  BYPRODUCTS ${spin_gen}/recomp.h ${spin_gen}/recomp_funcs.c ${spin_gen}/recomp_code_000.c
+  COMMAND nativetm-recomp recompile --exe ${spin_exe} --out ${spin_gen}
+  DEPENDS nativetm-recomp ${spin_exe}
+  COMMENT "Recompiling test program spin")
+add_executable(launcher_spin ${PROJECT_SOURCE_DIR}/src/runtime/main_game.c ${spin_gen}/recomp_all.c)
+target_include_directories(launcher_spin PRIVATE ${spin_gen})
+target_link_libraries(launcher_spin PRIVATE nativetm_runtime)
+if(NOT MSVC)
+  target_compile_options(launcher_spin PRIVATE -Wno-unused-label)
+endif()
+if(Python3_FOUND)
+  add_test(NAME launcher_same_hashes_twice
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/net/same_twice.py
+                   $<TARGET_FILE:launcher_spin> ${spin_exe})
+endif()
 set_tests_properties(launcher_runs_executable PROPERTIES PASS_REGULAR_EXPRESSION "game code returned")
 add_test(NAME launcher_reads_system_cnf COMMAND launcher_test --headless ${launcher_disc})
 set_tests_properties(launcher_reads_system_cnf PROPERTIES PASS_REGULAR_EXPRESSION "BIN/TEST.EXE")

@@ -65,3 +65,55 @@ jobs:
           git checkout --detach FETCH_HEAD
       - name: Check that no game data is committed
         run: python3 tools/check_no_game_data.py .
+
+  # The same program, run for 600 frames on each system, must leave RAM in the
+  # same state at every step: online play needs two copies of a game to stay
+  # identical whichever systems they run on.
+  determinism:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out
+        shell: bash
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          git fetch --depth=1 origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
+      - name: Install shader compiler and X11 headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y glslang-tools libx11-dev libxext-dev
+      - name: Build
+        shell: bash
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release --parallel --target launcher_spin
+      - name: Run
+        shell: bash
+        run: |
+          launcher=$(find build/tests -type f \( -name launcher_spin -o -name launcher_spin.exe \) | head -n 1)
+          "$launcher" --headless --frames 600 --hash-every 60 build/tests/e2e/spin.exe | grep '^\[hash\]' > hashes-${{ runner.os }}.txt
+          cat hashes-${{ runner.os }}.txt
+          [ "$(wc -l < hashes-${{ runner.os }}.txt)" -eq 10 ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hashes-${{ runner.os }}
+          path: hashes-${{ runner.os }}.txt
+
+  determinism-compare:
+    needs: determinism
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hashes-*
+          merge-multiple: true
+      - name: Compare
+        run: |
+          ls hashes-*.txt
+          diff hashes-Linux.txt hashes-Windows.txt
+          diff hashes-Linux.txt hashes-macOS.txt
+          echo "Windows, macOS and Linux give the same state hashes"
