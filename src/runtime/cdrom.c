@@ -415,6 +415,8 @@ void cdrom_update(void) {
         raise(p.intr, p.bytes, p.n);
         return;
     }
+    /* A command's answer goes before further sectors. */
+    if (s_qn) return;
     if ((s_reading || s_playing) && s_disc && now >= s_next_sector) {
         s_next_sector += sector_period();
         if (s_next_sector < now) s_next_sector = now; /* the game kept us waiting */

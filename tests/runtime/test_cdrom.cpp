@@ -305,6 +305,23 @@ TEST(pause_while_a_sector_waits_unacknowledged_still_answers) {
     if (!r.empty()) CHECK_EQ(r[0] & 0x20, 0);
 }
 
+TEST(a_command_answers_before_the_next_sector_while_reading) {
+    start();
+    setloc(16);
+    command(0x06);
+    expect_int(3);
+    CHECK_EQ(wait_int(), 1);
+    // The game is slow to acknowledge: the next sector is overdue by the time
+    // it sends a command and then acknowledges. The command's answer comes
+    // first, the sector after.
+    uint64_t t = rt_cycles();
+    while (rt_cycles() < t + 1000000) rt_safe_point();
+    command(0x0B);  // Mute
+    ack();
+    expect_int(3);
+    expect_int(1);
+}
+
 TEST(dma_channel_3_copies_the_sector) {
     start();
     setloc(18);
