@@ -4,8 +4,9 @@
 #include "frame.h"
 #include "gpu.h"
 
-int gpu_frame_rgb(uint8_t* out, int* width, int* height) {
-    GpuDisplay d = gpu_display();
+int gpu_frame_rgb(uint8_t* out, int* width, int* height) { return gpu_frame_rgb_area(gpu_display(), out, width, height); }
+
+int gpu_frame_rgb_area(GpuDisplay d, uint8_t* out, int* width, int* height) {
     const uint16_t* vram = gpu_vram();
     *width = d.width;
     *height = d.height;

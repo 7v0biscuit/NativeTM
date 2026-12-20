@@ -10,6 +10,9 @@
      --frames N          stop after N frames
      --dump DIR          save every frame as DIR/frame_0001.bmp, ...
      --dump-every N      with --dump or --dump-ram, save only every Nth frame
+     --own-view 1|2      show only that controller's view, full screen, while
+                         the game's split view is up (online: always on, for
+                         your own controller)
      --dump-ram DIR      save main RAM (2 MB) as DIR/ram_0001.bin, ... (for
                          finding where a game keeps things, e.g. [result])
      --hash-every N      print "[hash] <frame> <hash of RAM>" every N frames, to
@@ -48,6 +51,7 @@
 #include "input_script.h"
 #include "wav.h"
 #include "cli.h"
+#include "own_view.h"
 #include "result.h"
 #include "lockstep.h"
 #include "udp.h"
@@ -73,6 +77,51 @@ static int s_have_input;
 /* Online play (lockstep over UDP). */
 #define NET_DEFAULT_PORT 47631
 static int s_online;          /* 1 = hosting (controller 1), 2 = joined (controller 2) */
+static int s_own_view;        /* 0, or the controller whose view is shown (--own-view, online) */
+static const RecompOnlineView* s_view; /* the game's [online] split view */
+static int s_view_up;         /* the split view is up this frame */
+
+/* The part of the display to show: all of it, or the own view's half. */
+static GpuDisplay shown_display(void) {
+    GpuDisplay d = gpu_display();
+    return s_view_up ? own_view_area(d, s_view->split, s_own_view) : d;
+}
+
+/* Own view, once per frame: both copies of an online match do the same here
+   (the 3D maths chip change depends only on game memory), so they stay in step. */
+static void own_view_frame(void) {
+    if (!s_own_view) return;
+    const int up = own_view_active(s_view);
+    if (up && !s_view_up) {
+        static int told;
+        if (!told) printf("[nativetm] own view: controller %d\n", s_own_view);
+        told = 1;
+    }
+    s_view_up = up;
+    gte_set_split_squash(up ? (int)s_view->split : 0);
+    gpu_set_split_2d(up ? (int)s_view->split : 0, rt_vertex_from_gte);
+}
+
+/* A half picture saved at the full size: each row (or column) twice. */
+static void double_half(uint8_t* rgb, int* w, int* h, uint32_t split) {
+    if (split == 1) {
+        for (int y = *h - 1; y >= 0; --y) {
+            memmove(rgb + (size_t)(2 * y + 1) * (size_t)*w * 3, rgb + (size_t)y * (size_t)*w * 3, (size_t)*w * 3);
+            memmove(rgb + (size_t)(2 * y) * (size_t)*w * 3, rgb + (size_t)y * (size_t)*w * 3, (size_t)*w * 3);
+        }
+        *h *= 2;
+    } else if (split == 2) {
+        for (int y = *h - 1; y >= 0; --y)
+            for (int x = *w - 1; x >= 0; --x) {
+                const uint8_t* src = rgb + ((size_t)y * (size_t)*w + (size_t)x) * 3;
+                uint8_t px[3] = {src[0], src[1], src[2]};
+                uint8_t* dst = rgb + ((size_t)y * (size_t)*w * 2 + (size_t)x * 2) * 3;
+                memcpy(dst, px, 3);
+                memcpy(dst + 3, px, 3);
+            }
+        *w *= 2;
+    }
+}
 static UdpSocket* s_sock;
 static NetTransport s_net;
 static Lockstep s_ls;
@@ -97,7 +146,7 @@ static uint8_t* s_chunk;   /* RGBA rows read back */
 /* The frame to show: the display area at the renderer's resolution, or at 1x
    for the software renderer and 24-bit (movie) displays. */
 static const uint8_t* window_frame(int* w, int* h) {
-    GpuDisplay d = gpu_display();
+    GpuDisplay d = shown_display();
     if (s_read_scaled && d.enabled && !d.depth24 && d.x + d.width <= 1024 && d.y + d.height <= 512) {
         int s = s_scale, sw = d.width * s, sh = d.height * s;
         if (!s_big) s_big = (uint8_t*)malloc((size_t)640 * 8 * 512 * 8 * 3);
@@ -119,7 +168,7 @@ static const uint8_t* window_frame(int* w, int* h) {
         }
     }
     gpu_sync_vram(d.x, d.y, d.depth24 ? (d.width * 3 + 1) / 2 : d.width, d.height);
-    if (gpu_frame_rgb(s_rgb, w, h) != 0) return NULL;
+    if (gpu_frame_rgb_area(d, s_rgb, w, h) != 0) return NULL;
     return s_rgb;
 }
 
@@ -294,6 +343,7 @@ static void on_frame(void) {
         }
     }
     if (s_online) online_frame();
+    own_view_frame();
     if (!s_result && (s_result = rt_result_poll()) != RT_RESULT_NONE) {
         /* Tests: a copy whose reader disagrees with the other's. */
         const char* flip = getenv("NATIVETM_TEST_FLIP_RESULT");
@@ -322,12 +372,14 @@ static void on_frame(void) {
     if (s_dump_dir && s_frame % s_dump_every == 0) {
         /* Hardware renderers keep VRAM on the card: bring the shown area back
            to the 1x copy first. */
-        GpuDisplay d = gpu_display();
+        GpuDisplay d = shown_display();
         gpu_sync_vram(d.x, d.y, d.depth24 ? (d.width * 3 + 1) / 2 : d.width, d.height);
         int w = 0, h = 0;
         char path[4200];
         snprintf(path, sizeof(path), "%s/frame_%04ld.bmp", s_dump_dir, s_frame);
-        if (gpu_frame_rgb(s_rgb, &w, &h) != 0 || bmp_write(path, s_rgb, w, h) != 0)
+        int bad = gpu_frame_rgb_area(d, s_rgb, &w, &h) != 0;
+        if (!bad && s_view_up && !d.depth24 && d.enabled) double_half(s_rgb, &w, &h, s_view->split);
+        if (bad || bmp_write(path, s_rgb, w, h) != 0)
             fprintf(stderr, "[nativetm] cannot write %s\n", path);
     }
     if (s_frame_limit > 0 && s_frame >= s_frame_limit) {
@@ -485,11 +537,13 @@ static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
 #define GAME_ENTRY_PC plugin_entry_pc()
 #define GAME_CPU_SPEED plugin_cpu_speed()
 #define GAME_RESULT_READER plugin_result_reader()
+#define GAME_ONLINE_VIEW plugin_online_view()
 int nativetm_main(int argc, char** argv) {
 #else
 #define GAME_ENTRY_PC recomp_entry_pc
 #define GAME_CPU_SPEED recomp_cpu_speed
 #define GAME_RESULT_READER (&recomp_result)
+#define GAME_ONLINE_VIEW (&recomp_online)
 int main(int argc, char** argv) {
 #endif
     {
@@ -559,6 +613,13 @@ int main(int argc, char** argv) {
             }
         } else if (strcmp(a, "--dump-audio") == 0 && i + 1 < argc) {
             audio_path = argv[++i];
+        } else if (strcmp(a, "--own-view") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "1") != 0 && strcmp(v, "2") != 0) {
+                fprintf(stderr, "[nativetm] --own-view takes 1 or 2, not %s\n", v);
+                return 2;
+            }
+            s_own_view = v[0] - '0';
         } else if (strcmp(a, "--widescreen") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
             if (strcmp(v, "on") != 0 && strcmp(v, "off") != 0) {
@@ -777,6 +838,12 @@ int main(int argc, char** argv) {
     rt_set_context(&ctx);
     rt_frame_hook = on_frame;
     rt_result_set_reader(GAME_RESULT_READER);
+    s_view = GAME_ONLINE_VIEW;
+    if (s_online) s_own_view = s_online;
+    if (s_own_view && (s_view->split != 1 && s_view->split != 2)) {
+        printf("[nativetm] own view: this game has no split view\n");
+        s_own_view = 0;
+    }
     if (s_online) {
         int rc = online_connect(net_host, net_port, net_delay);
         if (rc != 0) return rc;

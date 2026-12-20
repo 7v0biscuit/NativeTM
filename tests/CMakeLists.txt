@@ -38,6 +38,9 @@ add_test(NAME dma COMMAND test_dma)
 add_executable(test_cdrom runtime/test_cdrom.cpp)
 target_link_libraries(test_cdrom PRIVATE nativetm_runtime nativetm_disc)
 add_test(NAME cdrom COMMAND test_cdrom)
+add_executable(test_own_view runtime/test_own_view.cpp)
+target_link_libraries(test_own_view PRIVATE nativetm_runtime)
+add_test(NAME runtime_own_view COMMAND test_own_view)
 add_executable(test_result runtime/test_result.cpp)
 target_link_libraries(test_result PRIVATE nativetm_runtime)
 add_test(NAME runtime_result COMMAND test_result)
@@ -208,7 +211,26 @@ if(NOT MSVC)
   target_compile_options(launcher_duel_split PRIVATE -Wno-unused-label)
 endif()
 
+# The same program with a split view that is up from frame 300 (own view).
+set(duel_view_gen ${CMAKE_CURRENT_BINARY_DIR}/e2e/duel_view_gen)
+add_custom_command(
+  OUTPUT ${duel_view_gen}/recomp_all.c
+  BYPRODUCTS ${duel_view_gen}/recomp.h ${duel_view_gen}/recomp_funcs.c ${duel_view_gen}/recomp_code_000.c
+  COMMAND nativetm-recomp recompile --exe ${duel_exe} --out ${duel_view_gen}
+          --online-split top-bottom --online-split-when "u8 0x801F0000 == 1"
+  DEPENDS nativetm-recomp ${duel_exe}
+  COMMENT "Recompiling test program duel (split view)")
+add_executable(launcher_duel_view ${PROJECT_SOURCE_DIR}/src/runtime/main_game.c ${duel_view_gen}/recomp_all.c)
+target_include_directories(launcher_duel_view PRIVATE ${duel_view_gen})
+target_link_libraries(launcher_duel_view PRIVATE nativetm_runtime)
+if(NOT MSVC)
+  target_compile_options(launcher_duel_view PRIVATE -Wno-unused-label)
+endif()
+
 if(Python3_FOUND)
+  add_test(NAME launcher_own_view
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/runtime/own_view.py
+                   $<TARGET_FILE:launcher_duel_view> $<TARGET_FILE:launcher_duel> ${duel_exe})
   add_test(NAME launcher_reports_result
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/runtime/duel.py
                    $<TARGET_FILE:launcher_duel> ${duel_exe} $<TARGET_FILE:launcher_spin> ${spin_exe})
