@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever the table below changes. */
-#define NATIVETM_PLUGIN_API_VERSION 2u
+#define NATIVETM_PLUGIN_API_VERSION 3u
 
 /* Runtime functions recompiled code calls that return a value:
    R(return type, name, parameters, arguments). */
@@ -43,7 +43,8 @@ extern "C" {
     V(rt_gte_command, (CPUContext * ctx, uint32_t raw), (ctx, raw))                    \
     V(rt_swc2, (CPUContext * ctx, int reg, uint32_t addr), (ctx, reg, addr))           \
     V(rt_safe_point, (void), ())                                                       \
-    V(rt_log_once, (const char* fmt, uint32_t value), (fmt, value))
+    V(rt_log_once, (const char* fmt, uint32_t value), (fmt, value))                    \
+    V(rt_return_far, (uint32_t ra), (ra))
 
 typedef struct NativeTMApi {
     uint32_t version; /* NATIVETM_PLUGIN_API_VERSION */
@@ -51,6 +52,7 @@ typedef struct NativeTMApi {
     uint32_t* loop_cycles;
     uint32_t* loop_step;
     uint32_t* cpu_speed;
+    RtCalls* calls; /* the call stack recompiled calls push and pop inline */
 #define NATIVETM_API_VALUE_FIELD(ret, name, params, args) ret(*name) params;
 #define NATIVETM_API_VOID_FIELD(name, params, args) void(*name) params;
     NATIVETM_PLUGIN_VALUE_FUNCS(NATIVETM_API_VALUE_FIELD)

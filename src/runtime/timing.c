@@ -129,6 +129,11 @@ static void deliver(void) {
     if (!enabled || (!pending && !callbacks)) return;
 
     CPUContext saved = *s_ctx;
+    RtCalls* calls = rt_calls;
+    int depth = calls->depth, base = calls->base;
+    uint32_t unwind = calls->unwind;
+    calls->base = depth;
+    calls->unwind = 0;
     s_in_irq = 1;
     for (int pri = 0; pri < 4 && pending; ++pri) {
         uint32_t el = s_queue[pri];
@@ -152,6 +157,9 @@ static void deliver(void) {
     irq_write(0x1F801070u, ~pending);
     s_in_irq = 0;
     *s_ctx = saved;
+    calls->depth = depth;
+    calls->base = base;
+    calls->unwind = unwind;
 }
 
 /* ---- time ------------------------------------------------------------- */

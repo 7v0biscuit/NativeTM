@@ -19,6 +19,7 @@ static NativeTMApi make_api(void) {
     api.loop_cycles = &rt_loop_cycles;
     api.loop_step = &rt_loop_step;
     api.cpu_speed = &rt_cpu_speed;
+    api.calls = rt_calls;
 #define FILL_VALUE(ret, name, params, args) api.name = name;
 #define FILL_VOID(name, params, args) api.name = name;
     NATIVETM_PLUGIN_VALUE_FUNCS(FILL_VALUE)

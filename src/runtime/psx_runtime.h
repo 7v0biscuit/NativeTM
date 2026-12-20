@@ -192,6 +192,38 @@ static inline int rt_wait_while(int again, uint32_t cycles) {
 /* Called once per VBlank (the launcher presents a frame here). */
 extern void (*rt_frame_hook)(void);
 
+/* ---- Call tracking ----
+   Every jal pushes its return address. A `jr ra` back to an address deeper
+   in the stack (a game jumping out of nested calls into an outer loop)
+   unwinds the native calls in between instead of resuming each of them. */
+#define RT_CALL_DEPTH 4096
+typedef struct RtCalls {
+    uint32_t links[RT_CALL_DEPTH];
+    int depth;       /* calls in progress */
+    int base;        /* frames below this belong to interrupted code */
+    uint32_t unwind; /* return address being unwound to, or 0 */
+} RtCalls;
+extern RtCalls* rt_calls;
+void rt_return_far(uint32_t ra);
+static inline void rt_push(uint32_t link) {
+    RtCalls* c = rt_calls;
+    if (c->depth < RT_CALL_DEPTH) c->links[c->depth] = link;
+    ++c->depth;
+}
+/* After a call returns: nonzero if the caller must return too. */
+static inline int rt_pop(uint32_t link) {
+    RtCalls* c = rt_calls;
+    --c->depth;
+    if (!c->unwind) return 0;
+    if (c->unwind == link) { c->unwind = 0; return 0; }
+    return 1;
+}
+static inline void rt_return(uint32_t ra) {
+    RtCalls* c = rt_calls;
+    int d = c->depth;
+    if (d > c->base && d <= RT_CALL_DEPTH && c->links[d - 1] != ra) rt_return_far(ra);
+}
+
 /* ---- Logging ---- */
 /* Prints "[nativetm] <fmt % value>" the first time a (fmt, value) pair is seen. */
 void rt_log_once(const char* fmt, uint32_t value);

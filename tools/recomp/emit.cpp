@@ -542,7 +542,7 @@ private:
                 line("int c = " + condition(i) + ";");
                 line(reg(31) + " = " + hex(link) + ";");
                 emit_delay(i);
-                line("if (c) " + call(i.target));
+                line("if (c) { rt_push(" + hex(link) + "); " + call(i.target) + " if (rt_pop(" + hex(link) + ")) return; }");
                 --depth_;
                 line("}");
                 break;
@@ -553,11 +553,14 @@ private:
             case Op::JAL:
                 line(reg(31) + " = " + hex(link) + ";");
                 emit_delay(i);
+                line("rt_push(" + hex(link) + ");");
                 line(call(i.target));
+                line("if (rt_pop(" + hex(link) + ")) return;");
                 break;
             case Op::JR:
                 if (i.rs == 31) {
                     emit_delay(i);
+                    line("rt_return(" + reg(31) + ");");
                     line("return;");
                 } else {
                     line("{");
@@ -578,7 +581,9 @@ private:
                 if (i.rd != i.rs && !writes_reg(insn_at(i.pc + 4), i.rs)) {
                     if (i.rd != 0) line(reg(i.rd) + " = " + hex(link) + ";");
                     emit_delay(i);
+                    if (i.rd == 31) line("rt_push(" + hex(link) + ");");
                     line("rt_call_indirect(ctx, " + reg(i.rs) + ");");
+                    if (i.rd == 31) line("if (rt_pop(" + hex(link) + ")) return;");
                     break;
                 }
                 line("{");
@@ -586,7 +591,9 @@ private:
                 line("uint32_t t = " + reg(i.rs) + ";");
                 if (i.rd != 0) line(reg(i.rd) + " = " + hex(link) + ";");
                 emit_delay(i);
+                if (i.rd == 31) line("rt_push(" + hex(link) + ");");
                 line("rt_call_indirect(ctx, t);");
+                if (i.rd == 31) line("if (rt_pop(" + hex(link) + ")) return;");
                 --depth_;
                 line("}");
                 break;

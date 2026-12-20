@@ -94,7 +94,7 @@ add_test(NAME e2e_calls_mod COMMAND e2e_calls_mod ${mod_exe})
 # recompiled code against the reference interpreter.
 add_executable(make_test_exes programs/make_test_exes.cpp programs/programs.cpp)
 
-set(NATIVETM_E2E_PROGRAMS alu branches memory calls indirect bios)
+set(NATIVETM_E2E_PROGRAMS alu branches memory calls indirect bios early_exit)
 foreach(prog ${NATIVETM_E2E_PROGRAMS})
   set(exe ${CMAKE_CURRENT_BINARY_DIR}/e2e/${prog}.exe)
   set(gen ${CMAKE_CURRENT_BINARY_DIR}/e2e/${prog}_gen)

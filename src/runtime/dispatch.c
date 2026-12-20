@@ -3,6 +3,14 @@
 
 #include "psx_runtime.h"
 
+static RtCalls s_calls;
+RtCalls* rt_calls = &s_calls;
+
+void rt_return_far(uint32_t ra) {
+    for (int d = s_calls.depth - 2; d >= s_calls.base; --d)
+        if (s_calls.links[d] == ra) { s_calls.unwind = ra; return; }
+}
+
 void rt_call_indirect(CPUContext* ctx, uint32_t target) {
     uint32_t vec = target & 0x1FFFFFFFu;
     if (vec == 0xA0 || vec == 0xB0 || vec == 0xC0) {
@@ -39,6 +47,7 @@ void rt_jr_external(CPUContext* ctx, uint32_t target) {
         fn(ctx);
         return;
     }
+    rt_return(target);
     rt_log_once("jr to %08X treated as a return", target);
 }
 

@@ -13,6 +13,7 @@ static const NativeTMApi* s_api;
 uint32_t* rt_plugin_loop_cycles;
 uint32_t* rt_plugin_loop_step;
 uint32_t* rt_plugin_cpu_speed;
+RtCalls* rt_calls;
 
 #define STUB_VALUE(ret, name, params, args) \
     ret name params { return s_api->name args; }
@@ -27,6 +28,7 @@ NATIVETM_EXPORT int nativetm_plugin_init(const NativeTMApi* api, NativeTMGame* o
     rt_plugin_loop_cycles = api->loop_cycles;
     rt_plugin_loop_step = api->loop_step;
     rt_plugin_cpu_speed = api->cpu_speed;
+    rt_calls = api->calls;
     out->entry_pc = recomp_entry_pc;
     out->lookup = recomp_lookup;
     out->cpu_speed = recomp_cpu_speed;

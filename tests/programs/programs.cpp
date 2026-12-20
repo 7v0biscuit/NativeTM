@@ -397,7 +397,45 @@ void unpack(Prog& p) {
 
 }  // namespace
 
-std::vector<std::string> program_names() { return {"alu", "branches", "memory", "calls", "indirect", "bios"}; }
+// A routine that leaves through an outer routine's exit: the inner call never
+// returns, and the exit returns straight to the outer routine's caller (as
+// hand-written game code does). Nothing after the inner call may run.
+void early_exit(Prog& p) {
+    Asm& a = p.a;
+    p.begin();
+    a.move(T5, ZERO);
+    a.move(V1, ZERO);
+    a.jal("ee_outer");
+    a.nop();
+    p.expect(T5, 0);
+    p.expect(V1, 99);
+    p.end();
+
+    a.label("ee_outer");
+    a.move(S1, RA);
+    a.move(S0, SP);
+    a.addiu(SP, ZERO, 3);  // sp borrowed as a counter
+    a.jal("ee_inner");
+    a.nop();
+    a.addiu(T5, T5, 1);  // never reached: ee_inner does not return
+    a.label("ee_exit");
+    a.move(SP, S0);
+    a.addiu(V1, ZERO, 99);
+    a.move(RA, S1);
+    a.jr(RA);
+    a.nop();
+
+    a.label("ee_inner");
+    a.addiu(SP, SP, -1);
+    a.bgtz(SP, "ee_inner");
+    a.nop();
+    a.j("ee_exit");
+    a.nop();
+}
+
+std::vector<std::string> program_names() {
+    return {"alu", "branches", "memory", "calls", "indirect", "bios", "early_exit"};
+}
 
 bool build_program(const std::string& name, ExeSpec& out) {
     Prog p;
@@ -407,6 +445,7 @@ bool build_program(const std::string& name, ExeSpec& out) {
     else if (name == "calls") calls(p);
     else if (name == "indirect") indirect(p);
     else if (name == "bios") bios(p);
+    else if (name == "early_exit") early_exit(p);
     else if (name == "display") display(p);
     else if (name == "unpack") unpack(p);
     else return false;
