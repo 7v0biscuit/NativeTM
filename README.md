@@ -21,7 +21,7 @@ Five games, one shared runtime. Every improvement to the runtime reaches all fiv
 | **1** | Twisted Metal (1995) | SCUS-94304 | **Playable.** Menus, full matches, sound, controllers and memory cards, at 60 updates a second, upscaled and in 16:9. |
 | **2** | Twisted Metal 2 (1996) | SCUS-94306 | **Reaches matches.** Intro movie, menus, car selection and Tournament matches with driving, the radar and the HUD. Early testing. |
 | **III** | Twisted Metal III (1998) | SCUS-94249 | **Title screen.** Boots through its logos to the title screen and attract mode. A controller fix is in, not yet tried in the game. |
-| **4** | Twisted Metal 4 (1999) | SCUS-94560 | **Recognised.** The disc extracts and recompiles; its first boot comes next. |
+| **4** | Twisted Metal 4 (1999) | SCUS-94560 | **Reaches matches.** Boots through loading into a match with driving, the HUD and the pause menu. Some ground areas show bright green patches. Early testing. |
 | **SB** | Twisted Metal: Small Brawl (2001) | SCUS-94642 | **Recognised.** The disc extracts and recompiles; its first boot comes after Twisted Metal 4. |
 
 ## Get in
@@ -92,13 +92,13 @@ flowchart LR
     D --> E["A native game,<br>with the NativeTM runtime"]
 ```
 
-`nativetm-recomp` finds every function in the game's PlayStation executable and translates its MIPS machine code to C. The NativeTM runtime stands in for the console's hardware: the graphics chip, the 3D maths chip, the CD drive, sound, movies, controllers and memory cards. Each game has a small config that adds entry points, skips functions or patches single instructions; that's how Twisted Metal's 20 updates a second become 60. Twisted Metal III unpacks some of its code while it runs, so NativeTM captures that code on your machine and recompiles it automatically. [How a game is configured](docs/building.md#adding-another-game)
+`nativetm-recomp` finds every function in the game's PlayStation executable and translates its MIPS machine code to C. The NativeTM runtime stands in for the console's hardware: the graphics chip, the 3D maths chip, the CD drive, sound, movies, controllers and memory cards. Each game has a small config that adds entry points, skips functions or patches single instructions; that's how Twisted Metal's 20 updates a second become 60. Twisted Metal III and 4 unpack some of their code while they run, so NativeTM captures that code on your machine and recompiles it automatically. [How a game is configured](docs/building.md#adding-another-game)
 
 More than 75 automated tests check the recompiler, the hardware and every renderer against each other on Windows, Linux and macOS, using small test programs written for this project, so no game data is ever needed. Headless mode, frame dumps and scripted controller input (`--input`) let the real games be tested unattended.
 
 ## Road ahead
 
-1. **Every game running,** in order: longer play-testing of Twisted Metal 2, Twisted Metal III's menus and matches, then Twisted Metal 4 and Small Brawl.
+1. **Every game running,** in order: longer play-testing of Twisted Metal 2 and 4, Twisted Metal III's menus and matches, then Small Brawl, which waits on its memory card check.
 2. **240 updates a second** for every game: movement, physics, weapons, computer drivers and animation stepped 4× finer, checked against the original so each game plays at the same speed. This starts once all five run.
 3. **Mods:** code mods work now: drop a C file that replaces any recompiled function into the game's mods folder ([guide](docs/modding.md)). Still to come: replacement textures, sounds, music and movies, and changes to vehicles, weapons and levels as data files.
 4. **Online play:** direct connect between friends first, then public matchmaking.
