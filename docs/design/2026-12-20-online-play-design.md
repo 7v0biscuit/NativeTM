@@ -221,26 +221,41 @@ maintainer's `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets.
 ## Interim hosting with playit.gg
 
 Until the Cloudflare Worker is deployed, the maintainer runs the server on
-their own PC and makes it reachable through playit.gg tunnels:
+their own PC and makes it reachable through one playit.gg UDP tunnel (the
+free plan's kind):
 
 | Port | Protocol | What uses it | Tunnel |
 | --- | --- | --- | --- |
-| 47630 | TCP | `nativetm-server`: accounts, matchmaking, lobbies, leaderboards (HTTP and WebSocket) | playit.gg TCP tunnel |
-| 47631 | UDP | Game traffic: direct `--net-host` and the server's input relay | playit.gg UDP tunnel |
+| 47631 | UDP | `nativetm-server`: accounts, matchmaking, lobbies, leaderboards, and the input relay; also the default port for direct `--net-host` | playit.gg UDP tunnel |
 | 47632 | TCP | Sign-in callback, on the player's own PC at 127.0.0.1 only | none |
 
-- `nativetm-server` is a native program in the repo with the same HTTP and
-  WebSocket API as the Worker, so the launcher works with either; the
-  launcher's **Server** setting holds the address (the playit.gg one for
-  now).
-- With a self-hosted server, input goes through the server's UDP relay on
-  47631 when two players can't reach each other directly, since only the
-  server has a public address.
+- `nativetm-server` is a native program in the repo. Everything it does
+  goes over UDP port 47631: requests and replies (sign-in, profiles,
+  joining a queue, results, leaderboard pages), lobby events, and relayed
+  input, each as small datagrams.
+- **Reliability:** requests carry an id and are resent until answered
+  (every 250 ms, up to 5 s); the server remembers recent answers, so a
+  resent request gets the same answer instead of running twice. Lobby
+  events are numbered and acknowledged, so none are lost or applied out of
+  order. Input uses the lockstep packets as they are.
+- **Encryption:** server traffic runs over DTLS (TLS for UDP, from the same
+  Mbed TLS library), so session tokens never travel in the clear. The
+  server's certificate is fixed in the launcher's settings next to its
+  address.
+- **Size:** every datagram stays under 1200 bytes; leaderboards come in
+  pages of 20.
+- With a self-hosted server, input goes through the server's relay when two
+  players can't reach each other directly, since only the server has a
+  public address.
 - Discord and GitHub sign-in sends the browser back to
-  `http://127.0.0.1:47632/callback` on the player's PC; the launcher passes
-  the code to the server, which holds the apps' secrets.
-- playit.gg's free plan gives a random address; a paid custom address keeps
-  it stable. Moving to the Worker later only changes the **Server** setting.
+  `http://127.0.0.1:47632/callback` on the player's own PC, which needs no
+  tunnel. The server then trades the code with Discord or GitHub over its
+  own outgoing connection, which needs none either.
+- **Not available while self-hosted:** the public leaderboard web page,
+  since a web page needs TCP. Leaderboards stay public to everyone in the
+  menu, signed in or not; the web page arrives with the Worker.
+- playit.gg's free plan gives a random address; the launcher's **Server**
+  setting holds it. Moving to the Worker later only changes that setting.
 
 ## Testing
 
