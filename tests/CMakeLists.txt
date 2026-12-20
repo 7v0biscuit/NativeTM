@@ -525,3 +525,7 @@ add_test(NAME online_session COMMAND test_online_session)
 add_executable(test_online_request online/test_request.cpp)
 target_link_libraries(test_online_request PRIVATE nativetm_online)
 add_test(NAME online_request COMMAND test_online_request)
+
+add_executable(test_server_rank server/test_rank.cpp)
+target_link_libraries(test_server_rank PRIVATE nativetm_server_core)
+add_test(NAME server_rank COMMAND test_server_rank)
