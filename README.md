@@ -22,7 +22,7 @@ Five games, one shared runtime. Every improvement to the runtime reaches all fiv
 | **2** | Twisted Metal 2 (1996) | SCUS-94306 | **Reaches matches.** Intro movie, menus, car selection and Tournament matches with driving, the radar and the HUD. Early testing. |
 | **III** | Twisted Metal III (1998) | SCUS-94249 | **Reaches matches.** Boots through its menus and car select into a Tournament match. Runs its code at 8× by default (see its config). |
 | **4** | Twisted Metal 4 (1999) | SCUS-94560 | **Reaches matches.** Boots through loading into a match with driving, the HUD and the pause menu. Some ground areas show bright green patches. Early testing. |
-| **SB** | Twisted Metal: Small Brawl (2001) | SCUS-94642 | **Recognised.** The disc extracts and recompiles; its first boot comes after Twisted Metal 4. |
+| **SB** | Twisted Metal: Small Brawl (2001) | SCUS-94642 | **Reaches matches.** Boots past its memory card check through the menus and car select into a level, with driving, enemies, the radar and the HUD. Early testing. |
 
 ## Get in
 
@@ -98,7 +98,7 @@ More than 75 automated tests check the recompiler, the hardware and every render
 
 ## Road ahead
 
-1. **Every game running,** in order: longer play-testing of Twisted Metal 2, III and 4, then Small Brawl, which waits on its memory card check.
+1. **Every game running:** all five reach matches; next is longer play-testing of each.
 2. **240 updates a second** for every game: movement, physics, weapons, computer drivers and animation stepped 4× finer, checked against the original so each game plays at the same speed. This starts once all five run.
 3. **Mods:** code mods work now: drop a C file that replaces any recompiled function into the game's mods folder ([guide](docs/modding.md)). Still to come: replacement textures, sounds, music and movies, and changes to vehicles, weapons and levels as data files.
 4. **Online play:** direct connect between friends first, then public matchmaking.
