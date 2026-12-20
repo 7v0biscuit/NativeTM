@@ -46,3 +46,7 @@ Thumbs.db
 
 # Memory card saves (your own progress)
 *.mcd
+
+# Python bytecode caches
+__pycache__/
+*.pyc
