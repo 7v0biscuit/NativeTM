@@ -7,7 +7,7 @@ endif()
 add_executable(test_testing testing_selftest.cpp)
 add_test(NAME testing_selftest COMMAND test_testing)
 
-foreach(t exe mips disc config analysis emit mods)
+foreach(t exe mips disc config analysis emit mods capture)
   add_executable(test_recomp_${t} recomp/test_${t}.cpp)
   target_link_libraries(test_recomp_${t} PRIVATE nativetm_recomp_lib)
   add_test(NAME recomp_${t} COMMAND test_recomp_${t})

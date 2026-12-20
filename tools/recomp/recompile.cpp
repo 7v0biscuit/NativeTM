@@ -150,6 +150,71 @@ bool read_mods(const std::string& dir, std::vector<ModFile>& mods, std::string& 
     return true;
 }
 
+// Whether `n` bytes of block b at address a equal what `bytes` holds there.
+bool same_bytes(const CodeBlock& b, uint32_t a, const uint8_t* bytes, uint32_t n) {
+    if (a < b.base || a - b.base + n > b.bytes.size()) return false;
+    return std::memcmp(b.bytes.data() + (a - b.base), bytes, n) == 0;
+}
+
+// Sorts captured blocks out against the main program and each other:
+// - a target in the main program whose code is unchanged there is just a
+//   function the tracing missed: it becomes an entry of the main program;
+// - a block whose targets all lie past the program's end drops the copy of
+//   the program in front of it;
+// - blocks share targets they both hold the same code for.
+void sort_out_blocks(const PsxExe& exe, std::vector<CodeBlock>& blocks, std::vector<uint32_t>& main_entries) {
+    const uint32_t end = exe.t_addr + exe.t_size;
+    constexpr uint32_t kSame = 64;
+    std::vector<CodeBlock> kept;
+    for (CodeBlock& b : blocks) {
+        std::vector<uint32_t> targets;
+        for (uint32_t t : b.targets) {
+            uint32_t n = std::min<uint32_t>(kSame, end > t ? end - t : 0);
+            if (exe.contains(t) && n >= 8 && same_bytes(b, t, exe.text.data() + (t - exe.t_addr), n))
+                main_entries.push_back(t);
+            else
+                targets.push_back(t);
+        }
+        if (targets.empty()) continue;
+        b.targets = targets;
+        uint32_t lowest = *std::min_element(targets.begin(), targets.end());
+        if (b.base < end && lowest >= end) {
+            b.bytes.erase(b.bytes.begin(), b.bytes.begin() + (end - b.base));
+            b.base = end;
+        }
+        kept.push_back(std::move(b));
+    }
+    // Share targets, then merge blocks that became identical.
+    std::vector<std::vector<uint32_t>> extra(kept.size());
+    for (size_t i = 0; i < kept.size(); ++i)
+        for (size_t j = 0; j < kept.size(); ++j) {
+            if (i == j) continue;
+            for (uint32_t t : kept[j].targets) {
+                if (std::find(kept[i].targets.begin(), kept[i].targets.end(), t) != kept[i].targets.end()) continue;
+                const CodeBlock& o = kept[j];
+                // A short look: a wrong guess only costs a function whose code
+                // check fails at run time, which then falls back to the other block.
+                uint32_t n = std::min<uint32_t>(8, static_cast<uint32_t>(o.base + o.bytes.size() - t));
+                if (n >= 8 && same_bytes(kept[i], t, o.bytes.data() + (t - o.base), n)) extra[i].push_back(t);
+            }
+        }
+    blocks.clear();
+    for (size_t i = 0; i < kept.size(); ++i) {
+        CodeBlock& b = kept[i];
+        for (uint32_t t : extra[i]) b.targets.push_back(t);
+        std::sort(b.targets.begin(), b.targets.end());
+        bool dup = false;
+        for (CodeBlock& o : blocks)
+            if (o.base == b.base && o.bytes == b.bytes) {
+                for (uint32_t t : b.targets)
+                    if (std::find(o.targets.begin(), o.targets.end(), t) == o.targets.end()) o.targets.push_back(t);
+                dup = true;
+                break;
+            }
+        if (!dup) blocks.push_back(std::move(b));
+    }
+}
+
 }  // namespace
 
 std::vector<std::string> mod_function_names(const std::string& source) {
@@ -210,10 +275,14 @@ bool mod_template(const std::string& generated_dir, const std::string& function,
     return false;
 }
 
-bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& entries, const std::vector<uint32_t>& skip,
-                       const std::vector<CodeBlock>& blocks, const std::string& out_dir, RecompileResult& result,
-                       std::string& err, const std::string& mods_dir) {
+bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_entries,
+                       const std::vector<uint32_t>& skip, const std::vector<CodeBlock>& captured,
+                       const std::string& out_dir, RecompileResult& result, std::string& err,
+                       const std::string& mods_dir) {
     result = RecompileResult{};
+    std::vector<uint32_t> entries = config_entries;
+    std::vector<CodeBlock> blocks = captured;
+    sort_out_blocks(exe, blocks, entries);
     std::vector<ModFile> mods;
     if (!read_mods(mods_dir, mods, err)) return false;
 
