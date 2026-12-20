@@ -123,9 +123,12 @@ match runs", "Testing", "Order of work" items 1-2).
   void lockstep_report_hash(Lockstep* ls, uint32_t frame, uint64_t hash);
   uint32_t lockstep_desync_frame(const Lockstep* ls);
   ```
-- Packet (little-endian): `"NTM1"` | u32 newest frame | u8 count (1-8) |
-  count × u16 buttons, oldest first, ending at the newest frame | u32 hash
-  frame (`0xFFFFFFFF` = none) | u64 hash. Anything else is ignored.
+- Packet (little-endian): `"NTM1"` | u32 ack (first frame of the
+  receiver's input the sender lacks) | u32 first frame | u8 count (1-8) |
+  count × u16 buttons from the first frame | u32 hash frame (`0xFFFFFFFF` =
+  none) | u64 hash. Anything else is ignored. A packet starts at the
+  other side's ack when it lags by more than 8 frames, so a long burst of
+  loss is caught up instead of stalling both sides.
 - Frames below `delay` have no buttons pressed on either port. Inputs are
   kept in a ring of 128 frames per port.
 
