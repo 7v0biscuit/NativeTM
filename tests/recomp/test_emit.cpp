@@ -68,7 +68,7 @@ TEST(writes_function_table_and_entry) {
     CHECK(contains(e.code, "func_80010010(ctx);"));
 }
 
-TEST(branches_become_gotos_with_delay_slot_first) {
+TEST(loops_become_do_while_with_delay_slot_first) {
     Asm a(kBase);
     a.label("loop");
     a.addiu(T0, T0, -1);
@@ -77,12 +77,13 @@ TEST(branches_become_gotos_with_delay_slot_first) {
     a.jr(RA);
     a.nop();
     auto e = emit(a, {}, "branch");
-    CHECK(contains(e.code, "L_80010000:"));
-    size_t cond = e.code.find("int c = ctx->t0 != 0;");
-    size_t delay = e.code.find("ctx->v0 = ctx->v0 + 1;");
-    size_t jump = e.code.find("goto L_80010000;");
-    CHECK(cond != std::string::npos && delay != std::string::npos && jump != std::string::npos);
-    CHECK(cond < delay && delay < jump);
+    CHECK(contains(e.code,
+                   "    do {\n"
+                   "        ctx->t0 = ctx->t0 - 1;\n"
+                   "        ctx->v0 = ctx->v0 + 1;\n"
+                   "    } while (rt_wait_while(ctx->t0 != 0, 3u));\n"));
+    CHECK(!contains(e.code, "goto"));
+    CHECK(!contains(e.code, "L_80010000:"));
     CHECK(contains(e.code, "return;"));
 }
 
@@ -100,8 +101,8 @@ TEST(backward_branches_advance_time_by_the_loop_length) {
     a.nop();
     auto e = emit(a, {}, "loop_tick");
     // The loop only reads: it is waiting, so it keeps the console's timing.
-    CHECK(contains(e.code, "if (c) { rt_wait_tick(4u); goto L_80010000; }"));
-    CHECK(contains(e.code, "if (c) goto L_80010018;"));
+    CHECK(contains(e.code, "} while (rt_wait_while(ctx->t1 != 0, 4u));"));
+    CHECK(contains(e.code, "if (ctx->t1 == 0) goto L_80010018;"));
 }
 
 TEST(loops_that_only_count_on_the_stack_are_still_waiting) {
@@ -115,7 +116,7 @@ TEST(loops_that_only_count_on_the_stack_are_still_waiting) {
     a.jr(RA);
     a.nop();
     auto e = emit(a, {}, "stack_wait");
-    CHECK(contains(e.code, "if (c) { rt_wait_tick(5u); goto L_80010000; }"));
+    CHECK(contains(e.code, "} while (rt_wait_while(ctx->t1 != 0, 5u));"));
 }
 
 TEST(loops_that_store_are_charged_as_work) {
@@ -128,7 +129,7 @@ TEST(loops_that_store_are_charged_as_work) {
     a.jr(RA);
     a.nop();
     auto e = emit(a, {}, "work_tick");
-    CHECK(contains(e.code, "if (c) { rt_loop_tick(4u); goto L_80010000; }"));
+    CHECK(contains(e.code, "} while (rt_loop_while(ctx->t0 != ctx->t1, 4u));"));
 }
 
 TEST(writes_to_register_zero_are_dropped) {
@@ -229,6 +230,59 @@ TEST(code_reads_like_c) {
     CHECK(contains(e.code, "ctx->s0 = ctx->a0;"));
     CHECK(contains(e.code, "ctx->v1 = 0xFFFFFFFFu;"));
     CHECK(contains(e.code, "ctx->sp = ctx->sp + 24;"));
+}
+
+TEST(forward_branches_become_if_blocks) {
+    Asm a(kBase);
+    a.beq(A0, ZERO, "skip");
+    a.nop();
+    a.addiu(V0, ZERO, 1);
+    a.label("skip");
+    a.jr(RA);
+    a.nop();
+    auto e = emit(a, {}, "ifblock");
+    CHECK(contains(e.code,
+                   "    if (ctx->a0 != 0) {\n"
+                   "        ctx->v0 = 1;\n"
+                   "    }\n"));
+    CHECK(!contains(e.code, "goto"));
+}
+
+TEST(if_then_jump_becomes_if_else) {
+    Asm a(kBase);
+    a.bne(A0, ZERO, "other");
+    a.nop();
+    a.addiu(V0, ZERO, 1);
+    a.b("done");
+    a.nop();
+    a.label("other");
+    a.addiu(V0, ZERO, 2);
+    a.label("done");
+    a.jr(RA);
+    a.nop();
+    auto e = emit(a, {}, "ifelse");
+    CHECK(contains(e.code,
+                   "    if (ctx->a0 == 0) {\n"
+                   "        ctx->v0 = 1;\n"
+                   "    } else {\n"
+                   "        ctx->v0 = 2;\n"
+                   "    }\n"));
+    CHECK(!contains(e.code, "goto"));
+}
+
+TEST(delay_slot_that_changes_the_condition_runs_after_the_test) {
+    Asm a(kBase);
+    a.label("loop");
+    a.bne(T0, ZERO, "loop");
+    a.addiu(T0, T0, -1);
+    a.jr(RA);
+    a.nop();
+    auto e = emit(a, {}, "delaywrite");
+    CHECK(contains(e.code, "c = ctx->t0 != 0;"));
+    size_t test = e.code.find("c = ctx->t0 != 0;");
+    size_t dec = e.code.find("ctx->t0 = ctx->t0 - 1;");
+    CHECK(test < dec);
+    CHECK(contains(e.code, "} while (rt_wait_while(c, 2u));"));
 }
 
 int main() { return run_all_tests(); }

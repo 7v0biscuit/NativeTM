@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <cstdint>
+#include <map>
 #include <set>
 #include <sstream>
 
@@ -59,6 +61,34 @@ uint32_t check_hash(const PsxExe& exe, uint32_t start, uint32_t len) {
 }
 std::string label(uint32_t a) { return "L_" + addr8(a); }
 
+// Whether instruction d may write general register r (r != 0). Unknown or
+// trapping instructions count as writing everything.
+bool writes_reg(const Insn& d, int r) {
+    switch (d.op) {
+        case Op::SLL: case Op::SRL: case Op::SRA: case Op::SLLV: case Op::SRLV: case Op::SRAV:
+        case Op::MFHI: case Op::MFLO:
+        case Op::ADD: case Op::ADDU: case Op::SUB: case Op::SUBU: case Op::AND: case Op::OR:
+        case Op::XOR: case Op::NOR: case Op::SLT: case Op::SLTU:
+            return d.rd == r;
+        case Op::ADDI: case Op::ADDIU: case Op::SLTI: case Op::SLTIU: case Op::ANDI: case Op::ORI:
+        case Op::XORI: case Op::LUI: case Op::LB: case Op::LH: case Op::LW: case Op::LBU: case Op::LHU:
+        case Op::LWL: case Op::LWR: case Op::MFC0: case Op::MFC2: case Op::CFC2:
+            return d.rt == r;
+        case Op::SB: case Op::SH: case Op::SW: case Op::SWL: case Op::SWR:
+        case Op::MTHI: case Op::MTLO: case Op::MULT: case Op::MULTU: case Op::DIV: case Op::DIVU:
+        case Op::MTC0: case Op::RFE: case Op::MTC2: case Op::CTC2: case Op::GTE_CMD:
+        case Op::LWC2: case Op::SWC2:
+            return false;
+        default:
+            return true;
+    }
+}
+
+bool is_conditional(Op op) {
+    return op == Op::BEQ || op == Op::BNE || op == Op::BLEZ || op == Op::BGTZ || op == Op::BLTZ ||
+           op == Op::BGEZ;
+}
+
 class FunctionEmitter {
 public:
     FunctionEmitter(const PsxExe& exe, const std::set<uint32_t>& starts, Function f, std::ostream& out)
@@ -66,33 +96,240 @@ public:
 
     void emit() {
         plan_labels();
-        out_ << "void " << fn_name(f_.start) << "(CPUContext* ctx) {\n    (void)ctx;\n";
-        uint32_t a = f_.start;
-        while (a < f_.end) {
-            Insn i = decode(exe_.word_at(a), a);
-            if (labels_.count(a)) out_ << label(a) << ":;\n";
-            if (has_delay_slot(i.op)) {
-                emit_control(i);
-                if (labels_.count(a + 4) && a + 4 < f_.end) {
-                    // Something jumps straight to the delay slot: give it its own copy.
-                    out_ << "    if (0) {\n" << label(a + 4) << ":;\n";
-                    emit_plain(insn_at(a + 4), "        ");
-                    out_ << "    }\n";
-                }
-                a += 8;
-            } else {
-                emit_plain(i, "    ");
-                a += 4;
+        for (uint32_t a = f_.start; a < f_.end;) {
+            Insn i = insn_at(a);
+            index_[a] = items_.size();
+            items_.push_back({a, i, has_delay_slot(i.op)});
+            a += has_delay_slot(i.op) ? 8 : 4;
+        }
+        find_constructs();
+        find_used_labels();
+
+        out_ << "void " << fn_name(f_.start) << "(CPUContext* ctx) {\n";
+        if (needs_c_) out_ << "    int c;\n";
+        std::vector<const Construct*> open;
+        for (size_t k = 0; k < items_.size(); ++k) {
+            // Close blocks that end before this item, innermost first.
+            while (!open.empty() && close_at(*open.back()) == k) {
+                --depth_;
+                line("}");
+                open.pop_back();
             }
+            // Open loops that start here, outermost first.
+            for (const Construct* c : loops_at(k)) {
+                line(c->kind == Kind::Forever ? "for (;;) {" : "do {");
+                ++depth_;
+                open.push_back(c);
+            }
+            const Item& it = items_[k];
+            if (used_labels_.count(it.a)) out_ << label(it.a) << ":;\n";
+            const Construct* role = role_[k];
+            if (role && role->head == k && (role->kind == Kind::If || role->kind == Kind::IfElse)) {
+                line(test_then(it.i, true) + " {");
+                ++depth_;
+                open.push_back(role);
+            } else if (role && role->kind == Kind::IfElse && role->jump == k) {
+                emit_plain(insn_at(it.a + 4), ind());
+                --depth_;
+                line("} else {");
+                ++depth_;
+            } else if (role && (role->kind == Kind::Loop || role->kind == Kind::Forever) && role->tail == k) {
+                close_loop(*role);
+                open.pop_back();
+            } else if (it.ctrl) {
+                emit_control(it.i);
+                if (used_labels_.count(it.a + 4) && it.a + 4 < f_.end) {
+                    // Something jumps straight to the delay slot: give it its own copy.
+                    line("if (0) {");
+                    out_ << label(it.a + 4) << ":;\n";
+                    ++depth_;
+                    emit_plain(insn_at(it.a + 4), ind());
+                    --depth_;
+                    line("}");
+                }
+            } else {
+                emit_plain(it.i, ind());
+            }
+        }
+        while (!open.empty()) {
+            --depth_;
+            line("}");
+            open.pop_back();
         }
         // Code that runs off the end continues in the next function.
         out_ << "    " << call(f_.end) << "\n}\n\n";
     }
 
 private:
+    struct Item {
+        uint32_t a;
+        Insn i;
+        bool ctrl;  // a jump or branch, with its delay slot
+    };
+    // If: `if (!cond) { head+1 .. tail-1 }`, the branch at head jumping to tail.
+    // IfElse: as If, with the then-part ending in a jump (item `jump`) past an
+    // else-part that runs to `end`. Loop / Forever: items head .. tail, the
+    // backward branch (or jump) at tail closing a do-while (or for (;;)).
+    enum class Kind { If, IfElse, Loop, Forever };
+    struct Construct {
+        Kind kind;
+        size_t head, tail, jump = 0, end = 0;
+        size_t os() const { return head; }
+        size_t oe() const {
+            if (kind == Kind::If) return tail;
+            if (kind == Kind::IfElse) return end;
+            return tail + 1;
+        }
+        // Whether the item range [s, e) fits inside one of this block's bodies.
+        bool holds(size_t s, size_t e) const {
+            switch (kind) {
+                case Kind::If: return s > head && e <= tail;
+                case Kind::IfElse: return (s > head && e <= jump) || (s > jump && e <= end);
+                default: return s >= head && e <= tail;
+            }
+        }
+    };
+
+    std::string ind() const { return std::string(4 * (depth_ + 1), ' '); }
+    void line(const std::string& text) { out_ << ind() << text << "\n"; }
+
+    size_t close_at(const Construct& c) const {
+        if (c.kind == Kind::If) return c.tail;
+        if (c.kind == Kind::IfElse) return c.end;
+        return SIZE_MAX;  // loops close at their own branch item
+    }
+
+    std::vector<const Construct*> loops_at(size_t k) const {
+        std::vector<const Construct*> v;
+        for (const Construct& c : constructs_)
+            if ((c.kind == Kind::Loop || c.kind == Kind::Forever) && c.head == k) v.push_back(&c);
+        std::sort(v.begin(), v.end(), [](const Construct* x, const Construct* y) { return x->tail > y->tail; });
+        return v;
+    }
+
+    // The delay slot of the branch at pc does not change what its condition reads.
+    bool delay_keeps_condition(const Insn& b) const {
+        Insn d = insn_at(b.pc + 4);
+        if (b.rs != 0 && writes_reg(d, b.rs)) return false;
+        if ((b.op == Op::BEQ || b.op == Op::BNE) && b.rt != 0 && writes_reg(d, b.rt)) return false;
+        return true;
+    }
+
+    // Emits the delay slot and returns the branch's test as a C condition
+    // (negated when `negate`), going through `c` when the slot changes it.
+    std::string test_then(const Insn& b, bool negate) {
+        if (delay_keeps_condition(b)) {
+            emit_plain(insn_at(b.pc + 4), ind());
+            return "if (" + (negate ? inverse(b) : condition(b)) + ")";
+        }
+        line("c = " + condition(b) + ";");
+        emit_plain(insn_at(b.pc + 4), ind());
+        return negate ? "if (!c)" : "if (c)";
+    }
+
+    void close_loop(const Construct& c) {
+        const Insn& b = items_[c.tail].i;
+        uint32_t cycles = (b.pc - b.target) / 4 + 2;
+        bool work = stores_between(b.target, b.pc + 4);
+        std::string n = std::to_string(cycles) + "u";
+        if (c.kind == Kind::Forever) {
+            emit_plain(insn_at(b.pc + 4), ind());
+            line(std::string(work ? "rt_loop_tick(" : "rt_wait_tick(") + n + ");");
+            --depth_;
+            line("}");
+            return;
+        }
+        std::string cond;
+        if (delay_keeps_condition(b)) {
+            emit_plain(insn_at(b.pc + 4), ind());
+            cond = condition(b);
+        } else {
+            line("c = " + condition(b) + ";");
+            emit_plain(insn_at(b.pc + 4), ind());
+            cond = "c";
+        }
+        --depth_;
+        line(std::string("} while (") + (work ? "rt_loop_while(" : "rt_wait_while(") + cond + ", " + n + "));");
+    }
+
+    // A jump or branch whose target is an item of this function, with no
+    // label on its delay slot: one that can become part of a block.
+    bool structurable(const Insn& i) const {
+        if (!inside(i.target) || !index_.count(i.target)) return false;
+        if (labels_.count(i.pc + 4)) return false;
+        return i.op == Op::J || is_conditional(i.op);
+    }
+    static bool always_taken(const Insn& i) { return i.op == Op::J || (i.op == Op::BEQ && i.rs == i.rt); }
+    static bool never_taken(const Insn& i) { return i.op == Op::BNE && i.rs == i.rt; }
+
+    void find_constructs() {
+        role_.assign(items_.size(), nullptr);
+        std::vector<Construct> cand;
+        for (size_t k = 0; k < items_.size(); ++k) {
+            const Item& it = items_[k];
+            if (!it.ctrl || !structurable(it.i) || never_taken(it.i)) continue;
+            size_t t = index_.at(it.i.target);
+            if (t <= k) {
+                cand.push_back({always_taken(it.i) ? Kind::Forever : Kind::Loop, t, k});
+            } else if (!always_taken(it.i) && t > k + 1) {
+                // An if whose then-part ends with a jump forward past the else-part.
+                const Item& j = items_[t - 1];
+                if (t - 1 > k && j.ctrl && always_taken(j.i) && structurable(j.i)) {
+                    size_t e = index_.at(j.i.target);
+                    if (e > t) cand.push_back({Kind::IfElse, k, t, t - 1, e});
+                }
+                cand.push_back({Kind::If, k, t});
+            }
+        }
+        // Smallest blocks first; a block is kept when it nests with those kept.
+        // An if-else is tried just before the plain if over the same then-part.
+        auto key = [](const Construct& x) { return x.kind == Kind::IfElse ? x.tail - x.head : x.oe() - x.os(); };
+        std::stable_sort(cand.begin(), cand.end(),
+                         [&](const Construct& x, const Construct& y) { return key(x) < key(y); });
+        std::set<size_t> used_items;
+        constructs_.reserve(cand.size());
+        for (const Construct& c : cand) {
+            // Each branch item plays at most one part.
+            if (used_items.count(c.kind == Kind::Loop || c.kind == Kind::Forever ? c.tail : c.head)) continue;
+            if (c.kind == Kind::IfElse && used_items.count(c.jump)) continue;
+            bool ok = true;
+            for (const Construct& y : constructs_) {
+                bool disjoint = c.oe() <= y.os() || y.oe() <= c.os();
+                if (!disjoint && !y.holds(c.os(), c.oe()) && !c.holds(y.os(), y.oe())) { ok = false; break; }
+                if (c.kind == Kind::IfElse && y.os() <= c.jump && c.jump < y.oe() && !y.holds(c.os(), c.oe())) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok) continue;
+            constructs_.push_back(c);
+            used_items.insert(c.kind == Kind::Loop || c.kind == Kind::Forever ? c.tail : c.head);
+            if (c.kind == Kind::IfElse) used_items.insert(c.jump);
+        }
+        for (const Construct& c : constructs_) {
+            if (c.kind == Kind::Loop || c.kind == Kind::Forever) role_[c.tail] = &c;
+            else role_[c.head] = &c;
+            if (c.kind == Kind::IfElse) role_[c.jump] = &c;
+            const Insn& b = items_[c.kind == Kind::Loop || c.kind == Kind::Forever ? c.tail : c.head].i;
+            if (c.kind != Kind::Forever && !delay_keeps_condition(b)) needs_c_ = true;
+        }
+    }
+
+    void find_used_labels() {
+        for (size_t k = 0; k < items_.size(); ++k) {
+            const Item& it = items_[k];
+            if (!it.ctrl || role_[k]) continue;
+            const Insn& i = it.i;
+            if (((is_branch(i.op) && i.op != Op::BLTZAL && i.op != Op::BGEZAL) || i.op == Op::J) &&
+                inside(i.target) && !never_taken(i))
+                used_labels_.insert(i.target);
+            if (i.op == Op::JR && i.rs != 31)
+                for (uint32_t c : switch_cases_) used_labels_.insert(c);
+        }
+    }
+
     Insn insn_at(uint32_t a) const { return decode(exe_.contains(a) ? exe_.word_at(a) : 0, a); }
     bool inside(uint32_t a) const { return a >= f_.start && a < f_.end; }
-
     void plan_labels() {
         bool has_switch = false;
         for (uint32_t a = f_.start; a < f_.end; a += 4) {
@@ -167,55 +404,100 @@ private:
         }
     }
 
-    void emit_delay(uint32_t at) { emit_plain(insn_at(at + 4), "        "); }
+    // The opposite of condition(i).
+    std::string inverse(const Insn& i) const {
+        std::string s = reg(i.rs);
+        switch (i.op) {
+            case Op::BEQ: return s + " != " + reg(i.rt);
+            case Op::BNE: return s + " == " + reg(i.rt);
+            case Op::BLEZ: return "(int32_t)" + s + " > 0";
+            case Op::BGTZ: return "(int32_t)" + s + " <= 0";
+            case Op::BLTZ: return "(int32_t)" + s + " >= 0";
+            default: return "(int32_t)" + s + " < 0";
+        }
+    }
 
+    void emit_delay(const Insn& i) { emit_plain(insn_at(i.pc + 4), ind()); }
+
+    // A jump or branch that is not part of a block, as straight-line C.
     void emit_control(const Insn& i) {
         uint32_t link = i.pc + 8;
-        out_ << "    {\n";
         switch (i.op) {
             case Op::BLTZAL:
             case Op::BGEZAL:
-                out_ << "        int c = " << condition(i) << ";\n";
-                out_ << "        " << reg(31) << " = " << hex(link) << ";\n";
-                emit_delay(i.pc);
-                out_ << "        if (c) " << call(i.target) << "\n";
+                line("{");
+                ++depth_;
+                line("int c = " + condition(i) + ";");
+                line(reg(31) + " = " + hex(link) + ";");
+                emit_delay(i);
+                line("if (c) " + call(i.target));
+                --depth_;
+                line("}");
                 break;
             case Op::J:
-                emit_delay(i.pc);
-                out_ << "        " << go_charged(i) << "\n";
+                emit_delay(i);
+                line(go_charged(i));
                 break;
             case Op::JAL:
-                out_ << "        " << reg(31) << " = " << hex(link) << ";\n";
-                emit_delay(i.pc);
-                out_ << "        " << call(i.target) << "\n";
+                line(reg(31) + " = " + hex(link) + ";");
+                emit_delay(i);
+                line(call(i.target));
                 break;
             case Op::JR:
                 if (i.rs == 31) {
-                    emit_delay(i.pc);
-                    out_ << "        return;\n";
+                    emit_delay(i);
+                    line("return;");
                 } else {
-                    out_ << "        uint32_t t = " << reg(i.rs) << ";\n";
-                    emit_delay(i.pc);
-                    out_ << "        switch (t) {\n";
-                    for (uint32_t c : switch_cases_)
-                        out_ << "        case " << hex(c) << ": goto " << label(c) << ";\n";
-                    out_ << "        default: break;\n        }\n";
-                    out_ << "        rt_jr_external(ctx, t);\n        return;\n";
+                    line("{");
+                    ++depth_;
+                    line("uint32_t t = " + reg(i.rs) + ";");
+                    emit_delay(i);
+                    line("switch (t) {");
+                    for (uint32_t c : switch_cases_) line("case " + hex(c) + ": goto " + label(c) + ";");
+                    line("default: break;");
+                    line("}");
+                    line("rt_jr_external(ctx, t);");
+                    line("return;");
+                    --depth_;
+                    line("}");
                 }
                 break;
             case Op::JALR:
-                out_ << "        uint32_t t = " << reg(i.rs) << ";\n";
-                if (i.rd != 0) out_ << "        " << reg(i.rd) << " = " << hex(link) << ";\n";
-                emit_delay(i.pc);
-                out_ << "        rt_call_indirect(ctx, t);\n";
+                if (i.rd != i.rs && !writes_reg(insn_at(i.pc + 4), i.rs)) {
+                    if (i.rd != 0) line(reg(i.rd) + " = " + hex(link) + ";");
+                    emit_delay(i);
+                    line("rt_call_indirect(ctx, " + reg(i.rs) + ");");
+                    break;
+                }
+                line("{");
+                ++depth_;
+                line("uint32_t t = " + reg(i.rs) + ";");
+                if (i.rd != 0) line(reg(i.rd) + " = " + hex(link) + ";");
+                emit_delay(i);
+                line("rt_call_indirect(ctx, t);");
+                --depth_;
+                line("}");
                 break;
             default:  // conditional branches
-                out_ << "        int c = " << condition(i) << ";\n";
-                emit_delay(i.pc);
-                out_ << "        if (c) " << go_charged(i) << "\n";
+                if (never_taken(i)) {
+                    emit_delay(i);
+                } else if (always_taken(i)) {
+                    emit_delay(i);
+                    line(go_charged(i));
+                } else if (delay_keeps_condition(i)) {
+                    emit_delay(i);
+                    line("if (" + condition(i) + ") " + go_charged(i));
+                } else {
+                    line("{");
+                    ++depth_;
+                    line("int c = " + condition(i) + ";");
+                    emit_delay(i);
+                    line("if (c) " + go_charged(i));
+                    --depth_;
+                    line("}");
+                }
                 break;
         }
-        out_ << "    }\n";
     }
 
     void emit_plain(const Insn& i, const std::string& ind) {
@@ -311,6 +593,13 @@ private:
     std::set<uint32_t> labels_;
     std::set<uint32_t> delay_slots_;
     std::vector<uint32_t> switch_cases_;
+    std::vector<Item> items_;
+    std::map<uint32_t, size_t> index_;
+    std::vector<Construct> constructs_;
+    std::vector<const Construct*> role_;
+    std::set<uint32_t> used_labels_;
+    bool needs_c_ = false;
+    int depth_ = 0;
 };
 
 bool write_text(const fs::path& p, const std::string& text, std::string& err) {

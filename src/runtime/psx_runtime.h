@@ -177,6 +177,16 @@ static inline void rt_loop_tick(uint32_t cycles) {
 /* The same for a loop that only reads (a wait): charged at the console's
    speed whatever the CPU speed, so waits that count passes keep their length. */
 static inline void rt_wait_tick(uint32_t cycles) { rt_loop_tick(cycles * rt_cpu_speed); }
+/* Loop conditions in recompiled code: `do { ... } while (rt_loop_while(cond, n));`
+   charges the loop's n cycles each time it goes round again. */
+static inline int rt_loop_while(int again, uint32_t cycles) {
+    if (again) rt_loop_tick(cycles);
+    return again;
+}
+static inline int rt_wait_while(int again, uint32_t cycles) {
+    if (again) rt_wait_tick(cycles);
+    return again;
+}
 /* Called once per VBlank (the launcher presents a frame here). */
 extern void (*rt_frame_hook)(void);
 
