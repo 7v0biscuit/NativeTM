@@ -132,6 +132,27 @@ TEST(parses_the_result_reader) {
     CHECK(!load_config(write_config("badw", "[result]\nover = \"u24 0x801F0000 == 1\"\n").string(), d, err));
     CHECK(!load_config(write_config("badeq", "[result]\nover = \"u8 0x801F0000\"\n").string(), d, err));
     CHECK(!load_config(write_config("badaddr", "[result]\nwinner = \"u8 0x00000010\"\n").string(), d, err));
+    // One condition per controller instead of a winner value.
+    RecompConfig e;
+    CHECK(load_config(write_config("perplayer",
+        "[result]\n"
+        "over = \"u8 0x8017BA58 == 6\"\n"
+        "winner_1 = \"u8 0x8019CB70 == 1\"\n"
+        "winner_2 = \"u16 0x8019CB30 == 2\"\n").string(), e, err));
+    CHECK_EQ(e.result.winner_bytes, 0u);
+    CHECK_EQ(e.result.p1_bytes, 1u);
+    CHECK_EQ(e.result.p1_addr, 0x8019CB70u);
+    CHECK_EQ(e.result.p1_value, 1u);
+    CHECK_EQ(e.result.p2_bytes, 2u);
+    CHECK_EQ(e.result.p2_addr, 0x8019CB30u);
+    CHECK_EQ(e.result.p2_value, 2u);
+    CHECK(!load_config(write_config("onlyone", "[result]\nover = \"u8 0x801F0000 == 1\"\n"
+                                    "winner_1 = \"u8 0x801F0010 == 1\"\n").string(), d, err));
+    CHECK(!load_config(write_config("mixed", "[result]\nover = \"u8 0x801F0000 == 1\"\n"
+                                    "winner = \"u8 0x801F0001\"\nwinner_1 = \"u8 0x801F0010 == 1\"\n"
+                                    "winner_2 = \"u8 0x801F0020 == 1\"\n").string(), d, err));
+    CHECK(!load_config(write_config("noeq", "[result]\nover = \"u8 0x801F0000 == 1\"\n"
+                                    "winner_1 = \"u8 0x801F0010\"\nwinner_2 = \"u8 0x801F0020 == 1\"\n").string(), d, err));
     // Both halves are needed.
     CHECK(!load_config(write_config("half", "[result]\nover = \"u8 0x801F0000 == 1\"\n").string(), d, err));
 }

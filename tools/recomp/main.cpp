@@ -22,6 +22,7 @@ int usage() {
                  "  nativetm-recomp recompile <config.toml> [--captures <dir>] [--mods <dir>]\n"
                  "  nativetm-recomp recompile --exe <file> --out <dir> [--entry 0xADDRESS]... [--mods <dir>]\n"
                  "        [--result-over \"u8 0xADDRESS == N\" --result-winner \"u8 0xADDRESS\"]\n"
+                 "        [--result-winner-1 \"u8 0xADDRESS == N\" --result-winner-2 \"u8 0xADDRESS == N\"]\n"
                  "  nativetm-recomp new-mod <generated-dir> <func_ADDRESS|0xADDRESS> <mod.c>\n");
     return 2;
 }
@@ -100,21 +101,17 @@ int cmd_recompile(int argc, char** argv) {
         if (a == "--exe") exe = argv[++i];
         else if (a == "--out") out = argv[++i];
         else if (a == "--mods") mods = argv[++i];
-        else if (a == "--result-over" || a == "--result-winner") {
+        else if (a == "--result-over" || a == "--result-winner" || a == "--result-winner-1" ||
+                 a == "--result-winner-2") {
             uint32_t bytes = 0, addr = 0, v = 0;
-            const bool over = a == "--result-over";
-            if (!parse_result_field(argv[++i], over, bytes, addr, v)) {
+            const bool winner = a == "--result-winner";
+            if (!parse_result_field(argv[++i], !winner, bytes, addr, v)) {
                 std::fprintf(stderr, "recompile: bad %s value %s\n", a.c_str(), argv[i]);
                 return 2;
             }
-            if (over) {
-                reader.over_bytes = bytes;
-                reader.over_addr = addr;
-                reader.over_value = v;
-            } else {
-                reader.winner_bytes = bytes;
-                reader.winner_addr = addr;
-            }
+            std::string name = a.substr(9);  // over, winner, winner-1, winner-2
+            for (char& c : name) if (c == '-') c = '_';
+            set_result_field(reader, name, bytes, addr, v);
         }
         else if (a == "--entry") {
             uint32_t v;
@@ -128,8 +125,9 @@ int cmd_recompile(int argc, char** argv) {
         }
     }
     if (exe.empty() || out.empty()) return usage();
-    if ((reader.over_bytes != 0) != (reader.winner_bytes != 0)) {
-        std::fprintf(stderr, "recompile: --result-over and --result-winner go together\n");
+    if (!result_reader_empty(reader) && !result_reader_complete(reader)) {
+        std::fprintf(stderr, "recompile: --result-over needs --result-winner, or both --result-winner-1 and "
+                             "--result-winner-2\n");
         return 2;
     }
     return recompile(exe, out, entries, {}, {}, "", mods, 0, reader);

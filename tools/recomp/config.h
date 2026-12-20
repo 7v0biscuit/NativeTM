@@ -9,7 +9,19 @@
 struct ResultReader {
     uint32_t over_bytes = 0, over_addr = 0, over_value = 0;
     uint32_t winner_bytes = 0, winner_addr = 0;
+    // winner_1 / winner_2: one condition per controller, for games with no
+    // single winner value (used when winner_bytes is 0).
+    uint32_t p1_bytes = 0, p1_addr = 0, p1_value = 0;
+    uint32_t p2_bytes = 0, p2_addr = 0, p2_value = 0;
 };
+
+// Whether a reader is complete: over plus either winner or both winner_N.
+// Empty readers are fine (no [result]); half-filled ones are errors.
+bool result_reader_complete(const ResultReader& r);
+bool result_reader_empty(const ResultReader& r);
+
+// Sets one field by its [result] name: over, winner, winner_1 or winner_2.
+void set_result_field(ResultReader& r, const std::string& name, uint32_t bytes, uint32_t addr, uint32_t v);
 
 // Parses "u8|u16|u32 0xADDRESS" (and, with want_value, " == VALUE").
 bool parse_result_field(const std::string& text, bool want_value, uint32_t& bytes, uint32_t& addr, uint32_t& value);

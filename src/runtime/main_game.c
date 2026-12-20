@@ -9,7 +9,9 @@
      --screenshot FILE   save what the window shows (BMP) when the run stops
      --frames N          stop after N frames
      --dump DIR          save every frame as DIR/frame_0001.bmp, ...
-     --dump-every N      with --dump, save only every Nth frame
+     --dump-every N      with --dump or --dump-ram, save only every Nth frame
+     --dump-ram DIR      save main RAM (2 MB) as DIR/ram_0001.bin, ... (for
+                         finding where a game keeps things, e.g. [result])
      --hash-every N      print "[hash] <frame> <hash of RAM>" every N frames, to
                          check two runs (or two systems) stay identical
      --renderer NAME     dx12, vulkan or software; without it, the first that
@@ -61,6 +63,7 @@
 
 static long s_frame_limit;
 static const char* s_dump_dir;
+static const char* s_dump_ram_dir;
 static long s_dump_every = 1;
 static long s_hash_every;
 static long s_frame;
@@ -308,6 +311,14 @@ static void on_frame(void) {
     }
     if (s_hash_every > 0 && s_frame % s_hash_every == 0)
         printf("[hash] %ld %016llx\n", s_frame, (unsigned long long)rt_state_hash());
+    if (s_dump_ram_dir && s_frame % s_dump_every == 0) {
+        char path[4200];
+        snprintf(path, sizeof(path), "%s/ram_%04ld.bin", s_dump_ram_dir, s_frame);
+        FILE* f = fopen(path, "wb");
+        if (!f || fwrite(mem_ram(), 1, PSX_RAM_SIZE, f) != PSX_RAM_SIZE)
+            fprintf(stderr, "[nativetm] cannot write %s\n", path);
+        if (f) fclose(f);
+    }
     if (s_dump_dir && s_frame % s_dump_every == 0) {
         /* Hardware renderers keep VRAM on the card: bring the shown area back
            to the 1x copy first. */
@@ -331,7 +342,7 @@ static void on_frame(void) {
 static int usage(const char* prog) {
     fprintf(stderr,
             "usage: %s [--headless] [--fullscreen] [--filter nearest|bilinear] [--screenshot FILE]\n"
-            "       [--frames N] [--dump DIR] [--dump-every N] [--hash-every N]\n"
+            "       [--frames N] [--dump DIR] [--dump-ram DIR] [--dump-every N] [--hash-every N]\n"
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
@@ -611,6 +622,8 @@ int main(int argc, char** argv) {
             printf("[nativetm] input script: %zu steps\n", s_input.count);
         } else if (strcmp(a, "--dump") == 0 && i + 1 < argc) {
             s_dump_dir = argv[++i];
+        } else if (strcmp(a, "--dump-ram") == 0 && i + 1 < argc) {
+            s_dump_ram_dir = argv[++i];
         } else if (strcmp(a, "--dump-every") == 0 && i + 1 < argc) {
             s_dump_every = atol(argv[++i]);
             if (s_dump_every < 1) s_dump_every = 1;
@@ -659,6 +672,10 @@ int main(int argc, char** argv) {
         }
     }
     if (!input) return usage(argv[0]);
+    if (s_dump_ram_dir && make_dirs(s_dump_ram_dir) != 0) {
+        fprintf(stderr, "[nativetm] cannot create %s\n", s_dump_ram_dir);
+        return 1;
+    }
     if (s_dump_dir && make_dirs(s_dump_dir) != 0) {
         fprintf(stderr, "[nativetm] cannot create %s\n", s_dump_dir);
         return 1;

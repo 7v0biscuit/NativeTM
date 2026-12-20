@@ -190,10 +190,31 @@ if(NOT MSVC)
   target_compile_options(launcher_duel PRIVATE -Wno-unused-label)
 endif()
 
+# The same program read through one condition per controller (winner_1 and
+# winner_2) instead of a single winner value.
+set(duel_split_gen ${CMAKE_CURRENT_BINARY_DIR}/e2e/duel_split_gen)
+add_custom_command(
+  OUTPUT ${duel_split_gen}/recomp_all.c
+  BYPRODUCTS ${duel_split_gen}/recomp.h ${duel_split_gen}/recomp_funcs.c ${duel_split_gen}/recomp_code_000.c
+  COMMAND nativetm-recomp recompile --exe ${duel_exe} --out ${duel_split_gen}
+          --result-over "u8 0x801F0000 == 1" --result-winner-1 "u8 0x801F0001 == 1"
+          --result-winner-2 "u8 0x801F0001 == 2"
+  DEPENDS nativetm-recomp ${duel_exe}
+  COMMENT "Recompiling test program duel (per-controller result)")
+add_executable(launcher_duel_split ${PROJECT_SOURCE_DIR}/src/runtime/main_game.c ${duel_split_gen}/recomp_all.c)
+target_include_directories(launcher_duel_split PRIVATE ${duel_split_gen})
+target_link_libraries(launcher_duel_split PRIVATE nativetm_runtime)
+if(NOT MSVC)
+  target_compile_options(launcher_duel_split PRIVATE -Wno-unused-label)
+endif()
+
 if(Python3_FOUND)
   add_test(NAME launcher_reports_result
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/runtime/duel.py
                    $<TARGET_FILE:launcher_duel> ${duel_exe} $<TARGET_FILE:launcher_spin> ${spin_exe})
+  add_test(NAME launcher_reports_result_per_controller
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/runtime/duel.py
+                   $<TARGET_FILE:launcher_duel_split> ${duel_exe} $<TARGET_FILE:launcher_spin> ${spin_exe})
   add_test(NAME launcher_same_hashes_twice
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/net/same_twice.py
                    $<TARGET_FILE:launcher_spin> ${spin_exe})

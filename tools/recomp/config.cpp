@@ -110,18 +110,12 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
         else if (key == "functions.entries") ok = parse_list(value, out.entries);
         else if (key == "functions.skip") ok = parse_list(value, out.skip);
         else if (key == "patches.code") ok = parse_list(value, out.code_patches);
-        else if (key == "result.over" || key == "result.winner") {
-            const bool over = key == "result.over";
+        else if (key == "result.over" || key == "result.winner" || key == "result.winner_1" ||
+                 key == "result.winner_2") {
+            const bool winner = key == "result.winner";
             uint32_t bytes = 0, addr = 0, v = 0;
-            ok = parse_string(value, s) && parse_result_field(s, over, bytes, addr, v);
-            if (ok && over) {
-                out.result.over_bytes = bytes;
-                out.result.over_addr = addr;
-                out.result.over_value = v;
-            } else if (ok) {
-                out.result.winner_bytes = bytes;
-                out.result.winner_addr = addr;
-            }
+            ok = parse_string(value, s) && parse_result_field(s, !winner, bytes, addr, v);
+            if (ok) set_result_field(out.result, key.substr(7), bytes, addr, v);
         }
         else if (key == "runtime.cpu_speed") {
             uint32_t v = 0;
@@ -137,12 +131,30 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
             return false;
         }
     }
-    if ((out.result.over_bytes != 0) != (out.result.winner_bytes != 0)) {
-        err = path + ": [result] needs both over and winner";
+    if (!result_reader_empty(out.result) && !result_reader_complete(out.result)) {
+        err = path + ": [result] needs over, and either winner or both winner_1 and winner_2";
         return false;
     }
     if (!executable.empty()) out.exe_path = (fs::path(out.extracted_dir) / executable).lexically_normal().string();
     return true;
+}
+
+bool result_reader_empty(const ResultReader& r) {
+    return !r.over_bytes && !r.winner_bytes && !r.p1_bytes && !r.p2_bytes;
+}
+
+bool result_reader_complete(const ResultReader& r) {
+    const bool split = r.p1_bytes || r.p2_bytes;
+    if (!r.over_bytes) return false;
+    if (r.winner_bytes) return !split;
+    return r.p1_bytes && r.p2_bytes;
+}
+
+void set_result_field(ResultReader& r, const std::string& name, uint32_t bytes, uint32_t addr, uint32_t v) {
+    if (name == "over") { r.over_bytes = bytes; r.over_addr = addr; r.over_value = v; }
+    else if (name == "winner") { r.winner_bytes = bytes; r.winner_addr = addr; }
+    else if (name == "winner_1") { r.p1_bytes = bytes; r.p1_addr = addr; r.p1_value = v; }
+    else if (name == "winner_2") { r.p2_bytes = bytes; r.p2_addr = addr; r.p2_value = v; }
 }
 
 bool parse_result_field(const std::string& text, bool want_value, uint32_t& bytes, uint32_t& addr, uint32_t& value) {

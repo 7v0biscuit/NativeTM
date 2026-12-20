@@ -63,6 +63,32 @@ TEST(a_winner_other_than_1_or_2_is_no_result) {
     CHECK_EQ(rt_result_poll(), RT_RESULT_NONE);
 }
 
+// Games that keep no single winner value: one condition per controller.
+TEST(per_controller_conditions) {
+    mem_reset();
+    RecompResultReader r{};
+    r.over_bytes = 1; r.over_addr = 0x801F0000; r.over_value = 6;
+    r.p1_bytes = 1; r.p1_addr = 0x801F0010; r.p1_value = 1;
+    r.p2_bytes = 2; r.p2_addr = 0x801F0020; r.p2_value = 1;
+    rt_result_set_reader(&r);
+    CHECK(rt_result_has_reader());
+    mem_write8(0x801F0000, 6);
+    CHECK_EQ(rt_result_poll(), RT_RESULT_NONE);  // over, but nobody has won
+    mem_write8(0x801F0000, 17);
+    mem_write8(0x801F0010, 1);
+    CHECK_EQ(rt_result_poll(), RT_RESULT_NONE);  // won, but not over
+    mem_write8(0x801F0000, 6);
+    CHECK_EQ(rt_result_poll(), RT_RESULT_P1);
+    mem_write16(0x801F0020, 1);
+    CHECK_EQ(rt_result_poll(), RT_RESULT_NONE);  // both at once: no result
+    mem_write8(0x801F0010, 0);
+    CHECK_EQ(rt_result_poll(), RT_RESULT_P2);
+    // One condition without the other is no reader.
+    r.p2_bytes = 0;
+    rt_result_set_reader(&r);
+    CHECK(!rt_result_has_reader());
+}
+
 TEST(no_reader_never_reports) {
     mem_reset();
     RecompResultReader none{};

@@ -774,8 +774,14 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
     if (options.module.empty()) {
         table << "const uint32_t recomp_entry_pc = " << hex(exe.pc0) << ";\n";
         table << "const uint32_t recomp_cpu_speed = " << options.cpu_speed << "u;\n";
-        table << "const RecompResultReader recomp_result = {" << options.result[0] << "u, " << hex(options.result[1])
-              << ", " << options.result[2] << "u, " << options.result[3] << "u, " << hex(options.result[4]) << "};\n\n";
+        table << "const RecompResultReader recomp_result = {";
+        for (int i = 0; i < 11; ++i) {
+            const bool address = i == 1 || i == 4 || i == 6 || i == 9;
+            table << (i ? ", " : "");
+            if (address) table << hex(options.result[i]);
+            else table << options.result[i] << "u";
+        }
+        table << "};\n\n";
         for (const std::string& m : options.overlay_modules) table << "RecompFunc " << m << "_lookup(uint32_t addr);\n";
         table << "static const struct { uint32_t addr; RecompFunc fn; } recomp_table[] = {\n";
         for (auto& f : functions) table << "    {" << hex(f.start) << ", " << fn_name(f.start) << "},\n";

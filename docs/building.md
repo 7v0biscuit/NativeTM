@@ -171,7 +171,8 @@ machine; never add it to the repository.
 | `--screenshot FILE` | Save what the window shows as a BMP when the run stops. |
 | `--frames N` | Stop after N frames. |
 | `--dump DIR` | Save each frame as `DIR/frame_0001.bmp`, ... at the console's resolution. |
-| `--dump-every N` | With `--dump`, save only every Nth frame, for long runs. |
+| `--dump-every N` | With `--dump` or `--dump-ram`, save only every Nth frame, for long runs. |
+| `--dump-ram DIR` | Save main RAM (2 MB) as `DIR/ram_0001.bin`, ... For finding where a game keeps things, such as its `[result]`. |
 | `--frame-limit on` / `off` | In a window, run at the console's 60 frames a second (default on). `off` runs as fast as the computer can. |
 | `--input FILE` | Press buttons from a script instead of a controller, for unattended runs. Each line is `FRAME [p2] BUTTON...` (or `none`); the buttons stay held until that port's next line. Buttons: `up down left right cross circle square triangle start select l1 l2 r1 r2 l3 r3`. |
 | `--widescreen on` / `off` | Show the 3D view at 16:9 (default off). The game's 3D is projected 3/4 as wide and the window shows the picture at 16:9, so you see more to the sides. What the game draws flat (menus, HUD) keeps its proportions, in the middle 4:3 of the screen. |
@@ -274,9 +275,25 @@ over = "u8 0x801F0000 == 1"   # the match has ended when this value matches
 winner = "u8 0x801F0001"      # 1 = controller 1 won, 2 = controller 2
 ```
 
+A game that keeps no single winner value can give one condition per
+controller instead of `winner`. Controller N won when its condition holds and
+the other's doesn't (both at once is no result):
+
+```toml
+[result]
+over = "u8 0x8017BA58 == 6"       # Twisted Metal: the winner screen is showing
+winner_1 = "u8 0x8019CB70 == 1"   # controller 2's car was destroyed
+winner_2 = "u8 0x8019CB30 == 1"   # controller 1's car was destroyed
+```
+
 Values can be `u8`, `u16` or `u32`, at an address in main RAM. The launcher
 prints `[nativetm] result: controller N won` the first time it sees a result.
 A game without a `[result]` section has no ranked play.
+
+To find these for a game, save RAM with `--dump-ram` through a match that ends
+each way (`--input` scripts make the runs repeatable) and compare: look for a
+value that changes only when the result screen appears, and values that differ
+between the two endings and stay put during play.
 
 ## Adding another game
 

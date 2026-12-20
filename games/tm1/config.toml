@@ -29,8 +29,10 @@ code = [
   0x800FFA58, 0x2403003C,
 ]
 
-# Where this game keeps a match's result, for ranked play. Not found yet, so
-# ranked play stays closed for this game. When it is known:
-# [result]
-# over = "u8 0x80000000 == 1"   # the match has ended when this value matches
-# winner = "u8 0x80000000"      # 1 = controller 1 won, 2 = controller 2
+# Where this game keeps a match's result, for ranked play (Two Player Duel).
+# A round is over while the winner/loser screen shows; each controller's
+# condition becomes true when the other player's car is destroyed.
+[result]
+over = "u8 0x8017BA58 == 6"       # game screen: 17 = in the arena, 6 = winner screen
+winner_1 = "u8 0x8019CB70 == 1"   # controller 2's car destroyed this round
+winner_2 = "u8 0x8019CB30 == 1"   # controller 1's car destroyed this round

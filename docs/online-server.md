@@ -31,7 +31,7 @@ queue_wait = 60                  # seconds before a lobby starts with 4 to 7 pla
 `ranked_games` uses the game folder names: `tm1`, `tm2`, `tm3`, `tm4`,
 `smallbrawl`. Add a game only once its config has a `[result]` reader (see
 [building.md](building.md)): ranked results come from the game's memory, never
-from the players. No game has one yet, so leave it empty for now.
+from the players. Twisted Metal (`tm1`) has one; the others don't yet.
 
 Start it:
 

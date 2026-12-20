@@ -298,6 +298,12 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
     main_options.result[2] = result_reader.over_value;
     main_options.result[3] = result_reader.winner_bytes;
     main_options.result[4] = result_reader.winner_addr;
+    main_options.result[5] = result_reader.p1_bytes;
+    main_options.result[6] = result_reader.p1_addr;
+    main_options.result[7] = result_reader.p1_value;
+    main_options.result[8] = result_reader.p2_bytes;
+    main_options.result[9] = result_reader.p2_addr;
+    main_options.result[10] = result_reader.p2_value;
     for (const CodeBlock& b : blocks) main_options.overlay_modules.push_back(module_name(b));
     std::vector<Function> functions = discover_functions(exe, entries);
 

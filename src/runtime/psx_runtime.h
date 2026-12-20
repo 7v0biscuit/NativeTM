@@ -39,10 +39,14 @@ extern const uint32_t recomp_cpu_speed;
 /* Where the game keeps a match's result, from the [result] section of its
    config (all zero when it has none): the match is over when the value of
    over_bytes (1, 2 or 4) at over_addr equals over_value, and the winner is
-   then the value at winner_addr (1 = controller 1, 2 = controller 2). */
+   then the value at winner_addr (1 = controller 1, 2 = controller 2). A game
+   with no such value gives one condition per controller instead (winner_bytes
+   0): controller N won when its pN condition holds and the other's doesn't. */
 typedef struct RecompResultReader {
     uint32_t over_bytes, over_addr, over_value;
     uint32_t winner_bytes, winner_addr;
+    uint32_t p1_bytes, p1_addr, p1_value;
+    uint32_t p2_bytes, p2_addr, p2_value;
 } RecompResultReader;
 extern const RecompResultReader recomp_result;
 
