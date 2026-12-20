@@ -86,6 +86,41 @@ TEST(finds_uncalled_function_by_prologue) {
     CHECK(has(fs, kBase + 8, kBase + 28));
 }
 
+TEST(finds_prologue_right_after_text_data) {
+    Asm a(kBase);
+    a.jr(RA);
+    a.nop();
+    a.word(0x6C6C6548);  // "Hell": text with no zero padding before the code
+    a.word(0x0000216F);  // "o!" + NUL: the last word ends in zeros but is not 0
+    a.label("g");
+    a.addiu(SP, SP, -8);
+    a.sw(RA, 4, SP);
+    a.lw(RA, 4, SP);
+    a.jr(RA);
+    a.addiu(SP, SP, 8);
+    auto fs = discover_functions(make_exe(a), {});
+    CHECK(has(fs, kBase + 16, kBase + 36));
+}
+
+TEST(prologue_after_a_return_inside_a_long_trace_starts_a_function) {
+    Asm a(kBase);
+    a.beq(A0, ZERO, "later");  // jumps past g, so the trace runs over it
+    a.nop();
+    a.jr(RA);
+    a.nop();
+    a.label("g");  // kBase + 16: nothing calls it in this program
+    a.addiu(SP, SP, -8);
+    a.sw(RA, 4, SP);
+    a.lw(RA, 4, SP);
+    a.jr(RA);
+    a.addiu(SP, SP, 8);
+    a.label("later");  // kBase + 36
+    a.jr(RA);
+    a.nop();
+    auto fs = discover_functions(make_exe(a), {});
+    CHECK(has(fs, kBase + 16, kBase + 36));
+}
+
 TEST(uses_extra_entries) {
     Asm a(kBase);
     a.jr(RA);

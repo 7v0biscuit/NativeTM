@@ -166,10 +166,23 @@ private:
     bool scan_gaps() {
         bool found = false;
         for (uint32_t a = exe_.t_addr; exe_.contains(a); a += 4) {
-            if (starts_.count(a) || is_covered(a)) continue;
+            if (starts_.count(a)) continue;
             Insn i = decode(exe_.word_at(a), a);
             if (i.op != Op::ADDIU || i.rs != 29 || i.rt != 29 || i.simm >= 0) continue;
-            if (at_boundary(a)) {
+            // A prologue straight after a return starts a function even inside
+            // a traced one: that trace ran on past its return (a jump to code
+            // further on), and the functions after it would be lost in it.
+            if (is_covered(a)) {
+                if (a >= exe_.t_addr + 8 && exe_.word_at(a - 8) == kJrRa) {
+                    add(a);
+                    found = true;
+                }
+                continue;
+            }
+            // Right after data that isn't code (text, tables), the code must
+            // also hold up on its own.
+            bool after_data = a > exe_.t_addr && decode(exe_.word_at(a - 4), a - 4).op == Op::INVALID;
+            if (at_boundary(a) || (after_data && plausible(a))) {
                 add(a);
                 found = true;
             }
