@@ -67,12 +67,15 @@ def main():
     count = 8 if mode == "eight" else 4
     wait = {"eight": 60, "long_wait": 25, "restart": 12}.get(mode, 2)
     fake, fake_port = fake_oauth.start()
-    with tempfile.TemporaryDirectory() as folder:
+    # Windows can't delete a file another process still has open, and a killed
+    # player's game copy may hold its log for a moment: cleanup is best effort.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         proc, port, key = start_server(server, folder,
                                        f"discord_client_id = test-id\ndiscord_client_secret = test-secret\n"
                                        f"auth_url_base = http://127.0.0.1:{fake_port}\nqueue_wait = {wait}\n")
         common = ["--server", f"127.0.0.1:{port}", "--server-key", key]
         players = []
+        handles = []  # log files the processes write to, closed at the end
         try:
             for i in range(count):
                 pc = os.path.join(folder, f"pc{i}")
@@ -89,6 +92,7 @@ def main():
             for i in range(count):
                 pc = os.path.join(folder, f"pc{i}")
                 log = open(os.path.join(folder, f"ranked{i}.log"), "w")
+                handles.append(log)
                 env = dict(os.environ)
                 if mode == "disagree" and i == 0:
                     env["NATIVETM_TEST_FLIP_RESULT"] = "1"
@@ -112,6 +116,7 @@ def main():
                         proc.wait()
                         time.sleep(1.0)
                         slog_file = open(os.path.join(folder, "server.log"), "a")
+                        handles.append(slog_file)
                         proc = subprocess.Popen([server, "--config", os.path.join(folder, "server.conf"), "--now",
                                                  "1798761600"], stdout=slog_file, stderr=subprocess.STDOUT)
                         restarted = True
@@ -216,8 +221,11 @@ def main():
         finally:
             for p in players:
                 kill(p)
+                p.wait()
             proc.kill()
             proc.wait()
+            for h in handles:
+                h.close()
             fake.shutdown()
     return 0
 
