@@ -72,10 +72,31 @@ jobs:
           git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
           git fetch --depth=1 origin "${{ github.sha }}"
           git checkout --detach FETCH_HEAD
-      - name: Install X11 headers
+      # Linux: built inside Ubuntu 22.04, so the download runs on any Linux with
+      # glibc 2.35 or newer rather than only on systems as new as the runner.
+      - name: Build the player and the recompiler (Linux, Ubuntu 22.04)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxext-dev
+        shell: bash
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src -e TAG ubuntu:22.04 bash -c '
+            set -e
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq git cmake g++ python3 libx11-dev libxext-dev > /dev/null
+            cmake -B build -DCMAKE_BUILD_TYPE=Release "-DNATIVETM_VERSION=${TAG}"
+            cmake --build build --parallel "$(nproc)" --target nativetm-player nativetm-recomp
+            chown -R '"$(id -u):$(id -g)"' build'
+      - name: Check the Linux download runs on glibc 2.35
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          for f in build/tools/player/NativeTM build/tools/recomp/nativetm-recomp; do
+            need=$(objdump -T "$f" | grep -o 'GLIBC_2\.[0-9]*' | sort -t. -k2 -n -u | tail -n 1)
+            echo "$f needs $need"
+            [ "${need#GLIBC_2.}" -le 35 ] || { echo "$f needs a newer glibc than 2.35"; exit 1; }
+          done
       - name: Build the player and the recompiler
+        if: runner.os != 'Linux'
         shell: bash
         run: |
           cmake -B build -DCMAKE_BUILD_TYPE=Release "-DNATIVETM_VERSION=${TAG}"
