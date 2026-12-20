@@ -133,6 +133,29 @@ TEST(capture_above_the_program_leaves_the_program_out) {
     }
 }
 
+TEST(capture_above_the_program_keeps_code_unpacked_over_it) {
+    fs::path root = fs::temp_directory_path() / "nativetm_cap_keep";
+    fs::remove_all(root);
+    PsxExe exe = program();
+    uint32_t end = exe.t_addr + exe.t_size;
+    // The game unpacked new code over its program as well: that part stays.
+    Asm over(kBase);
+    over.addiu(SP, SP, -8);
+    over.lw(RA, 4, SP);
+    over.jr(RA);
+    over.addiu(SP, SP, 8);
+    std::vector<uint8_t> bytes = words(over.finish());
+    bytes.resize(end - kBase, 0);
+    std::vector<uint8_t> code = words(hidden_leaf(end, 5));
+    bytes.insert(bytes.end(), code.begin(), code.end());
+    write_capture(root / "cap", end + 4, kBase, bytes);
+    RecompileResult r;
+    CHECK(run(root, r));
+    auto mods = modules(root / "out");
+    CHECK(mods.size() == 1);
+    if (mods.size() == 1) CHECK(contains(table(root / "out", mods[0]), "{0x80010000u"));
+}
+
 TEST(captures_of_the_same_code_share_their_targets) {
     fs::path root = fs::temp_directory_path() / "nativetm_cap_share";
     fs::remove_all(root);

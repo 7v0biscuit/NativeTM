@@ -178,7 +178,11 @@ void sort_out_blocks(const PsxExe& exe, std::vector<CodeBlock>& blocks, std::vec
         if (targets.empty()) continue;
         b.targets = targets;
         uint32_t lowest = *std::min_element(targets.begin(), targets.end());
-        if (b.base < end && lowest >= end) {
+        // Only an unchanged copy of the program goes: code the game unpacked
+        // over its program stays in the block.
+        bool copy = b.base >= exe.t_addr && b.base < end &&
+                    same_bytes(b, b.base, exe.text.data() + (b.base - exe.t_addr), end - b.base);
+        if (copy && lowest >= end) {
             b.bytes.erase(b.bytes.begin(), b.bytes.begin() + (end - b.base));
             b.base = end;
         }
