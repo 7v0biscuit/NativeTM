@@ -505,3 +505,7 @@ set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "w
 add_executable(test_lockstep net/test_lockstep.cpp)
 target_link_libraries(test_lockstep PRIVATE nativetm_net)
 add_test(NAME net_lockstep COMMAND test_lockstep)
+
+add_executable(test_udp net/test_udp.cpp)
+target_link_libraries(test_udp PRIVATE nativetm_net)
+add_test(NAME net_udp COMMAND test_udp)
