@@ -52,4 +52,20 @@ TEST(refuses_an_empty_target) {
     CHECK(rt_capture_code(0x80150000u, dir.string().c_str()) != 0);
 }
 
+TEST(keeps_code_on_both_sides_of_the_target_when_memory_is_full) {
+    mem_reset();
+    // Memory filled everywhere: the 1 MB block must reach past the target too,
+    // where the rest of an unpacked overlay usually is.
+    for (uint32_t a = 0x80000000u; a < 0x80200000u; a += 4) mem_write32(a, a | 1u);
+    fs::path dir = fs::temp_directory_path() / "nativetm_capture_test4";
+    fs::remove_all(dir);
+    CHECK(rt_capture_code(0x80100010u, dir.string().c_str()) == 0);
+    std::vector<uint8_t> f = read_file(dir / "ovl_80100010.bin");
+    uint32_t base = le32(f, 12), size = le32(f, 16);
+    CHECK_EQ(size, 0x100000u);
+    CHECK(base <= 0x80100010u - 0x7F000u);
+    CHECK(base + size >= 0x80100010u + 0x7F000u);
+    fs::remove_all(dir);
+}
+
 int main() { return run_all_tests(); }

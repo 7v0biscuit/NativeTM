@@ -36,8 +36,13 @@ int rt_capture_code(uint32_t target, const char* dir) {
     const uint8_t* ram = mem_ram();
     uint32_t first = phys & ~(PAGE - 1), last = first + PAGE;
     if (!page_filled(ram, first)) return 1;
-    while (first > 0 && page_filled(ram, first - PAGE) && last - (first - PAGE) <= MAX_BLOCK) first -= PAGE;
-    while (last < RAM_SIZE && page_filled(ram, last) && last + PAGE - first <= MAX_BLOCK) last += PAGE;
+    /* Grow both ways a page at a time, so the code after the target (the rest
+       of its overlay) is kept as well as the code before it. */
+    for (int grew = 1; grew && last - first < MAX_BLOCK;) {
+        grew = 0;
+        if (last < RAM_SIZE && page_filled(ram, last)) last += PAGE, grew = 1;
+        if (last - first < MAX_BLOCK && first > 0 && page_filled(ram, first - PAGE)) first -= PAGE, grew = 1;
+    }
 
     make_dir(dir);
     char path[4096];
