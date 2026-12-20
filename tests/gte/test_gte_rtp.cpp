@@ -76,6 +76,32 @@ TEST(widescreen_narrows_screen_x_by_three_quarters) {
     CHECK_EQ(gte_read_data(&g, 14), pair(260, 170));  // off again
 }
 
+TEST(rtps_split_squash) {
+    Gte g = setup();
+    gte_write_ctrl(&g, 24, 160u << 16);
+    gte_write_ctrl(&g, 25, 120u << 16);
+    vertex(&g, 0, 100, 50, 1000);
+    int32_t x16, y16;
+    gte_set_split_squash(1);  // heights halved around OFY
+    gte_command(&g, RTPS);
+    CHECK_EQ(gte_read_data(&g, 14), pair(260, 145));
+    CHECK(gte_precise_sxy(&g, 2, &x16, &y16));
+    CHECK_EQ(x16, 260 * 16);
+    CHECK_EQ(y16, 145 * 16);
+    gte_set_split_squash(2);  // widths halved around OFX
+    gte_command(&g, RTPS);
+    CHECK_EQ(gte_read_data(&g, 14), pair(210, 170));
+    CHECK(gte_precise_sxy(&g, 2, &x16, &y16));
+    CHECK_EQ(x16, 210 * 16);
+    gte_set_widescreen(1);  // both: 160 + 100 * 3/4 / 2
+    gte_command(&g, RTPS);
+    gte_set_widescreen(0);
+    CHECK_EQ(gte_read_data(&g, 14), pair(197, 170));
+    gte_set_split_squash(0);
+    gte_command(&g, RTPS);
+    CHECK_EQ(gte_read_data(&g, 14), pair(260, 170));  // off again
+}
+
 TEST(rtps_division_overflow) {
     Gte g = setup();
     vertex(&g, 0, 100, 0, 400);  // H >= 2 * SZ3

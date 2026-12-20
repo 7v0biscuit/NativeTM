@@ -9,6 +9,8 @@
    keeps its proportions and shows more to the sides. */
 static int s_widescreen;
 void gte_set_widescreen(int on) { s_widescreen = on != 0; }
+static int s_squash;
+void gte_set_split_squash(int mode) { s_squash = mode == 1 || mode == 2 ? mode : 0; }
 
 /* ---- register views --------------------------------------------------- */
 
@@ -215,8 +217,11 @@ static void rtp(Op* o, int n) {
     int64_t q = divide(o, g->ctrl[26] & 0xFFFF, g->data[19]);
     int64_t qx = q * ir(g, 1);
     if (s_widescreen) qx = qx * 3 / 4;
+    int64_t qy = q * ir(g, 2);
+    if (s_squash == 2) qx /= 2;
+    if (s_squash == 1) qy /= 2;
     int64_t sx = mac0_check(o, qx + (int32_t)g->ctrl[24]);
-    int64_t sy = mac0_check(o, q * ir(g, 2) + (int32_t)g->ctrl[25]);
+    int64_t sy = mac0_check(o, qy + (int32_t)g->ctrl[25]);
     uint32_t flag_before = o->flag;
     int32_t rx = clamp_sxy(o, 14, sx >> 16), ry = clamp_sxy(o, 13, sy >> 16);
     g->data[12] = g->data[13];
@@ -229,8 +234,9 @@ static void rtp(Op* o, int n) {
     int32_t px = 0, py = 0;
     if (ok) {
         double h = (double)(g->ctrl[26] & 0xFFFF), z = (double)raw[2];
-        double fx = (int32_t)g->ctrl[24] / 65536.0 + (double)raw[0] * h / z * (s_widescreen ? 0.75 : 1.0);
-        double fy = (int32_t)g->ctrl[25] / 65536.0 + (double)raw[1] * h / z;
+        double fx = (int32_t)g->ctrl[24] / 65536.0 +
+                    (double)raw[0] * h / z * (s_widescreen ? 0.75 : 1.0) * (s_squash == 2 ? 0.5 : 1.0);
+        double fy = (int32_t)g->ctrl[25] / 65536.0 + (double)raw[1] * h / z * (s_squash == 1 ? 0.5 : 1.0);
         ok = fx > rx - 1.5 && fx < rx + 1.5 && fy > ry - 1.5 && fy < ry + 1.5;
         px = (int32_t)floor(fx * 16.0 + 0.5);
         py = (int32_t)floor(fy * 16.0 + 0.5);
