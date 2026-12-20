@@ -172,6 +172,7 @@ machine; never add it to the repository.
 | `--frames N` | Stop after N frames. |
 | `--dump DIR` | Save each frame as `DIR/frame_0001.bmp`, ... at the console's resolution. |
 | `--dump-every N` | With `--dump` or `--dump-ram`, save only every Nth frame, for long runs. |
+| `--own-view 1` / `2` | Show only that controller's view, full screen, while the game's split view is up (see `[online]` below). Online play always does this, for your own controller. |
 | `--dump-ram DIR` | Save main RAM (2 MB) as `DIR/ram_0001.bin`, ... For finding where a game keeps things, such as its `[result]`. |
 | `--frame-limit on` / `off` | In a window, run at the console's 60 frames a second (default on). `off` runs as fast as the computer can. |
 | `--input FILE` | Press buttons from a script instead of a controller, for unattended runs. Each line is `FRAME [p2] BUTTON...` (or `none`); the buttons stay held until that port's next line. Buttons: `up down left right cross circle square triangle start select l1 l2 r1 r2 l3 r3`. |
@@ -289,6 +290,20 @@ winner_2 = "u8 0x8019CB30 == 1"   # controller 1's car was destroyed
 Values can be `u8`, `u16` or `u32`, at an address in main RAM. The launcher
 prints `[nativetm] result: controller N won` the first time it sees a result.
 A game without a `[result]` section has no ranked play.
+
+Online, each player sees only their own view, full screen. A game's config
+says how its two-player mode splits the screen, under `[online]`:
+
+```toml
+[online]
+split = "top-bottom"               # or "left-right"; controller 1 top or left
+split_when = "u8 0x8017BA58 == 17" # Twisted Metal: the split view is up
+```
+
+While that value matches, the 3D maths chip squashes each view to half its
+height (both PCs, so they stay in step), and each PC shows only its own half,
+stretched back to the full picture. A game without `[online]` shows the whole
+picture online.
 
 To find these for a game, save RAM with `--dump-ram` through a match that ends
 each way (`--input` scripts make the runs repeatable) and compare: look for a

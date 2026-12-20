@@ -36,3 +36,9 @@ code = [
 over = "u8 0x8017BA58 == 6"       # game screen: 17 = in the arena, 6 = winner screen
 winner_1 = "u8 0x8019CB70 == 1"   # controller 2's car destroyed this round
 winner_2 = "u8 0x8019CB30 == 1"   # controller 1's car destroyed this round
+
+# How Two Player Duel splits the screen, for online play: each player sees
+# only their own view, full screen, while the split view is up.
+[online]
+split = "top-bottom"               # controller 1 top, controller 2 bottom
+split_when = "u8 0x8017BA58 == 17" # game screen 17: in the arena

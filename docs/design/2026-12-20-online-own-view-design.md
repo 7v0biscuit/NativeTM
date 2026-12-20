@@ -57,11 +57,12 @@ picture. Online play must show each player only their own view, full screen.
   views.
 - **Display:** the window, screenshots and frame dumps show only the local
   player's half, scaled to fill the 4:3 picture.
-- **HUD:** things the game draws flat (gauges, text) would come out twice as
-  tall, so on the local PC only they are drawn at half height, each moved
-  toward the nearer edge of the half (top or bottom), so the HUD keeps its
-  normal size and sits at the screen's edges. This happens in the renderer and
-  never touches game memory.
+- **HUD:** things the game draws flat (gauges, text, sprite effects) would
+  come out twice as tall, so on the local PC only each flat shape is drawn at
+  half height around its own centre: it stays where it is and has its normal
+  size once stretched. (Pulling each corner toward the nearer edge of the half
+  was tried first and tore apart shapes crossing the middle.) This happens in
+  the renderer and never touches game memory.
 - **`--own-view 1|2`** turns this on without going online, for testing and for
   watching one player's view.
 

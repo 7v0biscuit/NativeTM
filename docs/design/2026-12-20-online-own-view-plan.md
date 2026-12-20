@@ -48,12 +48,9 @@
 - Test: `tests/gpu/test_gp0.cpp` (or the existing GP0 vertex test file)
 
 **Interfaces:**
-- Produces: `void gpu_set_split_2d(int mode, GpuFrom3dLookup fn)` — mode 0 off, 1 top-bottom, 2 left-right. While on, a vertex not projected by the GTE (same test as widescreen: `addr == GPU_NO_ADDR || !fn(addr, xy)`), drawn while the drawing area's height (mode 1) or width (mode 2) is at most half the display's plus one, moves halfway toward the nearer edge of the drawing area:
-
-```
-a0 = area start, a1 = area end + 1 (in 1/16 px); mid = (a0 + a1) / 2
-v < mid ? a0 + (v - a0) / 2 : a1 - (a1 - v) / 2
-```
+- Produces: `void gpu_set_split_2d(int mode, GpuFrom3dLookup fn)` — mode 0 off, 1 top-bottom, 2 left-right. While on, a vertex not projected by the GTE (same test as widescreen: `addr == GPU_NO_ADDR || !fn(addr, xy)`), drawn while the drawing area's height (mode 1) or width (mode 2) is at most half the display's plus one, is halved around the centre of the shape's flat vertices (ruling during
+execution: the first rule, halfway toward the nearer edge of the drawing
+area, tore apart the stands and sprite effects in Twisted Metal).
 
 - [ ] **Step 1: Write the failing test** `split_2d_halves_flat_vertices`: drawing area 0,0–319,119, offset 0,0, mode 1, a flat vertex at y 10 → 5, at y 110 → 115 (in pixels; 1/16 units in the check), x unchanged; a GTE-tagged vertex (lookup returns 1) unchanged; with a full-height area 0,0–319,239 nothing changes; mode 0 nothing changes.
 - [ ] **Step 2: Run** the GP0 test — Expected: FAIL (undefined function).

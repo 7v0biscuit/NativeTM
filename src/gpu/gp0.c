@@ -63,14 +63,31 @@ static int split_axis(void) {
     return g_gpu.area_x1 - g_gpu.area_x0 + 1 <= d.width / 2 + 1 ? 2 : 0;
 }
 
-/* Halfway toward the nearer edge of [a0, a1) (1/16 pixels). */
-static int32_t toward_edge(int32_t v, int32_t a0, int32_t a1) {
-    int32_t mid = (a0 + a1) / 2;
-    return v < mid ? a0 + (v - a0) / 2 : a1 - (a1 - v) / 2;
+/* Halves a flat shape's height (axis 1) or width (axis 2) around its own
+   centre: sprites placed at a projected point and HUD pieces stay where they
+   are, at the size they should have once the half is stretched. Only the
+   vertices marked flat move; the centre is theirs. */
+static void split_shape(GpuVertex* v, const int* flat, int n, int axis) {
+    int32_t lo = 0, hi = 0;
+    int any = 0;
+    for (int i = 0; i < n; ++i) {
+        if (!flat[i]) continue;
+        int32_t c = axis == 1 ? v[i].y : v[i].x;
+        if (!any || c < lo) lo = c;
+        if (!any || c > hi) hi = c;
+        any = 1;
+    }
+    if (!any) return;
+    const int32_t mid = (lo + hi) / 2;
+    for (int i = 0; i < n; ++i) {
+        if (!flat[i]) continue;
+        if (axis == 1) v[i].y = mid + (v[i].y - mid) / 2;
+        else v[i].x = mid + (v[i].x - mid) / 2;
+    }
 }
 
-static int32_t split_y16(int32_t y16) { return toward_edge(y16, g_gpu.area_y0 * 16, (g_gpu.area_y1 + 1) * 16); }
-static int32_t split_x16(int32_t x16) { return toward_edge(x16, g_gpu.area_x0 * 16, (g_gpu.area_x1 + 1) * 16); }
+/* Whether a vertex word is one the game made itself (not GTE-projected). */
+static int is_flat(uint32_t xy, uint32_t addr) { return addr == GPU_NO_ADDR || !s_split_fn(addr, xy); }
 
 static int display_width(void) {
     if (g_gpu.display_mode & 0x40) return 368;
@@ -95,11 +112,6 @@ static GpuVertex make_vertex(uint32_t xy, uint32_t colour, uint32_t addr) {
         v.y = (sign11(xy >> 16) + g_gpu.offset_y) * 16;
     }
     if (s_wide2d && (addr == GPU_NO_ADDR || !s_wide2d(addr, xy))) v.x = narrow_x16(v.x);
-    int axis = split_axis();
-    if (axis && (addr == GPU_NO_ADDR || !s_split_fn(addr, xy))) {
-        if (axis == 1) v.y = split_y16(v.y);
-        else v.x = split_x16(v.x);
-    }
     v.r = (uint8_t)colour;
     v.g = (uint8_t)(colour >> 8);
     v.b = (uint8_t)(colour >> 16);
@@ -224,12 +236,15 @@ static void do_polygon(const uint32_t* w) {
     int n = (c & 0x08) ? 4 : 3;
     int tex = (c & 0x04) != 0, shaded = (c & 0x10) != 0;
     GpuVertex v[4];
+    int flat[4] = {0, 0, 0, 0};
+    const int axis = split_axis();
     uint16_t clut = 0;
     int k = 1;
     uint32_t colour = w[0];
     for (int i = 0; i < n; ++i) {
         if (shaded && i > 0) colour = w[k++];
         v[i] = make_vertex(w[k], colour, g_gpu.cmd_addr[k]);
+        if (axis) flat[i] = is_flat(w[k], g_gpu.cmd_addr[k]);
         k++;
         if (tex) {
             uint32_t uv = w[k++];
@@ -240,6 +255,7 @@ static void do_polygon(const uint32_t* w) {
                 g_gpu.texpage = (uint16_t)((g_gpu.texpage & ~0x9FFu) | ((uv >> 16) & 0x9FF));
         }
     }
+    if (axis) split_shape(v, flat, n, axis);
     int raw = tex && (c & 0x01);
     GpuDrawState s = make_state(w[0], clut, shaded || (tex && !raw));
     if (tex) s.flags |= GPU_TEXTURED;
@@ -263,6 +279,15 @@ static void do_line(const uint32_t* w) {
     int shaded = (w[0] & 0x10000000u) != 0;
     GpuVertex a = make_vertex(w[1], w[0], g_gpu.cmd_addr[1]);
     GpuVertex b = make_vertex(w[shaded ? 3 : 2], shaded ? w[2] : w[0], g_gpu.cmd_addr[shaded ? 3 : 2]);
+    const int axis = split_axis();
+    if (axis) {
+        GpuVertex v[2] = {a, b};
+        const int flat[2] = {is_flat(w[1], g_gpu.cmd_addr[1]),
+                             is_flat(w[shaded ? 3 : 2], g_gpu.cmd_addr[shaded ? 3 : 2])};
+        split_shape(v, flat, 2, axis);
+        a = v[0];
+        b = v[1];
+    }
     emit_line(w[0], &a, &b);
 }
 
@@ -300,12 +325,14 @@ static void do_rect(const uint32_t* w) {
             x0 = narrow_x16(x0);
             x1 = x0 + (int32_t)width * 16 * 3 / 4;
         }
-        if (axis == 1) {
-            y0 = split_y16(y0);
-            y1 = split_y16(y1);
-        } else if (axis == 2) {
-            x0 = split_x16(x0);
-            x1 = split_x16(x1);
+        if (axis) {
+            GpuVertex c[2] = {tl, tl};
+            const int both[2] = {1, 1};
+            c[0].x = x0; c[0].y = y0;
+            c[1].x = x1; c[1].y = y1;
+            split_shape(c, both, 2, axis);
+            x0 = c[0].x; y0 = c[0].y;
+            x1 = c[1].x; y1 = c[1].y;
         }
         GpuVertex q[4];
         for (int i = 0; i < 4; ++i) {

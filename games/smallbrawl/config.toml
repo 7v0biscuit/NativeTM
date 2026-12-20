@@ -24,3 +24,8 @@ skip = []
 # [result]
 # over = "u8 0x80000000 == 1"   # the match has ended when this value matches
 # winner = "u8 0x80000000"      # 1 = controller 1 won, 2 = controller 2
+
+# How the two-player mode splits the screen, for online play (not found yet):
+# [online]
+# split = "top-bottom"                 # or "left-right"
+# split_when = "u8 0x80000000 == 1"    # while the split view is up
