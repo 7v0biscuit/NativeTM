@@ -37,6 +37,7 @@ bool load_config(const std::string& path, Config& c, std::string& err) {
             else if (k == "github_client_secret") c.github_client_secret = v;
             else if (k == "auth_url_base") c.auth_url_base = v;
             else if (k == "queue_wait") c.queue_wait_s = std::stoi(v);
+            else if (k == "unlocks") c.unlocks = v;
             else if (k == "ranked_games") {
                 c.ranked_games.clear();
                 size_t i = 0;

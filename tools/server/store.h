@@ -44,6 +44,15 @@ struct Account {
     std::deque<MatchRecord> history;  // newest last, at most 20
 };
 
+// One placed player's final line on a past season's ranked board.
+struct PastRow {
+    int season;
+    std::string game;
+    uint64_t account;
+    std::string name;  // as it was then
+    int rating, matches, wins, losses, tier;
+};
+
 // 3 to 16 of letters, digits, space, '-' and '_', not starting or ending
 // with a space.
 bool valid_name(const std::string& name);
@@ -51,6 +60,13 @@ bool valid_name(const std::string& name);
 class Store {
 public:
     int season = 0;  // the season the ratings belong to
+    std::vector<PastRow> past;  // final ranked boards of past seasons
+
+    // Ends the current season: each placed player (10+ ranked matches) gets a
+    // badge for the best tier reached and a line on the season's final board,
+    // then every rating moves halfway back to 1000 and the season's counts
+    // start again. Repeats until `season` is `to`.
+    void end_seasons(int to);
 
     // A missing file is an empty store; anything unreadable is an error.
     bool load(const std::string& path, std::string& err);

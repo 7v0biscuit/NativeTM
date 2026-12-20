@@ -64,6 +64,7 @@ bool Server::open(std::string& err) {
         return false;
     }
     if (store_.season == 0) store_.season = season_of(now_s());
+    check_season();
     return true;
 }
 
@@ -340,7 +341,87 @@ void Server::relay(Client& c, const OnMsg& raw) {
     if (o) on_peer_send_raw(o->peer, &o->t, &raw);
 }
 
+void Server::check_season() {
+    const int now = season_of(now_s());
+    if (now <= store_.season) return;
+    const int from = store_.season;
+    store_.end_seasons(now);
+    std::printf("[server] season %d ended; season %d has started\n", from, now);
+    std::fflush(stdout);
+    save();
+}
+
+static const int kBoardPage = 20;
+
+void Server::leaderboard(Client& c, const OnMsg& req) {
+    const std::string board = field_str(req, ON_F_BOARD);
+    uint32_t season = uint32_t(store_.season), page = 1;
+    on_get_u32(&req, ON_F_SEASON, &season);
+    on_get_u32(&req, ON_F_PAGE, &page);
+    if (page < 1) page = 1;
+    struct Line {
+        std::string name;
+        long long key;
+        std::string text;
+    };
+    std::vector<Line> lines;
+    char text[160];
+    if (board == "level") {
+        for (Account* a : store_.all()) {
+            std::snprintf(text, sizeof text, "level %d  (%lld XP)  %s", level_for_xp(a->xp), a->xp,
+                          unlock_name(UnlockKind::Title, a->title));
+            lines.push_back({a->name, a->xp, text});
+        }
+    } else if (board.rfind("ranked:", 0) == 0) {
+        const std::string game = board.substr(7);
+        if (std::find(config_.ranked_games.begin(), config_.ranked_games.end(), game) == config_.ranked_games.end()) {
+            bool known = false;  // a game whose ranked play has closed keeps its old boards
+            for (const PastRow& r : store_.past) known = known || r.game == game;
+            if (!known) {
+                reply_error(c, req, "there's no ranked board for " + game);
+                return;
+            }
+        }
+        if (int(season) == store_.season) {
+            for (Account* a : store_.all()) {
+                auto it = a->games.find(game);
+                if (it == a->games.end() || it->second.season_matches < 10) continue;  // not placed yet
+                const GameStats& g = it->second;
+                std::snprintf(text, sizeof text, "rating %d  %-9s %d won, %d lost", g.rating,
+                              tier_name(tier_for(g.rating, g.season_matches)), g.wins, g.losses);
+                lines.push_back({a->name, g.rating, text});
+            }
+        } else {
+            for (const PastRow& r : store_.past) {
+                if (r.season != int(season) || r.game != game) continue;
+                std::snprintf(text, sizeof text, "rating %d  %-9s %d won, %d lost", r.rating, tier_name(Tier(r.tier)),
+                              r.wins, r.losses);
+                lines.push_back({r.name, r.rating, text});
+            }
+        }
+    } else {
+        reply_error(c, req, "boards are ranked:<game> or level");
+        return;
+    }
+    // Highest first; equal by name, so every page is the same each time.
+    std::sort(lines.begin(), lines.end(), [](const Line& a, const Line& b) {
+        return a.key != b.key ? a.key > b.key : a.name < b.name;
+    });
+    OnMsg r;
+    on_msg_init(&r, req.type, req.id);
+    on_put_u32(&r, ON_F_SEASON, season);
+    on_put_u32(&r, ON_F_PAGE, page);
+    const size_t first = size_t(page - 1) * kBoardPage;
+    for (size_t i = first; i < lines.size() && i < first + kBoardPage; ++i) {
+        char row[240];
+        std::snprintf(row, sizeof row, "%3zu. %-16s  %s", i + 1, lines[i].name.c_str(), lines[i].text.c_str());
+        if (on_put_str(&r, ON_F_ROW, row) != 0) break;
+    }
+    on_peer_reply(c.peer, &c.t, &r);
+}
+
 void Server::handle(Client& c, const OnMsg& req) {
+    check_season();
     switch (req.type) {
         case ON_HELLO: hello(c, req); break;
         case ON_SIGN_IN: sign_in(c, req); break;
@@ -352,6 +433,7 @@ void Server::handle(Client& c, const OnMsg& req) {
         case ON_QUEUE_JOIN: queue_join(c, req); break;
         case ON_QUEUE_LEAVE: queue_leave(c, req); break;
         case ON_MATCH_RESULT: match_result(c, req); break;
+        case ON_LEADERBOARD: leaderboard(c, req); break;
         default: reply_error(c, req, "this server doesn't know that request"); break;
     }
 }
@@ -394,6 +476,10 @@ void Server::step() {
         datagram(from, buf, size_t(n));
     }
     const uint64_t now = now_ms();
+    if (now - last_season_check_ >= 60000) {
+        last_season_check_ = now;
+        check_season();
+    }
     ranked_.tick(now);
     for (auto it = clients_.begin(); it != clients_.end();) {
         Client& c = *it->second;

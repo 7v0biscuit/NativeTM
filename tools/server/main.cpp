@@ -8,6 +8,7 @@
 #include "config.h"
 #include "server.h"
 #include "store.h"
+#include "unlocks.h"
 
 extern "C" {
 #include "session.h"
@@ -85,6 +86,10 @@ int main(int argc, char** argv) {
     uint8_t seed[32];
     std::memcpy(seed, secret, 32);
     on_keypair(secret, pub, seed);
+    if (!config.unlocks.empty() && !load_unlocks(config.unlocks, err)) {
+        std::fprintf(stderr, "[server] %s\n", err.c_str());
+        return 1;
+    }
     Store store;
     if (!store.load(config.data, err)) {
         std::fprintf(stderr, "[server] %s\n", err.c_str());

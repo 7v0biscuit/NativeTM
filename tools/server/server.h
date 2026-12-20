@@ -56,6 +56,8 @@ private:
     void queue_leave(Client& c, const OnMsg& req);
     void match_result(Client& c, const OnMsg& req);
     void relay(Client& c, const OnMsg& raw);
+    void leaderboard(Client& c, const OnMsg& req);
+    void check_season();  // ends seasons that are over
     Client* client_of(uint64_t account);  // the account's newest session
     Account* signed_in(Client& c, const OnMsg& req);  // replies with an error if not
     void save();
@@ -66,6 +68,7 @@ private:
     int64_t fixed_now_;
     uint64_t start_ms_;
     UdpSocket* sock_ = nullptr;
+    uint64_t last_season_check_ = 0;
     std::map<uint64_t, std::unique_ptr<Client>> clients_;
     Ranked ranked_;
 };

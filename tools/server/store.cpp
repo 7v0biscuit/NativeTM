@@ -60,6 +60,7 @@ bool Store::load(const std::string& path, std::string& err) {
     path_ = path;
     accounts_.clear();
     tokens_.clear();
+    past.clear();
     next_id_ = 1;
     season = 0;
     std::ifstream f(path);
@@ -108,6 +109,9 @@ bool Store::load(const std::string& path, std::string& err) {
                 Account* a = by_id(std::stoull(v[1]));
                 if (!a) throw std::runtime_error("history line for a missing account");
                 a->history.push_back({std::stoll(v[2]), v[3], std::stoull(v[4]), v[5] == "1", std::stoi(v[6])});
+            } else if (k == "past" && v.size() == 10) {
+                past.push_back({std::stoi(v[1]), v[2], std::stoull(v[3]), v[4], std::stoi(v[5]), std::stoi(v[6]),
+                                std::stoi(v[7]), std::stoi(v[8]), std::stoi(v[9])});
             } else if (k == "token" && v.size() == 3) {
                 tokens_[v[1]] = std::stoull(v[2]);
             } else {
@@ -142,6 +146,9 @@ bool Store::save(std::string& err) {
                 f << "history\t" << id << '\t' << h.when << '\t' << h.game << '\t' << h.opponent << '\t'
                   << (h.won ? 1 : 0) << '\t' << h.rating_after << "\n";
         }
+        for (auto& r : past)
+            f << "past\t" << r.season << '\t' << r.game << '\t' << r.account << '\t' << r.name << '\t' << r.rating
+              << '\t' << r.matches << '\t' << r.wins << '\t' << r.losses << '\t' << r.tier << "\n";
         for (auto& [hash, id] : tokens_) f << "token\t" << hash << '\t' << id << "\n";
         f.flush();
         if (!f) {
@@ -232,4 +239,21 @@ void Store::drop_token(const std::string& token) { tokens_.erase(token_hash(toke
 void Store::drop_tokens(uint64_t id) {
     for (auto it = tokens_.begin(); it != tokens_.end();)
         it = it->second == id ? tokens_.erase(it) : std::next(it);
+}
+
+void Store::end_seasons(int to) {
+    while (season < to) {
+        for (auto& [id, a] : accounts_) {
+            for (auto& [game, g] : a->games) {
+                if (g.season_matches >= 10) {
+                    const int tier = std::max(g.best_tier, int(tier_for(g.rating, g.season_matches)));
+                    a->badges.push_back({season, game, tier});
+                    past.push_back({season, game, id, a->name, g.rating, g.season_matches, g.wins, g.losses, tier});
+                }
+                g.rating = season_reset(g.rating);
+                g.season_matches = g.wins = g.losses = g.best_tier = 0;
+            }
+        }
+        ++season;
+    }
 }

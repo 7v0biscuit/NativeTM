@@ -1,27 +1,86 @@
 #include "unlocks.h"
 
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <utility>
+
+#include "unlocks_data.h"  // kBuiltInUnlocks: unlocks.txt, embedded at build time
+
+namespace {
+struct Unlock {
+    int level;
+    std::string name;
+};
+std::map<std::pair<int, int>, Unlock> g_unlocks;  // (kind, id) -> unlock
+bool g_loaded = false;
+
+void ensure_loaded() {
+    if (g_loaded) return;
+    std::string err;
+    parse_unlocks(kBuiltInUnlocks, err);  // checked by the tests
+}
+}  // namespace
+
+bool parse_unlocks(const std::string& text, std::string& err) {
+    std::map<std::pair<int, int>, Unlock> list;
+    std::istringstream in(text);
+    std::string line;
+    int n = 0;
+    while (std::getline(in, line)) {
+        ++n;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream f(line);
+        std::string level, kind, id, name;
+        if (!std::getline(f, level, '\t') || !std::getline(f, kind, '\t') || !std::getline(f, id, '\t') ||
+            !std::getline(f, name) || name.empty()) {
+            err = "unlocks line " + std::to_string(n) + ": expected level, kind, id and name";
+            return false;
+        }
+        const int k = kind == "icon" ? 0 : kind == "colour" ? 1 : kind == "title" ? 2 : -1;
+        int lv = 0, i = 0;
+        try {
+            lv = std::stoi(level);
+            i = std::stoi(id);
+        } catch (...) {
+            lv = -1;
+        }
+        if (k < 0 || lv < 1 || i < 0 || (i == 0 && lv != 1) || list.count({k, i})) {
+            err = "unlocks line " + std::to_string(n) + ": bad or repeated entry";
+            return false;
+        }
+        list[{k, i}] = {lv, name};
+    }
+    for (int k = 0; k < 3; ++k)
+        if (!list.count({k, 0})) {
+            err = "the unlocks list needs id 0 of every kind";
+            return false;
+        }
+    g_unlocks = std::move(list);
+    g_loaded = true;
+    return true;
+}
+
+bool load_unlocks(const std::string& path, std::string& err) {
+    std::ifstream f(path);
+    if (!f) {
+        err = "cannot read " + path;
+        return false;
+    }
+    std::stringstream s;
+    s << f.rdbuf();
+    return parse_unlocks(s.str(), err);
+}
+
 int unlock_level(UnlockKind kind, int id) {
-    if (id < 0 || id >= kUnlocksPerKind) return -1;
-    if (id == 0) return 1;
-    return 1 + 3 * (id - 1) + 1 + int(kind);  // icon 1 at level 2, colour 1 at 3, title 1 at 4, ...
+    ensure_loaded();
+    auto it = g_unlocks.find({int(kind), id});
+    return it == g_unlocks.end() ? -1 : it->second.level;
 }
 
 const char* unlock_name(UnlockKind kind, int id) {
-    static const char* const colours[kUnlocksPerKind] = {
-        "White", "Red", "Orange", "Yellow", "Lime", "Green", "Teal", "Cyan", "Sky", "Blue",
-        "Indigo", "Violet", "Purple", "Magenta", "Pink", "Rose", "Crimson", "Amber", "Gold", "Bronze",
-        "Silver", "Steel", "Slate", "Charcoal", "Ivory", "Mint", "Ocean", "Midnight", "Ember", "Neon"};
-    static const char* const titles[kUnlocksPerKind] = {
-        "Rookie", "Driver", "Brawler", "Wrecker", "Gunner", "Ace", "Hotshot", "Road Rager", "Demolisher",
-        "Veteran", "Hunter", "Enforcer", "Juggernaut", "Marauder", "Warlord", "Destroyer", "Menace",
-        "Vanguard", "Titan", "Overlord", "Legend", "Myth", "Phantom", "Inferno", "Tempest", "Colossus",
-        "Immortal", "Apex", "Paragon", "Grand Champion"};
-    if (id < 0 || id >= kUnlocksPerKind) return "";
-    if (kind == UnlockKind::Colour) return colours[id];
-    if (kind == UnlockKind::Title) return titles[id];
-    static const char* const icons[kUnlocksPerKind] = {
-        "Wheel", "Flame", "Skull", "Bolt", "Star", "Shield", "Missile", "Crown", "Gear", "Spike",
-        "Fang", "Wing", "Comet", "Anvil", "Hammer", "Target", "Eagle", "Wolf", "Cobra", "Scorpion",
-        "Dragon", "Phoenix", "Kraken", "Meteor", "Vortex", "Blade", "Rocket", "Nova", "Eclipse", "Diamond"};
-    return icons[id];
+    ensure_loaded();
+    auto it = g_unlocks.find({int(kind), id});
+    return it == g_unlocks.end() ? "" : it->second.name.c_str();
 }

@@ -219,6 +219,16 @@ match whose results disagree is replayed once, then doesn't count. A player
 who leaves loses the match they are in. When the lobby ends, the standings
 are printed and NativeTM exits.
 
+`--leaderboard ranked:GAME` prints that game's ranked board for the current
+season: players placed after 10 ranked matches, by rating, 20 a page
+(`--page N`; `--season N` for a past season's final board). `--leaderboard
+level` lists everyone by XP. `--profile NAME` shows anyone's profile;
+`--profile` alone shows your own. Neither needs signing in.
+
+Seasons start on 1 January, 1 April, 1 July and 1 October (UTC). When one
+ends, every placed player gets a badge for the best tier they reached, and
+ratings move halfway back to 1000.
+
 ## Current state
 
 The toolchain is complete: extraction, recompilation, and a runtime the

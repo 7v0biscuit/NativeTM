@@ -267,6 +267,22 @@ static int profile(OnConn* conn, const char* name) {
     return 0;
 }
 
+/* Public: no sign-in needed. */
+static int leaderboard(OnConn* conn, const char* board, const char* season, const char* page) {
+    OnMsg req, reply;
+    on_msg_init(&req, ON_LEADERBOARD, 0);
+    on_put_str(&req, ON_F_BOARD, board);
+    if (season) on_put_u32(&req, ON_F_SEASON, (uint32_t)strtoul(season, NULL, 10));
+    if (page) on_put_u32(&req, ON_F_PAGE, (uint32_t)strtoul(page, NULL, 10));
+    if (online_server_req(conn, &req, &reply) != 0) return 1;
+    uint32_t s = 0, p = 1;
+    on_get_u32(&reply, ON_F_SEASON, &s);
+    on_get_u32(&reply, ON_F_PAGE, &p);
+    printf("[nativetm] leaderboard %s, %s %u, page %u\n", board, s ? "season" : "preseason", (unsigned)s, (unsigned)p);
+    print_rows(&reply);
+    return 0;
+}
+
 static int profile_set(OnConn* conn, const char* spec) {
     if (online_server_auth(conn, 0) != 0) return 1;
     OnMsg req, reply;
@@ -541,9 +557,12 @@ static int ranked(OnConn* conn, int argc, char** argv, const char* game) {
 
 int online_cli(int argc, char** argv) {
     int i;
-    enum { NONE, SIGN_IN, PROFILE, PROFILE_SET, SIGN_OUT, DELETE, RANKED } cmd = NONE;
+    enum { NONE, SIGN_IN, PROFILE, PROFILE_SET, SIGN_OUT, DELETE, RANKED, BOARD } cmd = NONE;
     const char* value = NULL;
-    if ((i = has_arg(argc, argv, "--ranked"))) {
+    if ((i = has_arg(argc, argv, "--leaderboard"))) {
+        cmd = BOARD;
+        value = i + 1 < argc ? argv[i + 1] : "";
+    } else if ((i = has_arg(argc, argv, "--ranked"))) {
         cmd = RANKED;
         value = i + 1 < argc ? argv[i + 1] : "";
     } else if ((i = has_arg(argc, argv, "--sign-in"))) {
@@ -571,6 +590,9 @@ int online_cli(int argc, char** argv) {
         case SIGN_OUT: rc = sign_out(&conn, 0); break;
         case DELETE: rc = sign_out(&conn, 1); break;
         case RANKED: rc = ranked(&conn, argc, argv, value); break;
+        case BOARD:
+            rc = leaderboard(&conn, value, arg_value(argc, argv, "--season"), arg_value(argc, argv, "--page"));
+            break;
         default: break;
     }
     online_server_close(&conn);
