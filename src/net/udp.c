@@ -146,6 +146,29 @@ int udp_recv(UdpSocket* s, uint8_t* buf, size_t cap) {
     }
 }
 
+int udp_recv_from(UdpSocket* s, uint8_t* buf, size_t cap, UdpAddr* from) {
+    for (;;) {
+        struct sockaddr_in a;
+        socklen_t n = sizeof a;
+        const int got = (int)recvfrom(s->fd, (char*)buf, (int)cap, 0, (struct sockaddr*)&a, &n);
+        if (got < 0) return would_block(sock_error()) ? 0 : -1;
+        if (a.sin_family != AF_INET) continue;
+        from->ip = a.sin_addr.s_addr;
+        from->port = ntohs(a.sin_port);
+        return got;
+    }
+}
+
+int udp_send_to(UdpSocket* s, const UdpAddr* to, const uint8_t* data, size_t size) {
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = to->ip;
+    a.sin_port = htons(to->port);
+    const int n = (int)sendto(s->fd, (const char*)data, (int)size, 0, (const struct sockaddr*)&a, sizeof a);
+    return n < 0 ? -1 : n;
+}
+
 static int t_send(void* self, const uint8_t* data, size_t size) { return udp_send((UdpSocket*)self, data, size); }
 static int t_recv(void* self, uint8_t* buf, size_t cap) {
     const int n = udp_recv((UdpSocket*)self, buf, cap);

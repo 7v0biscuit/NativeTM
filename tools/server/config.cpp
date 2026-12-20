@@ -1,0 +1,64 @@
+#include "config.h"
+
+#include <fstream>
+
+static std::string trim(const std::string& s) {
+    size_t a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r");
+    return a == std::string::npos ? "" : s.substr(a, b - a + 1);
+}
+
+bool load_config(const std::string& path, Config& c, std::string& err) {
+    std::ifstream f(path);
+    if (!f) {
+        err = "cannot read " + path;
+        return false;
+    }
+    std::string line;
+    int n = 0;
+    while (std::getline(f, line)) {
+        ++n;
+        const size_t hash = line.find('#');
+        if (hash != std::string::npos) line.resize(hash);
+        line = trim(line);
+        if (line.empty()) continue;
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) {
+            err = path + " line " + std::to_string(n) + ": expected key = value";
+            return false;
+        }
+        const std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
+        try {
+            if (k == "port") c.port = std::stoi(v);
+            else if (k == "data") c.data = v;
+            else if (k == "key") c.key = v;
+            else if (k == "discord_client_id") c.discord_client_id = v;
+            else if (k == "discord_client_secret") c.discord_client_secret = v;
+            else if (k == "github_client_id") c.github_client_id = v;
+            else if (k == "github_client_secret") c.github_client_secret = v;
+            else if (k == "auth_url_base") c.auth_url_base = v;
+            else if (k == "queue_wait") c.queue_wait_s = std::stoi(v);
+            else if (k == "ranked_games") {
+                c.ranked_games.clear();
+                size_t i = 0;
+                while (i <= v.size()) {
+                    size_t j = v.find(',', i);
+                    if (j == std::string::npos) j = v.size();
+                    std::string g = trim(v.substr(i, j - i));
+                    if (!g.empty()) c.ranked_games.push_back(g);
+                    i = j + 1;
+                }
+            } else {
+                err = path + " line " + std::to_string(n) + ": unknown setting " + k;
+                return false;
+            }
+        } catch (...) {
+            err = path + " line " + std::to_string(n) + ": bad value for " + k;
+            return false;
+        }
+    }
+    if (c.port < 1 || c.port > 65535) {
+        err = path + ": port must be 1 to 65535";
+        return false;
+    }
+    return true;
+}

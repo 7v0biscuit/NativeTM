@@ -1,0 +1,53 @@
+// nativetm-server's main loop: one UDP socket, one encrypted session per
+// player, requests answered as they arrive.
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <string>
+
+#include "config.h"
+#include "store.h"
+
+extern "C" {
+#include "request.h"
+#include "udp.h"
+}
+
+class Server {
+public:
+    // fixed_now: 0 for the real clock, else the Unix time it starts at (tests).
+    Server(const Config& c, Store& store, const uint8_t secret[32], int64_t fixed_now);
+    ~Server();
+    bool open(std::string& err);
+    void step();  // reads and answers everything waiting, then returns
+    void run();   // step() forever
+
+    int64_t now_s() const;
+    uint64_t now_ms() const;
+
+    struct Client {
+        Server* server;
+        UdpSocket* sock;
+        UdpAddr addr;
+        OnPeer* peer = nullptr;
+        NetTransport t;
+        uint64_t account = 0;  // 0 until signed in
+    };
+
+private:
+    void datagram(const UdpAddr& from, const uint8_t* p, size_t n);
+    void handle(Client& c, const OnMsg& req);
+    void reply_error(Client& c, const OnMsg& req, const std::string& why);
+    void hello(Client& c, const OnMsg& req);
+    void save();
+
+    Config config_;
+    Store& store_;
+    uint8_t secret_[32];
+    int64_t fixed_now_;
+    uint64_t start_ms_;
+    UdpSocket* sock_ = nullptr;
+    std::map<uint64_t, std::unique_ptr<Client>> clients_;
+};

@@ -1,0 +1,18 @@
+// nativetm-server's settings file: "key = value" lines, '#' starts a comment.
+#pragma once
+
+#include <string>
+#include <vector>
+
+struct Config {
+    int port = 47631;
+    std::string data = "nativetm-server.dat";
+    std::string key = "nativetm-server.key";
+    std::vector<std::string> ranked_games;  // games whose ranked queue is open
+    std::string discord_client_id, discord_client_secret;
+    std::string github_client_id, github_client_secret;
+    std::string auth_url_base;  // empty: the real Discord and GitHub; tests point it at a fake
+    int queue_wait_s = 60;      // start a lobby of 4+ after this long
+};
+
+bool load_config(const std::string& path, Config& c, std::string& err);

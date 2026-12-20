@@ -1,0 +1,66 @@
+/* What the launcher and nativetm-server say to each other.
+   Message types (requests 1-0x3F, events 0x40-0x7E) and field tags. */
+#ifndef NATIVETM_PROTOCOL_H
+#define NATIVETM_PROTOCOL_H
+
+#define ON_PROTOCOL_VERSION 1
+#define ON_DEFAULT_PORT 47631
+
+/* Requests. */
+enum {
+    ON_HELLO = 1,          /* -> season, ranked games, sign-in app ids */
+    ON_SIGN_IN = 2,        /* provider, code[, name] -> token, profile */
+    ON_PROFILE_GET = 3,    /* [name] -> profile */
+    ON_PROFILE_SET = 4,    /* name, icon, colour, title -> profile */
+    ON_SIGN_OUT = 5,
+    ON_DELETE_ACCOUNT = 6,
+    ON_QUEUE_JOIN = 7,     /* game, revision, version */
+    ON_MATCH_RESULT = 8,   /* match, winner (1 or 2) */
+    ON_LEADERBOARD = 9,    /* board, season, page -> rows */
+    ON_QUEUE_LEAVE = 10,
+    ON_AUTH = 11           /* token: names this session's account */
+};
+
+/* Events from the server. */
+enum {
+    ON_EV_LOBBY = 0x41,     /* players and seeds */
+    ON_EV_MATCH = 0x42,     /* your next match: match id, opponent, your port */
+    ON_EV_MATCH_END = 0x43, /* match id, winner, ratings */
+    ON_EV_STANDINGS = 0x44, /* the lobby is over: places */
+    ON_EV_ERROR = 0x45      /* message */
+};
+
+/* Field tags. */
+enum {
+    ON_F_ERROR = 1,     /* str: why a request was refused */
+    ON_F_SEASON = 2,    /* u32 */
+    ON_F_GAMES = 3,     /* str: comma-separated games open for ranked */
+    ON_F_DISCORD = 4,   /* str: Discord app id */
+    ON_F_GITHUB = 5,    /* str: GitHub app id */
+    ON_F_VERSION = 6,   /* u32: protocol version */
+    ON_F_PROVIDER = 7,  /* str: discord or github */
+    ON_F_CODE = 8,      /* str: sign-in code */
+    ON_F_NAME = 9,      /* str */
+    ON_F_TOKEN = 10,    /* str */
+    ON_F_ICON = 11,     /* u32 */
+    ON_F_COLOUR = 12,   /* u32 */
+    ON_F_TITLE = 13,    /* u32 */
+    ON_F_LEVEL = 14,    /* u32 */
+    ON_F_XP = 15,       /* u32 */
+    ON_F_GAME = 16,     /* str */
+    ON_F_REVISION = 17, /* str */
+    ON_F_RATING = 18,   /* u32 */
+    ON_F_TIER = 19,     /* str */
+    ON_F_MATCH = 20,    /* u32 */
+    ON_F_WINNER = 21,   /* u32: 1 or 2 */
+    ON_F_PORT = 22,     /* u32: 1 = controller 1 */
+    ON_F_BOARD = 23,    /* str: ranked:<game> or level */
+    ON_F_PAGE = 24,     /* u32 */
+    ON_F_ROW = 25,      /* str, repeated: one leaderboard or profile line */
+    ON_F_OPPONENT = 26, /* str: name */
+    ON_F_PLACE = 27,    /* u32 */
+    ON_F_REDIRECT = 28, /* str: the sign-in callback address */
+    ON_F_DATA = 29      /* bytes: relayed lockstep packet */
+};
+
+#endif

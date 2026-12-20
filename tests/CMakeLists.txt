@@ -529,3 +529,13 @@ add_test(NAME online_request COMMAND test_online_request)
 add_executable(test_server_rank server/test_rank.cpp)
 target_link_libraries(test_server_rank PRIVATE nativetm_server_core)
 add_test(NAME server_rank COMMAND test_server_rank)
+add_executable(test_server_store server/test_store.cpp)
+target_link_libraries(test_server_store PRIVATE nativetm_server_core)
+add_test(NAME server_store COMMAND test_server_store)
+add_executable(online_probe server/probe.cpp)
+target_link_libraries(online_probe PRIVATE nativetm_online)
+if(Python3_FOUND)
+  add_test(NAME server_hello
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/server/hello.py
+                   $<TARGET_FILE:nativetm-server> $<TARGET_FILE:online_probe>)
+endif()

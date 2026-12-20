@@ -10,7 +10,7 @@ TEST(fields_round_trip) {
     OnMsg m;
     on_msg_init(&m, 7, 0x01020304u);
     CHECK_EQ(on_put_u32(&m, 1, 0xDEADBEEFu), 0);
-    CHECK_EQ(on_put_str(&m, 2, "Sweet Tooth"), 0);
+    CHECK_EQ(on_put_str(&m, 2, "Road Warden"), 0);
     const uint8_t raw[3] = {9, 8, 7};
     CHECK_EQ(on_put_bytes(&m, 3, raw, 3), 0);
     uint8_t wire[1200];
@@ -25,7 +25,7 @@ TEST(fields_round_trip) {
     CHECK_EQ(v, 0xDEADBEEFu);
     char s[32];
     CHECK(on_get_str(&d, 2, s, sizeof s));
-    CHECK(std::strcmp(s, "Sweet Tooth") == 0);
+    CHECK(std::strcmp(s, "Road Warden") == 0);
     uint8_t b[8];
     size_t bn = 0;
     CHECK(on_get_bytes(&d, 3, b, sizeof b, &bn));

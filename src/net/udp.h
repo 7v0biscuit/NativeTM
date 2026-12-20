@@ -26,6 +26,15 @@ int udp_send(UdpSocket* s, const uint8_t* data, size_t size);
 /* Returns the packet size, 0 when none is waiting, or -1 on an error. */
 int udp_recv(UdpSocket* s, uint8_t* buf, size_t cap);
 NetTransport udp_transport(UdpSocket* s);
+
+/* For a server talking to many players on one socket. */
+typedef struct UdpAddr {
+    uint32_t ip;   /* network byte order */
+    uint16_t port; /* host byte order */
+} UdpAddr;
+/* Like udp_recv but from anyone, saying who sent it. */
+int udp_recv_from(UdpSocket* s, uint8_t* buf, size_t cap, UdpAddr* from);
+int udp_send_to(UdpSocket* s, const UdpAddr* to, const uint8_t* data, size_t size);
 void udp_close(UdpSocket* s);
 
 /* Milliseconds on a clock that never goes backwards. */

@@ -1,0 +1,103 @@
+// The server's saved accounts.
+#include <cstdio>
+#include <fstream>
+#include <string>
+
+#include "../testing.h"
+#include "store.h"
+
+namespace {
+
+std::string temp_path(const char* name) {
+    const char* dir = std::getenv("TMPDIR");
+    if (!dir || !*dir) dir = std::getenv("TEMP");
+    std::string base = dir && *dir ? dir : ".";
+    return base + "/nativetm-store-test-" + name;
+}
+
+}  // namespace
+
+TEST(save_and_load_round_trip) {
+    const std::string path = temp_path("a.dat");
+    std::remove(path.c_str());
+    std::string err;
+    {
+        Store s;
+        CHECK(s.load(path, err));
+        Account* a = s.create("discord", "1234", "Road Warden");
+        CHECK(a != nullptr);
+        a->xp = 4321;
+        a->icon = 3;
+        GameStats& g = a->games["tm1"];
+        g.rating = 1077;
+        g.season_matches = 12;
+        g.wins = 8;
+        g.losses = 4;
+        a->badges.push_back({1, "tm1", int(Tier::Gold)});
+        a->history.push_back({1798761600, "tm1", 7, true, 1077});
+        std::string token = s.issue_token(a->id);
+        CHECK(!token.empty());
+        s.season = 2;
+        CHECK(s.save(err));
+        Store t;
+        CHECK(t.load(path, err));
+        Account* b = t.by_provider("discord", "1234");
+        CHECK(b != nullptr);
+        CHECK(b->name == "Road Warden");
+        CHECK_EQ(b->xp, 4321LL);
+        CHECK_EQ(b->icon, 3);
+        CHECK_EQ(b->games["tm1"].rating, 1077);
+        CHECK_EQ(b->games["tm1"].wins, 8);
+        CHECK_EQ(int(b->badges.size()), 1);
+        CHECK_EQ(int(b->history.size()), 1);
+        CHECK(b->history[0].won);
+        CHECK_EQ(t.season, 2);
+        CHECK(t.account_for_token(token) == b);
+        CHECK(t.account_for_token("not-a-token") == nullptr);
+    }
+    std::remove(path.c_str());
+}
+
+TEST(save_replaces_the_file_whole) {
+    const std::string path = temp_path("b.dat");
+    std::remove(path.c_str());
+    std::string err;
+    Store s;
+    CHECK(s.load(path, err));
+    s.create("github", "77", "Kestrel");
+    CHECK(s.save(err));
+    {
+        std::ofstream tmp(path + ".tmp");
+        tmp << "half a file from a crash";
+    }
+    Store t;
+    CHECK(t.load(path, err));
+    CHECK(t.by_name("kestrel") != nullptr);
+    std::remove(path.c_str());
+    std::remove((path + ".tmp").c_str());
+}
+
+TEST(names_are_unique_ignoring_case) {
+    Store s;
+    CHECK(s.create("discord", "1", "Rivet") != nullptr);
+    CHECK(s.create("discord", "2", "RIVET") == nullptr);
+    CHECK(s.create("discord", "3", "ab") == nullptr);                 // too short
+    CHECK(s.create("discord", "4", "seventeen chars!!") == nullptr);  // too long, and '!'
+    CHECK(s.create("discord", "5", "Mr. Blaze") == nullptr);          // '.'
+    CHECK(s.create("discord", "6", "Mr_Blaze-2") != nullptr);
+}
+
+TEST(a_damaged_file_is_an_error) {
+    const std::string path = temp_path("c.dat");
+    {
+        std::ofstream f(path);
+        f << "something else entirely\n";
+    }
+    Store s;
+    std::string err;
+    CHECK(!s.load(path, err));
+    CHECK(!err.empty());
+    std::remove(path.c_str());
+}
+
+int main() { return run_all_tests(); }
