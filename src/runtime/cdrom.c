@@ -40,6 +40,7 @@ static uint8_t s_data[2352];
 static int s_data_n, s_data_pos;
 static uint8_t s_sector[2352]; /* the last data sector read */
 static int s_sector_valid;
+static int s_sector_new; /* a sector arrived since the data queue was last loaded */
 static uint8_t s_ienable, s_iflag;
 static uint8_t s_mode;
 static uint8_t s_filter_file, s_filter_chan;
@@ -123,7 +124,7 @@ void cdrom_insert(PsxDisc* disc) {
 void cdrom_reset(void) {
     s_index = 0;
     s_param_n = s_resp_n = s_resp_pos = s_data_n = s_data_pos = 0;
-    s_sector_valid = s_header_valid = 0;
+    s_sector_valid = s_header_valid = s_sector_new = 0;
     s_iflag = 0;
     s_ienable = 0x1F; /* the BIOS boot leaves every CD interrupt enabled */
     s_mode = 0;
@@ -370,6 +371,7 @@ static void read_sector(void) {
     }
     memcpy(s_sector, raw, sizeof(raw));
     s_sector_valid = 1;
+    s_sector_new = 1;
     memcpy(s_header, raw + 12, 8);
     s_header_valid = 1;
     uint8_t s = stat();
@@ -465,7 +467,9 @@ void cdrom_write(int reg, uint8_t v) {
             break;
         case 3 * 4 + 0: /* request: load the sector buffer into the data queue */
             if (v & 0x80) {
-                if (s_data_pos >= s_data_n && s_sector_valid) {
+                /* A new sector replaces whatever the game left unread of the last one. */
+                if (s_sector_valid && (s_sector_new || s_data_pos >= s_data_n)) {
+                    s_sector_new = 0;
                     int whole = (s_mode & 0x20) != 0;
                     s_data_n = whole ? 0x924 : 0x800;
                     memcpy(s_data, s_sector + (whole ? 12 : 24), (size_t)s_data_n);

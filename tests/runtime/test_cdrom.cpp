@@ -357,6 +357,22 @@ TEST(after_a_late_acknowledgement_sectors_keep_their_spacing) {
     ack();
 }
 
+TEST(a_data_request_after_a_partly_read_sector_gives_the_new_sector) {
+    start();
+    setloc(16);
+    command(0x06);
+    expect_int(3);
+    CHECK_EQ(wait_int(), 1);
+    read_fifo(12);  // the game only looks at the start of this sector
+    ack();
+    CHECK_EQ(wait_int(), 1);
+    auto data = read_fifo(8);
+    bool same = true;
+    for (int i = 0; i < 8; ++i) same &= data[i] == image[17 * 2352 + 24 + i];
+    CHECK(same);
+    ack();
+}
+
 TEST(dma_channel_3_copies_the_sector) {
     start();
     setloc(18);
