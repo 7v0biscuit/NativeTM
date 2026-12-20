@@ -38,7 +38,12 @@ uint32_t io_read(uint32_t phys, int width) {
     }
     if (reg == 0x1F801800u) {
         uint32_t v = 0;
-        for (int i = 0; i < width; ++i) v |= (uint32_t)cdrom_read((int)((phys + (uint32_t)i) & 3)) << (8 * i);
+        /* A wide read of the data register takes that many bytes from the
+           data queue; other wide reads cover the next registers. */
+        for (int i = 0; i < width; ++i) {
+            int r = (phys & 3) == 2 ? 2 : (int)((phys + (uint32_t)i) & 3);
+            v |= (uint32_t)cdrom_read(r) << (8 * i);
+        }
         return v;
     }
     if (reg == 0x1F801070u) {

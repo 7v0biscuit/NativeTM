@@ -293,6 +293,23 @@ TEST(readn_streams_sectors_into_the_data_fifo) {
     if (!r.empty()) CHECK_EQ(r[0] & 0x20, 0);
 }
 
+// A halfword or word read of the data register takes that many bytes from
+// the data queue, as games that read sectors without DMA expect.
+TEST(wide_reads_of_the_data_register_take_consecutive_bytes) {
+    start();
+    setloc(16);
+    command(0x06);
+    expect_int(3);
+    expect_int(1);
+    cd_w(3, 0, 0x80);  // request data
+    const uint8_t* want = image.data() + 16 * 2352 + 24;
+    uint32_t h = mem_read16(CD + 2);
+    CHECK_EQ(h, uint32_t(want[0] | want[1] << 8));
+    h = mem_read16(CD + 2);
+    CHECK_EQ(h, uint32_t(want[2] | want[3] << 8));
+    command(0x09);
+}
+
 TEST(pause_while_a_sector_waits_unacknowledged_still_answers) {
     start();
     setloc(16);
