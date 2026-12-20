@@ -1,0 +1,48 @@
+name: Prune releases
+
+# Keeps one release: deletes every other release and every tag except the one
+# named. Runs after each release is published, or by hand
+# (`gh workflow run prune-releases.yml -f keep=v0.2`). It does nothing unless
+# the release it should keep exists, so it can never remove them all.
+on:
+  workflow_call:
+    inputs:
+      keep:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: The release to keep, such as v0.2
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete other releases and tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: ${{ inputs.keep }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          if ! gh release view "$KEEP" --repo "$repo" > /dev/null 2>&1; then
+            echo "Release $KEEP does not exist; nothing deleted." >&2
+            exit 1
+          fi
+          gh api --paginate "repos/$repo/releases" --jq '.[].tag_name' | while read -r tag; do
+            [ "$tag" = "$KEEP" ] && continue
+            echo "Deleting release $tag"
+            gh release delete "$tag" --repo "$repo" --cleanup-tag --yes
+          done
+          gh api --paginate "repos/$repo/tags" --jq '.[].name' | while read -r tag; do
+            [ "$tag" = "$KEEP" ] && continue
+            echo "Deleting tag $tag"
+            gh api -X DELETE "repos/$repo/git/refs/tags/$tag"
+          done
+          echo "Kept $KEEP:"
+          gh release list --repo "$repo"

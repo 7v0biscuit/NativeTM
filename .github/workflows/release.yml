@@ -108,3 +108,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" "$PKG" --clobber --repo "$GITHUB_REPOSITORY"
+
+  # Only the newest release is kept, once all three downloads are attached.
+  prune:
+    needs: package
+    uses: ./.github/workflows/prune-releases.yml
+    with:
+      keep: ${{ inputs.tag || github.ref_name }}
