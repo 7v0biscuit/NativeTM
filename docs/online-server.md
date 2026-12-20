@@ -1,0 +1,119 @@
+# Running the NativeTM server
+
+`nativetm-server` runs ranked online play: sign-in, profiles, the ranked
+queues, lobbies of up to 8 players with 1v1 brackets, the input relay for
+every match, ratings, seasons, XP, unlocks and leaderboards. Everything goes
+over **one UDP port, 47631**, so it can run on your own PC behind a
+[playit.gg](https://playit.gg) UDP tunnel, with no other ports opened.
+
+Release downloads include it in the `server` folder, with this guide and
+`unlocks.txt`. To build it from source, build the `nativetm-server` target
+(see [building.md](building.md)).
+
+## 1. Settings
+
+Make a folder for the server, put `nativetm-server` in it, and write
+`server.conf` next to it:
+
+```ini
+port = 47631
+data = nativetm-server.dat       # accounts, ratings, seasons (saved after every change)
+key = nativetm-server.key        # the server's secret key, made on first run
+ranked_games =                   # games whose ranked queue is open, comma-separated
+discord_client_id = ...
+discord_client_secret = ...
+github_client_id = ...
+github_client_secret = ...
+queue_wait = 60                  # seconds before a lobby starts with 4 to 7 players
+# unlocks = unlocks.txt          # an edited unlock list, instead of the built-in one
+```
+
+`ranked_games` uses the game folder names: `tm1`, `tm2`, `tm3`, `tm4`,
+`smallbrawl`. Add a game only once its config has a `[result]` reader (see
+[building.md](building.md)): ranked results come from the game's memory, never
+from the players. No game has one yet, so leave it empty for now.
+
+Start it:
+
+```bash
+./nativetm-server --config server.conf
+```
+
+The first run makes the key file and prints:
+
+```
+[server] public key 0123...cdef   (64 hex digits)
+[server] ready on UDP port 47631
+```
+
+The **public key** is what release builds need (step 4). Keep the key file
+private and backed up with the data file: a new key means every release has
+to be rebuilt before players can connect again.
+
+## 2. The playit.gg tunnel
+
+1. Install the playit.gg agent on the PC that runs the server and sign in.
+2. Add a tunnel of type **UDP**, pointing to local port **47631**.
+3. playit.gg shows the tunnel's public address, `HOST:PORT`. That is the
+   server address releases connect to (step 4).
+
+On playit.gg's free plan the address is assigned to you; if it ever changes,
+update the `NATIVETM_SERVER` secret and publish a new release.
+
+## 3. Sign-in apps
+
+Players sign in through Discord or GitHub in their browser. The page sends
+them back to NativeTM on their own PC, so both apps use the same redirect:
+
+```
+http://127.0.0.1:47632/callback
+```
+
+**Discord:** open the [Discord Developer Portal](https://discord.com/developers/applications),
+choose **New Application**, then **OAuth2**. Add the redirect above, and copy
+the **Client ID** and **Client Secret** into `discord_client_id` and
+`discord_client_secret`.
+
+**GitHub:** open [Developer settings → OAuth Apps](https://github.com/settings/developers),
+choose **New OAuth App**, set the homepage to the NativeTM repository and the
+**Authorization callback URL** to the redirect above. Copy the **Client ID**,
+generate a **client secret**, and put them in `github_client_id` and
+`github_client_secret`.
+
+Restart the server after changing `server.conf`. The secrets stay on your
+PC: players' copies of NativeTM never see them.
+
+## 4. Building the server into releases
+
+The server address is private, so it never goes in the repository. Release
+builds get it from two GitHub secrets, in the repository's **Settings →
+Secrets and variables → Actions → New repository secret**:
+
+| Secret | Value |
+| --- | --- |
+| `NATIVETM_SERVER` | the playit.gg tunnel address, `HOST:PORT` |
+| `NATIVETM_SERVER_KEY` | the public key the server printed (64 hex digits) |
+
+Set both, or neither: the release workflow stops if only one is set. The
+next release is then built with the server inside; `NativeTM --online-check`
+says whether a download has one, without showing the address. Builds from
+the repository never have one, and GitHub's checks make sure of it.
+
+Players can still reach a different server with `--server HOST:PORT
+--server-key KEY`.
+
+The address can't be hidden completely: every player's NativeTM has to
+connect to it, so someone watching their own network traffic can see it. It
+stays out of the repository, the logs and the menus.
+
+## 5. Keeping it running
+
+The server only needs to be running for people to play; it saves everything
+after every change, so it can be stopped and started at any time. Seasons
+end on their own (1 January, 1 April, 1 July and 1 October, UTC): the first
+start or request after a season ends gives out the badges and resets the
+ratings.
+
+To start it with the PC, use a systemd service on Linux, a login item on
+macOS, or a Task Scheduler task on Windows, each running the command from
+step 1 in the server's folder.

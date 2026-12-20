@@ -18,6 +18,9 @@
 extern "C" {
 #endif
 
+/* Whether this build has a NativeTM server built in (release builds). */
+int online_server_built_in(void);
+
 /* -1 when argv has no such command; otherwise runs it and returns the exit code. */
 int online_cli(int argc, char** argv);
 

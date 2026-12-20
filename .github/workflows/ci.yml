@@ -50,6 +50,15 @@ jobs:
           # software adapter (WARP) and must not skip.
           if [ "$RUNNER_OS" = "Windows" ]; then export NATIVETM_REQUIRE_D3D12=1 NATIVETM_D3D12_WARP=1; fi
           ctest --test-dir build -C Release --output-on-failure
+      - name: No server address is built in
+        shell: bash
+        run: |
+          # The server address is private: only release builds get it, from
+          # GitHub secrets. A build from the repository must have none.
+          launcher=$(find build/tests -maxdepth 2 -type f \( -name launcher_spin -o -name launcher_spin.exe \) | head -n 1)
+          out=$("$launcher" --online-check)
+          echo "$out"
+          case "$out" in *"no NativeTM server is built into this build"*) ;; *) exit 1 ;; esac
 
   no-game-data:
     runs-on: ubuntu-latest

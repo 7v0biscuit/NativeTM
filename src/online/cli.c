@@ -86,6 +86,11 @@ static int parse_key(const char* hex, uint8_t key[32]) {
     return 0;
 }
 
+int online_server_built_in(void) {
+    uint8_t key[32];
+    return NATIVETM_SERVER[0] != 0 && parse_key(NATIVETM_SERVER_KEY, key) == 0;
+}
+
 int online_server_open(int argc, char** argv, OnConn* conn) {
     memset(conn, 0, sizeof *conn);
     const char* server = arg_value(argc, argv, "--server");
@@ -578,6 +583,12 @@ int online_cli(int argc, char** argv) {
         cmd = SIGN_OUT;
     } else if (has_arg(argc, argv, "--delete-account")) {
         cmd = DELETE;
+    }
+    if (cmd == NONE && has_arg(argc, argv, "--online-check")) {
+        /* Says only whether there is one: the address stays private. */
+        printf(online_server_built_in() ? "[nativetm] online: a NativeTM server is built in\n"
+                                        : "[nativetm] online: no NativeTM server is built into this build\n");
+        return 0;
     }
     if (cmd == NONE) return -1;
     OnConn conn;

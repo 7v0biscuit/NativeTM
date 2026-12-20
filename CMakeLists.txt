@@ -26,6 +26,18 @@ add_subdirectory(src/launcher)
 add_subdirectory(src/gpu)
 add_subdirectory(src/gte)
 add_subdirectory(src/net)
+# The NativeTM server release builds talk to. It comes from the GitHub
+# secrets NATIVETM_SERVER and NATIVETM_SERVER_KEY, never from the repository;
+# builds from source have none unless --server and --server-key are given.
+set(NATIVETM_SERVER "" CACHE STRING "HOST:PORT of the NativeTM server (release builds)")
+set(NATIVETM_SERVER_KEY "" CACHE STRING "The NativeTM server's public key, 64 hex digits (release builds)")
+if((NATIVETM_SERVER STREQUAL "") AND NOT (NATIVETM_SERVER_KEY STREQUAL ""))
+  message(FATAL_ERROR "NATIVETM_SERVER_KEY is set but NATIVETM_SERVER isn't: set both or neither")
+endif()
+string(LENGTH "${NATIVETM_SERVER_KEY}" _nativetm_key_len)
+if(NOT (NATIVETM_SERVER STREQUAL "") AND (NOT (NATIVETM_SERVER_KEY MATCHES "^[0-9a-fA-F]+$") OR NOT _nativetm_key_len EQUAL 64))
+  message(FATAL_ERROR "NATIVETM_SERVER is set but NATIVETM_SERVER_KEY isn't 64 hex digits: set both or neither")
+endif()
 add_subdirectory(src/online)
 option(NATIVETM_VULKAN "Build the Vulkan renderer" ON)
 if(WIN32)

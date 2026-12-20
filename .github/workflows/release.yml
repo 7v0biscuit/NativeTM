@@ -64,7 +64,25 @@ jobs:
           - os: macos-latest
             name: macos-arm64
     runs-on: ${{ matrix.os }}
+    env:
+      # The server the release talks to. Private: kept in GitHub secrets, never
+      # in the repository, and never printed (GitHub masks secrets in logs).
+      NATIVETM_SERVER: ${{ secrets.NATIVETM_SERVER }}
+      NATIVETM_SERVER_KEY: ${{ secrets.NATIVETM_SERVER_KEY }}
     steps:
+      - name: Check the server secrets
+        shell: bash
+        run: |
+          if [ -n "$NATIVETM_SERVER" ] && [ -z "$NATIVETM_SERVER_KEY" ]; then
+            echo "The NATIVETM_SERVER secret is set but NATIVETM_SERVER_KEY isn't: set both, or neither"; exit 1
+          fi
+          if [ -z "$NATIVETM_SERVER" ] && [ -n "$NATIVETM_SERVER_KEY" ]; then
+            echo "The NATIVETM_SERVER_KEY secret is set but NATIVETM_SERVER isn't: set both, or neither"; exit 1
+          fi
+          if [ -n "$NATIVETM_SERVER_KEY" ] && ! printf '%s' "$NATIVETM_SERVER_KEY" | grep -Eq '^[0-9a-fA-F]{64}$'; then
+            echo "The NATIVETM_SERVER_KEY secret isn't the server's public key (64 hex digits)"; exit 1
+          fi
+          if [ -n "$NATIVETM_SERVER" ]; then echo "This release has a NativeTM server built in"; else echo "This release has no NativeTM server: online play needs --server"; fi
       - name: Check out
         shell: bash
         run: |
@@ -78,19 +96,20 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          docker run --rm -v "$PWD:/src" -w /src -e TAG ubuntu:22.04 bash -c '
+          docker run --rm -v "$PWD:/src" -w /src -e TAG -e NATIVETM_SERVER -e NATIVETM_SERVER_KEY ubuntu:22.04 bash -c '
             set -e
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -qq
             apt-get install -y -qq git cmake g++ python3 libx11-dev libxext-dev > /dev/null
-            cmake -B build -DCMAKE_BUILD_TYPE=Release "-DNATIVETM_VERSION=${TAG}"
-            cmake --build build --parallel "$(nproc)" --target nativetm-player nativetm-recomp
+            cmake -B build -DCMAKE_BUILD_TYPE=Release "-DNATIVETM_VERSION=${TAG}" \
+              "-DNATIVETM_SERVER=${NATIVETM_SERVER}" "-DNATIVETM_SERVER_KEY=${NATIVETM_SERVER_KEY}" > /dev/null
+            cmake --build build --parallel "$(nproc)" --target nativetm-player nativetm-recomp nativetm-server
             chown -R '"$(id -u):$(id -g)"' build'
       - name: Check the Linux download runs on glibc 2.35
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          for f in build/tools/player/NativeTM build/tools/recomp/nativetm-recomp; do
+          for f in build/tools/player/NativeTM build/tools/recomp/nativetm-recomp build/tools/server/nativetm-server; do
             need=$(objdump -T "$f" | grep -o 'GLIBC_2\.[0-9]*' | sort -t. -k2 -n -u | tail -n 1)
             echo "$f needs $need"
             [ "${need#GLIBC_2.}" -le 35 ] || { echo "$f needs a newer glibc than 2.35"; exit 1; }
@@ -99,8 +118,9 @@ jobs:
         if: runner.os != 'Linux'
         shell: bash
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release "-DNATIVETM_VERSION=${TAG}"
-          cmake --build build --config Release --parallel --target nativetm-player nativetm-recomp
+          cmake -B build -DCMAKE_BUILD_TYPE=Release "-DNATIVETM_VERSION=${TAG}" \
+            "-DNATIVETM_SERVER=${NATIVETM_SERVER}" "-DNATIVETM_SERVER_KEY=${NATIVETM_SERVER_KEY}" > /dev/null
+          cmake --build build --config Release --parallel --target nativetm-player nativetm-recomp nativetm-server
       - name: Package
         shell: bash
         run: |
@@ -111,6 +131,10 @@ jobs:
           cp -R "$player_dir/sdk" "$player_dir/games" "$pkg/"
           exe=$(find build/tools/recomp -maxdepth 2 -type f \( -name nativetm-recomp -o -name nativetm-recomp.exe \) | head -n 1)
           cp "$exe" "$pkg/"
+          # The server, for whoever hosts ranked play (see online-server.md).
+          server=$(find build/tools/server -maxdepth 2 -type f \( -name nativetm-server -o -name nativetm-server.exe \) | head -n 1)
+          mkdir -p "$pkg/server"
+          cp "$server" tools/server/unlocks.txt docs/online-server.md "$pkg/server/"
           cp README.md LICENSE docs/building.md "docs/releases/${TAG}.md" "$pkg/"
           # The compiler the player builds games with.
           py=$(command -v python3 || command -v python)
@@ -124,6 +148,11 @@ jobs:
         run: |
           pkg="NativeTM-${TAG}-${{ matrix.name }}"
           "./$pkg/NativeTM" --self-test
+          # The download has the server built in exactly when the secrets are set.
+          out=$("./$pkg/NativeTM" --online-check)
+          echo "$out"
+          if [ -n "$NATIVETM_SERVER" ]; then want="a NativeTM server is built in"; else want="no NativeTM server is built into this build"; fi
+          case "$out" in *"$want"*) ;; *) echo "expected: $want"; exit 1 ;; esac
           cmake -E tar cf "$pkg.zip" --format=zip "$pkg"
           ls -l "$pkg.zip"
           echo "PKG=$pkg.zip" >> "$GITHUB_ENV"

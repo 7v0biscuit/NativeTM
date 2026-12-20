@@ -33,6 +33,7 @@
 #include "psx_runtime.h"
 
 extern "C" int nativetm_main(int argc, char** argv);
+extern "C" int online_server_built_in(void);
 
 namespace fs = std::filesystem;
 
@@ -395,6 +396,11 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--self-test") return self_test();
+        if (a == "--online-check") {
+            std::printf(online_server_built_in() ? "[nativetm] online: a NativeTM server is built in\n"
+                                                 : "[nativetm] online: no NativeTM server is built into this build\n");
+            return 0;
+        }
         if (a == "--check-update" || a == "--update") return update_command(a == "--update");
         if (a == "--rebuild") {
             rebuild = true;
