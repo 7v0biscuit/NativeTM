@@ -21,7 +21,7 @@ add_library(nativetm_runtime STATIC
   log.c
 )
 target_include_directories(nativetm_runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(nativetm_runtime PUBLIC nativetm_gte nativetm_gpu nativetm_disc)
+target_link_libraries(nativetm_runtime PUBLIC nativetm_gte nativetm_gpu nativetm_disc nativetm_net)
 if(NOT MSVC)
   target_link_libraries(nativetm_runtime PUBLIC m)
 endif()

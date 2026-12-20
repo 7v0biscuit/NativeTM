@@ -1,3 +1,6 @@
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "udp.h"
 
 #include <stdio.h>
@@ -18,6 +21,7 @@ static int would_block(int e) { return e == WSAEWOULDBLOCK || e == WSAECONNRESET
 #include <netdb.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 typedef int sock_t;
 #define BAD_SOCK (-1)
@@ -151,6 +155,33 @@ static int t_recv(void* self, uint8_t* buf, size_t cap) {
 NetTransport udp_transport(UdpSocket* s) {
     NetTransport t = {s, t_send, t_recv};
     return t;
+}
+
+uint64_t net_now_ms(void) {
+#ifdef _WIN32
+    return (uint64_t)GetTickCount64();
+#else
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000u + (uint64_t)(t.tv_nsec / 1000000);
+#endif
+}
+
+void net_sleep_ms(unsigned ms) {
+#ifdef _WIN32
+    Sleep(ms);
+#else
+    struct timespec t = {(time_t)(ms / 1000), (long)(ms % 1000) * 1000000L};
+    nanosleep(&t, NULL);
+#endif
+}
+
+long net_process_id(void) {
+#ifdef _WIN32
+    return (long)GetCurrentProcessId();
+#else
+    return (long)getpid();
+#endif
 }
 
 void udp_close(UdpSocket* s) {

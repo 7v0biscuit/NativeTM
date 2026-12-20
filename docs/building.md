@@ -177,6 +177,35 @@ machine; never add it to the repository.
 | `--widescreen on` / `off` | Show the 3D view at 16:9 (default off). The game's 3D is projected 3/4 as wide and the window shows the picture at 16:9, so you see more to the sides. What the game draws flat (menus, HUD) keeps its proportions, in the middle 4:3 of the screen. |
 | `--cpu-speed 1`–`8` | Run the game's code as if the CPU were N times the console's (default 4, or the game's own `[runtime] cpu_speed`), so busy scenes keep up. Loops that only wait keep the console's timing. |
 | `--dump-audio FILE` | Save everything the game played (44100 Hz stereo, 16-bit) as a WAV file. |
+| `--net-host [PORT]` | Play online as controller 1, waiting for the other player on UDP `PORT` (default 47631). |
+| `--net-join HOST:PORT` | Play online as controller 2 against a host. |
+| `--net-delay 0`–`8` | Online input delay in frames (default 2). Both players must use the same value. |
+
+### Playing online from the command line
+
+Two copies of the same game, one on each PC, play one match in step: each
+side sends its controller input to the other, and every 60 frames they
+compare a fingerprint of the game's memory. Both players need the same disc
+and the same NativeTM version.
+
+On the first PC (the host, controller 1), with UDP port 47631 open or
+forwarded to it:
+
+```
+nativetm-tm1 --net-host "Twisted Metal (USA).cue"
+```
+
+On the second PC (controller 2):
+
+```
+nativetm-tm1 --net-join HOST-ADDRESS:47631 "Twisted Metal (USA).cue"
+```
+
+Online, both games use fresh memory cards (deleted afterwards), the game's
+own CPU speed and widescreen off, whatever the options say, so both run
+exactly alike. A match ends with exit code 76 if the two games go out of
+step, and 77 if the other player stops answering for 5 seconds (or never
+answers when joining).
 
 ## Current state
 

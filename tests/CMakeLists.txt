@@ -166,6 +166,12 @@ if(Python3_FOUND)
   add_test(NAME launcher_same_hashes_twice
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/net/same_twice.py
                    $<TARGET_FILE:launcher_spin> ${spin_exe})
+  # Two copies online over UDP on localhost.
+  foreach(mode in_sync desync peer_lost nobody_hosting)
+    add_test(NAME net_pair_${mode}
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/net/pair.py ${mode}
+                     $<TARGET_FILE:launcher_spin> ${spin_exe})
+  endforeach()
 endif()
 set_tests_properties(launcher_runs_executable PROPERTIES PASS_REGULAR_EXPRESSION "game code returned")
 add_test(NAME launcher_reads_system_cnf COMMAND launcher_test --headless ${launcher_disc})

@@ -75,6 +75,10 @@ void rt_jr_external(CPUContext* ctx, uint32_t target);
 int rt_capture_code(uint32_t target, const char* dir);
 /* Exit status of a run that stopped to capture new code. */
 #define RT_EXIT_CAPTURED 75
+/* Online play: the two games' memory hashes differed. */
+#define RT_EXIT_DESYNC 76
+/* Online play: the other player stopped answering (or never did). */
+#define RT_EXIT_NET_LOST 77
 /* BIOS function call through vector 0xA0, 0xB0 or 0xC0; function number in t1. */
 void rt_bios_call(CPUContext* ctx, uint32_t table);
 /* Formats the guest printf call in a0.. into out (used by BIOS printf). */

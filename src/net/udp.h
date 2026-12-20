@@ -28,6 +28,12 @@ int udp_recv(UdpSocket* s, uint8_t* buf, size_t cap);
 NetTransport udp_transport(UdpSocket* s);
 void udp_close(UdpSocket* s);
 
+/* Milliseconds on a clock that never goes backwards. */
+uint64_t net_now_ms(void);
+void net_sleep_ms(unsigned ms);
+/* This process's id, for naming temporary files. */
+long net_process_id(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -16,7 +16,7 @@ two-player mode.
 
 - Online 1v1 for all five games, with the original game logic.
 - Lobbies of 2 to 8 players, run as a 1v1 bracket.
-- Private lobbies by invite code (unranked), public matchmaking (ranked).
+- Public ranked matchmaking first; private invite-code lobbies later.
 - Accounts with a public profile, signed in through Discord or GitHub.
 - A ranked rating per game with seasons and tiers, XP and levels that unlock
   profile cosmetics, results counted only when both players' copies of the
@@ -133,10 +133,9 @@ played, unranked, with players picking the winner by agreement.
   seconds, preferring players with close ratings.
 - **Rating** per game: Elo with K = 32, start 1000, updated after every
   agreed ranked 1v1. Leaderboard of the top 100 per game.
-- **Modes** per game: **Ranked** (rating, seasons) and **Casual** (no
-  rating, XP only). Both use the queue above. Invite-code lobbies are
-  unranked and earn XP. *(My call: "all matchmaking gamemodes" read as
-  these two per game.)*
+- **Modes:** for now, **Ranked** only: public matchmaking into lobbies of
+  up to 8, with ratings, seasons, XP and unlocks. Casual matchmaking and
+  invite-code lobbies come later. *(Maintainer's call.)*
 
 ## Accounts and profiles
 
@@ -183,7 +182,6 @@ Public, in the menu and at the Worker's `/leaderboards` web page, with no
 sign-in needed to look:
 
 - **Ranked** per game: the current season by rating, plus past seasons.
-- **Casual** per game: by wins this season.
 - **Level:** everyone by XP.
 - Top 100 on each, with the player's own position shown when signed in.
 
@@ -192,8 +190,7 @@ sign-in needed to look:
 A new **Online** category in the menu:
 
 - **Find a match** (per game with a disc ready): joins the ranked queue.
-- **Create a lobby**: shows a 6-letter invite code. **Join a lobby**: types
-  one in.
+- **Create a lobby** / **Join a lobby** by invite code: later, not in the first release.
 - **Lobby screen**: players and their ping, the bracket, Start (host),
   Watch, Leave.
 - **Leaderboards** for every mode, with the player's own rank.
@@ -254,8 +251,13 @@ free plan's kind):
 - **Not available while self-hosted:** the public leaderboard web page,
   since a web page needs TCP. Leaderboards stay public to everyone in the
   menu, signed in or not; the web page arrives with the Worker.
-- playit.gg's free plan gives a random address; the launcher's **Server**
-  setting holds it. Moving to the Worker later only changes that setting.
+- **The server's address is private.** It is never written in the
+  repository, the docs or anything the launcher shows. Release builds get it
+  from a GitHub Actions secret (`NATIVETM_SERVER`) when they're built;
+  builds from source have no server unless one is given in the player's own
+  settings file. Players' copies still connect to it, so someone watching
+  their own network traffic could see it: it's kept out of sight, not
+  secret. Moving to the Worker later only changes that secret.
 
 ## Testing
 
@@ -272,12 +274,11 @@ free plan's kind):
 
 1. Determinism check across systems (hash over frames, CI job).
 2. Netplay core: lockstep over UDP between two local copies, desync check.
-3. STUN and hole punching, Worker relay fallback; invite-code lobbies with
-   two players, unranked.
+3. STUN and hole punching, server relay fallback; two-player lobbies.
 4. Lobbies of up to 8 with brackets and spectating.
 5. Result readers, game by game (TM1 first).
 6. Accounts: Discord and GitHub sign-in, profiles.
-7. Matchmaking queue (Ranked and Casual), ratings, XP, levels and unlocks.
+7. Ranked matchmaking queue, ratings, XP, levels and unlocks.
 8. Seasons, tiers and the public leaderboards (menu and web page).
 
 ## Calls made while writing this up

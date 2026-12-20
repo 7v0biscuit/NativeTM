@@ -28,7 +28,11 @@
                          Vulkan above 1x; not available in software)
      --dump-audio FILE   save everything the game played as a WAV file
      --frame-limit on|off  in a window, run at the console's 60 frames a
-                         second (default on); off runs as fast as it can */
+                         second (default on); off runs as fast as it can
+     --net-host [PORT]   play online as controller 1, waiting for the other
+                         player on UDP PORT (default 47631)
+     --net-join HOST:PORT  play online as controller 2 against a host
+     --net-delay N       online input delay in frames, 0-8 (default 2) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,6 +45,8 @@
 #include "psx_runtime.h"
 #include "input_script.h"
 #include "wav.h"
+#include "lockstep.h"
+#include "udp.h"
 #ifdef NATIVETM_HAVE_VULKAN
 #include "vk_renderer.h"
 #endif
@@ -58,6 +64,17 @@ static long s_hash_every;
 static long s_frame;
 static InputScript s_input;
 static int s_have_input;
+
+/* Online play (lockstep over UDP). */
+#define NET_DEFAULT_PORT 47631
+static int s_online;          /* 1 = hosting (controller 1), 2 = joined (controller 2) */
+static UdpSocket* s_sock;
+static NetTransport s_net;
+static Lockstep s_ls;
+static int s_net_trace;
+static long s_net_poke = -1;
+static uint16_t s_local_pad; /* this player's buttons from the window */
+static char s_card_path[2][4200];
 static WavFile* s_wav;
 static uint8_t s_rgb[GPU_FRAME_MAX_BYTES];
 
@@ -121,6 +138,108 @@ static void stop(int code) {
 }
 #endif
 
+static void remove_online_cards(void) {
+    for (int i = 0; i < 2; ++i)
+        if (s_card_path[i][0]) remove(s_card_path[i]);
+}
+
+/* Fresh memory cards for an online match, so both games start alike. */
+static void online_cards(const char* memcards[2]) {
+    const char* tmp = getenv("TMPDIR");
+    if (!tmp || !*tmp) tmp = getenv("TEMP");
+    if (!tmp || !*tmp) tmp = getenv("TMP");
+    if (!tmp || !*tmp) tmp = ".";
+    for (int i = 0; i < 2; ++i) {
+        snprintf(s_card_path[i], sizeof s_card_path[i], "%s/nativetm-online-%ld-%d.mcd", tmp, (long)net_process_id(), i + 1);
+        remove(s_card_path[i]);
+        memcards[i] = s_card_path[i];
+    }
+    atexit(remove_online_cards);
+}
+
+static void online_fail(NetStatus st) {
+    if (st == NET_DESYNC) {
+        fprintf(stderr, "[nativetm] online: the two games went out of sync at frame %u\n", lockstep_desync_frame(&s_ls));
+        stop(RT_EXIT_DESYNC);
+    }
+    fprintf(stderr, "[nativetm] online: the other player stopped responding\n");
+    stop(RT_EXIT_NET_LOST);
+}
+
+/* One frame online: send this player's buttons, wait for the other's, then
+   set both controllers from the agreed input. */
+static void online_frame(void) {
+    if (s_frame == s_net_poke) mem_ram()[0x1F0000] ^= 0xFF;
+    if (s_frame % 60 == 0) lockstep_report_hash(&s_ls, (uint32_t)s_frame, rt_state_hash());
+    const uint32_t f = (uint32_t)(s_frame - 1);
+    const uint16_t mine = s_have_input ? input_script_buttons(&s_input, 0, (uint32_t)s_frame) : s_local_pad;
+    lockstep_local_input(&s_ls, &s_net, f, mine, net_now_ms());
+    for (;;) {
+        NetStatus st = lockstep_poll(&s_ls, &s_net, net_now_ms());
+        if (st != NET_OK) online_fail(st);
+        if (lockstep_ready(&s_ls, f)) break;
+        net_sleep_ms(1);
+    }
+    for (int port = 0; port < 2; ++port) {
+        RtPad p = {1, lockstep_input(&s_ls, port, f), 0x80, 0x80, 0x80, 0x80};
+        rt_set_pad(port, &p);
+    }
+    if (s_net_trace) {
+        printf("[net] %ld %04x %04x\n", s_frame, lockstep_input(&s_ls, 0, f), lockstep_input(&s_ls, 1, f));
+        fflush(stdout);
+    }
+}
+
+/* Before the game starts: the host waits for a hello, the joiner sends hellos
+   until the host answers (or gives up after NET_TIMEOUT_MS). */
+static int online_connect(const char* host, uint16_t port, int delay) {
+    char err[512];
+    s_sock = udp_open(s_online == 1 ? port : 0, err, sizeof err);
+    if (!s_sock) {
+        fprintf(stderr, "[nativetm] online: %s\n", err);
+        return 1;
+    }
+    s_net = udp_transport(s_sock);
+    uint8_t buf[64];
+    if (s_online == 1) {
+        printf("[nativetm] online: waiting for the other player on UDP port %u\n", port);
+        fflush(stdout);
+        for (;;) {
+            int n = udp_recv(s_sock, buf, sizeof buf);
+            if (n >= 4 && memcmp(buf, "NTMH", 4) == 0) break;
+            if (n == 0) net_sleep_ms(5);
+        }
+        for (int i = 0; i < 3; ++i) udp_send(s_sock, (const uint8_t*)"NTMA", 4);
+    } else {
+        if (udp_set_peer(s_sock, host, port, err, sizeof err) != 0) {
+            fprintf(stderr, "[nativetm] online: %s\n", err);
+            return 1;
+        }
+        printf("[nativetm] online: joining %s:%u\n", host, port);
+        fflush(stdout);
+        const uint64_t start = net_now_ms();
+        uint64_t last = 0;
+        int answered = 0;
+        while (!answered) {
+            const uint64_t now = net_now_ms();
+            if (now - start > NET_TIMEOUT_MS) {
+                fprintf(stderr, "[nativetm] online: the other player stopped responding (nobody answered at %s:%u)\n", host, port);
+                return RT_EXIT_NET_LOST;
+            }
+            if (last == 0 || now - last >= 100) {
+                udp_send(s_sock, (const uint8_t*)"NTMH", 4);
+                last = now;
+            }
+            int n = udp_recv(s_sock, buf, sizeof buf);
+            if (n >= 4 && memcmp(buf, "NTMA", 4) == 0) answered = 1;
+            else if (n == 0) net_sleep_ms(5);
+        }
+    }
+    lockstep_init(&s_ls, s_online == 1 ? 0 : 1, delay, net_now_ms());
+    printf("[nativetm] online: connected, controller %d, input delay %d frames\n", s_online, delay);
+    return 0;
+}
+
 /* Called on every VBlank: dump the frame, stop when the limit is reached. */
 static void on_frame(void) {
     ++s_frame;
@@ -149,6 +268,7 @@ static void on_frame(void) {
         }
         WindowPad pads[2];
         window_pads(pads);
+        s_local_pad = pads[0].connected ? pads[0].buttons : 0;
         for (int i = 0; i < 2; ++i) {
             RtPad p = {pads[i].connected, pads[i].buttons, pads[i].rx, pads[i].ry, pads[i].lx, pads[i].ly};
             rt_set_pad(i, &p);
@@ -162,6 +282,7 @@ static void on_frame(void) {
             rt_set_pad(i, &p);
         }
     }
+    if (s_online) online_frame();
     if (s_hash_every > 0 && s_frame % s_hash_every == 0)
         printf("[hash] %ld %016llx\n", s_frame, (unsigned long long)rt_state_hash());
     if (s_dump_dir && s_frame % s_dump_every == 0) {
@@ -192,7 +313,7 @@ static int usage(const char* prog) {
             "       [--true-colour on|off] [--precise-vertices on|off]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
             "       [--frame-limit on|off] [--input FILE] [--widescreen on|off]\n"
-            "       [--cpu-speed 1-8]\n"
+            "       [--cpu-speed 1-8] [--net-host [PORT] | --net-join HOST:PORT] [--net-delay 0-8]\n"
             "       <extracted-disc-folder | executable>\n",
             prog);
     return 2;
@@ -352,6 +473,9 @@ int main(int argc, char** argv) {
     const char* screenshot = NULL;
     int widescreen = 0;
     int cpu_speed = 0; /* 0: the game's own default, else 4 */
+    char net_host[256] = "";
+    uint16_t net_port = NET_DEFAULT_PORT;
+    int net_delay = 2;
     const char* audio_path = NULL;
     int frame_limit = 1;
     for (int i = 1; i < argc; ++i) {
@@ -411,6 +535,39 @@ int main(int argc, char** argv) {
                 return 2;
             }
             cpu_speed = (int)n;
+        } else if (strcmp(a, "--net-host") == 0) {
+            s_online = 1;
+            net_port = NET_DEFAULT_PORT;
+            if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9') {
+                char* end;
+                long n = strtol(argv[++i], &end, 10);
+                if (*end || n < 1 || n > 65535) {
+                    fprintf(stderr, "[nativetm] --net-host takes a UDP port, 1 to 65535\n");
+                    return 2;
+                }
+                net_port = (uint16_t)n;
+            }
+        } else if (strcmp(a, "--net-join") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            const char* colon = strrchr(v, ':');
+            char* end = NULL;
+            long n = colon ? strtol(colon + 1, &end, 10) : 0;
+            if (!colon || colon == v || (size_t)(colon - v) >= sizeof net_host || !end || *end || n < 1 || n > 65535) {
+                fprintf(stderr, "[nativetm] --net-join takes HOST:PORT, not %s\n", v);
+                return 2;
+            }
+            memcpy(net_host, v, (size_t)(colon - v));
+            net_host[colon - v] = 0;
+            net_port = (uint16_t)n;
+            s_online = 2;
+        } else if (strcmp(a, "--net-delay") == 0 && i + 1 < argc) {
+            char* end;
+            long n = strtol(argv[++i], &end, 10);
+            if (*end || n < 0 || n > NET_MAX_DELAY) {
+                fprintf(stderr, "[nativetm] --net-delay takes 0 to 8\n");
+                return 2;
+            }
+            net_delay = (int)n;
         } else if (strcmp(a, "--input") == 0 && i + 1 < argc) {
             char err[256];
             if (!input_script_load(argv[++i], &s_input, err, sizeof err)) {
@@ -523,6 +680,19 @@ int main(int argc, char** argv) {
     }
     free(exe);
     cdrom_insert(disc);
+    if (s_online) {
+        if (strcmp(memcards[0], "memcard1.mcd") != 0 || strcmp(memcards[1], "memcard2.mcd") != 0)
+            printf("[nativetm] online: using fresh memory cards, not --memcard1/--memcard2\n");
+        online_cards(memcards);
+        if (cpu_speed != 0) printf("[nativetm] online: using the game's own cpu speed, not --cpu-speed\n");
+        cpu_speed = 0;
+        if (widescreen) printf("[nativetm] online: widescreen is off, so both games see the same 3D maths\n");
+        widescreen = 0;
+        const char* trace = getenv("NATIVETM_NET_TRACE");
+        s_net_trace = trace && *trace && strcmp(trace, "0") != 0;
+        const char* poke = getenv("NATIVETM_NET_TEST_POKE");
+        if (poke && *poke) s_net_poke = atol(poke);
+    }
     for (int i = 0; i < 2; ++i) {
         const char* card = strcmp(memcards[i], "none") == 0 ? NULL : memcards[i];
         if (rt_memcard_attach(i, card) != 0) card = NULL;
@@ -556,6 +726,10 @@ int main(int argc, char** argv) {
     printf("[nativetm] cpu speed %dx\n", cpu_speed);
     rt_set_context(&ctx);
     rt_frame_hook = on_frame;
+    if (s_online) {
+        int rc = online_connect(net_host, net_port, net_delay);
+        if (rc != 0) return rc;
+    }
     if (ctx.pc != GAME_ENTRY_PC) {
         fprintf(stderr,
                 "[nativetm] %s starts at %08X but the code was recompiled from an executable starting at %08X.\n"
