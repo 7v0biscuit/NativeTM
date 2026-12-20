@@ -218,6 +218,30 @@ maintainer's `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets.
   exchange and, when needed, relayed input.
 - Rate limits per key, input checks on every request.
 
+## Interim hosting with playit.gg
+
+Until the Cloudflare Worker is deployed, the maintainer runs the server on
+their own PC and makes it reachable through playit.gg tunnels:
+
+| Port | Protocol | What uses it | Tunnel |
+| --- | --- | --- | --- |
+| 47630 | TCP | `nativetm-server`: accounts, matchmaking, lobbies, leaderboards (HTTP and WebSocket) | playit.gg TCP tunnel |
+| 47631 | UDP | Game traffic: direct `--net-host` and the server's input relay | playit.gg UDP tunnel |
+| 47632 | TCP | Sign-in callback, on the player's own PC at 127.0.0.1 only | none |
+
+- `nativetm-server` is a native program in the repo with the same HTTP and
+  WebSocket API as the Worker, so the launcher works with either; the
+  launcher's **Server** setting holds the address (the playit.gg one for
+  now).
+- With a self-hosted server, input goes through the server's UDP relay on
+  47631 when two players can't reach each other directly, since only the
+  server has a public address.
+- Discord and GitHub sign-in sends the browser back to
+  `http://127.0.0.1:47632/callback` on the player's PC; the launcher passes
+  the code to the server, which holds the apps' secrets.
+- playit.gg's free plan gives a random address; a paid custom address keeps
+  it stable. Moving to the Worker later only changes the **Server** setting.
+
 ## Testing
 
 - Determinism: two copies of a game run with the same scripted input on

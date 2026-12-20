@@ -201,7 +201,7 @@ match runs", "Testing", "Order of work" items 1-2).
 
 **Interfaces:**
 - Consumes: Task 1 `rt_state_hash`; Task 2 `Lockstep` API; Task 3 `UdpSocket`.
-- Produces: options `--net-host PORT` (controller 1), `--net-join HOST:PORT`
+- Produces: options `--net-host [PORT]` (default UDP 47631) (controller 1), `--net-join HOST:PORT`
   (controller 2), `--net-delay N` (default 2). In online mode:
   - The local controller is window pad 1 or, with `--input`, the script's
     port-1 column; it is sent as this player's port.
