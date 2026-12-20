@@ -1,6 +1,7 @@
 // Writing recompiled functions as C source files.
 #pragma once
 #include <cstdint>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,11 @@ struct EmitOptions {
     std::string module;
     // For the main program: overlay modules recomp_lookup() falls back to.
     std::vector<std::string> overlay_modules;
+    // Functions a mod replaces (by name, such as func_8005E3A0): the
+    // recompiled version is written as original_<name> for the mod to call.
+    std::set<std::string> overrides;
+    // More files for recomp_all.c to include (the mods' copies).
+    std::vector<std::string> extra_sources;
 };
 
 // Writes recomp.h, recomp_funcs.c, recomp_code_NNN.c and recomp_all.c into out_dir.

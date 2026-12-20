@@ -315,4 +315,25 @@ TEST(jump_tables_switch_over_their_own_entries) {
     CHECK(!contains(e.code, "L_8001000C:"));
 }
 
+TEST(functions_a_mod_replaces_keep_the_original_under_a_new_name) {
+    Asm a(kBase);
+    a.jal("f");
+    a.nop();
+    a.jr(RA);
+    a.nop();
+    a.label("f");
+    a.jr(RA);
+    a.addiu(V0, ZERO, 1);
+    EmitOptions opt;
+    opt.overrides = {"func_80010010"};
+    auto e = emit(a, opt, "override");
+    CHECK(contains(e.code, "void original_func_80010010(CPUContext* ctx) {"));
+    CHECK(!contains(e.code, "void func_80010010(CPUContext* ctx) {"));
+    CHECK(contains(e.code, "func_80010010(ctx);"));  // callers reach the mod
+    CHECK(contains(e.table, "{0x80010010u, func_80010010}"));
+    std::string h = slurp(e.dir / "recomp.h");
+    CHECK(contains(h, "void func_80010010(CPUContext* ctx);"));
+    CHECK(contains(h, "void original_func_80010010(CPUContext* ctx);"));
+}
+
 int main() { return run_all_tests(); }

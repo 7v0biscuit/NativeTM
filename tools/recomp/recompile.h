@@ -22,11 +22,24 @@ struct RecompileResult {
     size_t functions = 0;  // in the main program
     size_t blocks = 0;
     size_t block_functions = 0;
+    size_t mods = 0;       // mod files built in
 };
+
+// The recompiled functions a mod's C source defines (replaces), such as
+// func_8005E3A0 or ovl_1A2B3C4D_func_800D8CD0, in the order they appear.
+std::vector<std::string> mod_function_names(const std::string& source);
+
+// A new mod's source for one recompiled function, copied from the code in
+// generated_dir (by name, such as func_8005E3A0, or by address) so it can be
+// edited. False with the reason in err when there is no such function.
+bool mod_template(const std::string& generated_dir, const std::string& function, std::string& out,
+                  std::string& err);
 
 // Recompiles exe (patches already applied) and each block into out_dir; each
 // block goes in out_dir/ovl_<checksum>/. Overlay folders from earlier runs
-// that are no longer needed are removed.
+// that are no longer needed are removed. Each *.c file in mods_dir (if set)
+// is copied in as mod_<name>.c, and the functions it defines replace the
+// recompiled ones, which stay available as original_<name>.
 bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& entries, const std::vector<uint32_t>& skip,
                        const std::vector<CodeBlock>& blocks, const std::string& out_dir, RecompileResult& result,
-                       std::string& err);
+                       std::string& err, const std::string& mods_dir = "");

@@ -117,7 +117,9 @@ build/tools/recomp/nativetm-recomp recompile games/tm1/config.toml
 ```
 
 This reads the boot executable, finds its functions, and writes C code to
-`generated/tm1`. Settings live in `games/tm1/config.toml`.
+`generated/tm1`. Settings live in `games/tm1/config.toml`. The code is readable C,
+one function per original function. To change one, see
+[code mods](modding.md) and add `--mods <dir>` to this command.
 
 ## 4. Build the game
 

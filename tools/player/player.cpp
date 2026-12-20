@@ -297,6 +297,8 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
     s.req.force = rebuild;
     prepare_compiler_environment();
     s.req.captures_dir = (data_dir() / s.game->id / "captures").string();
+    // Code mods for this game: *.c files that replace recompiled functions.
+    s.req.mods_dir = (data_dir() / "mods" / s.game->id).string();
     SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "NATIVETM_CAPTURE_DIR", s.req.captures_dir.c_str(), true);
 
     // Memory cards live with the player's other data, one pair per game.

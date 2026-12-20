@@ -17,6 +17,7 @@ struct BuildRequest {
     std::string compiler;                // a C compiler, or zig (run as `zig cc`)
     std::string sdk_dir;                 // holds include/ and plugin_stub.c
     std::string captures_dir;            // code blocks the runtime captured (ovl_*.bin)
+    std::string mods_dir;                // *.c code mods to build in (see docs/modding.md)
     bool force = false;                  // rebuild even if the cache matches
 };
 

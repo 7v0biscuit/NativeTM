@@ -1,6 +1,8 @@
 // nativetm-recomp: extracts PlayStation discs and recompiles their executables to C.
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -17,8 +19,9 @@ int usage() {
     std::fprintf(stderr,
                  "usage:\n"
                  "  nativetm-recomp extract <disc.cue|disc.bin|disc.iso> <out-dir>\n"
-                 "  nativetm-recomp recompile <config.toml> [--captures <dir>]\n"
-                 "  nativetm-recomp recompile --exe <file> --out <dir> [--entry 0xADDRESS]...\n");
+                 "  nativetm-recomp recompile <config.toml> [--captures <dir>] [--mods <dir>]\n"
+                 "  nativetm-recomp recompile --exe <file> --out <dir> [--entry 0xADDRESS]... [--mods <dir>]\n"
+                 "  nativetm-recomp new-mod <generated-dir> <func_ADDRESS|0xADDRESS> <mod.c>\n");
     return 2;
 }
 
@@ -36,7 +39,7 @@ bool parse_address(const char* s, uint32_t& out) {
 
 int recompile(const std::string& exe_path, const std::string& out_dir, const std::vector<uint32_t>& entries,
               const std::vector<uint32_t>& skip, const std::vector<uint32_t>& patches,
-              const std::string& captures_dir) {
+              const std::string& captures_dir, const std::string& mods_dir) {
     std::string err;
     std::vector<uint8_t> data;
     PsxExe exe;
@@ -52,7 +55,7 @@ int recompile(const std::string& exe_path, const std::string& out_dir, const std
     std::vector<CodeBlock> blocks;
     RecompileResult result;
     if (!load_code_blocks(captures_dir, blocks, err) ||
-        !recompile_program(exe, entries, skip, blocks, out_dir, result, err)) {
+        !recompile_program(exe, entries, skip, blocks, out_dir, result, err, mods_dir)) {
         std::fprintf(stderr, "recompile: %s\n", err.c_str());
         return 1;
     }
@@ -60,14 +63,19 @@ int recompile(const std::string& exe_path, const std::string& out_dir, const std
                 out_dir.c_str());
     if (result.blocks)
         std::printf("Recompiled %zu captured code blocks: %zu functions\n", result.blocks, result.block_functions);
+    if (result.mods) std::printf("Built in %zu mods from %s\n", result.mods, mods_dir.c_str());
     return 0;
 }
 
 int cmd_recompile(int argc, char** argv) {
     if (argc >= 3 && std::strncmp(argv[2], "--", 2) != 0) {
-        std::string captures;
-        if (argc == 5 && std::strcmp(argv[3], "--captures") == 0) captures = argv[4];
-        else if (argc != 3) return usage();
+        std::string captures, mods;
+        for (int i = 3; i < argc; i += 2) {
+            if (i + 1 >= argc) return usage();
+            if (std::strcmp(argv[i], "--captures") == 0) captures = argv[i + 1];
+            else if (std::strcmp(argv[i], "--mods") == 0) mods = argv[i + 1];
+            else return usage();
+        }
         RecompConfig cfg;
         std::string err;
         if (!load_config(argv[2], cfg, err) || !resolve_exe_path(cfg, err)) {
@@ -78,15 +86,16 @@ int cmd_recompile(int argc, char** argv) {
             std::fprintf(stderr, "recompile: %s does not set output.dir\n", argv[2]);
             return 1;
         }
-        return recompile(cfg.exe_path, cfg.output_dir, cfg.entries, cfg.skip, cfg.code_patches, captures);
+        return recompile(cfg.exe_path, cfg.output_dir, cfg.entries, cfg.skip, cfg.code_patches, captures, mods);
     }
-    std::string exe, out;
+    std::string exe, out, mods;
     std::vector<uint32_t> entries;
     for (int i = 2; i < argc; ++i) {
         std::string a = argv[i];
         if (i + 1 >= argc) return usage();
         if (a == "--exe") exe = argv[++i];
         else if (a == "--out") out = argv[++i];
+        else if (a == "--mods") mods = argv[++i];
         else if (a == "--entry") {
             uint32_t v;
             if (!parse_address(argv[++i], v)) {
@@ -99,7 +108,7 @@ int cmd_recompile(int argc, char** argv) {
         }
     }
     if (exe.empty() || out.empty()) return usage();
-    return recompile(exe, out, entries, {}, {}, "");
+    return recompile(exe, out, entries, {}, {}, "", mods);
 }
 
 }  // namespace
@@ -109,5 +118,19 @@ int main(int argc, char** argv) {
     std::string cmd = argv[1];
     if (cmd == "extract" && argc == 4) return extract_disc(argv[2], argv[3]);
     if (cmd == "recompile") return cmd_recompile(argc, argv);
+    if (cmd == "new-mod" && argc == 5) {
+        std::string text, err;
+        if (std::filesystem::exists(argv[4])) {
+            std::fprintf(stderr, "new-mod: %s already exists\n", argv[4]);
+            return 1;
+        }
+        if (!mod_template(argv[2], argv[3], text, err)) {
+            std::fprintf(stderr, "new-mod: %s\n", err.c_str());
+            return 1;
+        }
+        std::ofstream(argv[4], std::ios::binary) << text;
+        std::printf("Wrote %s\n", argv[4]);
+        return 0;
+    }
     return usage();
 }

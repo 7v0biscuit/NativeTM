@@ -34,6 +34,8 @@ uint64_t fnv1a(uint64_t h, const void* data, size_t n) {
     return h;
 }
 
+std::string read_text(const fs::path& p);
+
 std::string cache_key(const BuildRequest& req, const std::vector<CodeBlock>& blocks) {
     uint64_t h = 1469598103934665603ull;
     h = fnv1a(h, kBuildVersion, std::strlen(kBuildVersion));
@@ -43,6 +45,19 @@ std::string cache_key(const BuildRequest& req, const std::vector<CodeBlock>& blo
         h = fnv1a(h, &b.base, sizeof b.base);
         h = fnv1a(h, b.bytes.data(), b.bytes.size());
         for (uint32_t t : b.targets) h = fnv1a(h, &t, sizeof t);
+    }
+    // Mods: their names and contents, so adding or editing one rebuilds.
+    std::error_code ec;
+    if (!req.mods_dir.empty() && fs::is_directory(req.mods_dir, ec)) {
+        std::vector<fs::path> mods;
+        for (const auto& e : fs::directory_iterator(req.mods_dir, ec))
+            if (e.is_regular_file() && e.path().extension() == ".c") mods.push_back(e.path());
+        std::sort(mods.begin(), mods.end());
+        for (const fs::path& m : mods) {
+            std::string name = m.filename().string(), text = read_text(m);
+            h = fnv1a(h, name.data(), name.size());
+            h = fnv1a(h, text.data(), text.size());
+        }
     }
     std::ostringstream s;
     s << kBuildVersion << ' ' << std::hex << h << '\n';
@@ -95,7 +110,9 @@ bool compile_all(const BuildRequest& req, const fs::path& src, const fs::path& o
     std::vector<fs::path> sources;
     for (const auto& e : fs::recursive_directory_iterator(src)) {
         std::string name = e.path().filename().string();
-        if (name == "recomp_funcs.c" || name.rfind("recomp_code_", 0) == 0) sources.push_back(e.path());
+        if (name == "recomp_funcs.c" || name.rfind("recomp_code_", 0) == 0 ||
+            (name.rfind("mod_", 0) == 0 && e.path().extension() == ".c" && e.path().parent_path() == src))
+            sources.push_back(e.path());
     }
     std::sort(sources.begin(), sources.end());
     sources.push_back(fs::path(req.sdk_dir) / "plugin_stub.c");
@@ -172,11 +189,12 @@ bool build_game_plugin(const BuildRequest& req, std::string& plugin_path, std::s
     fs::remove_all(obj, ec);
     fs::create_directories(obj, ec);
     RecompileResult result;
-    if (!recompile_program(exe, req.entries, req.skip, blocks, src.string(), result, err)) return false;
+    if (!recompile_program(exe, req.entries, req.skip, blocks, src.string(), result, err, req.mods_dir)) return false;
     progress("Recompiled " + std::to_string(result.functions) + " functions" +
              (result.blocks ? " and " + std::to_string(result.block_functions) + " in " +
                                   std::to_string(result.blocks) + " unpacked code blocks"
-                            : ""));
+                            : "") +
+             (result.mods ? ", with " + std::to_string(result.mods) + " mods" : ""));
 
     progress("Compiling (this takes a few minutes, once)");
     std::vector<fs::path> objects;

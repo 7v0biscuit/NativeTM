@@ -7,7 +7,7 @@ endif()
 add_executable(test_testing testing_selftest.cpp)
 add_test(NAME testing_selftest COMMAND test_testing)
 
-foreach(t exe mips disc config analysis emit)
+foreach(t exe mips disc config analysis emit mods)
   add_executable(test_recomp_${t} recomp/test_${t}.cpp)
   target_link_libraries(test_recomp_${t} PRIVATE nativetm_recomp_lib)
   add_test(NAME recomp_${t} COMMAND test_recomp_${t})
@@ -69,6 +69,26 @@ add_test(NAME cli_without_arguments_fails COMMAND nativetm-recomp)
 set_tests_properties(cli_without_arguments_fails PROPERTIES WILL_FAIL TRUE)
 add_test(NAME cli_missing_exe_fails COMMAND nativetm-recomp recompile --exe does-not-exist --out ${CMAKE_CURRENT_BINARY_DIR}/cli_out)
 set_tests_properties(cli_missing_exe_fails PROPERTIES WILL_FAIL TRUE)
+
+# A code mod built into a recompiled program: it wraps the entry function and
+# calls the original, so the program must still match the interpreter.
+set(mod_exe ${CMAKE_CURRENT_BINARY_DIR}/e2e/calls_mod.exe)
+set(mod_gen ${CMAKE_CURRENT_BINARY_DIR}/e2e/calls_mod_gen)
+add_custom_command(
+  OUTPUT ${mod_exe}
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/e2e
+  COMMAND make_test_exes calls ${mod_exe}
+  DEPENDS make_test_exes)
+add_custom_command(
+  OUTPUT ${mod_gen}/recomp_all.c
+  BYPRODUCTS ${mod_gen}/recomp.h ${mod_gen}/recomp_funcs.c ${mod_gen}/recomp_code_000.c ${mod_gen}/mod_wrap_entry.c
+  COMMAND nativetm-recomp recompile --exe ${mod_exe} --out ${mod_gen} --mods ${CMAKE_CURRENT_SOURCE_DIR}/e2e/mods
+  DEPENDS nativetm-recomp ${mod_exe} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/mods/wrap_entry.c
+  COMMENT "Recompiling test program calls with a code mod")
+add_executable(e2e_calls_mod e2e/compare_main.c ${mod_gen}/recomp_all.c)
+target_include_directories(e2e_calls_mod PRIVATE ${mod_gen})
+target_link_libraries(e2e_calls_mod PRIVATE nativetm_ref_interp nativetm_runtime)
+add_test(NAME e2e_calls_mod COMMAND e2e_calls_mod ${mod_exe})
 
 # End-to-end: build each synthetic program, recompile it, and compare the
 # recompiled code against the reference interpreter.

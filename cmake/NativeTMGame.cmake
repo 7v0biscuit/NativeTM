@@ -17,7 +17,9 @@ function(nativetm_add_game id title)
 
   # Plus code blocks the game unpacks at run time, once captured (see
   # docs/building.md), each in its own ovl_* folder.
-  file(GLOB code CONFIGURE_DEPENDS "${gen}/recomp_code_*.c" "${gen}/ovl_*/recomp_funcs.c" "${gen}/ovl_*/recomp_code_*.c")
+  # And code mods (`nativetm-recomp recompile ... --mods <dir>`), copied in as mod_*.c.
+  file(GLOB code CONFIGURE_DEPENDS "${gen}/recomp_code_*.c" "${gen}/ovl_*/recomp_funcs.c" "${gen}/ovl_*/recomp_code_*.c"
+       "${gen}/mod_*.c")
   add_executable(nativetm-${id}
     ${PROJECT_SOURCE_DIR}/src/runtime/main_game.c
     "${gen}/recomp_funcs.c"
