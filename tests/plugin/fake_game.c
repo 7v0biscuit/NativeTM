@@ -4,6 +4,7 @@
 #include "psx_runtime.h"
 
 const uint32_t recomp_entry_pc = 0x80010000u;
+const uint32_t recomp_cpu_speed = 0u;
 
 static void f_80010000(CPUContext* ctx) {
     /* Store a word, read it back through the runtime, count a loop pass. */
