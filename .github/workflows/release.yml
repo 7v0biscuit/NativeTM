@@ -78,7 +78,7 @@ jobs:
       - name: Build the player and the recompiler
         shell: bash
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -DCMAKE_BUILD_TYPE=Release "-DNATIVETM_VERSION=${TAG}"
           cmake --build build --config Release --parallel --target nativetm-player nativetm-recomp
       - name: Package
         shell: bash

@@ -733,4 +733,48 @@ TEST(remembers_where_the_window_was) {
     CHECK(!odd.window_place().known);
 }
 
+static int system_category(const Model& m) {
+    for (size_t c = 0; c < m.categories().size(); ++c)
+        if (std::string(m.categories()[c].name) == "System") return int(c);
+    return -1;
+}
+
+TEST(updates_setting_defaults_to_ask_first) {
+    Model m(false);
+    const Option& o = m.option("updates");
+    CHECK_EQ(o.choices[size_t(o.value)].second, std::string("ask"));
+    CHECK(!m.updates_automatic());
+    CHECK(!m.updates_off());
+    m.set_option("updates", 1);
+    CHECK(m.updates_automatic());
+    m.set_option("updates", 2);
+    CHECK(m.updates_off());
+    // It is a launcher setting, so games never see it.
+    for (const std::string& a : m.game_args()) CHECK(a.find("update") == std::string::npos);
+}
+
+TEST(a_new_release_shows_an_update_item_in_system) {
+    Model m(false);
+    const int sys = system_category(m);
+    CHECK(sys >= 0);
+    CHECK_EQ(find_item(m, sys, Action::update), -1);
+    m.set_update("v0.3", 88000000);
+    const int at = find_item(m, sys, Action::update);
+    CHECK_EQ(at, 0);
+    const Item it = m.items(sys)[size_t(at)];
+    CHECK(it.title.find("v0.3") != std::string::npos);
+    CHECK(it.detail.find("84 MB") != std::string::npos);
+    m.clear_update();
+    CHECK_EQ(find_item(m, sys, Action::update), -1);
+}
+
+TEST(about_shows_the_version) {
+    Model m(false);
+    m.set_version("v0.2");
+    bool found = false;
+    for (const InfoLine& l : m.info(InfoKind::about))
+        if (l.label == "Version" && l.value.find("v0.2") != std::string::npos) found = true;
+    CHECK(found);
+}
+
 int main() { return run_all_tests(); }

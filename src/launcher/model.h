@@ -24,6 +24,7 @@ enum class Action {
     reset_settings,  // ask, then put every setting back (handled in the model)
     surprise,        // let the launcher pick one of the ready games and start it
     show_disc,       // open the folder a game's disc image is in
+    update,          // download the newer NativeTM release and restart into it
 };
 
 // The PlayStation buttons, as bits, for showing which ones are held down on
@@ -198,6 +199,16 @@ public:
     bool reduce_motion() const;
     bool rebuild_next() const;
 
+    // Updates: the setting, this build's version, and a newer release found
+    // on GitHub (shown as an item at the top of System).
+    bool updates_automatic() const;
+    bool updates_off() const;
+    void set_version(const std::string& v) { version_ = v; }
+    const std::string& version() const { return version_; }
+    void set_update(const std::string& tag, long long bytes);
+    void clear_update() { update_tag_.clear(); update_bytes_ = 0; }
+    const std::string& update_tag() const { return update_tag_; }
+
     // launcher.ini: settings and each game's disc.
     std::string save() const;
     void load(const std::string& text);
@@ -246,6 +257,8 @@ private:
     WindowPlace window_;
     int sessions_ = 0, session_game_ = -1;
     long long session_secs_ = 0;
+    std::string version_ = "dev", update_tag_;
+    long long update_bytes_ = 0;
 };
 
 }  // namespace nativetm::launcher

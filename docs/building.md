@@ -35,6 +35,25 @@ before the next one is due, leaving only the time a frame takes to draw.
 every two seconds how long frames take to draw and how long input waits
 before the frame that shows it goes to the screen.
 
+### Updates
+
+A downloaded NativeTM checks GitHub for a newer release each time its menu
+opens, using `curl` (built into Windows 10 and later, macOS and most Linux
+systems). When one is out, **Update to vX** appears at the top of System: it
+downloads that release's zip for your system, checks its size and SHA-256
+against what GitHub lists, unpacks it and copies its files over your copy,
+then restarts. Files it replaces are set aside as `<name>.old` and deleted on
+the next start (Windows lets a running program be renamed but not deleted).
+Anything else in the folder, and everything in your user data folder, is left
+alone; games rebuild themselves if the new version needs it.
+
+The **Updates** setting under System chooses *Ask first* (the default),
+*Install automatically* or *Off*. From the command line, `NativeTM
+--check-update` says whether a newer release is out and `NativeTM --update`
+installs it. `NATIVETM_NO_UPDATES=1` turns the check off. Copies built from
+source report their version as `dev` and never update themselves; the release
+workflow sets the version with `-DNATIVETM_VERSION=v0.2`.
+
 ### Code a game unpacks while it runs
 
 Some games (Twisted Metal III among them) keep part of their code packed and

@@ -5,7 +5,9 @@
 //   NativeTM [options] [disc.cue|disc.bin|disc.iso]
 //
 // Options are those of the game launcher (see docs/building.md), plus
-// --rebuild (build the game again) and --self-test (check the compiler works).
+// --rebuild (build the game again), --self-test (check the compiler works),
+// --check-update (say whether a newer release is out) and --update (install
+// it). The menu checks for updates by itself.
 // Started without a disc, NativeTM opens its menu (launcher_app.cpp), where
 // games, settings and memory cards are picked; --headless keeps the old
 // behaviour of starting the last disc played.
@@ -24,6 +26,7 @@
 
 #include "build_game.h"
 #include "launcher_app.h"
+#include "updater.h"
 #include "config.h"
 #include "disc.h"
 #include "plugin_host.h"
@@ -351,6 +354,38 @@ std::string last_disc() {
 
 }  // namespace
 
+// --check-update and --update: the menu's auto updater, from the command line.
+int update_command(bool install) {
+    const fs::path install_dir = base_dir(), update_dir = data_dir() / "update";
+    nativetm::player::tidy_after_update(install_dir, update_dir);
+    std::printf("[nativetm] this is NativeTM %s (%s)\n", nativetm::player::build_version(),
+                nativetm::player::build_platform());
+    nativetm::launcher::update::Release r;
+    std::string err;
+    if (!nativetm::player::check_for_update(r, err)) {
+        if (!err.empty()) {
+            std::fprintf(stderr, "[nativetm] %s\n", err.c_str());
+            return 1;
+        }
+        std::printf("[nativetm] up to date\n");
+        return 0;
+    }
+    std::printf("[nativetm] %s is out (%s, %lld MB)\n", r.tag.c_str(), r.asset_name.c_str(), (r.size + (1 << 19)) >> 20);
+    if (!install) return 0;
+    std::string last;
+    const bool ok = nativetm::player::install_update(r, update_dir, install_dir, [&](const std::string& line) {
+        // The download repeats its line as it grows; print each change once.
+        if (line != last) print_progress(line);
+        last = line;
+    }, err);
+    if (!ok) {
+        std::fprintf(stderr, "[nativetm] %s\n", err.c_str());
+        return 1;
+    }
+    std::printf("[nativetm] updated to %s\n", r.tag.c_str());
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc >= 3 && std::strcmp(argv[1], "--play-plugin") == 0) return play_plugin(argc, argv);
     std::vector<std::string> passthrough;
@@ -359,6 +394,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--self-test") return self_test();
+        if (a == "--check-update" || a == "--update") return update_command(a == "--update");
         if (a == "--rebuild") {
             rebuild = true;
         } else if (a == "--headless") {
@@ -423,6 +459,18 @@ int main(int argc, char** argv) {
             return play_session(self, *session, err);
         };
         host.self_test = [](std::string& err) { return run_self_test(err, print_progress); };
+        // The auto updater: replaces this copy with the newest release.
+        const fs::path install_dir = base_dir(), update_dir = host.data_dir / "update";
+        nativetm::player::tidy_after_update(install_dir, update_dir);
+        host.version = nativetm::player::build_version();
+        if (nativetm::player::can_update_in_place(install_dir) && !SDL_getenv("NATIVETM_NO_UPDATES"))
+            host.check_update = nativetm::player::check_for_update;
+        host.install_update = [install_dir, update_dir](const nativetm::launcher::update::Release& r,
+                                                        const std::function<void(const std::string&)>& status,
+                                                        std::string& err) {
+            return nativetm::player::install_update(r, update_dir, install_dir, status, err);
+        };
+        host.restart = [install_dir](std::string& err) { return nativetm::player::start_new_copy(install_dir, err); };
         const int code = run_launcher(host);
         if (code >= 0) return code;
         // A test run of the menu has no one to answer a file dialog.

@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "update.h"
+
 struct LauncherHost {
     std::filesystem::path data_dir;  // launcher.ini, memory cards
     std::string last_disc;           // the disc played last, from before the menu existed
@@ -25,6 +27,16 @@ struct LauncherHost {
     std::function<int(std::string& err)> play;
     // Checks the compiler works. Runs on a worker thread.
     std::function<bool(std::string& err)> self_test;
+
+    // The auto updater. version is this build's ("dev" from source). check
+    // runs on its own thread; install on the worker thread; restart starts
+    // the new copy once the menu has closed.
+    std::string version = "dev";
+    std::function<bool(nativetm::launcher::update::Release& found, std::string& err)> check_update;
+    std::function<bool(const nativetm::launcher::update::Release& release,
+                       const std::function<void(const std::string&)>& status, std::string& err)>
+        install_update;
+    std::function<bool(std::string& err)> restart;
 };
 
 // Shows the menu until the player quits. Returns the exit code, or -1 when the

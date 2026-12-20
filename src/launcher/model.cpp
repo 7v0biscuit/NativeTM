@@ -124,9 +124,12 @@ Model::Model(bool windows) {
          {{"Full", "full"}, {"Reduced", "reduced"}}, 0, 0, false},
         {"rebuild", "Rebuild games", "Recompile a game from its disc the next time it starts.", "",
          {{"Only when needed", "auto"}, {"On next start", "next"}}, 0, 0, false},
+        {"updates", "Updates", "Checks GitHub for a newer NativeTM each time the menu opens.", "",
+         {{"Ask first", "ask"}, {"Install automatically", "auto"}, {"Off", "off"}}, 0, 0, false},
     };
     for (size_t i = 0; i < options_.size(); ++i) {
-        if (std::strcmp(options_[i].key, "rebuild") == 0) system_shown_.push_back(int(i));
+        if (std::strcmp(options_[i].key, "rebuild") == 0 || std::strcmp(options_[i].key, "updates") == 0)
+            system_shown_.push_back(int(i));
         else settings_shown_.push_back(int(i));
     }
     item_.assign(categories_.size(), 0);
@@ -201,6 +204,14 @@ std::vector<Item> Model::items(int category) const {
         break;
     }
     default:
+        if (!update_tag_.empty()) {
+            const long long mb = (update_bytes_ + (1 << 19)) >> 20;
+            out.push_back({Icon::reset, "Update to " + update_tag_,
+                           (mb > 0 ? "Downloads " + std::to_string(mb) + " MB, then restarts. "
+                                   : std::string("Downloads it, then restarts. ")) +
+                               "Games and saves stay as they are",
+                           Action::update, 0});
+        }
         for (int index : system_shown_) option_item(index, Icon::wrench);
         out.push_back({Icon::chip, "Check the compiler", "Builds a tiny test program to make sure games will build",
                        Action::self_test, 0});
@@ -669,7 +680,8 @@ std::vector<InfoLine> Model::info(InfoKind kind) const {
                 {"L3  /  R3", "Stick clicks"},
                 {"Players", "First pad port 1, second port 2"}};
     default:
-        return {{"Games", "Twisted Metal, 2, III, 4 and Small Brawl (USA)"},
+        return {{"Version", version_ == "dev" ? std::string("Development build") : version_},
+                {"Games", "Twisted Metal, 2, III, 4 and Small Brawl (USA)"},
                 {"How", "Your disc's code is recompiled to C and built on this PC"},
                 {"Game data", "Never included: everything comes from your own disc"},
                 {"Licence", "MIT for NativeTM's code; fonts under the SIL OFL"},
@@ -695,6 +707,16 @@ std::vector<std::string> Model::game_args() const {
 
 bool Model::reduce_motion() const { return option("motion").value == 1; }
 bool Model::rebuild_next() const { return option("rebuild").value == 1; }
+
+bool Model::updates_automatic() const { return option("updates").value == 1; }
+
+bool Model::updates_off() const { return option("updates").value == 2; }
+
+void Model::set_update(const std::string& tag, long long bytes) {
+    update_tag_ = tag;
+    update_bytes_ = bytes;
+    clamp_items();
+}
 
 void Model::set_window_place(const WindowPlace& w) {
     if (w.w < 320 || w.h < 180) return;

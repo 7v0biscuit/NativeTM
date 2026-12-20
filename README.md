@@ -34,11 +34,13 @@ Five games, one shared runtime. Every improvement to the runtime reaches all fiv
 
 | Download | For |
 | --- | --- |
-| `NativeTM-v0.1.5-windows-x64.zip` | Windows 10 and 11, 64-bit |
-| `NativeTM-v0.1.5-linux-x64.zip` | Linux, x64 |
-| `NativeTM-v0.1.5-macos-arm64.zip` | Macs with Apple Silicon |
+| `NativeTM-v0.2-windows-x64.zip` | Windows 10 and 11, 64-bit |
+| `NativeTM-v0.2-linux-x64.zip` | Linux, x64 |
+| `NativeTM-v0.2-macos-arm64.zip` | Macs with Apple Silicon |
 
 Each zip holds the menu and player, the recompiler and the C compiler that builds your games ([Zig](https://ziglang.org) 0.13.0). Your saves, settings and built games live in your user data folder: `%APPDATA%\NativeTM` on Windows, `~/.local/share/NativeTM` on Linux, `~/Library/Application Support/NativeTM` on macOS.
+
+NativeTM keeps itself up to date. Each time the menu opens it checks for a newer release; **Update** under System downloads it, checks it against GitHub's checksum, installs it over your copy and restarts. Your games, saves and settings stay as they are. Under System, **Updates** can install new releases automatically instead, or stop checking.
 
 Prefer the command line? Give NativeTM a disc image and it skips the menu: `NativeTM --scale 4 --widescreen on "your disc.cue"`. Options go before the disc image; [every option is listed here](docs/building.md#options).
 

@@ -15,7 +15,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <thread>
 
@@ -177,6 +179,7 @@ int run_launcher(const LauncherHost& host) {
     const fs::path ini = host.data_dir / "launcher.ini";
     const bool first_run = !fs::exists(ini);
     model.load(read_file(ini));
+    model.set_version(host.version);
     auto check_discs = [&] {
         for (GameSlot& g : model.games()) {
             std::error_code ec;
@@ -286,6 +289,8 @@ int run_launcher(const LauncherHost& host) {
     double launch_at = -1;      // when the fade into the game started
     double drop_seen = -10;     // when a dragged file last moved over the window
     int exit_code = 0;
+    bool restart_after = false;
+    std::optional<nativetm::launcher::update::Release> update_found;
     const Uint64 start = SDL_GetTicksNS();
     Uint64 last = start;
 
@@ -426,10 +431,63 @@ int run_launcher(const LauncherHost& host) {
                                  set_status("The compiler check failed: " + err, true, 12);
                          });
             break;
+        case Action::update: {
+            if (!update_found || !host.install_update) break;
+            const nativetm::launcher::update::Release rel = *update_found;
+            st.busy = true;
+            st.busy_title = "Updating to " + rel.tag;
+            st.busy_since = st.time;
+            set_status("Getting NativeTM " + rel.tag, false, 0);
+            worker.set_status("");
+            worker.start(
+                [&host, &worker, rel](std::string& err) {
+                    return host.install_update(rel, [&worker](const std::string& line) { worker.set_status(line); },
+                                               err);
+                },
+                [&, rel](bool ok, const std::string& err) {
+                    st.busy = false;
+                    st.busy_title.clear();
+                    st.busy_since = -1;
+                    if (!ok) {
+                        set_status(err.empty() ? "The update could not be installed" : err, true, 12);
+                        return;
+                    }
+                    model.clear_update();
+                    set_status("Updated to " + rel.tag + ". Restarting", false, 5);
+                    restart_after = true;
+                    running = false;
+                });
+            break;
+        }
         case Action::quit: running = false; break;
         default: break;
         }
     };
+
+    // The update check runs on its own thread so a slow network never holds
+    // up the menu; the loop below picks up what it found.
+    struct UpdateCheck {
+        std::mutex mutex;
+        bool done = false, found = false;
+        nativetm::launcher::update::Release release;
+        std::string err;
+    };
+    auto check = std::make_shared<UpdateCheck>();
+    if (host.check_update && !model.updates_off()) {
+        std::thread([check, fn = host.check_update] {
+            nativetm::launcher::update::Release r;
+            std::string err;
+            const bool found = fn(r, err);
+            std::lock_guard<std::mutex> lock(check->mutex);
+            check->done = true;
+            check->found = found;
+            check->release = r;
+            check->err = err;
+        }).detach();
+    } else {
+        check->done = true;
+    }
+    bool check_seen = false;
 
     // Gamepad sticks: a push past the threshold moves once, then repeats.
     int stick_dir = -1;
@@ -678,6 +736,24 @@ int run_launcher(const LauncherHost& host) {
             if (ready && !path.empty()) take_disc(path, target);
         }
 
+        if (!check_seen) {
+            std::lock_guard<std::mutex> lock(check->mutex);
+            if (check->done) {
+                check_seen = true;
+                if (check->found) {
+                    update_found = check->release;
+                    model.set_update(check->release.tag, check->release.size);
+                    if (model.updates_automatic() && !worker.busy() && launch_at < 0) {
+                        handle({Action::update, 0});
+                    } else {
+                        set_status("NativeTM " + check->release.tag + " is out. Update it from System", false, 8);
+                    }
+                } else if (!check->err.empty()) {
+                    std::fprintf(stderr, "[nativetm] update check: %s\n", check->err.c_str());
+                }
+            }
+        }
+
         worker.poll();
         if (worker.busy()) {
             const std::string line = worker.status();
@@ -794,5 +870,9 @@ int run_launcher(const LauncherHost& host) {
     if (texture) SDL_DestroyTexture(texture);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
+    if (restart_after && host.restart) {
+        std::string err;
+        if (!host.restart(err)) std::fprintf(stderr, "[nativetm] %s\n", err.c_str());
+    }
     return exit_code;
 }
