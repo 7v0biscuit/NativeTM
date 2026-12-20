@@ -23,6 +23,7 @@ int usage() {
                  "  nativetm-recomp recompile --exe <file> --out <dir> [--entry 0xADDRESS]... [--mods <dir>]\n"
                  "        [--result-over \"u8 0xADDRESS == N\" --result-winner \"u8 0xADDRESS\"]\n"
                  "        [--result-winner-1 \"u8 0xADDRESS == N\" --result-winner-2 \"u8 0xADDRESS == N\"]\n"
+                 "        [--online-split top-bottom|left-right --online-split-when \"u8 0xADDRESS == N\"]\n"
                  "  nativetm-recomp new-mod <generated-dir> <func_ADDRESS|0xADDRESS> <mod.c>\n");
     return 2;
 }
@@ -42,7 +43,7 @@ bool parse_address(const char* s, uint32_t& out) {
 int recompile(const std::string& exe_path, const std::string& out_dir, const std::vector<uint32_t>& entries,
               const std::vector<uint32_t>& skip, const std::vector<uint32_t>& patches,
               const std::string& captures_dir, const std::string& mods_dir, int cpu_speed = 0,
-              const ResultReader& reader = ResultReader{}) {
+              const ResultReader& reader = ResultReader{}, const OnlineView& online = OnlineView{}) {
     std::string err;
     std::vector<uint8_t> data;
     PsxExe exe;
@@ -58,7 +59,7 @@ int recompile(const std::string& exe_path, const std::string& out_dir, const std
     std::vector<CodeBlock> blocks;
     RecompileResult result;
     if (!load_code_blocks(captures_dir, blocks, err) ||
-        !recompile_program(exe, entries, skip, blocks, out_dir, result, err, mods_dir, cpu_speed, reader)) {
+        !recompile_program(exe, entries, skip, blocks, out_dir, result, err, mods_dir, cpu_speed, reader, online)) {
         std::fprintf(stderr, "recompile: %s\n", err.c_str());
         return 1;
     }
@@ -90,11 +91,12 @@ int cmd_recompile(int argc, char** argv) {
             return 1;
         }
         return recompile(cfg.exe_path, cfg.output_dir, cfg.entries, cfg.skip, cfg.code_patches, captures, mods, cfg.cpu_speed,
-                         cfg.result);
+                         cfg.result, cfg.online);
     }
     std::string exe, out, mods;
     std::vector<uint32_t> entries;
     ResultReader reader;
+    OnlineView online;
     for (int i = 2; i < argc; ++i) {
         std::string a = argv[i];
         if (i + 1 >= argc) return usage();
@@ -113,6 +115,19 @@ int cmd_recompile(int argc, char** argv) {
             for (char& c : name) if (c == '-') c = '_';
             set_result_field(reader, name, bytes, addr, v);
         }
+        else if (a == "--online-split") {
+            online.split = parse_split(argv[++i]);
+            if (!online.split) {
+                std::fprintf(stderr, "recompile: --online-split takes top-bottom or left-right, not %s\n", argv[i]);
+                return 2;
+            }
+        }
+        else if (a == "--online-split-when") {
+            if (!parse_result_field(argv[++i], true, online.when_bytes, online.when_addr, online.when_value)) {
+                std::fprintf(stderr, "recompile: bad --online-split-when value %s\n", argv[i]);
+                return 2;
+            }
+        }
         else if (a == "--entry") {
             uint32_t v;
             if (!parse_address(argv[++i], v)) {
@@ -130,7 +145,11 @@ int cmd_recompile(int argc, char** argv) {
                              "--result-winner-2\n");
         return 2;
     }
-    return recompile(exe, out, entries, {}, {}, "", mods, 0, reader);
+    if ((online.split != 0) != (online.when_bytes != 0)) {
+        std::fprintf(stderr, "recompile: --online-split and --online-split-when go together\n");
+        return 2;
+    }
+    return recompile(exe, out, entries, {}, {}, "", mods, 0, reader, online);
 }
 
 }  // namespace

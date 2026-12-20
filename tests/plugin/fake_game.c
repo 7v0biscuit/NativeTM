@@ -6,6 +6,7 @@
 const uint32_t recomp_entry_pc = 0x80010000u;
 const uint32_t recomp_cpu_speed = 0u;
 const RecompResultReader recomp_result = {1u, 0x801F0000u, 1u, 1u, 0x801F0001u, 0u, 0u, 0u, 0u, 0u, 0u};
+const RecompOnlineView recomp_online = {1u, 1u, 0x801F0000u, 1u};
 
 static void f_80010000(CPUContext* ctx) {
     /* Store a word, read it back through the runtime, count a loop pass. */

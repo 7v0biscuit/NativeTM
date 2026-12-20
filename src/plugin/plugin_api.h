@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever the table below changes. */
-#define NATIVETM_PLUGIN_API_VERSION 5u
+#define NATIVETM_PLUGIN_API_VERSION 6u
 
 /* Runtime functions recompiled code calls that return a value:
    R(return type, name, parameters, arguments). */
@@ -67,6 +67,7 @@ typedef struct NativeTMGame {
     RecompFunc (*lookup)(uint32_t addr);
     uint32_t cpu_speed; /* the game's default --cpu-speed, 0 = runtime default */
     RecompResultReader result; /* where the game keeps a match's result; all zero for none */
+    RecompOnlineView online;   /* how the game splits the screen; all zero for none */
 } NativeTMGame;
 
 /* Every plugin exports this. Returns 0 on success, nonzero when the plugin

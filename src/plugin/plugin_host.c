@@ -67,5 +67,6 @@ uint32_t plugin_entry_pc(void) { return s_game.entry_pc; }
 
 uint32_t plugin_cpu_speed(void) { return s_game.cpu_speed; }
 const RecompResultReader* plugin_result_reader(void) { return &s_game.result; }
+const RecompOnlineView* plugin_online_view(void) { return &s_game.online; }
 
 RecompFunc recomp_lookup(uint32_t addr) { return s_game.lookup ? s_game.lookup(addr) : NULL; }

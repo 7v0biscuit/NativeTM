@@ -781,7 +781,9 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
             if (address) table << hex(options.result[i]);
             else table << options.result[i] << "u";
         }
-        table << "};\n\n";
+        table << "};\n";
+        table << "const RecompOnlineView recomp_online = {" << options.online[0] << "u, " << options.online[1] << "u, "
+              << hex(options.online[2]) << ", " << options.online[3] << "u};\n\n";
         for (const std::string& m : options.overlay_modules) table << "RecompFunc " << m << "_lookup(uint32_t addr);\n";
         table << "static const struct { uint32_t addr; RecompFunc fn; } recomp_table[] = {\n";
         for (auto& f : functions) table << "    {" << hex(f.start) << ", " << fn_name(f.start) << "},\n";

@@ -11,6 +11,8 @@ TEST(loads_a_plugin_and_finds_its_entry) {
     CHECK_EQ(plugin_entry_pc(), 0x80010000u);
     CHECK_EQ(plugin_result_reader()->over_bytes, 1u);  // the game's [result] reader comes across
     CHECK_EQ(plugin_result_reader()->winner_addr, 0x801F0001u);
+    CHECK_EQ(plugin_online_view()->split, 1u);  // and its [online] split view
+    CHECK_EQ(plugin_online_view()->when_addr, 0x801F0000u);
     CHECK(recomp_lookup(0x80010000u) != nullptr);
     CHECK(recomp_lookup(0x80020000u) == nullptr);
 }

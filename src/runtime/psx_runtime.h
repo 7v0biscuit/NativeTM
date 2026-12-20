@@ -49,6 +49,14 @@ typedef struct RecompResultReader {
     uint32_t p2_bytes, p2_addr, p2_value;
 } RecompResultReader;
 extern const RecompResultReader recomp_result;
+/* How the game splits the screen between two players, from the [online]
+   section of its config (all zero when it has none): split 1 = controller 1
+   top, controller 2 bottom; 2 = left and right. The split view is up while
+   the when_bytes value at when_addr equals when_value. */
+typedef struct RecompOnlineView {
+    uint32_t split, when_bytes, when_addr, when_value;
+} RecompOnlineView;
+extern const RecompOnlineView recomp_online;
 
 /* ---- Memory ---- */
 #define PSX_RAM_SIZE        0x200000u

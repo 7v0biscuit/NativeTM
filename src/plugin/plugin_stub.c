@@ -33,5 +33,6 @@ NATIVETM_EXPORT int nativetm_plugin_init(const NativeTMApi* api, NativeTMGame* o
     out->lookup = recomp_lookup;
     out->cpu_speed = recomp_cpu_speed;
     out->result = recomp_result;
+    out->online = recomp_online;
     return 0;
 }

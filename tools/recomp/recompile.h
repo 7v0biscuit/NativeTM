@@ -44,4 +44,5 @@ bool mod_template(const std::string& generated_dir, const std::string& function,
 bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& entries, const std::vector<uint32_t>& skip,
                        const std::vector<CodeBlock>& blocks, const std::string& out_dir, RecompileResult& result,
                        std::string& err, const std::string& mods_dir = "", int cpu_speed = 0,
-                       const ResultReader& result_reader = ResultReader{});
+                       const ResultReader& result_reader = ResultReader{},
+                       const OnlineView& online = OnlineView{});

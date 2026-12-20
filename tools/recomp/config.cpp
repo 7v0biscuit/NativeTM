@@ -117,6 +117,13 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
             ok = parse_string(value, s) && parse_result_field(s, !winner, bytes, addr, v);
             if (ok) set_result_field(out.result, key.substr(7), bytes, addr, v);
         }
+        else if (key == "online.split") {
+            ok = parse_string(value, s) && (out.online.split = parse_split(s)) != 0;
+        }
+        else if (key == "online.split_when") {
+            ok = parse_string(value, s) &&
+                 parse_result_field(s, true, out.online.when_bytes, out.online.when_addr, out.online.when_value);
+        }
         else if (key == "runtime.cpu_speed") {
             uint32_t v = 0;
             ok = parse_int(value, v) && v >= 1 && v <= 8;
@@ -131,6 +138,10 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
             return false;
         }
     }
+    if ((out.online.split != 0) != (out.online.when_bytes != 0)) {
+        err = path + ": [online] needs both split and split_when";
+        return false;
+    }
     if (!result_reader_empty(out.result) && !result_reader_complete(out.result)) {
         err = path + ": [result] needs over, and either winner or both winner_1 and winner_2";
         return false;
@@ -138,6 +149,8 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
     if (!executable.empty()) out.exe_path = (fs::path(out.extracted_dir) / executable).lexically_normal().string();
     return true;
 }
+
+uint32_t parse_split(const std::string& s) { return s == "top-bottom" ? 1 : s == "left-right" ? 2 : 0; }
 
 bool result_reader_empty(const ResultReader& r) {
     return !r.over_bytes && !r.winner_bytes && !r.p1_bytes && !r.p2_bytes;

@@ -16,6 +16,7 @@ struct BuildRequest {
     std::vector<uint32_t> code_patches;
     int cpu_speed = 0;                   // the game's default --cpu-speed, 0 = runtime default
     ResultReader result;                 // the game's [result] reader (none when all zero)
+    OnlineView online;                   // the game's [online] split view (none when all zero)
     std::string config_text;             // part of the cache key
     std::string cache_dir;               // per game; created if missing
     std::string compiler;                // a C compiler, or zig (run as `zig cc`)

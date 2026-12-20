@@ -26,6 +26,15 @@ void set_result_field(ResultReader& r, const std::string& name, uint32_t bytes, 
 // Parses "u8|u16|u32 0xADDRESS" (and, with want_value, " == VALUE").
 bool parse_result_field(const std::string& text, bool want_value, uint32_t& bytes, uint32_t& addr, uint32_t& value);
 
+// [online]: how the game splits the screen (see RecompOnlineView in
+// psx_runtime.h). All zero when the config has no [online] section.
+struct OnlineView {
+    uint32_t split = 0;  // 1 top-bottom, 2 left-right
+    uint32_t when_bytes = 0, when_addr = 0, when_value = 0;
+};
+// "top-bottom" -> 1, "left-right" -> 2, else 0.
+uint32_t parse_split(const std::string& s);
+
 struct RecompConfig {
     std::string name;
     std::string extracted_dir;  // folder written by `nativetm-recomp extract`
@@ -36,6 +45,7 @@ struct RecompConfig {
     std::vector<uint32_t> code_patches;  // (address, replacement instruction) pairs
     int cpu_speed = 0;  // [runtime] cpu_speed: this game's default --cpu-speed (1-8); 0 = runtime default
     ResultReader result;
+    OnlineView online;
 };
 
 // Reads a config file. Supported syntax: [section], key = "string" | integer |

@@ -157,4 +157,28 @@ TEST(parses_the_result_reader) {
     CHECK(!load_config(write_config("half", "[result]\nover = \"u8 0x801F0000 == 1\"\n").string(), d, err));
 }
 
+TEST(parses_the_online_view) {
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(write_config("online",
+        "[online]\n"
+        "split = \"top-bottom\"\n"
+        "split_when = \"u8 0x8017BA58 == 17\"   # in the arena\n").string(), c, err));
+    CHECK_EQ(c.online.split, 1u);
+    CHECK_EQ(c.online.when_bytes, 1u);
+    CHECK_EQ(c.online.when_addr, 0x8017BA58u);
+    CHECK_EQ(c.online.when_value, 17u);
+    RecompConfig d;
+    CHECK(load_config(write_config("onlinelr", "[online]\nsplit = \"left-right\"\n"
+                                   "split_when = \"u16 0x801F0000 == 2\"\n").string(), d, err));
+    CHECK_EQ(d.online.split, 2u);
+    RecompConfig e;
+    CHECK(load_config(write_config("noonline", "[game]\nname = \"x\"\n").string(), e, err));
+    CHECK_EQ(e.online.split, 0u);
+    CHECK(!load_config(write_config("splitonly", "[online]\nsplit = \"top-bottom\"\n").string(), e, err));
+    CHECK(!load_config(write_config("whenonly", "[online]\nsplit_when = \"u8 0x801F0000 == 1\"\n").string(), e, err));
+    CHECK(!load_config(write_config("diag", "[online]\nsplit = \"diagonal\"\n"
+                                    "split_when = \"u8 0x801F0000 == 1\"\n").string(), e, err));
+}
+
 int main() { return run_all_tests(); }
