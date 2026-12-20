@@ -426,9 +426,15 @@ private:
         if (!aa) return false;
         Insn add = insn_at(aa);
         if (add.op != Op::ADDU || (add.rs != lw.rs && add.rt != lw.rs)) return false;
+        // One operand holds the table's base, the other the shifted index;
+        // compilers put the sum in either register.
         int x = add.rs == lw.rs ? add.rt : add.rs;
         uint32_t base = 0;
-        if (!constant(lw.rs, aa, 3, base)) return false;
+        if (!constant(lw.rs, aa, 3, base)) {
+            x = lw.rs;
+            int b = add.rs == lw.rs ? add.rt : add.rs;
+            if (!constant(b, aa, 3, base)) return false;
+        }
         uint32_t sa = last_write(aa, x, 8);
         if (!sa) return false;
         Insn sll = insn_at(sa);
@@ -737,8 +743,11 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
     }
     fs::path dir(out_dir);
     g_prefix = options.module.empty() ? "func_" : options.module + "_func_";
+    // Functions called by name. One whose copy in another block differs is
+    // called through the lookup instead, which runs the copy that matches RAM.
     std::set<uint32_t> starts;
-    for (auto& f : functions) starts.insert(f.start);
+    for (auto& f : functions)
+        if (!options.check_len.count(f.start)) starts.insert(f.start);
     std::set<uint32_t> skip(options.skip.begin(), options.skip.end());
 
     std::ostringstream header;
@@ -764,7 +773,9 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
     } else {
         table << "static const struct { uint32_t addr; RecompFunc fn; uint32_t len; uint32_t hash; } recomp_table[] = {\n";
         for (auto& f : functions) {
-            uint32_t len = std::min<uint32_t>(kCheckBytes, f.end - f.start);
+            auto wide = options.check_len.find(f.start);
+            uint32_t len = wide != options.check_len.end() ? wide->second
+                                                            : std::min<uint32_t>(kCheckBytes, f.end - f.start);
             table << "    {" << hex(f.start) << ", " << fn_name(f.start) << ", " << len << "u, "
                   << hex(check_hash(exe, f.start, len)) << "},\n";
         }

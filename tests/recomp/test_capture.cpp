@@ -182,4 +182,77 @@ TEST(captures_of_the_same_code_share_their_targets) {
     CHECK(!modules(root / "out").empty());
 }
 
+// A function longer than the usual 64-byte check, whose copies in two
+// captures differ only after those bytes: each copy must check all of its
+// code, or the run time could pick the copy that no longer matches RAM.
+TEST(copies_that_differ_late_check_the_whole_function) {
+    fs::path root = fs::temp_directory_path() / "nativetm_cap_late";
+    fs::remove_all(root);
+    PsxExe exe = program();
+    uint32_t at = exe.t_addr + exe.t_size;
+    auto body = [&](int last) {
+        Asm a(at);
+        a.word(0x12345678);
+        for (int i = 0; i < 18; ++i) a.addiu(V0, V0, 1);
+        a.addiu(V0, V0, last);
+        a.jr(RA);
+        a.nop();
+        return words(a.finish());
+    };
+    write_capture(root / "cap", at + 4, at, body(5));
+    write_capture(root / "cap2", at + 4, at, body(7));
+    char name[32];
+    std::snprintf(name, sizeof name, "ovl_%08X.bin", at + 4);
+    fs::rename(root / "cap2" / name, root / "cap" / "ovl_second.bin");
+    RecompileResult r;
+    CHECK(run(root, r));
+    std::vector<std::string> mods = modules(root / "out");
+    CHECK(mods.size() == 2);
+    for (const std::string& m : mods) {
+        char entry[96];
+        std::snprintf(entry, sizeof entry, "{0x%08Xu, %s_func_%08X, 84u,", at + 4, m.c_str(), at + 4);
+        CHECK(contains(table(root / "out", m), entry));
+    }
+}
+
+// A block's own call to such a function goes through the checked lookup,
+// so a stale copy is never reached by a direct call either.
+TEST(calls_to_copies_that_differ_go_through_the_code_check) {
+    fs::path root = fs::temp_directory_path() / "nativetm_cap_call";
+    fs::remove_all(root);
+    PsxExe exe = program();
+    uint32_t at = exe.t_addr + exe.t_size;
+    uint32_t callee = at + 20;
+    auto body = [&](int last) {
+        Asm a(at);
+        a.word(0x12345678);
+        a.jal_abs(callee);
+        a.nop();
+        a.jr(RA);
+        a.nop();
+        for (int i = 0; i < 18; ++i) a.addiu(V0, V0, 1);
+        a.addiu(V0, V0, last);
+        a.jr(RA);
+        a.nop();
+        return words(a.finish());
+    };
+    write_capture(root / "cap", at + 4, at, body(5));
+    write_capture(root / "cap2", at + 4, at, body(7));
+    char name[32];
+    std::snprintf(name, sizeof name, "ovl_%08X.bin", at + 4);
+    fs::rename(root / "cap2" / name, root / "cap" / "ovl_second.bin");
+    RecompileResult r;
+    CHECK(run(root, r));
+    std::vector<std::string> mods = modules(root / "out");
+    CHECK(mods.size() == 2);
+    for (const std::string& m : mods) {
+        std::string code = slurp(root / "out" / m / "recomp_code_000.c");
+        char indirect[64], direct[64];
+        std::snprintf(indirect, sizeof indirect, "rt_call_indirect(ctx, 0x%08Xu);", callee);
+        std::snprintf(direct, sizeof direct, "%s_func_%08X(ctx);", m.c_str(), callee);
+        CHECK(contains(code, indirect));
+        CHECK(!contains(code, direct));
+    }
+}
+
 int main() { return run_all_tests(); }

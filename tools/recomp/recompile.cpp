@@ -317,6 +317,23 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
         parts.push_back(std::move(part));
     }
 
+    // Copies of a function in several blocks that differ anywhere in its code
+    // check all of it at run time, so the copy that matches RAM is the one run.
+    std::vector<std::map<uint32_t, uint32_t>> check_len(parts.size());
+    for (size_t i = 0; i < parts.size(); ++i)
+        for (const Function& f : parts[i].functions)
+            for (size_t j = 0; j < parts.size(); ++j) {
+                if (i == j) continue;
+                const PsxExe& a = parts[i].exe;
+                const PsxExe& o = parts[j].exe;
+                bool has = std::any_of(parts[j].functions.begin(), parts[j].functions.end(),
+                                       [&](const Function& g) { return g.start == f.start; });
+                if (!has) continue;
+                bool same = o.contains(f.start) && o.contains(f.end - 4);
+                for (uint32_t x = f.start; same && x < f.end; x += 4) same = a.word_at(x) == o.word_at(x);
+                if (!same) check_len[i][f.start] = f.end - f.start;
+            }
+
     // Every function a mod defines must be one this program has.
     std::set<std::string> known;
     for (const Function& f : functions) known.insert("func_" + hex8(f.start));
@@ -341,9 +358,11 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
     if (!emit_c(exe, functions, out_dir, main_options, err)) return false;
     result.functions = functions.size();
 
-    for (const Block& part : parts) {
+    for (size_t i = 0; i < parts.size(); ++i) {
+        const Block& part = parts[i];
         EmitOptions options;
         options.module = part.module;
+        options.check_len = check_len[i];
         options.overrides = overrides;
         if (!emit_c(part.exe, part.functions, (fs::path(out_dir) / options.module).string(), options, err))
             return false;

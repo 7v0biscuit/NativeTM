@@ -328,6 +328,37 @@ TEST(jump_tables_switch_over_their_own_entries) {
     CHECK(!contains(e.code, "L_8001000C:"));
 }
 
+// The same switch as compiled elsewhere: the table base built in the bound
+// check's delay slot, then added into the shifted index register.
+TEST(jump_tables_with_the_base_added_into_the_index) {
+    Asm a(kBase);
+    a.sltiu(V0, V1, 2);
+    a.beq(V0, ZERO, "def");
+    a.lui(V0, 0x8001);  // delay slot
+    a.addiu(V0, V0, 0x40);
+    a.sll(V1, V1, 2);
+    a.addu(V1, V1, V0);
+    a.lw(V0, 0, V1);  // table at 0x80010040
+    a.jr(V0);
+    a.nop();
+    a.label("case0");
+    a.jr(RA);
+    a.addiu(V1, ZERO, 1);
+    a.label("case1");
+    a.jr(RA);
+    a.addiu(V1, ZERO, 2);
+    a.label("def");
+    a.jr(RA);
+    a.nop();
+    a.nop();
+    a.address_of("case0");
+    a.address_of("case1");
+    auto e = emit(a, {}, "jumptable2");
+    CHECK(contains(e.code, "case 0x80010024u: goto L_80010024;"));
+    CHECK(contains(e.code, "case 0x8001002Cu: goto L_8001002C;"));
+    CHECK(!contains(e.code, "case 0x80010010u"));  // only the table's entries
+}
+
 TEST(functions_a_mod_replaces_keep_the_original_under_a_new_name) {
     Asm a(kBase);
     a.jal("f");

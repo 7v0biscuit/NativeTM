@@ -1,6 +1,7 @@
 // Writing recompiled functions as C source files.
 #pragma once
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -26,6 +27,10 @@ struct EmitOptions {
     // For the main program: the game's default CPU speed (1-8), or 0 for the
     // runtime's own default. Written as recomp_cpu_speed.
     int cpu_speed = 0;
+    // For an overlay: functions whose run-time code check covers more than
+    // the usual first bytes (start address -> bytes to check), because
+    // another block holds a copy that differs further in.
+    std::map<uint32_t, uint32_t> check_len;
 };
 
 // Writes recomp.h, recomp_funcs.c, recomp_code_NNN.c and recomp_all.c into out_dir.
