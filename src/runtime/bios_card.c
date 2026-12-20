@@ -356,10 +356,15 @@ static uint32_t file_rename(uint32_t from, uint32_t to) {
 int bios_card_a0(CPUContext* ctx, uint32_t fn) {
     switch (fn) {
         case 0xAB: /* _card_info(port) */
-        case 0xAC: /* _card_load(port): read the directory into the kernel */
-            later(EV_SWCARD, access_result(port_slot(ctx->r[A0])));
+        case 0xAC: { /* _card_load(port): read the directory into the kernel */
+            /* Signalled on both card classes: games disagree on which one
+               they wait for here, and clear their events before each call. */
+            uint32_t result = access_result(port_slot(ctx->r[A0]));
+            later(EV_SWCARD, result);
+            later(EV_HWCARD, result);
             ctx->r[V0] = 1;
             return 1;
+        }
         case 0xAD: /* set_card_auto_format */
             ctx->r[V0] = 0;
             return 1;
@@ -399,7 +404,12 @@ int bios_card_b0(CPUContext* ctx, uint32_t fn) {
                 }
             }
             s_skip_new = 0;
+            /* Most games wait for HwCARD here; some (Small Brawl) wait for
+               SwCARD after the same call, so both classes are told. Games
+               test their events before each access, so the extra one is
+               harmless to the rest. */
             later(EV_HWCARD, result);
+            later(EV_SWCARD, result);
             ctx->r[V0] = 1;
             return 1;
         }

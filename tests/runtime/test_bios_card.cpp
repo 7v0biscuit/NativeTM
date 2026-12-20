@@ -146,6 +146,30 @@ TEST(sector_reads_and_writes_arrive_later_as_hardware_events) {
     rt_memcard_attach(1, nullptr);
 }
 
+// Some games (Twisted Metal: Small Brawl) clear a new card with _new_card and
+// a sector write, then wait for the software card events instead.
+TEST(sector_writes_also_signal_the_software_card_events) {
+    start();
+    fs::path path = card_path("nativetm_bioscard_sw.mcd");
+    rt_memcard_attach(0, path.string().c_str());
+    CardEvents sw(SW);
+    for (uint32_t i = 0; i < 128; ++i) mem_write8(BUF + i, 0);
+    bios(0xB0, 0x50);                                  // _new_card
+    CHECK_EQ(bios(0xB0, 0x4E, 0x00, 0x3F, BUF), 1u);  // _card_write sector 63
+    CHECK_EQ(sw.result(), IOE);
+    bios(0xB0, 0x4F, 0x10, 0, BUF);  // slot 2 has no card
+    CHECK_EQ(sw.result(), TIMEOUT);
+
+    // ...and then wait for the hardware ones after _card_info and _card_load.
+    CardEvents hw(HW);
+    hw.result();  // clear the write's hardware events, as games do
+    bios(0xA0, 0xAC, 0x00);  // _card_load
+    CHECK_EQ(hw.result(), IOE);
+    bios(0xA0, 0xAB, 0x10);  // _card_info, slot 2 empty
+    CHECK_EQ(hw.result(), TIMEOUT);
+    rt_memcard_attach(0, nullptr);
+}
+
 TEST(files_create_write_list_read_rename_and_erase) {
     start();
     fs::path path = card_path("nativetm_bioscard_files.mcd");
