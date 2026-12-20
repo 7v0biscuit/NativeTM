@@ -78,6 +78,8 @@ bool writes_reg(const Insn& d, int r) {
         case Op::MTHI: case Op::MTLO: case Op::MULT: case Op::MULTU: case Op::DIV: case Op::DIVU:
         case Op::MTC0: case Op::RFE: case Op::MTC2: case Op::CTC2: case Op::GTE_CMD:
         case Op::LWC2: case Op::SWC2:
+        case Op::BEQ: case Op::BNE: case Op::BLEZ: case Op::BGTZ: case Op::BLTZ: case Op::BGEZ:
+        case Op::J: case Op::JR:
             return false;
         default:
             return true;
@@ -341,13 +343,95 @@ private:
             }
             if (i.op == Op::JR && i.rs != 31) has_switch = true;
         }
-        if (has_switch) {
-            for (uint32_t a = f_.start; a < f_.end; a += 4)
-                if (!delay_slots_.count(a)) {
-                    labels_.insert(a);
-                    switch_cases_.push_back(a);
-                }
+        if (!has_switch) return;
+        // Each `jr` through a register: the entries of its jump table when the
+        // compiler's switch pattern is recognised, otherwise every instruction.
+        std::set<uint32_t> cases;
+        bool all = false;
+        for (uint32_t a = f_.start; a < f_.end && !all; a += 4) {
+            Insn i = insn_at(a);
+            if (i.op == Op::JR && i.rs != 31 && !delay_slots_.count(a) && !jump_table(i, cases)) all = true;
         }
+        if (all) {
+            cases.clear();
+            for (uint32_t a = f_.start; a < f_.end; a += 4)
+                if (!delay_slots_.count(a)) cases.insert(a);
+        }
+        for (uint32_t a : cases) {
+            labels_.insert(a);
+            switch_cases_.push_back(a);
+        }
+    }
+
+    // The nearest instruction before pc (at most `limit` back, inside the
+    // function) that may write register r, or 0.
+    uint32_t last_write(uint32_t pc, int r, int limit) const {
+        for (uint32_t a = pc - 4; a >= f_.start && limit-- > 0; a -= 4)
+            if (writes_reg(insn_at(a), r)) return a;
+        return 0;
+    }
+
+    // The value register r holds just before pc when it was built from
+    // constants (lui, then addiu / ori), looking at most `depth` writes back.
+    bool constant(int r, uint32_t pc, int depth, uint32_t& value) const {
+        if (depth == 0) return false;
+        uint32_t w = last_write(pc, r, 8);
+        if (!w) return false;
+        Insn i = insn_at(w);
+        switch (i.op) {
+            case Op::LUI: value = i.uimm << 16; return true;
+            case Op::ADDIU:
+                if (!constant(i.rs, w, depth - 1, value)) return false;
+                value += static_cast<uint32_t>(i.simm);
+                return true;
+            case Op::ORI:
+                if (!constant(i.rs, w, depth - 1, value)) return false;
+                value |= i.uimm;
+                return true;
+            default: return false;
+        }
+    }
+
+    // Recognises the compiler's switch: sltiu t, i, N; beq t, zero, default;
+    // sll x, i, 2; lui b, hi; addu b, b, x; lw r, lo(b); jr r. Adds the N
+    // table entries to `out`; false when the pattern or the table is not clear.
+    bool jump_table(const Insn& jr, std::set<uint32_t>& out) const {
+        uint32_t la = last_write(jr.pc, jr.rs, 6);
+        if (!la) return false;
+        Insn lw = insn_at(la);
+        if (lw.op != Op::LW) return false;
+        uint32_t aa = last_write(la, lw.rs, 6);
+        if (!aa) return false;
+        Insn add = insn_at(aa);
+        if (add.op != Op::ADDU || (add.rs != lw.rs && add.rt != lw.rs)) return false;
+        int x = add.rs == lw.rs ? add.rt : add.rs;
+        uint32_t base = 0;
+        if (!constant(lw.rs, aa, 3, base)) return false;
+        uint32_t sa = last_write(aa, x, 8);
+        if (!sa) return false;
+        Insn sll = insn_at(sa);
+        if (sll.op != Op::SLL || sll.sa != 2 || sll.rd != x) return false;
+        int index = sll.rt;
+        // The bound check before the shift, with the index unchanged since.
+        uint32_t n = 0;
+        for (uint32_t a = sa - 4, k = 0; a >= f_.start && k < 8; a -= 4, ++k) {
+            Insn b = insn_at(a);
+            if (b.op == Op::SLTIU && b.rs == index && b.rt != index) {
+                if (last_write(sa, index, (sa - a) / 4) != 0 && last_write(sa, index, (sa - a) / 4) > a) return false;
+                n = static_cast<uint32_t>(b.simm);
+                break;
+            }
+        }
+        if (n == 0 || n > 1024) return false;
+        uint32_t table = base + static_cast<uint32_t>(lw.simm);
+        for (uint32_t k = 0; k < n; ++k) {
+            uint32_t at = table + 4 * k;
+            if (!exe_.contains(at)) return false;
+            uint32_t target = exe_.word_at(at);
+            if (!inside(target) || (target & 3) || delay_slots_.count(target)) return false;
+            out.insert(target);
+        }
+        return true;
     }
 
     // A call to guest code at target, returning here afterwards.

@@ -285,4 +285,34 @@ TEST(delay_slot_that_changes_the_condition_runs_after_the_test) {
     CHECK(contains(e.code, "} while (rt_wait_while(c, 2u));"));
 }
 
+TEST(jump_tables_switch_over_their_own_entries) {
+    Asm a(kBase);
+    a.sltiu(AT, A0, 2);
+    a.beq(AT, ZERO, "def");
+    a.sll(V0, A0, 2);
+    a.lui(AT, 0x8001);
+    a.addu(AT, AT, V0);
+    a.lw(V0, 0x40, AT);  // table at 0x80010040
+    a.jr(V0);
+    a.nop();
+    a.label("case0");
+    a.jr(RA);
+    a.addiu(V1, ZERO, 1);
+    a.label("case1");
+    a.jr(RA);
+    a.addiu(V1, ZERO, 2);
+    a.label("def");
+    a.jr(RA);
+    a.nop();
+    a.nop();
+    a.nop();
+    a.address_of("case0");
+    a.address_of("case1");
+    auto e = emit(a, {}, "jumptable");
+    CHECK(contains(e.code, "case 0x80010020u: goto L_80010020;"));
+    CHECK(contains(e.code, "case 0x80010028u: goto L_80010028;"));
+    CHECK(!contains(e.code, "case 0x80010030u"));
+    CHECK(!contains(e.code, "L_8001000C:"));
+}
+
 int main() { return run_all_tests(); }
