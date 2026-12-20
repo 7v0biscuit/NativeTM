@@ -150,6 +150,13 @@ public:
                     --depth_;
                     line("}");
                 }
+            } else if (k + 1 < items_.size() && fuses(k)) {
+                // lui r, hi; addiu/ori r, r, lo: the whole value in one line.
+                const Insn& lo = items_[k + 1].i;
+                uint32_t v = it.i.uimm << 16;
+                v = lo.op == Op::ORI ? (v | lo.uimm) : v + static_cast<uint32_t>(lo.simm);
+                line(reg(it.i.rt) + " = " + hex(v) + ";");
+                ++k;
             } else {
                 emit_plain(it.i, ind());
             }
@@ -192,6 +199,20 @@ private:
             }
         }
     };
+
+    // Whether item k (a lui) and the next (an addiu / ori of the same register)
+    // can be written as one assignment: nothing jumps between them and no
+    // block opens or closes there.
+    bool fuses(size_t k) const {
+        const Item& hi = items_[k];
+        const Item& lo = items_[k + 1];
+        if (hi.ctrl || lo.ctrl || hi.i.op != Op::LUI || hi.i.rt == 0) return false;
+        if ((lo.i.op != Op::ADDIU && lo.i.op != Op::ORI) || lo.i.rs != hi.i.rt || lo.i.rt != hi.i.rt) return false;
+        if (used_labels_.count(lo.a) || role_[k + 1] || !loops_at(k + 1).empty()) return false;
+        for (const Construct& c : constructs_)
+            if (close_at(c) == k + 1) return false;
+        return true;
+    }
 
     std::string ind() const { return std::string(4 * (depth_ + 1), ' '); }
     void line(const std::string& text) { out_ << ind() << text << "\n"; }

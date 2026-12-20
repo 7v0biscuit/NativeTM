@@ -336,4 +336,22 @@ TEST(functions_a_mod_replaces_keep_the_original_under_a_new_name) {
     CHECK(contains(h, "void original_func_80010010(CPUContext* ctx);"));
 }
 
+TEST(addresses_built_in_two_halves_are_written_whole) {
+    Asm a(kBase);
+    a.lui(T0, 0x8010);
+    a.addiu(T0, T0, -32332);
+    a.lui(T1, 0x1F80);
+    a.ori(T1, T1, 0x1070);
+    a.lui(T2, 0x8001);
+    a.addiu(T3, T2, 4);  // a different register: kept as two steps
+    a.jr(RA);
+    a.nop();
+    auto e = emit(a, {}, "fold");
+    CHECK(contains(e.code, "    ctx->t0 = 0x800F81B4u;\n"));
+    CHECK(!contains(e.code, "ctx->t0 = 0x80100000u;"));
+    CHECK(contains(e.code, "    ctx->t1 = 0x1F801070u;\n"));
+    CHECK(contains(e.code, "ctx->t2 = 0x80010000u;"));
+    CHECK(contains(e.code, "ctx->t3 = ctx->t2 + 4;"));
+}
+
 int main() { return run_all_tests(); }
