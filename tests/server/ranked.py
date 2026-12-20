@@ -2,7 +2,9 @@
 program, through nativetm-server on localhost.
 
     ranked.py MODE SERVER LAUNCHER DUEL_EXE
-    MODE: eight | four_after_wait | forfeit | disagree
+    MODE: eight | four_after_wait | forfeit | disagree | long_wait | restart
+    long_wait: the lobby takes 25 s to form, longer than a silent server would be allowed
+    restart: the server restarts while everyone waits; they join the queue again
 
 Each player presses Cross a different number of times in every match, so the
 winner of each match is known: the one who presses more.
@@ -63,7 +65,7 @@ def kill(proc):
 def main():
     mode, server, launcher, duel_exe = sys.argv[1:5]
     count = 8 if mode == "eight" else 4
-    wait = 60 if mode == "eight" else 2
+    wait = {"eight": 60, "long_wait": 25, "restart": 12}.get(mode, 2)
     fake, fake_port = fake_oauth.start()
     with tempfile.TemporaryDirectory() as folder:
         proc, port, key = start_server(server, folder,
@@ -98,10 +100,21 @@ def main():
                 time.sleep(0.3)  # join in order, so seeding (all ratings equal) follows it
             victim = count - 1  # presses most: would win every match
             killed = False
+            restarted = False
             deadline = time.time() + 240
             while time.time() < deadline:
                 if all(p.poll() is not None for i, p in enumerate(players) if not (killed and i == victim)):
                     break
+                if mode == "restart" and not restarted:
+                    logs_now = [open(os.path.join(folder, f"ranked{i}.log")).read() for i in range(count)]
+                    if all("waiting for players" in t for t in logs_now):
+                        proc.kill()
+                        proc.wait()
+                        time.sleep(1.0)
+                        slog_file = open(os.path.join(folder, "server.log"), "a")
+                        proc = subprocess.Popen([server, "--config", os.path.join(folder, "server.conf"), "--now",
+                                                 "1798761600"], stdout=slog_file, stderr=subprocess.STDOUT)
+                        restarted = True
                 if mode == "forfeit" and not killed:
                     text = open(os.path.join(folder, f"ranked{victim}.log")).read()
                     if "[nativetm] ranked: match " in text and " against " in text:
@@ -134,6 +147,11 @@ def main():
                         return 1
                 elif presses[w] < presses[l]:
                     print(f"match {m}: {w} beat {l} but pressed less\n{slog}")
+                    return 1
+            if mode == "restart":
+                rejoined = [i for i in range(count) if "joining the queue again" in logs[i]]
+                if not restarted or len(rejoined) != count:
+                    print(f"every player should have rejoined after the restart (did: {rejoined})\n{slog}")
                     return 1
             if mode == "forfeit" and not any(f and l == NAMES[victim] for m, w, l, f in results):
                 print(f"the player who left didn't lose by forfeit\n{slog}")

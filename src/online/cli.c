@@ -437,18 +437,39 @@ static void print_rows_prefixed(const OnMsg* m) {
     fflush(stdout);
 }
 
-static int ranked(OnConn* conn, int argc, char** argv, const char* game) {
+/* Signs in with the saved token and joins the game's ranked queue. */
+static int ranked_join(OnConn* conn, const char* game, const char* revision) {
     if (online_server_auth(conn, 0) != 0) return 1;
-    char revision[32];
-    disc_revision(argv[argc - 1], revision, sizeof revision);
-    OnMsg req, reply, ev;
+    OnMsg req, reply;
     on_msg_init(&req, ON_QUEUE_JOIN, 0);
     on_put_str(&req, ON_F_GAME, game);
     on_put_str(&req, ON_F_REVISION, revision);
     on_put_str(&req, ON_F_BUILD, NATIVETM_VERSION);
-    if (online_server_req(conn, &req, &reply) != 0) return 1;
+    if (on_request(conn->client, &req, &reply, net_now_ms, net_sleep_ms) != 0) {
+        fprintf(stderr, "[nativetm] online: the NativeTM server didn't answer\n");
+        return 1;
+    }
+    char why[256];
+    /* Still in a lobby the server kept (the connection only dropped for a moment): carry on in it. */
+    if (on_get_str(&reply, ON_F_ERROR, why, sizeof why) && strcmp(why, "you're already in a ranked lobby") != 0) {
+        fprintf(stderr, "[nativetm] online: %s\n", why);
+        return 1;
+    }
     printf("[nativetm] ranked: waiting for players\n");
     fflush(stdout);
+    return 0;
+}
+
+/* How long the server may say nothing (it answers keep-alives every second). */
+#define RANKED_SERVER_LOST_MS 10000
+#define RANKED_RECONNECTS 5
+
+static int ranked(OnConn* conn, int argc, char** argv, const char* game) {
+    char revision[32];
+    disc_revision(argv[argc - 1], revision, sizeof revision);
+    if (ranked_join(conn, game, revision) != 0) return 1;
+    OnMsg req, reply, ev;
+    int reconnects = 0;
     char err[256];
     UdpSocket* local = udp_open(0, err, sizeof err);
     if (!local) {
@@ -548,9 +569,31 @@ static int ranked(OnConn* conn, int argc, char** argv, const char* game) {
             last_sent = later;
         }
         const uint64_t heard = on_client_last_heard(conn->client);
-        if (heard < later && later - heard > 20000) {
-            fprintf(stderr, "[nativetm] online: lost the NativeTM server\n");
-            rc = 1;
+        if (heard < later && later - heard > RANKED_SERVER_LOST_MS) {
+            /* The server restarted, or the connection dropped: any lobby is
+               over, so start a new session and wait in the queue again. */
+            if (m.child) on_proc_free(m.child);
+            m.child = NULL;
+            if (++reconnects > RANKED_RECONNECTS) {
+                fprintf(stderr, "[nativetm] online: lost the NativeTM server\n");
+                rc = 1;
+                break;
+            }
+            printf("[nativetm] ranked: lost the NativeTM server (it may have restarted); joining the queue again\n");
+            fflush(stdout);
+            online_server_close(conn);
+            while (rc < 0) {
+                if (online_server_open(argc, argv, conn) == 0 && ranked_join(conn, game, revision) == 0) break;
+                online_server_close(conn);
+                if (++reconnects > RANKED_RECONNECTS) {
+                    fprintf(stderr, "[nativetm] online: lost the NativeTM server\n");
+                    rc = 1;
+                    break;
+                }
+                net_sleep_ms(2000);
+            }
+            if (rc >= 0) break;
+            last_sent = net_now_ms();
         }
         net_sleep_ms(1);
     }

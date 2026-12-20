@@ -580,7 +580,7 @@ if(Python3_FOUND)
 endif()
 if(Python3_FOUND)
   # Ranked lobbies with the duel test program (built above, with a result reader).
-  foreach(mode eight four_after_wait forfeit disagree)
+  foreach(mode eight four_after_wait forfeit disagree long_wait restart)
     add_test(NAME server_ranked_${mode}
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/server/ranked.py ${mode}
                      $<TARGET_FILE:nativetm-server> $<TARGET_FILE:launcher_duel> ${duel_exe})

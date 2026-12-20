@@ -29,11 +29,11 @@ Server::Server(const Config& c, Store& store, const uint8_t secret[32], int64_t 
       start_ms_(net_now_ms()),
       ranked_(store,
               RankedHost{[this](uint64_t a, const OnMsg& ev) {
-                             if (Client* c = client_of(a)) on_peer_push(c->peer, &c->t, &ev, now_ms());
+                             if (Client* to = client_of(a)) on_peer_push(to->peer, &to->t, &ev, now_ms());
                          },
                          [this](uint64_t a) -> uint64_t {
-                             Client* c = client_of(a);
-                             return c ? std::max(on_peer_last_heard(c->peer), c->opened_ms) : 0;
+                             Client* who = client_of(a);
+                             return who ? std::max(on_peer_last_heard(who->peer), who->opened_ms) : 0;
                          },
                          [](const std::string& line) {
                              std::printf("%s\n", line.c_str());
@@ -335,7 +335,14 @@ void Server::match_result(Client& c, const OnMsg& req) {
 // Game input between the two players of a match, passed on unread.
 void Server::relay(Client& c, const OnMsg& raw) {
     uint32_t match = 0;
-    if (!c.account || !on_get_u32(&raw, ON_F_MATCH, &match) || !match) return;  // a keep-alive
+    if (!on_get_u32(&raw, ON_F_MATCH, &match) || !match) {
+        // A keep-alive: answer it, so a player waiting in the queue knows the server is still there.
+        OnMsg pong;
+        on_msg_init(&pong, ON_RAW, 0);
+        on_peer_send_raw(c.peer, &c.t, &pong);
+        return;
+    }
+    if (!c.account) return;
     const uint64_t other = ranked_.opponent(match, c.account);
     Client* o = other ? client_of(other) : nullptr;
     if (o) on_peer_send_raw(o->peer, &o->t, &raw);
