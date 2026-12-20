@@ -125,6 +125,25 @@ TEST(prologue_after_a_return_inside_a_long_trace_starts_a_function) {
     CHECK(has(fs, kBase + 36, kBase + 44));
 }
 
+TEST(leaf_function_in_a_gap_of_a_longer_trace_is_found) {
+    Asm a(kBase);
+    a.beq(A0, ZERO, "later");  // the trace spans h but never runs it
+    a.nop();
+    a.jr(RA);
+    a.nop();
+    a.label("h");  // kBase + 16: a leaf with no prologue, called through a pointer made at run time
+    a.lui(V0, 0x8006);
+    a.lw(V0, 0x10, V0);
+    a.jr(RA);
+    a.nop();
+    a.label("later");  // kBase + 32
+    a.jr(RA);
+    a.nop();
+    auto fs = discover_functions(make_exe(a), {});
+    CHECK(has(fs, kBase + 16, kBase + 32));
+    CHECK(has(fs, kBase + 32, kBase + 40));
+}
+
 TEST(uses_extra_entries) {
     Asm a(kBase);
     a.jr(RA);

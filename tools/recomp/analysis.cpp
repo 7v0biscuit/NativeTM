@@ -14,7 +14,7 @@ constexpr uint32_t kSwSpA0 = 0xAC9D0004;  // sw sp, 4(a0)
 
 class Discovery {
 public:
-    explicit Discovery(const PsxExe& exe) : exe_(exe), covered_(exe.text.size() / 4, false) {}
+    explicit Discovery(const PsxExe& exe) : exe_(exe), covered_(exe.text.size() / 4, false), reached_(exe.text.size() / 4, false) {}
 
     void add(uint32_t addr) {
         if (addr % 4 != 0 || !exe_.contains(addr)) return;
@@ -52,6 +52,7 @@ private:
         std::set<uint32_t> seen;
         std::vector<uint32_t> work{start};
         uint32_t last = start;
+        bool switches = false;
         while (!work.empty()) {
             uint32_t a = work.back();
             work.pop_back();
@@ -83,6 +84,7 @@ private:
                 } else if (i.op == Op::JALR) {
                     a += 8;
                 } else if (i.rs != 31) {
+                    switches = true;
                     a += 8;  // jr through a register: a jump table, its cases usually follow
                 } else {
                     break;  // jr ra: return
@@ -90,10 +92,23 @@ private:
             }
         }
         for (uint32_t a = start; a <= last; a += 4) covered_[(a - exe_.t_addr) / 4] = true;
+        for (uint32_t a : seen)
+            if (exe_.contains(a)) reached_[(a - exe_.t_addr) / 4] = true;
+        if (switches) switches_.insert(start);
         return last + 4;
     }
 
     bool is_covered(uint32_t a) const { return covered_[(a - exe_.t_addr) / 4]; }
+
+    // Inside a traced function's span but never run by it (the trace jumped
+    // past), in a function without a jump table, whose cases such gaps hold.
+    bool in_plain_gap(uint32_t a) const {
+        if (reached_[(a - exe_.t_addr) / 4]) return false;
+        auto it = starts_.upper_bound(a);
+        if (it == starts_.begin()) return false;
+        uint32_t s = *std::prev(it);
+        return ends_.count(s) && ends_.at(s) > a && !switches_.count(s);
+    }
 
     // A function cut short by the next one's start: where it branched or
     // jumped past that start becomes a function too, so the tail call the
@@ -220,7 +235,8 @@ private:
         // Last, uncovered code straight after another function's return:
         // callbacks the game registers at run time (no call, no pointer).
         for (uint32_t a = exe_.t_addr + 8; exe_.contains(a); a += 4) {
-            if (starts_.count(a) || is_covered(a) || exe_.word_at(a) == 0) continue;
+            if (starts_.count(a) || exe_.word_at(a) == 0) continue;
+            if (is_covered(a) && !in_plain_gap(a)) continue;
             if (exe_.word_at(a - 8) != kJrRa || !plausible(a)) continue;
             add(a);
             found = true;
@@ -234,6 +250,8 @@ private:
     std::vector<uint32_t> pending_;
     std::map<uint32_t, uint32_t> ends_;
     std::vector<bool> covered_;  // one flag per text word: inside a traced function
+    std::vector<bool> reached_;  // one flag per text word: run over by a trace
+    std::set<uint32_t> switches_;  // starts whose trace jumps through a register
 };
 
 }  // namespace
