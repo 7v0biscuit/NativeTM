@@ -47,6 +47,31 @@ static GpuFrom3dLookup s_wide2d;
 
 void gpu_set_widescreen_2d(GpuFrom3dLookup fn) { s_wide2d = fn; }
 
+static int s_split_mode;
+static GpuFrom3dLookup s_split_fn;
+
+void gpu_set_split_2d(int mode, GpuFrom3dLookup fn) {
+    s_split_mode = fn && (mode == 1 || mode == 2) ? mode : 0;
+    s_split_fn = s_split_mode ? fn : NULL;
+}
+
+/* Which axis the current drawing area splits (1 y, 2 x), or 0. */
+static int split_axis(void) {
+    if (!s_split_mode) return 0;
+    GpuDisplay d = gpu_display();
+    if (s_split_mode == 1) return g_gpu.area_y1 - g_gpu.area_y0 + 1 <= d.height / 2 + 1 ? 1 : 0;
+    return g_gpu.area_x1 - g_gpu.area_x0 + 1 <= d.width / 2 + 1 ? 2 : 0;
+}
+
+/* Halfway toward the nearer edge of [a0, a1) (1/16 pixels). */
+static int32_t toward_edge(int32_t v, int32_t a0, int32_t a1) {
+    int32_t mid = (a0 + a1) / 2;
+    return v < mid ? a0 + (v - a0) / 2 : a1 - (a1 - v) / 2;
+}
+
+static int32_t split_y16(int32_t y16) { return toward_edge(y16, g_gpu.area_y0 * 16, (g_gpu.area_y1 + 1) * 16); }
+static int32_t split_x16(int32_t x16) { return toward_edge(x16, g_gpu.area_x0 * 16, (g_gpu.area_x1 + 1) * 16); }
+
 static int display_width(void) {
     if (g_gpu.display_mode & 0x40) return 368;
     static const int k_widths[4] = {256, 320, 512, 640};
@@ -70,6 +95,11 @@ static GpuVertex make_vertex(uint32_t xy, uint32_t colour, uint32_t addr) {
         v.y = (sign11(xy >> 16) + g_gpu.offset_y) * 16;
     }
     if (s_wide2d && (addr == GPU_NO_ADDR || !s_wide2d(addr, xy))) v.x = narrow_x16(v.x);
+    int axis = split_axis();
+    if (axis && (addr == GPU_NO_ADDR || !s_split_fn(addr, xy))) {
+        if (axis == 1) v.y = split_y16(v.y);
+        else v.x = split_x16(v.x);
+    }
     v.r = (uint8_t)colour;
     v.g = (uint8_t)(colour >> 8);
     v.b = (uint8_t)(colour >> 16);
@@ -259,16 +289,29 @@ static void do_rect(const uint32_t* w) {
     GpuDrawState s = make_state(w[0], clut, 0);
     if (tex) s.flags |= GPU_TEXTURED;
     if (raw) s.flags |= GPU_RAW;
-    if (s_wide2d) {
-        /* Narrowed sprites are drawn as two textured triangles. make_vertex
-           already narrowed the top-left corner. */
+    int axis = split_axis();
+    if (s_wide2d || axis) {
+        /* Narrowed or split sprites are drawn as two textured triangles from
+           the unchanged corners. */
         if (!g_gpu.backend || !g_gpu.backend->triangle || width <= 0 || height <= 0) return;
-        int32_t x0 = tl.x, x1 = tl.x + (int32_t)width * 16 * 3 / 4;
+        int32_t rx = (sign11(w[1]) + g_gpu.offset_x) * 16, ry = (sign11(w[1] >> 16) + g_gpu.offset_y) * 16;
+        int32_t x0 = rx, x1 = rx + (int32_t)width * 16, y0 = ry, y1 = ry + (int32_t)height * 16;
+        if (s_wide2d) {
+            x0 = narrow_x16(x0);
+            x1 = x0 + (int32_t)width * 16 * 3 / 4;
+        }
+        if (axis == 1) {
+            y0 = split_y16(y0);
+            y1 = split_y16(y1);
+        } else if (axis == 2) {
+            x0 = split_x16(x0);
+            x1 = split_x16(x1);
+        }
         GpuVertex q[4];
         for (int i = 0; i < 4; ++i) {
             q[i] = tl;
             q[i].x = (i & 1) ? x1 : x0;
-            q[i].y = tl.y + ((i & 2) ? height * 16 : 0);
+            q[i].y = (i & 2) ? y1 : y0;
             int u = tl.u + ((i & 1) ? width : 0), vv = tl.v + ((i & 2) ? height : 0);
             q[i].u = (uint8_t)(u > 255 ? 255 : u);
             q[i].v = (uint8_t)(vv > 255 ? 255 : vv);

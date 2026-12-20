@@ -311,4 +311,71 @@ TEST(widescreen_off_draws_rectangles_as_rectangles) {
     CHECK_EQ(rec.rw, 320);
 }
 
+void split_start(int mode, int x1, int y1) {
+    start();
+    gpu_gp1_write(0x08000001);  // 320 x 240
+    gpu_gp0_write(0xE3000000);  // drawing area from 0,0
+    gpu_gp0_write(0xE4000000u | (uint32_t)(y1 << 10) | (uint32_t)x1);
+    gpu_gp0_write(0xE5000000);  // offset 0,0
+    gpu_set_split_2d(mode, fake_from_3d);
+}
+
+TEST(split_2d_halves_flat_vertices_toward_the_nearer_edge) {
+    split_start(1, 319, 119);  // the top half of a 320 x 240 screen
+    gpu_gp0_write(0x20FFFFFF);
+    gpu_gp0_write(xy(0, 10));
+    gpu_gp0_write(xy(160, 110));
+    gpu_gp0_write(xy(320, 60));
+    gpu_set_split_2d(0, nullptr);
+    CHECK_EQ(int(rec.tri_points[0].y), 5 * 16);    // toward the top edge
+    CHECK_EQ(int(rec.tri_points[1].y), 115 * 16);  // toward the bottom edge (120)
+    CHECK_EQ(int(rec.tri_points[2].y), 90 * 16);   // the middle goes to the bottom side
+    CHECK_EQ(int(rec.tri_points[1].x), 160 * 16);  // x unchanged
+}
+
+TEST(split_2d_leaves_gte_vertices_and_full_areas) {
+    split_start(1, 319, 119);
+    gpu_gp0_write_from(0x20FFFFFF, 0x2000);
+    gpu_gp0_write_from(xy(0, 20), 0x2004);  // came from the GTE
+    gpu_gp0_write_from(xy(160, 20), 0x2008);
+    gpu_gp0_write_from(xy(320, 40), 0x200C);
+    CHECK_EQ(int(rec.tri_points[0].y), 20 * 16);
+    CHECK_EQ(int(rec.tri_points[1].y), 10 * 16);
+    gpu_gp0_write(0xE4000000u | (239u << 10) | 319u);  // whole screen: nothing changes
+    gpu_gp0_write(0x20FFFFFF);
+    gpu_gp0_write(xy(0, 10));
+    gpu_gp0_write(xy(160, 110));
+    gpu_gp0_write(xy(320, 60));
+    gpu_set_split_2d(0, nullptr);
+    CHECK_EQ(int(rec.tri_points[3].y), 10 * 16);
+    CHECK_EQ(int(rec.tri_points[4].y), 110 * 16);
+}
+
+TEST(split_2d_left_right_halves_x) {
+    split_start(2, 159, 239);  // the left half
+    gpu_gp0_write(0x20FFFFFF);
+    gpu_gp0_write(xy(10, 0));
+    gpu_gp0_write(xy(150, 0));
+    gpu_gp0_write(xy(80, 100));
+    gpu_set_split_2d(0, nullptr);
+    CHECK_EQ(int(rec.tri_points[0].x), 5 * 16);
+    CHECK_EQ(int(rec.tri_points[1].x), 155 * 16);
+    CHECK_EQ(int(rec.tri_points[2].x), 120 * 16);
+    CHECK_EQ(int(rec.tri_points[2].y), 100 * 16);
+}
+
+TEST(split_2d_rectangles_become_halved_triangles) {
+    split_start(1, 319, 119);
+    gpu_gp0_write(0x60FFFFFF);  // flat rectangle near the bottom of the half
+    gpu_gp0_write(xy(10, 100));
+    gpu_gp0_write(xy(40, 16));
+    gpu_set_split_2d(0, nullptr);
+    CHECK_EQ(rec.rects, 0);
+    CHECK_EQ(rec.triangles, 2);
+    int lo = 1 << 30, hi = -(1 << 30);
+    for (auto& v : rec.tri_points) { lo = v.y < lo ? v.y : lo; hi = v.y > hi ? v.y : hi; }
+    CHECK_EQ(lo, 110 * 16);  // 120 - (120 - 100) / 2
+    CHECK_EQ(hi, 118 * 16);  // 120 - (120 - 116) / 2
+}
+
 int main() { return run_all_tests(); }

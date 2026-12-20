@@ -41,6 +41,11 @@ typedef int (*GpuFrom3dLookup)(uint32_t addr, uint32_t word);
 /* Widescreen: narrows everything not projected by the GTE by 3/4 around the
    middle of the display (NULL turns it off). */
 void gpu_set_widescreen_2d(GpuFrom3dLookup fn);
+/* Split view (own view online): while the drawing area is half the display
+   (mode 1: half its height, 2: half its width), what the game draws flat is
+   moved halfway toward the nearer edge of that area, so it keeps its size
+   once the half is stretched to the full picture. 0 or NULL turns it off. */
+void gpu_set_split_2d(int mode, GpuFrom3dLookup fn);
 void gpu_gp1_write(uint32_t word);
 uint32_t gpu_read(void);   /* GPUREAD */
 uint32_t gpu_status(void); /* GPUSTAT */
