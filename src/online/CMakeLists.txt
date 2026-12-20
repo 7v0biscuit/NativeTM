@@ -13,7 +13,7 @@ add_library(monocypher STATIC ${monocypher_SOURCE_DIR}/src/monocypher.c)
 target_include_directories(monocypher PUBLIC ${monocypher_SOURCE_DIR}/src)
 set_target_properties(monocypher PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-add_library(nativetm_online STATIC wire.c session.c request.c signin.c cli.c)
+add_library(nativetm_online STATIC wire.c session.c request.c signin.c cli.c proc.c)
 # The server release builds talk to comes from GitHub secrets, never from the
 # repository; builds from source have none unless --server is given.
 set(NATIVETM_SERVER "" CACHE STRING "HOST:PORT of the NativeTM server (release builds)")

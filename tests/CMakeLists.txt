@@ -575,3 +575,12 @@ if(Python3_FOUND)
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/server/signin.py
                    $<TARGET_FILE:nativetm-server> $<TARGET_FILE:launcher_spin>)
 endif()
+if(Python3_FOUND)
+  # Ranked lobbies with the duel test program (built above, with a result reader).
+  foreach(mode eight four_after_wait forfeit disagree)
+    add_test(NAME server_ranked_${mode}
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/server/ranked.py ${mode}
+                     $<TARGET_FILE:nativetm-server> $<TARGET_FILE:launcher_duel> ${duel_exe})
+    set_tests_properties(server_ranked_${mode} PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
+  endforeach()
+endif()

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "proc.h"
 #include "protocol.h"
 #include "session.h"
 #include "signin.h"
@@ -14,6 +15,9 @@
 
 #ifndef NATIVETM_SERVER
 #define NATIVETM_SERVER ""
+#endif
+#ifndef NATIVETM_VERSION
+#define NATIVETM_VERSION "dev"
 #endif
 #ifndef NATIVETM_SERVER_KEY
 #define NATIVETM_SERVER_KEY ""
@@ -303,11 +307,246 @@ static int sign_out(OnConn* conn, int delete_account) {
     return 0;
 }
 
+/* ---- Ranked play ---------------------------------------------------------
+
+   This process keeps the session with the server for the whole lobby, and
+   runs each match as a fresh copy of the game from boot (the same program,
+   started with --net-host or --net-join on this computer). The copy's
+   lockstep packets come here over local UDP and go to the server, which
+   passes them to the opponent's NativeTM; the copy writes the result to a
+   file and exits when the game shows it. */
+
+/* Identifies the disc both players need: a hash of the file or folder named
+   on the command line (the program, or SYSTEM.CNF and the folder name). */
+static void disc_revision(const char* path, char* out, size_t cap) {
+    uint64_t h = 1469598103934665603ull;
+    char name[1200];
+    FILE* f = fopen(path, "rb");
+    if (!f) {
+        snprintf(name, sizeof name, "%s/SYSTEM.CNF", path);
+        f = fopen(name, "rb");
+    }
+    if (f) {
+        unsigned char buf[4096];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof buf, f)) > 0)
+            for (size_t i = 0; i < n; ++i) h = (h ^ buf[i]) * 1099511628211ull;
+        fclose(f);
+    }
+    snprintf(out, cap, "%016llx", (unsigned long long)h);
+}
+
+typedef struct Match {
+    OnProc* child;
+    uint32_t id, attempt;
+    int port;            /* 1 = controller 1 (hosts the copy's lockstep), 2 = controller 2 */
+    UdpAddr copy;        /* where the copy's packets come from */
+    int copy_known;
+    char result_file[1200];
+} Match;
+
+static int is_ranked_option(const char* a) {
+    return strcmp(a, "--ranked") == 0 || strcmp(a, "--server") == 0 || strcmp(a, "--server-key") == 0 ||
+           strcmp(a, "--online-data") == 0;
+}
+
+static int start_copy(Match* m, int argc, char** argv, UdpSocket* local) {
+    char self[1200], net[64], port_text[16];
+    on_self_path(argv[0], self, sizeof self);
+    char** args = (char**)calloc((size_t)argc + 8, sizeof *args);
+    if (!args) return -1;
+    int n = 0;
+    args[n++] = self;
+    args[n++] = (char*)"--exit-on-result";
+    args[n++] = (char*)"--result-file";
+    args[n++] = m->result_file;
+    const uint8_t loopback[4] = {127, 0, 0, 1};
+    memcpy(&m->copy.ip, loopback, 4);
+    if (m->port == 1) {
+        /* The copy hosts on a free port; its packets are sent to it there. */
+        char err[256];
+        UdpSocket* probe = udp_open(0, err, sizeof err);
+        if (!probe) {
+            free(args);
+            return -1;
+        }
+        m->copy.port = udp_local_port(probe);
+        udp_close(probe);
+        m->copy_known = 1;
+        snprintf(port_text, sizeof port_text, "%u", (unsigned)m->copy.port);
+        args[n++] = (char*)"--net-host";
+        args[n++] = port_text;
+    } else {
+        m->copy_known = 0;
+        snprintf(net, sizeof net, "127.0.0.1:%u", (unsigned)udp_local_port(local));
+        args[n++] = (char*)"--net-join";
+        args[n++] = net;
+    }
+    for (int i = 1; i < argc; ++i) {
+        if (is_ranked_option(argv[i])) {
+            ++i;
+            continue;
+        }
+        args[n++] = argv[i];
+    }
+    args[n] = NULL;
+    remove(m->result_file);
+    m->child = on_proc_start(args);
+    free(args);
+    return m->child ? 0 : -1;
+}
+
+static int read_result(const char* path) {
+    FILE* f = fopen(path, "r");
+    if (!f) return 0;
+    int w = 0;
+    if (fscanf(f, "%d", &w) != 1 || (w != 1 && w != 2)) w = 0;
+    fclose(f);
+    remove(path);
+    return w;
+}
+
+static void print_rows_prefixed(const OnMsg* m) {
+    size_t i = 0;
+    while (i + 3 <= m->len) {
+        const size_t len = (size_t)m->buf[i + 1] | (size_t)m->buf[i + 2] << 8;
+        if (m->buf[i] == ON_F_ROW) printf("[nativetm] ranked: %.*s\n", (int)len, (const char*)m->buf + i + 3);
+        i += 3 + len;
+    }
+    fflush(stdout);
+}
+
+static int ranked(OnConn* conn, int argc, char** argv, const char* game) {
+    if (online_server_auth(conn, 0) != 0) return 1;
+    char revision[32];
+    disc_revision(argv[argc - 1], revision, sizeof revision);
+    OnMsg req, reply, ev;
+    on_msg_init(&req, ON_QUEUE_JOIN, 0);
+    on_put_str(&req, ON_F_GAME, game);
+    on_put_str(&req, ON_F_REVISION, revision);
+    on_put_str(&req, ON_F_BUILD, NATIVETM_VERSION);
+    if (online_server_req(conn, &req, &reply) != 0) return 1;
+    printf("[nativetm] ranked: waiting for players\n");
+    fflush(stdout);
+    char err[256];
+    UdpSocket* local = udp_open(0, err, sizeof err);
+    if (!local) {
+        fprintf(stderr, "[nativetm] online: %s\n", err);
+        return 1;
+    }
+    Match m;
+    memset(&m, 0, sizeof m);
+    snprintf(m.result_file, sizeof m.result_file, "%s/ranked-result-%ld.txt", conn->data_dir, (long)net_process_id());
+    uint64_t last_sent = net_now_ms();
+    int rc = -1;
+    while (rc < 0) {
+        const uint64_t now = net_now_ms();
+        while (rc < 0 && on_poll_event(conn->client, &ev, now)) {
+            uint32_t id = 0, attempt = 0, port = 0;
+            on_get_u32(&ev, ON_F_MATCH, &id);
+            on_get_u32(&ev, ON_F_ATTEMPT, &attempt);
+            if (ev.type == ON_RAW) {
+                uint8_t data[ON_MSG_MAX];
+                size_t n = 0;
+                if (m.child && id == m.id && attempt == m.attempt && m.copy_known &&
+                    on_get_bytes(&ev, ON_F_DATA, data, sizeof data, &n))
+                    udp_send_to(local, &m.copy, data, n);
+            } else if (ev.type == ON_EV_LOBBY) {
+                print_rows_prefixed(&ev);
+            } else if (ev.type == ON_EV_MATCH) {
+                char opponent[64] = "";
+                on_get_u32(&ev, ON_F_PORT, &port);
+                on_get_str(&ev, ON_F_OPPONENT, opponent, sizeof opponent);
+                if (m.child) on_proc_free(m.child);
+                m.child = NULL;
+                m.id = id;
+                m.attempt = attempt;
+                m.port = port == 1 ? 1 : 2;
+                printf("[nativetm] ranked: match %u against %s (controller %d)%s\n", id, opponent, m.port,
+                       attempt > 1 ? ", replayed" : "");
+                fflush(stdout);
+                if (start_copy(&m, argc, argv, local) != 0) {
+                    fprintf(stderr, "[nativetm] online: couldn't start the game for the match\n");
+                    rc = 1;
+                }
+            } else if (ev.type == ON_EV_MATCH_END) {
+                print_rows_prefixed(&ev);
+                if (m.child && id == m.id) {
+                    on_proc_free(m.child);
+                    m.child = NULL;
+                }
+            } else if (ev.type == ON_EV_STANDINGS) {
+                print_rows_prefixed(&ev);
+                rc = 0;
+            } else if (ev.type == ON_EV_ERROR) {
+                char why[256] = "";
+                on_get_str(&ev, ON_F_ERROR, why, sizeof why);
+                fprintf(stderr, "[nativetm] online: %s\n", why);
+                rc = 1;
+            }
+        }
+        if (rc >= 0) break;
+        /* The copy's packets, to the server. */
+        uint8_t buf[512];
+        UdpAddr from;
+        int n;
+        while ((n = udp_recv_from(local, buf, sizeof buf, &from)) > 0) {
+            if (!m.child) continue;
+            if (!m.copy_known) {
+                m.copy = from;
+                m.copy_known = 1;
+            }
+            if (from.ip != m.copy.ip || from.port != m.copy.port) continue;
+            OnMsg raw;
+            on_msg_init(&raw, ON_RAW, 0);
+            on_put_u32(&raw, ON_F_MATCH, m.id);
+            on_put_u32(&raw, ON_F_ATTEMPT, m.attempt);
+            on_put_bytes(&raw, ON_F_DATA, buf, (size_t)n);
+            on_client_send_raw(conn->client, &raw);
+            last_sent = now;
+        }
+        /* The copy finished: report what it saw (0 = no result: it lost the other player or went out of sync). */
+        int code = 0;
+        if (m.child && on_proc_poll(m.child, &code)) {
+            const int winner = code == 0 ? read_result(m.result_file) : 0;
+            on_proc_free(m.child);
+            m.child = NULL;
+            if (winner == 0) printf("[nativetm] ranked: the match ended without a result\n");
+            on_msg_init(&req, ON_MATCH_RESULT, 0);
+            on_put_u32(&req, ON_F_MATCH, m.id);
+            on_put_u32(&req, ON_F_ATTEMPT, m.attempt);
+            on_put_u32(&req, ON_F_WINNER, (uint32_t)winner);
+            if (online_server_req(conn, &req, &reply) != 0) rc = 1;
+            last_sent = net_now_ms();
+        }
+        const uint64_t later = net_now_ms();
+        if (later - last_sent >= 1000 && later >= last_sent) {
+            OnMsg ping;
+            on_msg_init(&ping, ON_RAW, 0);
+            on_client_send_raw(conn->client, &ping);
+            last_sent = later;
+        }
+        const uint64_t heard = on_client_last_heard(conn->client);
+        if (heard < later && later - heard > 20000) {
+            fprintf(stderr, "[nativetm] online: lost the NativeTM server\n");
+            rc = 1;
+        }
+        net_sleep_ms(1);
+    }
+    if (m.child) on_proc_free(m.child);
+    remove(m.result_file);
+    udp_close(local);
+    return rc;
+}
+
 int online_cli(int argc, char** argv) {
     int i;
-    enum { NONE, SIGN_IN, PROFILE, PROFILE_SET, SIGN_OUT, DELETE } cmd = NONE;
+    enum { NONE, SIGN_IN, PROFILE, PROFILE_SET, SIGN_OUT, DELETE, RANKED } cmd = NONE;
     const char* value = NULL;
-    if ((i = has_arg(argc, argv, "--sign-in"))) {
+    if ((i = has_arg(argc, argv, "--ranked"))) {
+        cmd = RANKED;
+        value = i + 1 < argc ? argv[i + 1] : "";
+    } else if ((i = has_arg(argc, argv, "--sign-in"))) {
         cmd = SIGN_IN;
         value = i + 1 < argc ? argv[i + 1] : "";
     } else if ((i = has_arg(argc, argv, "--profile-set"))) {
@@ -331,6 +570,7 @@ int online_cli(int argc, char** argv) {
         case PROFILE_SET: rc = profile_set(&conn, value); break;
         case SIGN_OUT: rc = sign_out(&conn, 0); break;
         case DELETE: rc = sign_out(&conn, 1); break;
+        case RANKED: rc = ranked(&conn, argc, argv, value); break;
         default: break;
     }
     online_server_close(&conn);

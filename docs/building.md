@@ -207,6 +207,18 @@ exactly alike. A match ends with exit code 76 if the two games go out of
 step, and 77 if the other player stops answering for 5 seconds (or never
 answers when joining).
 
+### Ranked play
+
+`--ranked GAME` signs in with the saved sign-in (see `--sign-in`), joins that
+game's ranked queue on the NativeTM server and plays a whole lobby: up to 8
+players in a single-elimination bracket seeded by rating, one match at a
+time. Each match runs a fresh copy of the game from boot, and its controller
+input goes through the server to the opponent. The result comes from the
+game's `[result]` reader and counts only when both players' games agree; a
+match whose results disagree is replayed once, then doesn't count. A player
+who leaves loses the match they are in. When the lobby ends, the standings
+are printed and NativeTM exits.
+
 ## Current state
 
 The toolchain is complete: extraction, recompilation, and a runtime the

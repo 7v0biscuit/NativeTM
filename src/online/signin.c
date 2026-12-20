@@ -1,6 +1,9 @@
 #ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
 #endif
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE
+#endif
 #include "signin.h"
 
 #include <stdio.h>
@@ -47,7 +50,7 @@ OnCallback* on_callback_listen(uint16_t port, char* err, size_t cap) {
     struct sockaddr_in a;
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    a.sin_addr.s_addr = htonl(0x7F000001u); /* 127.0.0.1: sign-in only ever comes from this computer */
     a.sin_port = htons(port);
     if (bind(fd, (struct sockaddr*)&a, sizeof a) != 0 || listen(fd, 4) != 0) {
         snprintf(err, cap, "port %u on this PC is busy, so the sign-in page can't come back to NativeTM", port);

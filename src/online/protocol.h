@@ -63,7 +63,10 @@ enum {
     ON_F_DATA = 29,       /* bytes: relayed lockstep packet */
     ON_F_DISCORD_AUTH = 30, /* str: where Discord's sign-in page is */
     ON_F_GITHUB_AUTH = 31,  /* str: where GitHub's sign-in page is */
-    ON_F_NEED_NAME = 32     /* u32 1: a new account; send ON_SIGN_IN again with a name */
+    ON_F_NEED_NAME = 32,    /* u32 1: a new account; send ON_SIGN_IN again with a name */
+    ON_F_ATTEMPT = 33,      /* u32: 1, or 2 for a match replayed after the results disagreed */
+    ON_F_ROUND = 34,        /* u32: bracket round, from 1 */
+    ON_F_BUILD = 35         /* str: the NativeTM version (dev for builds from source) */
 };
 
 #endif

@@ -245,6 +245,9 @@ static int online_connect(const char* host, uint16_t port, int delay) {
 /* Called on every VBlank: dump the frame, stop when the limit is reached. */
 /* The match's result, once the game's [result] reader sees one. */
 static int s_result;
+/* Ranked matches: stop as soon as there is a result, and write it here. */
+static int s_exit_on_result;
+static const char* s_result_file;
 
 static void on_frame(void) {
     ++s_frame;
@@ -288,8 +291,21 @@ static void on_frame(void) {
         }
     }
     if (s_online) online_frame();
-    if (!s_result && (s_result = rt_result_poll()) != RT_RESULT_NONE)
+    if (!s_result && (s_result = rt_result_poll()) != RT_RESULT_NONE) {
+        /* Tests: a copy whose reader disagrees with the other's. */
+        const char* flip = getenv("NATIVETM_TEST_FLIP_RESULT");
+        if (flip && *flip && strcmp(flip, "0") != 0) s_result = 3 - s_result;
         printf("[nativetm] result: controller %d won (frame %ld)\n", s_result, s_frame);
+        fflush(stdout);
+        if (s_result_file) {
+            FILE* f = fopen(s_result_file, "w");
+            if (f) {
+                fprintf(f, "%d\n", s_result);
+                fclose(f);
+            }
+        }
+        if (s_exit_on_result) stop(0);
+    }
     if (s_hash_every > 0 && s_frame % s_hash_every == 0)
         printf("[hash] %ld %016llx\n", s_frame, (unsigned long long)rt_state_hash());
     if (s_dump_dir && s_frame % s_dump_every == 0) {
@@ -573,6 +589,10 @@ int main(int argc, char** argv) {
             net_host[colon - v] = 0;
             net_port = (uint16_t)n;
             s_online = 2;
+        } else if (strcmp(a, "--exit-on-result") == 0) {
+            s_exit_on_result = 1;
+        } else if (strcmp(a, "--result-file") == 0 && i + 1 < argc) {
+            s_result_file = argv[++i];
         } else if (strcmp(a, "--net-delay") == 0 && i + 1 < argc) {
             char* end;
             long n = strtol(argv[++i], &end, 10);

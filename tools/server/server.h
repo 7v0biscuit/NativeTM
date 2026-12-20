@@ -8,6 +8,7 @@
 #include <string>
 
 #include "config.h"
+#include "lobby.h"
 #include "store.h"
 
 extern "C" {
@@ -36,6 +37,7 @@ public:
         uint64_t account = 0;  // 0 until signed in
         std::string token;     // the token this session signed in with
         std::string pending_provider, pending_user;  // a new sign-in waiting for a name
+        uint64_t opened_ms = 0;
     };
 
 private:
@@ -50,6 +52,11 @@ private:
     void sign_out(Client& c, const OnMsg& req);
     void delete_account(Client& c, const OnMsg& req);
     void put_profile(OnMsg& r, Account& a);
+    void queue_join(Client& c, const OnMsg& req);
+    void queue_leave(Client& c, const OnMsg& req);
+    void match_result(Client& c, const OnMsg& req);
+    void relay(Client& c, const OnMsg& raw);
+    Client* client_of(uint64_t account);  // the account's newest session
     Account* signed_in(Client& c, const OnMsg& req);  // replies with an error if not
     void save();
 
@@ -60,4 +67,5 @@ private:
     uint64_t start_ms_;
     UdpSocket* sock_ = nullptr;
     std::map<uint64_t, std::unique_ptr<Client>> clients_;
+    Ranked ranked_;
 };

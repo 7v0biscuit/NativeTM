@@ -1,5 +1,6 @@
 #include "server.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -22,7 +23,24 @@ static int client_send(void* self, const uint8_t* data, size_t size) {
 static int client_recv(void*, uint8_t*, size_t) { return 0; }  // the server reads the socket itself
 
 Server::Server(const Config& c, Store& store, const uint8_t secret[32], int64_t fixed_now)
-    : config_(c), store_(store), fixed_now_(fixed_now), start_ms_(net_now_ms()) {
+    : config_(c),
+      store_(store),
+      fixed_now_(fixed_now),
+      start_ms_(net_now_ms()),
+      ranked_(store,
+              RankedHost{[this](uint64_t a, const OnMsg& ev) {
+                             if (Client* c = client_of(a)) on_peer_push(c->peer, &c->t, &ev, now_ms());
+                         },
+                         [this](uint64_t a) -> uint64_t {
+                             Client* c = client_of(a);
+                             return c ? std::max(on_peer_last_heard(c->peer), c->opened_ms) : 0;
+                         },
+                         [](const std::string& line) {
+                             std::printf("%s\n", line.c_str());
+                             std::fflush(stdout);
+                         },
+                         [this] { save(); }},
+              c.queue_wait_s) {
     std::memcpy(secret_, secret, 32);
 }
 
@@ -262,6 +280,66 @@ void Server::delete_account(Client& c, const OnMsg& req) {
     on_peer_reply(c.peer, &c.t, &r);
 }
 
+Server::Client* Server::client_of(uint64_t account) {
+    Client* best = nullptr;
+    for (auto& [k, c] : clients_)
+        if (c->account == account && (!best || c->opened_ms > best->opened_ms)) best = c.get();
+    return best;
+}
+
+void Server::queue_join(Client& c, const OnMsg& req) {
+    Account* a = signed_in(c, req);
+    if (!a) return;
+    const std::string game = field_str(req, ON_F_GAME);
+    if (std::find(config_.ranked_games.begin(), config_.ranked_games.end(), game) == config_.ranked_games.end()) {
+        reply_error(c, req, "ranked play isn't open for this game yet");
+        return;
+    }
+    const std::string why = ranked_.join(a->id, game, field_str(req, ON_F_REVISION), field_str(req, ON_F_BUILD), now_ms());
+    if (!why.empty()) {
+        reply_error(c, req, why);
+        return;
+    }
+    OnMsg r;
+    on_msg_init(&r, req.type, req.id);
+    on_peer_reply(c.peer, &c.t, &r);
+}
+
+void Server::queue_leave(Client& c, const OnMsg& req) {
+    Account* a = signed_in(c, req);
+    if (!a) return;
+    ranked_.leave(a->id);
+    OnMsg r;
+    on_msg_init(&r, req.type, req.id);
+    on_peer_reply(c.peer, &c.t, &r);
+}
+
+void Server::match_result(Client& c, const OnMsg& req) {
+    Account* a = signed_in(c, req);
+    if (!a) return;
+    uint32_t match = 0, attempt = 0, winner = 0;
+    on_get_u32(&req, ON_F_MATCH, &match);
+    on_get_u32(&req, ON_F_ATTEMPT, &attempt);
+    on_get_u32(&req, ON_F_WINNER, &winner);
+    const std::string why = ranked_.report(a->id, match, attempt, winner, now_ms());
+    if (!why.empty()) {
+        reply_error(c, req, why);
+        return;
+    }
+    OnMsg r;
+    on_msg_init(&r, req.type, req.id);
+    on_peer_reply(c.peer, &c.t, &r);
+}
+
+// Game input between the two players of a match, passed on unread.
+void Server::relay(Client& c, const OnMsg& raw) {
+    uint32_t match = 0;
+    if (!c.account || !on_get_u32(&raw, ON_F_MATCH, &match) || !match) return;  // a keep-alive
+    const uint64_t other = ranked_.opponent(match, c.account);
+    Client* o = other ? client_of(other) : nullptr;
+    if (o) on_peer_send_raw(o->peer, &o->t, &raw);
+}
+
 void Server::handle(Client& c, const OnMsg& req) {
     switch (req.type) {
         case ON_HELLO: hello(c, req); break;
@@ -271,6 +349,9 @@ void Server::handle(Client& c, const OnMsg& req) {
         case ON_PROFILE_SET: profile_set(c, req); break;
         case ON_SIGN_OUT: sign_out(c, req); break;
         case ON_DELETE_ACCOUNT: delete_account(c, req); break;
+        case ON_QUEUE_JOIN: queue_join(c, req); break;
+        case ON_QUEUE_LEAVE: queue_leave(c, req); break;
+        case ON_MATCH_RESULT: match_result(c, req); break;
         default: reply_error(c, req, "this server doesn't know that request"); break;
     }
 }
@@ -288,6 +369,7 @@ void Server::datagram(const UdpAddr& from, const uint8_t* p, size_t n) {
         c->addr = from;
         c->peer = peer;
         c->t = NetTransport{c.get(), client_send, client_recv};
+        c->opened_ms = now_ms();
         if (it != clients_.end()) on_peer_free(it->second->peer);
         Client& ref = *c;
         clients_[k] = std::move(c);
@@ -297,7 +379,10 @@ void Server::datagram(const UdpAddr& from, const uint8_t* p, size_t n) {
     if (it == clients_.end()) return;
     Client& c = *it->second;
     OnMsg req;
-    if (on_peer_receive(c.peer, &c.t, p, n, &req, now_ms()) == 1 && req.type != ON_RAW) handle(c, req);
+    if (on_peer_receive(c.peer, &c.t, p, n, &req, now_ms()) == 1) {
+        if (req.type == ON_RAW) relay(c, req);
+        else handle(c, req);
+    }
 }
 
 void Server::step() {
@@ -309,6 +394,7 @@ void Server::step() {
         datagram(from, buf, size_t(n));
     }
     const uint64_t now = now_ms();
+    ranked_.tick(now);
     for (auto it = clients_.begin(); it != clients_.end();) {
         Client& c = *it->second;
         on_peer_tick(c.peer, &c.t, now);
