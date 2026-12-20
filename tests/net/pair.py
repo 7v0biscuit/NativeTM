@@ -34,10 +34,33 @@ def env(**extra):
     return e
 
 
-def start(launcher, program, args, extra_env=None):
-    return subprocess.Popen([launcher, "--headless", "--frames", "600"] + args + [program],
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                            env=env(**(extra_env or {})))
+class Copy:
+    """One running copy. Its output goes to a file, never a pipe: a pipe
+    nobody reads fills up (about 4 KB on Windows) and blocks the copy, which
+    the other copy would see as a player who stopped responding."""
+
+    def __init__(self, launcher, program, args, folder, name, extra_env=None):
+        self.path = os.path.join(folder, name + ".log")
+        self.out = open(self.path, "w")
+        self.proc = subprocess.Popen([launcher, "--headless", "--frames", "600"] + args + [program],
+                                     stdout=self.out, stderr=subprocess.STDOUT, text=True,
+                                     env=env(**(extra_env or {})))
+
+    def text(self):
+        if not self.out.closed:
+            self.out.flush()
+        with open(self.path) as f:
+            return f.read()
+
+    def wait(self, timeout):
+        code = self.proc.wait(timeout=timeout)
+        self.out.close()
+        return code, self.text()
+
+    def kill(self):
+        self.proc.kill()
+        self.proc.wait()
+        self.out.close()
 
 
 def net_lines(text):
@@ -46,12 +69,13 @@ def net_lines(text):
 
 def in_sync(launcher, program, folder):
     port = free_udp_port()
-    host = start(launcher, program, ["--net-host", str(port), "--input", script(folder, "h.txt", "cross")])
-    join = start(launcher, program, ["--net-join", f"127.0.0.1:{port}", "--input", script(folder, "j.txt", "square")])
-    out_j, _ = join.communicate(timeout=120)
-    out_h, _ = host.communicate(timeout=120)
-    if host.returncode != 0 or join.returncode != 0:
-        print(f"exit codes {host.returncode} and {join.returncode}\n--- host\n{out_h}\n--- join\n{out_j}")
+    host = Copy(launcher, program, ["--net-host", str(port), "--input", script(folder, "h.txt", "cross")], folder, "host")
+    join = Copy(launcher, program, ["--net-join", f"127.0.0.1:{port}", "--input", script(folder, "j.txt", "square")],
+                folder, "join")
+    code_j, out_j = join.wait(120)
+    code_h, out_h = host.wait(120)
+    if code_h != 0 or code_j != 0:
+        print(f"exit codes {code_h} and {code_j}\n--- host\n{out_h}\n--- join\n{out_j}")
         return 1
     a, b = net_lines(out_h), net_lines(out_j)
     if len(a) != 600 or a != b:
@@ -74,13 +98,13 @@ def in_sync(launcher, program, folder):
 
 def desync(launcher, program, folder):
     port = free_udp_port()
-    host = start(launcher, program, ["--net-host", str(port)])
-    join = start(launcher, program, ["--net-join", f"127.0.0.1:{port}"], {"NATIVETM_NET_TEST_POKE": "100"})
-    out_j, _ = join.communicate(timeout=120)
-    out_h, _ = host.communicate(timeout=120)
+    host = Copy(launcher, program, ["--net-host", str(port)], folder, "host")
+    join = Copy(launcher, program, ["--net-join", f"127.0.0.1:{port}"], folder, "join", {"NATIVETM_NET_TEST_POKE": "100"})
+    code_j, out_j = join.wait(120)
+    code_h, out_h = host.wait(120)
     want = "out of sync at frame 120"
-    if host.returncode != 76 or join.returncode != 76 or want not in out_h or want not in out_j:
-        print(f"expected both to exit 76 naming frame 120; got {host.returncode} and {join.returncode}\n"
+    if code_h != 76 or code_j != 76 or want not in out_h or want not in out_j:
+        print(f"expected both to exit 76 naming frame 120; got {code_h} and {code_j}\n"
               f"--- host\n{out_h[-2000:]}\n--- join\n{out_j[-2000:]}")
         return 1
     return 0
@@ -88,22 +112,26 @@ def desync(launcher, program, folder):
 
 def peer_lost(launcher, program, folder):
     port = free_udp_port()
-    host = start(launcher, program, ["--net-host", str(port), "--frames", "100000"])
-    join = start(launcher, program, ["--net-join", f"127.0.0.1:{port}", "--frames", "100000"])
-    for line in join.stdout:
-        if line.startswith("[net] 200 "):
-            break
+    host = Copy(launcher, program, ["--net-host", str(port), "--frames", "100000"], folder, "host")
+    join = Copy(launcher, program, ["--net-join", f"127.0.0.1:{port}", "--frames", "100000"], folder, "join")
+    deadline = time.time() + 60
+    while "[net] 200 " not in join.text():
+        if time.time() > deadline or join.proc.poll() is not None:
+            join.kill()
+            host.kill()
+            print("the joiner never reached frame 200\n" + join.text()[-2000:])
+            return 1
+        time.sleep(0.05)
     join.kill()
-    join.wait()
     t0 = time.time()
     try:
-        out_h, _ = host.communicate(timeout=7)
+        code_h, out_h = host.wait(7)
     except subprocess.TimeoutExpired:
         host.kill()
         print("the host was still running 7 seconds after the other player left")
         return 1
-    if host.returncode != 77 or "stopped responding" not in out_h:
-        print(f"expected exit 77, got {host.returncode} after {time.time() - t0:.1f}s\n{out_h[-2000:]}")
+    if code_h != 77 or "stopped responding" not in out_h:
+        print(f"expected exit 77, got {code_h} after {time.time() - t0:.1f}s\n{out_h[-2000:]}")
         return 1
     return 0
 
@@ -111,15 +139,15 @@ def peer_lost(launcher, program, folder):
 def nobody_hosting(launcher, program, folder):
     port = free_udp_port()
     t0 = time.time()
-    join = start(launcher, program, ["--net-join", f"127.0.0.1:{port}"])
+    join = Copy(launcher, program, ["--net-join", f"127.0.0.1:{port}"], folder, "join")
     try:
-        out, _ = join.communicate(timeout=7)
+        code, out = join.wait(7)
     except subprocess.TimeoutExpired:
         join.kill()
         print("still waiting 7 seconds after joining nobody")
         return 1
-    if join.returncode != 77:
-        print(f"expected exit 77, got {join.returncode} after {time.time() - t0:.1f}s\n{out[-2000:]}")
+    if code != 77:
+        print(f"expected exit 77, got {code} after {time.time() - t0:.1f}s\n{out[-2000:]}")
         return 1
     return 0
 
