@@ -28,3 +28,9 @@ code = [
   # frame: `addiu $v1, $zero, 60` in place of `lw $v1, ...`.
   0x800FFA58, 0x2403003C,
 ]
+
+# Where this game keeps a match's result, for ranked play. Not found yet, so
+# ranked play stays closed for this game. When it is known:
+# [result]
+# over = "u8 0x80000000 == 1"   # the match has ended when this value matches
+# winner = "u8 0x80000000"      # 1 = controller 1 won, 2 = controller 2

@@ -27,6 +27,8 @@ struct EmitOptions {
     // For the main program: the game's default CPU speed (1-8), or 0 for the
     // runtime's own default. Written as recomp_cpu_speed.
     int cpu_speed = 0;
+    // For the main program: the [result] reader, written as recomp_result.
+    uint32_t result[5] = {0, 0, 0, 0, 0};  // over_bytes, over_addr, over_value, winner_bytes, winner_addr
     // For an overlay: functions whose run-time code check covers more than
     // the usual first bytes (start address -> bytes to check), because
     // another block holds a copy that differs further in.

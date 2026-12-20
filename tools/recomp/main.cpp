@@ -21,6 +21,7 @@ int usage() {
                  "  nativetm-recomp extract <disc.cue|disc.bin|disc.iso> <out-dir>\n"
                  "  nativetm-recomp recompile <config.toml> [--captures <dir>] [--mods <dir>]\n"
                  "  nativetm-recomp recompile --exe <file> --out <dir> [--entry 0xADDRESS]... [--mods <dir>]\n"
+                 "        [--result-over \"u8 0xADDRESS == N\" --result-winner \"u8 0xADDRESS\"]\n"
                  "  nativetm-recomp new-mod <generated-dir> <func_ADDRESS|0xADDRESS> <mod.c>\n");
     return 2;
 }
@@ -39,7 +40,8 @@ bool parse_address(const char* s, uint32_t& out) {
 
 int recompile(const std::string& exe_path, const std::string& out_dir, const std::vector<uint32_t>& entries,
               const std::vector<uint32_t>& skip, const std::vector<uint32_t>& patches,
-              const std::string& captures_dir, const std::string& mods_dir, int cpu_speed = 0) {
+              const std::string& captures_dir, const std::string& mods_dir, int cpu_speed = 0,
+              const ResultReader& reader = ResultReader{}) {
     std::string err;
     std::vector<uint8_t> data;
     PsxExe exe;
@@ -55,7 +57,7 @@ int recompile(const std::string& exe_path, const std::string& out_dir, const std
     std::vector<CodeBlock> blocks;
     RecompileResult result;
     if (!load_code_blocks(captures_dir, blocks, err) ||
-        !recompile_program(exe, entries, skip, blocks, out_dir, result, err, mods_dir, cpu_speed)) {
+        !recompile_program(exe, entries, skip, blocks, out_dir, result, err, mods_dir, cpu_speed, reader)) {
         std::fprintf(stderr, "recompile: %s\n", err.c_str());
         return 1;
     }
@@ -86,16 +88,34 @@ int cmd_recompile(int argc, char** argv) {
             std::fprintf(stderr, "recompile: %s does not set output.dir\n", argv[2]);
             return 1;
         }
-        return recompile(cfg.exe_path, cfg.output_dir, cfg.entries, cfg.skip, cfg.code_patches, captures, mods, cfg.cpu_speed);
+        return recompile(cfg.exe_path, cfg.output_dir, cfg.entries, cfg.skip, cfg.code_patches, captures, mods, cfg.cpu_speed,
+                         cfg.result);
     }
     std::string exe, out, mods;
     std::vector<uint32_t> entries;
+    ResultReader reader;
     for (int i = 2; i < argc; ++i) {
         std::string a = argv[i];
         if (i + 1 >= argc) return usage();
         if (a == "--exe") exe = argv[++i];
         else if (a == "--out") out = argv[++i];
         else if (a == "--mods") mods = argv[++i];
+        else if (a == "--result-over" || a == "--result-winner") {
+            uint32_t bytes = 0, addr = 0, v = 0;
+            const bool over = a == "--result-over";
+            if (!parse_result_field(argv[++i], over, bytes, addr, v)) {
+                std::fprintf(stderr, "recompile: bad %s value %s\n", a.c_str(), argv[i]);
+                return 2;
+            }
+            if (over) {
+                reader.over_bytes = bytes;
+                reader.over_addr = addr;
+                reader.over_value = v;
+            } else {
+                reader.winner_bytes = bytes;
+                reader.winner_addr = addr;
+            }
+        }
         else if (a == "--entry") {
             uint32_t v;
             if (!parse_address(argv[++i], v)) {
@@ -108,7 +128,11 @@ int cmd_recompile(int argc, char** argv) {
         }
     }
     if (exe.empty() || out.empty()) return usage();
-    return recompile(exe, out, entries, {}, {}, "", mods);
+    if ((reader.over_bytes != 0) != (reader.winner_bytes != 0)) {
+        std::fprintf(stderr, "recompile: --result-over and --result-winner go together\n");
+        return 2;
+    }
+    return recompile(exe, out, entries, {}, {}, "", mods, 0, reader);
 }
 
 }  // namespace

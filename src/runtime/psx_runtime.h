@@ -36,6 +36,15 @@ RecompFunc recomp_lookup(uint32_t addr);
 extern const uint32_t recomp_entry_pc;
 /* The game's default --cpu-speed from its config, or 0 for the runtime default. */
 extern const uint32_t recomp_cpu_speed;
+/* Where the game keeps a match's result, from the [result] section of its
+   config (all zero when it has none): the match is over when the value of
+   over_bytes (1, 2 or 4) at over_addr equals over_value, and the winner is
+   then the value at winner_addr (1 = controller 1, 2 = controller 2). */
+typedef struct RecompResultReader {
+    uint32_t over_bytes, over_addr, over_value;
+    uint32_t winner_bytes, winner_addr;
+} RecompResultReader;
+extern const RecompResultReader recomp_result;
 
 /* ---- Memory ---- */
 #define PSX_RAM_SIZE        0x200000u

@@ -1,6 +1,7 @@
 #include "config.h"
 
 #include <cctype>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -109,6 +110,19 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
         else if (key == "functions.entries") ok = parse_list(value, out.entries);
         else if (key == "functions.skip") ok = parse_list(value, out.skip);
         else if (key == "patches.code") ok = parse_list(value, out.code_patches);
+        else if (key == "result.over" || key == "result.winner") {
+            const bool over = key == "result.over";
+            uint32_t bytes = 0, addr = 0, v = 0;
+            ok = parse_string(value, s) && parse_result_field(s, over, bytes, addr, v);
+            if (ok && over) {
+                out.result.over_bytes = bytes;
+                out.result.over_addr = addr;
+                out.result.over_value = v;
+            } else if (ok) {
+                out.result.winner_bytes = bytes;
+                out.result.winner_addr = addr;
+            }
+        }
         else if (key == "runtime.cpu_speed") {
             uint32_t v = 0;
             ok = parse_int(value, v) && v >= 1 && v <= 8;
@@ -123,8 +137,38 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
             return false;
         }
     }
+    if ((out.result.over_bytes != 0) != (out.result.winner_bytes != 0)) {
+        err = path + ": [result] needs both over and winner";
+        return false;
+    }
     if (!executable.empty()) out.exe_path = (fs::path(out.extracted_dir) / executable).lexically_normal().string();
     return true;
+}
+
+bool parse_result_field(const std::string& text, bool want_value, uint32_t& bytes, uint32_t& addr, uint32_t& value) {
+    std::istringstream in(text);
+    std::string width, where, eq, rest;
+    if (!(in >> width >> where)) return false;
+    if (width == "u8") bytes = 1;
+    else if (width == "u16") bytes = 2;
+    else if (width == "u32") bytes = 4;
+    else return false;
+    char* end = nullptr;
+    const unsigned long a = std::strtoul(where.c_str(), &end, 0);
+    if (!end || *end || a > 0xFFFFFFFFul) return false;
+    addr = static_cast<uint32_t>(a);
+    // Main RAM only (KUSEG, KSEG0 or KSEG1 views of the first 2 MiB), aligned.
+    const uint32_t phys = addr & 0x1FFFFFFFu;
+    const uint32_t segment = addr >> 29;
+    if (phys >= 0x200000u || (segment != 0 && segment != 4 && segment != 5)) return false;
+    if (phys < 0x10000u || addr % bytes) return false;
+    if (want_value) {
+        if (!(in >> eq >> rest) || eq != "==") return false;
+        const unsigned long v = std::strtoul(rest.c_str(), &end, 0);
+        if (!end || *end || v > 0xFFFFFFFFul) return false;
+        value = static_cast<uint32_t>(v);
+    }
+    return !(in >> rest);
 }
 
 bool resolve_exe_path(RecompConfig& cfg, std::string& err) {

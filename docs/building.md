@@ -243,6 +243,19 @@ A game whose code needs more speed than the default 4× to keep up with the
 hardware can set its own default under `[runtime]`, as `cpu_speed = 8`.
 `--cpu-speed` on the command line still overrides it.
 
+Ranked play needs to know who won each match, so a game's config says where
+the game keeps that in memory, under `[result]`:
+
+```toml
+[result]
+over = "u8 0x801F0000 == 1"   # the match has ended when this value matches
+winner = "u8 0x801F0001"      # 1 = controller 1 won, 2 = controller 2
+```
+
+Values can be `u8`, `u16` or `u32`, at an address in main RAM. The launcher
+prints `[nativetm] result: controller N won` the first time it sees a result.
+A game without a `[result]` section has no ranked play.
+
 ## Adding another game
 
 Each game needs a folder under `games/` with a `config.toml` (copy one and change

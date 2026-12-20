@@ -46,6 +46,7 @@
 #include "input_script.h"
 #include "wav.h"
 #include "cli.h"
+#include "result.h"
 #include "lockstep.h"
 #include "udp.h"
 #ifdef NATIVETM_HAVE_VULKAN
@@ -242,6 +243,9 @@ static int online_connect(const char* host, uint16_t port, int delay) {
 }
 
 /* Called on every VBlank: dump the frame, stop when the limit is reached. */
+/* The match's result, once the game's [result] reader sees one. */
+static int s_result;
+
 static void on_frame(void) {
     ++s_frame;
     /* Everything the sound chip produced since the last frame. */
@@ -284,6 +288,8 @@ static void on_frame(void) {
         }
     }
     if (s_online) online_frame();
+    if (!s_result && (s_result = rt_result_poll()) != RT_RESULT_NONE)
+        printf("[nativetm] result: controller %d won (frame %ld)\n", s_result, s_frame);
     if (s_hash_every > 0 && s_frame % s_hash_every == 0)
         printf("[hash] %ld %016llx\n", s_frame, (unsigned long long)rt_state_hash());
     if (s_dump_dir && s_frame % s_dump_every == 0) {
@@ -451,10 +457,12 @@ static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
 #include "plugin_host.h"
 #define GAME_ENTRY_PC plugin_entry_pc()
 #define GAME_CPU_SPEED plugin_cpu_speed()
+#define GAME_RESULT_READER plugin_result_reader()
 int nativetm_main(int argc, char** argv) {
 #else
 #define GAME_ENTRY_PC recomp_entry_pc
 #define GAME_CPU_SPEED recomp_cpu_speed
+#define GAME_RESULT_READER (&recomp_result)
 int main(int argc, char** argv) {
 #endif
     {
@@ -731,6 +739,7 @@ int main(int argc, char** argv) {
     printf("[nativetm] cpu speed %dx\n", cpu_speed);
     rt_set_context(&ctx);
     rt_frame_hook = on_frame;
+    rt_result_set_reader(GAME_RESULT_READER);
     if (s_online) {
         int rc = online_connect(net_host, net_port, net_delay);
         if (rc != 0) return rc;

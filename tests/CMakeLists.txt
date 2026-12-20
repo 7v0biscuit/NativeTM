@@ -38,6 +38,10 @@ add_test(NAME dma COMMAND test_dma)
 add_executable(test_cdrom runtime/test_cdrom.cpp)
 target_link_libraries(test_cdrom PRIVATE nativetm_runtime nativetm_disc)
 add_test(NAME cdrom COMMAND test_cdrom)
+add_executable(test_result runtime/test_result.cpp)
+target_link_libraries(test_result PRIVATE nativetm_runtime)
+add_test(NAME runtime_result COMMAND test_result)
+
 add_executable(test_pad runtime/test_pad.cpp)
 target_link_libraries(test_pad PRIVATE nativetm_runtime)
 add_test(NAME pad COMMAND test_pad)
@@ -162,7 +166,34 @@ target_link_libraries(launcher_spin PRIVATE nativetm_runtime)
 if(NOT MSVC)
   target_compile_options(launcher_spin PRIVATE -Wno-unused-label)
 endif()
+# The launcher with the pretend-match duel program, recompiled with a result
+# reader: it must report the controller that pressed Cross more often.
+set(duel_exe ${CMAKE_CURRENT_BINARY_DIR}/e2e/duel.exe)
+set(duel_gen ${CMAKE_CURRENT_BINARY_DIR}/e2e/duel_gen)
+add_custom_command(
+  OUTPUT ${duel_exe}
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/e2e
+  COMMAND make_test_exes duel ${duel_exe}
+  DEPENDS make_test_exes
+  COMMENT "Building test program duel")
+add_custom_command(
+  OUTPUT ${duel_gen}/recomp_all.c
+  BYPRODUCTS ${duel_gen}/recomp.h ${duel_gen}/recomp_funcs.c ${duel_gen}/recomp_code_000.c
+  COMMAND nativetm-recomp recompile --exe ${duel_exe} --out ${duel_gen}
+          --result-over "u8 0x801F0000 == 1" --result-winner "u8 0x801F0001"
+  DEPENDS nativetm-recomp ${duel_exe}
+  COMMENT "Recompiling test program duel")
+add_executable(launcher_duel ${PROJECT_SOURCE_DIR}/src/runtime/main_game.c ${duel_gen}/recomp_all.c)
+target_include_directories(launcher_duel PRIVATE ${duel_gen})
+target_link_libraries(launcher_duel PRIVATE nativetm_runtime)
+if(NOT MSVC)
+  target_compile_options(launcher_duel PRIVATE -Wno-unused-label)
+endif()
+
 if(Python3_FOUND)
+  add_test(NAME launcher_reports_result
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/runtime/duel.py
+                   $<TARGET_FILE:launcher_duel> ${duel_exe} $<TARGET_FILE:launcher_spin> ${spin_exe})
   add_test(NAME launcher_same_hashes_twice
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/net/same_twice.py
                    $<TARGET_FILE:launcher_spin> ${spin_exe})

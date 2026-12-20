@@ -113,4 +113,27 @@ TEST(parses_the_runtime_cpu_speed) {
     CHECK(!load_config(write_config("slow", "[runtime]\ncpu_speed = 0\n").string(), d, err));
 }
 
+TEST(parses_the_result_reader) {
+    auto p = write_config("result",
+        "[result]\n"
+        "over = \"u16 0x801F0010 == 3\"   # the match has ended\n"
+        "winner = \"u32 0x801F0020\"\n");
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(p.string(), c, err));
+    CHECK_EQ(c.result.over_bytes, 2u);
+    CHECK_EQ(c.result.over_addr, 0x801F0010u);
+    CHECK_EQ(c.result.over_value, 3u);
+    CHECK_EQ(c.result.winner_bytes, 4u);
+    CHECK_EQ(c.result.winner_addr, 0x801F0020u);
+    RecompConfig d;
+    CHECK(load_config(write_config("noresult", "[game]\nname = \"x\"\n").string(), d, err));
+    CHECK_EQ(d.result.over_bytes, 0u);  // no reader
+    CHECK(!load_config(write_config("badw", "[result]\nover = \"u24 0x801F0000 == 1\"\n").string(), d, err));
+    CHECK(!load_config(write_config("badeq", "[result]\nover = \"u8 0x801F0000\"\n").string(), d, err));
+    CHECK(!load_config(write_config("badaddr", "[result]\nwinner = \"u8 0x00000010\"\n").string(), d, err));
+    // Both halves are needed.
+    CHECK(!load_config(write_config("half", "[result]\nover = \"u8 0x801F0000 == 1\"\n").string(), d, err));
+}
+
 int main() { return run_all_tests(); }

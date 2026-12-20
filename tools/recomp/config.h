@@ -4,6 +4,16 @@
 #include <string>
 #include <vector>
 
+// [result]: where the game keeps a match's result (see RecompResultReader in
+// psx_runtime.h). All zero when the config has no [result] section.
+struct ResultReader {
+    uint32_t over_bytes = 0, over_addr = 0, over_value = 0;
+    uint32_t winner_bytes = 0, winner_addr = 0;
+};
+
+// Parses "u8|u16|u32 0xADDRESS" (and, with want_value, " == VALUE").
+bool parse_result_field(const std::string& text, bool want_value, uint32_t& bytes, uint32_t& addr, uint32_t& value);
+
 struct RecompConfig {
     std::string name;
     std::string extracted_dir;  // folder written by `nativetm-recomp extract`
@@ -13,6 +23,7 @@ struct RecompConfig {
     std::vector<uint32_t> skip;     // functions replaced by a logging stub
     std::vector<uint32_t> code_patches;  // (address, replacement instruction) pairs
     int cpu_speed = 0;  // [runtime] cpu_speed: this game's default --cpu-speed (1-8); 0 = runtime default
+    ResultReader result;
 };
 
 // Reads a config file. Supported syntax: [section], key = "string" | integer |

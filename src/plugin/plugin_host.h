@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "psx_runtime.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -17,6 +19,8 @@ int plugin_load(const char* path, char* err, size_t cap);
 uint32_t plugin_entry_pc(void);
 /* The game's default --cpu-speed, or 0 for the runtime default. */
 uint32_t plugin_cpu_speed(void);
+/* Where the game keeps a match's result (all zero for none). */
+const RecompResultReader* plugin_result_reader(void);
 
 #ifdef __cplusplus
 }

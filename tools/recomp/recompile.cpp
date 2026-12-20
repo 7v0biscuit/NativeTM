@@ -282,7 +282,7 @@ bool mod_template(const std::string& generated_dir, const std::string& function,
 bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_entries,
                        const std::vector<uint32_t>& skip, const std::vector<CodeBlock>& captured,
                        const std::string& out_dir, RecompileResult& result, std::string& err,
-                       const std::string& mods_dir, int cpu_speed) {
+                       const std::string& mods_dir, int cpu_speed, const ResultReader& result_reader) {
     result = RecompileResult{};
     std::vector<uint32_t> entries = config_entries;
     std::vector<CodeBlock> blocks = captured;
@@ -293,6 +293,11 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
     EmitOptions main_options;
     main_options.skip = skip;
     main_options.cpu_speed = cpu_speed;
+    main_options.result[0] = result_reader.over_bytes;
+    main_options.result[1] = result_reader.over_addr;
+    main_options.result[2] = result_reader.over_value;
+    main_options.result[3] = result_reader.winner_bytes;
+    main_options.result[4] = result_reader.winner_addr;
     for (const CodeBlock& b : blocks) main_options.overlay_modules.push_back(module_name(b));
     std::vector<Function> functions = discover_functions(exe, entries);
 

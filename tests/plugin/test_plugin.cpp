@@ -9,6 +9,8 @@ TEST(loads_a_plugin_and_finds_its_entry) {
     char err[512] = "";
     CHECK(plugin_load(s_plugin_path, err, sizeof err) == 0);
     CHECK_EQ(plugin_entry_pc(), 0x80010000u);
+    CHECK_EQ(plugin_result_reader()->over_bytes, 1u);  // the game's [result] reader comes across
+    CHECK_EQ(plugin_result_reader()->winner_addr, 0x801F0001u);
     CHECK(recomp_lookup(0x80010000u) != nullptr);
     CHECK(recomp_lookup(0x80020000u) == nullptr);
 }

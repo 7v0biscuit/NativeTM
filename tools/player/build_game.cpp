@@ -23,7 +23,7 @@ namespace {
 
 // Bumped whenever generated code or the plugin interface changes, so plugins
 // built by an older player are rebuilt.
-constexpr const char* kBuildVersion = "nativetm-plugin-2";
+constexpr const char* kBuildVersion = "nativetm-plugin-3";
 
 uint64_t fnv1a(uint64_t h, const void* data, size_t n) {
     const uint8_t* p = static_cast<const uint8_t*>(data);
@@ -189,7 +189,8 @@ bool build_game_plugin(const BuildRequest& req, std::string& plugin_path, std::s
     fs::remove_all(obj, ec);
     fs::create_directories(obj, ec);
     RecompileResult result;
-    if (!recompile_program(exe, req.entries, req.skip, blocks, src.string(), result, err, req.mods_dir, req.cpu_speed)) return false;
+    if (!recompile_program(exe, req.entries, req.skip, blocks, src.string(), result, err, req.mods_dir, req.cpu_speed,
+                           req.result)) return false;
     progress("Recompiled " + std::to_string(result.functions) + " functions" +
              (result.blocks ? " and " + std::to_string(result.block_functions) + " in " +
                                   std::to_string(result.blocks) + " unpacked code blocks"

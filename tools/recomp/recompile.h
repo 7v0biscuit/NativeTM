@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "config.h"
 #include "exe.h"
 
 // A block of code the game unpacked into RAM at run time, saved by the runtime
@@ -42,4 +43,5 @@ bool mod_template(const std::string& generated_dir, const std::string& function,
 // recompiled ones, which stay available as original_<name>.
 bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& entries, const std::vector<uint32_t>& skip,
                        const std::vector<CodeBlock>& blocks, const std::string& out_dir, RecompileResult& result,
-                       std::string& err, const std::string& mods_dir = "", int cpu_speed = 0);
+                       std::string& err, const std::string& mods_dir = "", int cpu_speed = 0,
+                       const ResultReader& result_reader = ResultReader{});

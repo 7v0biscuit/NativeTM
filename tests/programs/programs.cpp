@@ -416,6 +416,91 @@ void spin(Prog& p) {
     p.end();
 }
 
+// A pretend two-player match for the result reader: counts each controller's
+// Cross presses, one check per frame (waiting on the vertical blank in the
+// interrupt status register), and at frame 300 writes "over" (1) to
+// 0x801F0000 and the winner (1 or 2, the controller that pressed Cross more
+// often; 2 on a tie) to 0x801F0001. Then spins for ever.
+void duel(Prog& p) {
+    Asm& a = p.a;
+    p.begin();
+    // InitPad(buf1, 34, buf2, 34), then StartPad.
+    a.li(A0, kData + 0x100);
+    a.addiu(A1, ZERO, 34);
+    a.li(A2, kData + 0x200);
+    a.jal("duel_initpad");
+    a.addiu(A3, ZERO, 34);
+    a.jal("duel_startpad");
+    a.nop();
+    a.move(S0, ZERO);  // frame
+    a.move(S1, ZERO);  // controller 1's presses
+    a.move(S2, ZERO);  // controller 2's presses
+    a.move(S3, ZERO);  // Cross held last frame, controller 1
+    a.move(S4, ZERO);  // ...controller 2
+    a.li(S5, 0x1F801070u);  // interrupt status
+    a.label("duel_wait");
+    a.lw(T0, 0, S5);
+    a.andi(T0, T0, 1);
+    a.beq(T0, ZERO, "duel_wait");
+    a.nop();
+    a.li(T0, 0xFFFFFFFEu);  // acknowledge the vertical blank
+    a.sw(T0, 0, S5);
+    // Controller 1: buttons are active low; Cross is bit 14.
+    a.li(T1, kData + 0x100);
+    a.lhu(T0, 2, T1);
+    a.nor(T0, T0, ZERO);
+    a.andi(T0, T0, 0x4000);
+    a.beq(T0, ZERO, "duel_p1_up");
+    a.nop();
+    a.bne(S3, ZERO, "duel_p1_done");
+    a.nop();
+    a.addiu(S1, S1, 1);
+    a.label("duel_p1_up");
+    a.label("duel_p1_done");
+    a.move(S3, T0);
+    // Controller 2.
+    a.li(T1, kData + 0x200);
+    a.lhu(T0, 2, T1);
+    a.nor(T0, T0, ZERO);
+    a.andi(T0, T0, 0x4000);
+    a.beq(T0, ZERO, "duel_p2_up");
+    a.nop();
+    a.bne(S4, ZERO, "duel_p2_done");
+    a.nop();
+    a.addiu(S2, S2, 1);
+    a.label("duel_p2_up");
+    a.label("duel_p2_done");
+    a.move(S4, T0);
+    a.addiu(S0, S0, 1);
+    a.addiu(T0, ZERO, 300);
+    a.bne(S0, T0, "duel_wait");
+    a.nop();
+    // Over: the winner, then the flag.
+    a.li(T1, 0x801F0000u);
+    a.addiu(T2, ZERO, 2);
+    a.sltu(T0, S2, S1);  // controller 1 pressed more?
+    a.beq(T0, ZERO, "duel_store");
+    a.nop();
+    a.addiu(T2, ZERO, 1);
+    a.label("duel_store");
+    a.sb(T2, 1, T1);
+    a.addiu(T0, ZERO, 1);
+    a.sb(T0, 0, T1);
+    a.label("duel_spin");
+    a.b("duel_spin");
+    a.nop();
+    p.end();
+
+    a.label("duel_initpad");
+    a.addiu(T2, ZERO, 0xB0);
+    a.jr(T2);
+    a.addiu(T1, ZERO, 0x12);
+    a.label("duel_startpad");
+    a.addiu(T2, ZERO, 0xB0);
+    a.jr(T2);
+    a.addiu(T1, ZERO, 0x13);
+}
+
 void early_exit(Prog& p) {
     Asm& a = p.a;
     p.begin();
@@ -450,7 +535,7 @@ void early_exit(Prog& p) {
 }
 
 std::vector<std::string> program_names() {
-    return {"alu", "branches", "memory", "calls", "indirect", "bios", "early_exit", "spin"};
+    return {"alu", "branches", "memory", "calls", "indirect", "bios", "early_exit", "spin", "duel"};
 }
 
 bool build_program(const std::string& name, ExeSpec& out) {
@@ -463,6 +548,7 @@ bool build_program(const std::string& name, ExeSpec& out) {
     else if (name == "bios") bios(p);
     else if (name == "early_exit") early_exit(p);
     else if (name == "spin") spin(p);
+    else if (name == "duel") duel(p);
     else if (name == "display") display(p);
     else if (name == "unpack") unpack(p);
     else return false;

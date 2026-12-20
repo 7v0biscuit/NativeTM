@@ -7,12 +7,15 @@
 #include <string>
 #include <vector>
 
+#include "config.h"
+
 struct BuildRequest {
     std::vector<uint8_t> exe;            // the boot executable, as read from the disc
     std::vector<uint32_t> entries;       // from the game's config
     std::vector<uint32_t> skip;
     std::vector<uint32_t> code_patches;
     int cpu_speed = 0;                   // the game's default --cpu-speed, 0 = runtime default
+    ResultReader result;                 // the game's [result] reader (none when all zero)
     std::string config_text;             // part of the cache key
     std::string cache_dir;               // per game; created if missing
     std::string compiler;                // a C compiler, or zig (run as `zig cc`)
