@@ -11,9 +11,18 @@
 extern "C" {
 #endif
 
-/* Guest CPU state. r[0] is always zero; generated code never writes it. */
+/* Guest CPU state. Registers can be used by number (r[4]) or by their MIPS
+   name (a0); r[0] / zero is always zero and generated code never writes it. */
 typedef struct CPUContext {
-    uint32_t r[32];
+    union {
+        uint32_t r[32];
+        struct {
+            uint32_t zero, at, v0, v1, a0, a1, a2, a3;
+            uint32_t t0, t1, t2, t3, t4, t5, t6, t7;
+            uint32_t s0, s1, s2, s3, s4, s5, s6, s7;
+            uint32_t t8, t9, k0, k1, gp, sp, fp, ra;
+        };
+    };
     uint32_t hi, lo;
     uint32_t pc;
     uint32_t cop0[32];

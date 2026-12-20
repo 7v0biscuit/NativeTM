@@ -25,9 +25,25 @@ std::string addr8(uint32_t v) {
     return b;
 }
 
-std::string reg(int n) { return "ctx->r[" + std::to_string(n) + "]"; }
-// Function name prefix: "f_" for the main program, "<module>_f_" for an overlay.
-std::string g_prefix = "f_";
+const char* const kRegNames[32] = {
+    "zero", "at", "v0", "v1", "a0", "a1", "a2", "a3", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7",
+    "s0",   "s1", "s2", "s3", "s4", "s5", "s6", "s7", "t8", "t9", "k0", "k1", "gp", "sp", "fp", "ra"};
+// A register by its MIPS name; register zero is the constant 0.
+std::string reg(int n) { return n == 0 ? "0" : std::string("ctx->") + kRegNames[n]; }
+
+// A 16-bit immediate as a value on its own: decimal when non-negative,
+// otherwise the 32-bit pattern in hex.
+std::string imm_value(int32_t v) { return v >= 0 ? std::to_string(v) : hex(static_cast<uint32_t>(v)); }
+// base + a sign-extended immediate, written as plain addition or subtraction.
+std::string offset(const std::string& base, int32_t v) {
+    if (base == "0") return imm_value(v);
+    if (v == 0) return base;
+    if (v < 0) return base + " - " + std::to_string(-static_cast<int64_t>(v));
+    return base + " + " + std::to_string(v);
+}
+
+// Function name prefix: "func_" for the main program, "<module>_func_" for an overlay.
+std::string g_prefix = "func_";
 std::string fn_name(uint32_t a) { return g_prefix + addr8(a); }
 
 // Checksum of the first bytes of a function, compared against RAM before an
@@ -139,6 +155,8 @@ private:
 
     std::string condition(const Insn& i) const {
         std::string s = reg(i.rs);
+        // "b label" is beq zero, zero: always taken.
+        if ((i.op == Op::BEQ || i.op == Op::BNE) && i.rs == i.rt) return i.op == Op::BEQ ? "1" : "0";
         switch (i.op) {
             case Op::BEQ: return s + " == " + reg(i.rt);
             case Op::BNE: return s + " != " + reg(i.rt);
@@ -202,7 +220,7 @@ private:
 
     void emit_plain(const Insn& i, const std::string& ind) {
         const std::string s = reg(i.rs), t = reg(i.rt), d = reg(i.rd);
-        const std::string addr = i.simm ? s + " + " + hex(static_cast<uint32_t>(i.simm)) : s;
+        const std::string addr = i.rs == 0 ? hex(static_cast<uint32_t>(i.simm)) : offset(s, i.simm);
         auto set = [&](int r, const std::string& expr) {
             if (r != 0) out_ << ind << reg(r) << " = " << expr << ";\n";
         };
@@ -231,19 +249,27 @@ private:
             case Op::MULTU: out_ << ind << "rt_multu(ctx, " << s << ", " << t << ");\n"; break;
             case Op::DIV: out_ << ind << "rt_div(ctx, " << s << ", " << t << ");\n"; break;
             case Op::DIVU: out_ << ind << "rt_divu(ctx, " << s << ", " << t << ");\n"; break;
-            case Op::ADD: case Op::ADDU: set(i.rd, s + " + " + t); break;
+            case Op::ADD: case Op::ADDU:
+                if (i.rt == 0) set(i.rd, s);
+                else if (i.rs == 0) set(i.rd, t);
+                else set(i.rd, s + " + " + t);
+                break;
             case Op::SUB: case Op::SUBU: set(i.rd, s + " - " + t); break;
             case Op::AND: set(i.rd, s + " & " + t); break;
-            case Op::OR: set(i.rd, s + " | " + t); break;
+            case Op::OR:
+                if (i.rt == 0) set(i.rd, s);
+                else if (i.rs == 0) set(i.rd, t);
+                else set(i.rd, s + " | " + t);
+                break;
             case Op::XOR: set(i.rd, s + " ^ " + t); break;
             case Op::NOR: set(i.rd, "~(" + s + " | " + t + ")"); break;
             case Op::SLT: set(i.rd, "(int32_t)" + s + " < (int32_t)" + t); break;
             case Op::SLTU: set(i.rd, s + " < " + t); break;
-            case Op::ADDI: case Op::ADDIU: set(i.rt, s + " + " + hex(static_cast<uint32_t>(i.simm))); break;
+            case Op::ADDI: case Op::ADDIU: set(i.rt, offset(s, i.simm)); break;
             case Op::SLTI: set(i.rt, "(int32_t)" + s + " < " + std::to_string(i.simm)); break;
             case Op::SLTIU: set(i.rt, s + " < " + hex(static_cast<uint32_t>(i.simm))); break;
             case Op::ANDI: set(i.rt, s + " & " + hex(i.uimm)); break;
-            case Op::ORI: set(i.rt, s + " | " + hex(i.uimm)); break;
+            case Op::ORI: set(i.rt, i.rs == 0 ? hex(i.uimm) : s + " | " + hex(i.uimm)); break;
             case Op::XORI: set(i.rt, s + " ^ " + hex(i.uimm)); break;
             case Op::LUI: set(i.rt, hex(i.uimm << 16)); break;
             case Op::LB: load("(uint32_t)(int32_t)(int8_t)mem_read8(" + addr + ")"); break;
@@ -314,7 +340,7 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
         return false;
     }
     fs::path dir(out_dir);
-    g_prefix = options.module.empty() ? "f_" : options.module + "_f_";
+    g_prefix = options.module.empty() ? "func_" : options.module + "_func_";
     std::set<uint32_t> starts;
     for (auto& f : functions) starts.insert(f.start);
     std::set<uint32_t> skip(options.skip.begin(), options.skip.end());

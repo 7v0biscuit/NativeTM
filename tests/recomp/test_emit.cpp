@@ -59,13 +59,13 @@ TEST(writes_function_table_and_entry) {
     auto e = emit(a);
     CHECK(e.ok);
     CHECK(contains(e.table, "const uint32_t recomp_entry_pc = 0x80010000u;"));
-    CHECK(contains(e.table, "{0x80010000u, f_80010000}"));
-    CHECK(contains(e.table, "{0x80010010u, f_80010010}"));
+    CHECK(contains(e.table, "{0x80010000u, func_80010000}"));
+    CHECK(contains(e.table, "{0x80010010u, func_80010010}"));
     CHECK(contains(e.table, "RecompFunc recomp_lookup(uint32_t addr)"));
-    CHECK(contains(slurp(e.dir / "recomp.h"), "void f_80010010(CPUContext* ctx);"));
+    CHECK(contains(slurp(e.dir / "recomp.h"), "void func_80010010(CPUContext* ctx);"));
     CHECK(contains(slurp(e.dir / "recomp_all.c"), "#include \"recomp_code_000.c\""));
-    CHECK(contains(e.code, "ctx->r[31] = 0x80010008u;"));
-    CHECK(contains(e.code, "f_80010010(ctx);"));
+    CHECK(contains(e.code, "ctx->ra = 0x80010008u;"));
+    CHECK(contains(e.code, "func_80010010(ctx);"));
 }
 
 TEST(branches_become_gotos_with_delay_slot_first) {
@@ -78,8 +78,8 @@ TEST(branches_become_gotos_with_delay_slot_first) {
     a.nop();
     auto e = emit(a, {}, "branch");
     CHECK(contains(e.code, "L_80010000:"));
-    size_t cond = e.code.find("int c = ctx->r[8] != ctx->r[0];");
-    size_t delay = e.code.find("ctx->r[2] = ctx->r[2] + 0x00000001u;");
+    size_t cond = e.code.find("int c = ctx->t0 != 0;");
+    size_t delay = e.code.find("ctx->v0 = ctx->v0 + 1;");
     size_t jump = e.code.find("goto L_80010000;");
     CHECK(cond != std::string::npos && delay != std::string::npos && jump != std::string::npos);
     CHECK(cond < delay && delay < jump);
@@ -138,8 +138,9 @@ TEST(writes_to_register_zero_are_dropped) {
     a.jr(RA);
     a.nop();
     auto e = emit(a, {}, "zero");
-    CHECK(!contains(e.code, "ctx->r[0] ="));
-    CHECK(contains(e.code, "(void)mem_read32(ctx->r[8]);"));
+    CHECK(!contains(e.code, "ctx->zero ="));
+    CHECK(!contains(e.code, "ctx->r["));
+    CHECK(contains(e.code, "(void)mem_read32(ctx->t0);"));
 }
 
 TEST(indirect_jump_switches_over_function_addresses) {
@@ -169,7 +170,7 @@ TEST(skipped_functions_become_logging_stubs) {
     opt.skip = {kBase + 16};
     auto e = emit(a, opt, "skip");
     CHECK(contains(e.code, "skipped function"));
-    CHECK(!contains(e.code, "ctx->r[2] = ctx->r[0] + 0x00000001u;"));
+    CHECK(!contains(e.code, "ctx->v0 = 1;"));
 }
 
 TEST(splits_code_into_files) {
@@ -208,7 +209,26 @@ TEST(swc2_goes_through_runtime_helper) {
     a.nop();
     auto e = emit(a, {}, "swc2");
     CHECK(e.ok);
-    CHECK(contains(e.code, "rt_swc2(ctx, 14, ctx->r[8] + 0x00000010u);"));
+    CHECK(contains(e.code, "rt_swc2(ctx, 14, ctx->t0 + 16);"));
+}
+
+TEST(code_reads_like_c) {
+    Asm a(kBase);
+    a.addiu(SP, SP, -24);
+    a.sw(RA, 20, SP);
+    a.lw(A0, -4, A1);
+    a.addu(S0, A0, ZERO);
+    a.addiu(V1, ZERO, -1);
+    a.lw(RA, 20, SP);
+    a.jr(RA);
+    a.addiu(SP, SP, 24);
+    auto e = emit(a, {}, "readable");
+    CHECK(contains(e.code, "ctx->sp = ctx->sp - 24;"));
+    CHECK(contains(e.code, "mem_write32(ctx->sp + 20, ctx->ra);"));
+    CHECK(contains(e.code, "ctx->a0 = mem_read32(ctx->a1 - 4);"));
+    CHECK(contains(e.code, "ctx->s0 = ctx->a0;"));
+    CHECK(contains(e.code, "ctx->v1 = 0xFFFFFFFFu;"));
+    CHECK(contains(e.code, "ctx->sp = ctx->sp + 24;"));
 }
 
 int main() { return run_all_tests(); }

@@ -12,7 +12,7 @@ struct EmitOptions {
     size_t functions_per_file = 200;
     // Empty for the main program. Otherwise the name of a block of code the
     // game unpacks at run time (an overlay): its functions are named
-    // <module>_f_<address>, its table is <module>_lookup(), and each lookup
+    // <module>_func_<address>, its table is <module>_lookup(), and each lookup
     // checks the code in RAM still matches what was recompiled.
     std::string module;
     // For the main program: overlay modules recomp_lookup() falls back to.
