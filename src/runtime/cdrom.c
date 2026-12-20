@@ -96,7 +96,16 @@ static void queue_error(uint8_t code) {
     queue(DELAY_ACK, 5, b, 2);
 }
 
+static int trace_cd(void) {
+    static int on = -1;
+    if (on < 0) on = getenv("NATIVETM_TRACE_CD") != NULL;
+    return on;
+}
+
 static void raise(uint8_t intr, const uint8_t* bytes, int n) {
+    if (trace_cd())
+        fprintf(stderr, "[cd] int %u stat %02X (sector %u, cycle %llu)\n", intr, bytes[0], (unsigned)s_pos,
+                (unsigned long long)rt_cycles());
     memcpy(s_resp, bytes, (size_t)n);
     s_resp_n = n;
     s_resp_pos = 0;
@@ -150,9 +159,7 @@ static void start_motion(int reading) {
 
 /* NATIVETM_TRACE_CD=1 prints every drive command, for bringing up a game. */
 static void trace_command(uint8_t cmd, const uint8_t* p, int np) {
-    static int on = -1;
-    if (on < 0) on = getenv("NATIVETM_TRACE_CD") != NULL;
-    if (!on) return;
+    if (!trace_cd()) return;
     fprintf(stderr, "[cd] cmd %02X", cmd);
     for (int i = 0; i < np; ++i) fprintf(stderr, " %02X", p[i]);
     fprintf(stderr, " (mode %02X, sector %u)\n", s_mode, (unsigned)s_pos);
@@ -165,6 +172,10 @@ static void command(uint8_t cmd) {
     s_param_n = 0;
     s_resp_n = s_resp_pos = 0;
     s_busy = 1;
+    /* Stopping a read while a sector's INT1 is still unacknowledged: with the
+       console's timing that sector would not have arrived yet, and holding
+       the command's answer behind it would leave the game waiting forever. */
+    if ((cmd == 0x08 || cmd == 0x09 || cmd == 0x0A) && s_iflag == 1) s_iflag = 0;
     if (!s_disc && cmd != 0x01 && cmd != 0x0A && cmd != 0x19 && cmd != 0x1A && cmd != 0x0E && cmd != 0x0B &&
         cmd != 0x0C && cmd != 0x0D && cmd != 0x0F && cmd != 0x02) {
         queue_error(0x80); /* no disc */
@@ -457,6 +468,7 @@ void cdrom_write(int reg, uint8_t v) {
             break;
         case 2 * 4 + 1: s_ienable = v & 0x1F; break;
         case 3 * 4 + 1:
+            if (trace_cd()) fprintf(stderr, "[cd] ack %02X (flag %u)\n", v, s_iflag);
             s_iflag &= (uint8_t)~(v & 0x1F);
             if (v & 0x40) s_param_n = 0;
             break;

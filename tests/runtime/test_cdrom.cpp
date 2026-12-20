@@ -293,6 +293,18 @@ TEST(readn_streams_sectors_into_the_data_fifo) {
     if (!r.empty()) CHECK_EQ(r[0] & 0x20, 0);
 }
 
+TEST(pause_while_a_sector_waits_unacknowledged_still_answers) {
+    start();
+    setloc(16);
+    command(0x06);
+    expect_int(3);
+    CHECK_EQ(wait_int(), 1);  // a sector is ready; the game pauses without acknowledging it
+    command(0x09);
+    expect_int(3);
+    auto r = expect_int(2);
+    if (!r.empty()) CHECK_EQ(r[0] & 0x20, 0);
+}
+
 TEST(dma_channel_3_copies_the_sector) {
     start();
     setloc(18);
