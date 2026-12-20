@@ -53,11 +53,12 @@ two-player mode.
   the per-frame traffic off the Worker whenever a direct connection works.
 - Both players must run the same disc (same boot executable and revision),
   the same NativeTM version and the same game-logic settings (CPU speed,
-  precise vertices). Renderer, resolution and widescreen don't matter.
-- One new library in the player: Mbed TLS (Apache-2.0), for the encrypted
-  WebSocket to the Worker. UDP sockets are written directly on the system's
-  socket API. *(Builder's call: the player has no TLS today, and the
-  updater's use of `curl` can't hold a live two-way connection.)*
+  precise vertices). Renderer and resolution don't matter. Widescreen is
+  turned off online for now: it changes the 3D maths results the game
+  reads, so two players with different settings would drift apart.
+- One new library: Monocypher (encryption, BSD or CC0), in the player and
+  the server. UDP sockets are written directly on the system's
+  socket API.
 
 ## Approaches considered
 
@@ -106,10 +107,12 @@ memory the game keeps the state of a two-player match: whether a match is
 running, and which player won when it ends. Finding these addresses is
 per-game investigation work, done for each game in turn.
 
-When the game shows a match result, both PCs report it to the Worker. A
+When the game shows a match result, both PCs report it to the server. A
 result counts only when both reports agree; otherwise the match is replayed
-once, then voided. A lobby with no result reader for its game can still be
-played, unranked, with players picking the winner by agreement.
+once, then voided. **Ranked opens for a game only once its result reader
+exists** (TM1 first); players never pick the winner themselves.
+*(Maintainer's call.)* Until then the server lists that game's queue as
+closed.
 
 ## Lobbies and brackets
 
@@ -235,10 +238,20 @@ free plan's kind):
   resent request gets the same answer instead of running twice. Lobby
   events are numbered and acknowledged, so none are lost or applied out of
   order. Input uses the lockstep packets as they are.
-- **Encryption:** server traffic runs over DTLS (TLS for UDP, from the same
-  Mbed TLS library), so session tokens never travel in the clear. The
-  server's certificate is fixed in the launcher's settings next to its
-  address.
+- **Encryption:** every session starts with a key exchange (X25519) against
+  the server's fixed public key, and everything after is sealed with
+  XChaCha20-Poly1305, both from Monocypher (two small source files, BSD or
+  CC0). Session tokens never travel in the clear, and a fake server can't
+  read them. The public key ships next to the address. *(Builder's call:
+  simpler over our own UDP messages than DTLS from Mbed TLS.)*
+- **Storage:** the server keeps accounts, ratings, XP, unlocks, seasons and
+  match history in memory and saves them to one file next to it after every
+  change (written to a temporary file, then renamed over the old one, so a
+  crash never leaves half a file). *(Builder's call: enough for this
+  player count, with no database library.)*
+- **Sign-in exchange:** the server trades a Discord or GitHub sign-in code
+  for the user id by running `curl` (built into Windows 10 and later, macOS
+  and Linux), the same way the launcher's updater does.
 - **Size:** every datagram stays under 1200 bytes; leaderboards come in
   pages of 20.
 - With a self-hosted server, input goes through the server's relay when two
@@ -283,8 +296,8 @@ free plan's kind):
 
 ## Calls made while writing this up
 
-- Mbed TLS as the one new library; sign-in by browser plus polling, so the
-  launcher needs no web server of its own.
+- Monocypher as the one new library;
+  sign-in returns to a tiny listener on 127.0.0.1:47632 in the launcher.
 - The higher seed is controller 1 and drives the game's menus.
 - Online matches use the game's default logic settings and the frame limit,
   whatever the player's own settings say; display settings stay the
