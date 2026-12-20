@@ -34,6 +34,8 @@ public:
         OnPeer* peer = nullptr;
         NetTransport t;
         uint64_t account = 0;  // 0 until signed in
+        std::string token;     // the token this session signed in with
+        std::string pending_provider, pending_user;  // a new sign-in waiting for a name
     };
 
 private:
@@ -41,6 +43,14 @@ private:
     void handle(Client& c, const OnMsg& req);
     void reply_error(Client& c, const OnMsg& req, const std::string& why);
     void hello(Client& c, const OnMsg& req);
+    void sign_in(Client& c, const OnMsg& req);
+    void auth(Client& c, const OnMsg& req);
+    void profile_get(Client& c, const OnMsg& req);
+    void profile_set(Client& c, const OnMsg& req);
+    void sign_out(Client& c, const OnMsg& req);
+    void delete_account(Client& c, const OnMsg& req);
+    void put_profile(OnMsg& r, Account& a);
+    Account* signed_in(Client& c, const OnMsg& req);  // replies with an error if not
     void save();
 
     Config config_;

@@ -70,6 +70,7 @@ public:
     std::string issue_token(uint64_t id);
     Account* account_for_token(const std::string& token);
     void drop_tokens(uint64_t id);
+    void drop_token(const std::string& token);
 
 private:
     std::string path_;

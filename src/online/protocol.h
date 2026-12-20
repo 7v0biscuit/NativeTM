@@ -60,7 +60,10 @@ enum {
     ON_F_OPPONENT = 26, /* str: name */
     ON_F_PLACE = 27,    /* u32 */
     ON_F_REDIRECT = 28, /* str: the sign-in callback address */
-    ON_F_DATA = 29      /* bytes: relayed lockstep packet */
+    ON_F_DATA = 29,       /* bytes: relayed lockstep packet */
+    ON_F_DISCORD_AUTH = 30, /* str: where Discord's sign-in page is */
+    ON_F_GITHUB_AUTH = 31,  /* str: where GitHub's sign-in page is */
+    ON_F_NEED_NAME = 32     /* u32 1: a new account; send ON_SIGN_IN again with a name */
 };
 
 #endif

@@ -227,6 +227,8 @@ Account* Store::account_for_token(const std::string& token) {
     return it == tokens_.end() ? nullptr : by_id(it->second);
 }
 
+void Store::drop_token(const std::string& token) { tokens_.erase(token_hash(token)); }
+
 void Store::drop_tokens(uint64_t id) {
     for (auto it = tokens_.begin(); it != tokens_.end();)
         it = it->second == id ? tokens_.erase(it) : std::next(it);

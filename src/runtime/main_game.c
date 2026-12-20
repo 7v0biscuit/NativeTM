@@ -45,6 +45,7 @@
 #include "psx_runtime.h"
 #include "input_script.h"
 #include "wav.h"
+#include "cli.h"
 #include "lockstep.h"
 #include "udp.h"
 #ifdef NATIVETM_HAVE_VULKAN
@@ -456,6 +457,10 @@ int nativetm_main(int argc, char** argv) {
 #define GAME_CPU_SPEED recomp_cpu_speed
 int main(int argc, char** argv) {
 #endif
+    {
+        const int online_rc = online_cli(argc, argv);
+        if (online_rc >= 0) return online_rc;
+    }
     const char* input = NULL;
     /* Tried in this order when --renderer is not given. */
     static const char* const defaults[] = {

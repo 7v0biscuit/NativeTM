@@ -4,7 +4,9 @@
 #include <cstring>
 #include <ctime>
 
+#include "auth.h"
 #include "rank.h"
+#include "unlocks.h"
 
 extern "C" {
 #include "protocol.h"
@@ -69,12 +71,206 @@ void Server::hello(Client& c, const OnMsg& req) {
     on_put_str(&r, ON_F_GAMES, games.c_str());
     on_put_str(&r, ON_F_DISCORD, config_.discord_client_id.c_str());
     on_put_str(&r, ON_F_GITHUB, config_.github_client_id.c_str());
+    on_put_str(&r, ON_F_DISCORD_AUTH, authorize_url(config_, "discord").c_str());
+    on_put_str(&r, ON_F_GITHUB_AUTH, authorize_url(config_, "github").c_str());
+    on_peer_reply(c.peer, &c.t, &r);
+}
+
+static std::string field_str(const OnMsg& m, uint8_t tag) {
+    char buf[512];
+    return on_get_str(&m, tag, buf, sizeof buf) ? std::string(buf) : std::string();
+}
+
+void Server::put_profile(OnMsg& r, Account& a) {
+    on_put_str(&r, ON_F_NAME, a.name.c_str());
+    on_put_u32(&r, ON_F_LEVEL, uint32_t(level_for_xp(a.xp)));
+    on_put_u32(&r, ON_F_XP, uint32_t(a.xp));
+    on_put_u32(&r, ON_F_ICON, uint32_t(a.icon));
+    on_put_u32(&r, ON_F_COLOUR, uint32_t(a.colour));
+    on_put_u32(&r, ON_F_TITLE, uint32_t(a.title));
+    char row[160];
+    std::snprintf(row, sizeof row, "%s  level %d  (%lld XP)  %s %s, %s", a.name.c_str(), level_for_xp(a.xp), a.xp,
+                  unlock_name(UnlockKind::Colour, a.colour), unlock_name(UnlockKind::Icon, a.icon),
+                  unlock_name(UnlockKind::Title, a.title));
+    on_put_str(&r, ON_F_ROW, row);
+    for (auto& [game, g] : a.games) {
+        std::snprintf(row, sizeof row, "%s: rating %d, %s, %d ranked matches this season (%d won, %d lost)",
+                      game.c_str(), g.rating, tier_name(tier_for(g.rating, g.season_matches)), g.season_matches,
+                      g.wins, g.losses);
+        on_put_str(&r, ON_F_ROW, row);
+    }
+    for (auto& b : a.badges) {
+        std::snprintf(row, sizeof row, "badge: season %d, %s, %s", b.season, b.game.c_str(), tier_name(Tier(b.tier)));
+        on_put_str(&r, ON_F_ROW, row);
+    }
+    int shown = 0;
+    for (auto it = a.history.rbegin(); it != a.history.rend() && shown < 10; ++it, ++shown) {
+        Account* o = store_.by_id(it->opponent);
+        std::snprintf(row, sizeof row, "%s %s against %s (rating %d)", it->game.c_str(), it->won ? "won" : "lost",
+                      o ? o->name.c_str() : "a deleted player", it->rating_after);
+        if (on_put_str(&r, ON_F_ROW, row) != 0) break;
+    }
+}
+
+Account* Server::signed_in(Client& c, const OnMsg& req) {
+    Account* a = c.account ? store_.by_id(c.account) : nullptr;
+    if (!a) reply_error(c, req, "sign in first");
+    return a;
+}
+
+void Server::sign_in(Client& c, const OnMsg& req) {
+    const std::string code = field_str(req, ON_F_CODE), name = field_str(req, ON_F_NAME);
+    if (!code.empty()) {
+        const std::string provider = field_str(req, ON_F_PROVIDER), redirect = field_str(req, ON_F_REDIRECT);
+        AuthResult ar = exchange_code(config_, provider, code, redirect);
+        if (!ar.ok) {
+            reply_error(c, req, ar.error);
+            return;
+        }
+        c.pending_provider = provider;
+        c.pending_user = ar.user;
+    } else if (c.pending_user.empty()) {
+        reply_error(c, req, "sign in again");
+        return;
+    }
+    Account* a = store_.by_provider(c.pending_provider, c.pending_user);
+    if (!a) {
+        if (name.empty()) {
+            OnMsg r;
+            on_msg_init(&r, req.type, req.id);
+            on_put_u32(&r, ON_F_NEED_NAME, 1);
+            on_peer_reply(c.peer, &c.t, &r);
+            return;
+        }
+        if (!valid_name(name)) {
+            reply_error(c, req, "a name is 3 to 16 letters, digits, spaces, - and _");
+            return;
+        }
+        if (!store_.name_free(name, 0)) {
+            reply_error(c, req, "that name is taken");
+            return;
+        }
+        a = store_.create(c.pending_provider, c.pending_user, name);
+        if (!a) {
+            reply_error(c, req, "couldn't make the account");
+            return;
+        }
+    }
+    c.pending_provider.clear();
+    c.pending_user.clear();
+    c.account = a->id;
+    c.token = store_.issue_token(a->id);
+    save();
+    OnMsg r;
+    on_msg_init(&r, req.type, req.id);
+    on_put_str(&r, ON_F_TOKEN, c.token.c_str());
+    put_profile(r, *a);
+    on_peer_reply(c.peer, &c.t, &r);
+}
+
+void Server::auth(Client& c, const OnMsg& req) {
+    const std::string token = field_str(req, ON_F_TOKEN);
+    Account* a = store_.account_for_token(token);
+    if (!a) {
+        reply_error(c, req, "sign in again");
+        return;
+    }
+    c.account = a->id;
+    c.token = token;
+    OnMsg r;
+    on_msg_init(&r, req.type, req.id);
+    put_profile(r, *a);
+    on_peer_reply(c.peer, &c.t, &r);
+}
+
+void Server::profile_get(Client& c, const OnMsg& req) {
+    const std::string name = field_str(req, ON_F_NAME);
+    Account* a = name.empty() ? signed_in(c, req) : store_.by_name(name);
+    if (!a) {
+        if (!name.empty()) reply_error(c, req, "nobody is called " + name);
+        return;
+    }
+    OnMsg r;
+    on_msg_init(&r, req.type, req.id);
+    put_profile(r, *a);
+    on_peer_reply(c.peer, &c.t, &r);
+}
+
+void Server::profile_set(Client& c, const OnMsg& req) {
+    Account* a = signed_in(c, req);
+    if (!a) return;
+    const int level = level_for_xp(a->xp);
+    struct { uint8_t tag; UnlockKind kind; int* field; const char* what; } parts[] = {
+        {ON_F_ICON, UnlockKind::Icon, &a->icon, "icon"},
+        {ON_F_COLOUR, UnlockKind::Colour, &a->colour, "colour"},
+        {ON_F_TITLE, UnlockKind::Title, &a->title, "title"}};
+    for (auto& p : parts) {
+        uint32_t v;
+        if (!on_get_u32(&req, p.tag, &v)) continue;
+        const int need = unlock_level(p.kind, int(v));
+        if (need < 0) {
+            reply_error(c, req, std::string("there's no such ") + p.what);
+            return;
+        }
+        if (level < need) {
+            reply_error(c, req, std::string("that ") + p.what + " unlocks at level " + std::to_string(need));
+            return;
+        }
+    }
+    const std::string name = field_str(req, ON_F_NAME);
+    if (!name.empty() && name != a->name) {
+        if (a->name_season == store_.season) {
+            reply_error(c, req, "you can change your name once a season");
+            return;
+        }
+        if (!store_.rename(a, name)) {
+            reply_error(c, req, valid_name(name) ? "that name is taken" : "a name is 3 to 16 letters, digits, spaces, - and _");
+            return;
+        }
+        a->name_season = store_.season;
+    }
+    for (auto& p : parts) {
+        uint32_t v;
+        if (on_get_u32(&req, p.tag, &v)) *p.field = int(v);
+    }
+    save();
+    OnMsg r;
+    on_msg_init(&r, req.type, req.id);
+    put_profile(r, *a);
+    on_peer_reply(c.peer, &c.t, &r);
+}
+
+void Server::sign_out(Client& c, const OnMsg& req) {
+    if (!c.token.empty()) store_.drop_token(c.token);
+    c.account = 0;
+    c.token.clear();
+    save();
+    OnMsg r;
+    on_msg_init(&r, req.type, req.id);
+    on_peer_reply(c.peer, &c.t, &r);
+}
+
+void Server::delete_account(Client& c, const OnMsg& req) {
+    Account* a = signed_in(c, req);
+    if (!a) return;
+    store_.remove(a->id);
+    c.account = 0;
+    c.token.clear();
+    save();
+    OnMsg r;
+    on_msg_init(&r, req.type, req.id);
     on_peer_reply(c.peer, &c.t, &r);
 }
 
 void Server::handle(Client& c, const OnMsg& req) {
     switch (req.type) {
         case ON_HELLO: hello(c, req); break;
+        case ON_SIGN_IN: sign_in(c, req); break;
+        case ON_AUTH: auth(c, req); break;
+        case ON_PROFILE_GET: profile_get(c, req); break;
+        case ON_PROFILE_SET: profile_set(c, req); break;
+        case ON_SIGN_OUT: sign_out(c, req); break;
+        case ON_DELETE_ACCOUNT: delete_account(c, req); break;
         default: reply_error(c, req, "this server doesn't know that request"); break;
     }
 }

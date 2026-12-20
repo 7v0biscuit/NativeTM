@@ -1,0 +1,42 @@
+/* The launcher's online commands that don't run a game:
+     --sign-in discord|github [--name NAME]
+     --profile [NAME]
+     --profile-set name=..,icon=N,colour=N,title=N
+     --sign-out
+     --delete-account
+   with --server HOST:PORT and --server-key HEX (built in for releases) and
+   --online-data DIR (where online.dat, the sign-in token, is kept). */
+#ifndef NATIVETM_CLI_H
+#define NATIVETM_CLI_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "request.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* -1 when argv has no such command; otherwise runs it and returns the exit code. */
+int online_cli(int argc, char** argv);
+
+/* Shared with the ranked mode in the launcher. */
+typedef struct OnConn {
+    struct UdpSocket* sock;
+    NetTransport t;
+    OnClient* client;
+    char data_dir[1024];
+} OnConn;
+/* Reads --server, --server-key and --online-data from argv (or the built-in
+   server), and connects. 0 = connected; otherwise prints why. */
+int online_server_open(int argc, char** argv, OnConn* conn);
+/* Sends the saved token. 0 = signed in. */
+int online_server_auth(OnConn* conn, int quiet);
+int online_server_req(OnConn* conn, const OnMsg* req, OnMsg* reply); /* 0 = answered without an error */
+void online_server_close(OnConn* conn);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
