@@ -51,7 +51,7 @@ int plugin_load(const char* path, char* err, size_t cap) {
         return 1;
     }
     api = make_api();
-    NativeTMGame game = {0, NULL};
+    NativeTMGame game = {0, NULL, 0};
     if (init(&api, &game) != 0 || !game.lookup) {
         snprintf(err, cap, "%s was built for a different NativeTM version; it will be rebuilt", path);
         return 1;
@@ -61,5 +61,7 @@ int plugin_load(const char* path, char* err, size_t cap) {
 }
 
 uint32_t plugin_entry_pc(void) { return s_game.entry_pc; }
+
+uint32_t plugin_cpu_speed(void) { return s_game.cpu_speed; }
 
 RecompFunc recomp_lookup(uint32_t addr) { return s_game.lookup ? s_game.lookup(addr) : NULL; }

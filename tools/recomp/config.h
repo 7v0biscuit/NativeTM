@@ -12,6 +12,7 @@ struct RecompConfig {
     std::vector<uint32_t> entries;  // extra function entry points
     std::vector<uint32_t> skip;     // functions replaced by a logging stub
     std::vector<uint32_t> code_patches;  // (address, replacement instruction) pairs
+    int cpu_speed = 0;  // [runtime] cpu_speed: this game's default --cpu-speed (1-8); 0 = runtime default
 };
 
 // Reads a config file. Supported syntax: [section], key = "string" | integer |

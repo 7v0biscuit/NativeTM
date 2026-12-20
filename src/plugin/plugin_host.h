@@ -15,6 +15,8 @@ int plugin_load(const char* path, char* err, size_t cap);
 
 /* Where the loaded game starts (0 before a plugin is loaded). */
 uint32_t plugin_entry_pc(void);
+/* The game's default --cpu-speed, or 0 for the runtime default. */
+uint32_t plugin_cpu_speed(void);
 
 #ifdef __cplusplus
 }

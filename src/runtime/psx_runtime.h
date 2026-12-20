@@ -34,6 +34,8 @@ typedef void (*RecompFunc)(CPUContext* ctx);
 /* Provided by the generated code. */
 RecompFunc recomp_lookup(uint32_t addr);
 extern const uint32_t recomp_entry_pc;
+/* The game's default --cpu-speed from its config, or 0 for the runtime default. */
+extern const uint32_t recomp_cpu_speed;
 
 /* ---- Memory ---- */
 #define PSX_RAM_SIZE        0x200000u

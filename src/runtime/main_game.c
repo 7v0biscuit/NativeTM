@@ -322,9 +322,11 @@ static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
 /* The player loads the game's code from a plugin (src/plugin) and calls this. */
 #include "plugin_host.h"
 #define GAME_ENTRY_PC plugin_entry_pc()
+#define GAME_CPU_SPEED plugin_cpu_speed()
 int nativetm_main(int argc, char** argv) {
 #else
 #define GAME_ENTRY_PC recomp_entry_pc
+#define GAME_CPU_SPEED recomp_cpu_speed
 int main(int argc, char** argv) {
 #endif
     const char* input = NULL;
@@ -343,7 +345,7 @@ int main(int argc, char** argv) {
     int headless = 0, fullscreen = 0, filter_linear = 0;
     const char* screenshot = NULL;
     int widescreen = 0;
-    int cpu_speed = 4;
+    int cpu_speed = 0; /* 0: the game's own default, else 4 */
     const char* audio_path = NULL;
     int frame_limit = 1;
     for (int i = 1; i < argc; ++i) {
@@ -541,6 +543,7 @@ int main(int argc, char** argv) {
     gte_set_widescreen(widescreen);
     gpu_set_widescreen_2d(widescreen ? rt_vertex_from_gte : NULL);
     printf("[nativetm] widescreen %s\n", widescreen ? "on (16:9)" : "off");
+    if (cpu_speed == 0) cpu_speed = GAME_CPU_SPEED >= 1 && GAME_CPU_SPEED <= 8 ? (int)GAME_CPU_SPEED : 4;
     rt_set_cpu_speed(cpu_speed);
     printf("[nativetm] cpu speed %dx\n", cpu_speed);
     rt_set_context(&ctx);

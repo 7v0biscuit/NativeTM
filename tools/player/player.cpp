@@ -289,6 +289,7 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
     if (!load_config(config_path.string(), cfg, err)) return false;
     s.req.entries = cfg.entries;
     s.req.skip = cfg.skip;
+    s.req.cpu_speed = cfg.cpu_speed;
     s.req.code_patches = cfg.code_patches;
     s.req.config_text = read_text(config_path);
     s.req.cache_dir = (data_dir() / s.game->id).string();

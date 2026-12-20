@@ -23,6 +23,9 @@ struct EmitOptions {
     std::set<std::string> overrides;
     // More files for recomp_all.c to include (the mods' copies).
     std::vector<std::string> extra_sources;
+    // For the main program: the game's default CPU speed (1-8), or 0 for the
+    // runtime's own default. Written as recomp_cpu_speed.
+    int cpu_speed = 0;
 };
 
 // Writes recomp.h, recomp_funcs.c, recomp_code_NNN.c and recomp_all.c into out_dir.

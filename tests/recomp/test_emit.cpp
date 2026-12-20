@@ -47,6 +47,19 @@ Emitted emit(Asm& a, const EmitOptions& opt = {}, const char* name = "emit") {
 bool contains(const std::string& hay, const std::string& needle) { return hay.find(needle) != std::string::npos; }
 }  // namespace
 
+TEST(writes_the_game_default_cpu_speed) {
+    Asm a(kBase);
+    a.jr(RA);
+    a.nop();
+    EmitOptions opt;
+    opt.cpu_speed = 8;
+    auto e = emit(a, opt, "speed");
+    CHECK(e.ok);
+    CHECK(contains(e.table, "const uint32_t recomp_cpu_speed = 8u;"));
+    auto d = emit(a, {}, "nospeed");
+    CHECK(contains(d.table, "const uint32_t recomp_cpu_speed = 0u;"));  // runtime default
+}
+
 TEST(writes_function_table_and_entry) {
     Asm a(kBase);
     a.jal("f");

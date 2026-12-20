@@ -109,6 +109,11 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
         else if (key == "functions.entries") ok = parse_list(value, out.entries);
         else if (key == "functions.skip") ok = parse_list(value, out.skip);
         else if (key == "patches.code") ok = parse_list(value, out.code_patches);
+        else if (key == "runtime.cpu_speed") {
+            uint32_t v = 0;
+            ok = parse_int(value, v) && v >= 1 && v <= 8;
+            if (ok) out.cpu_speed = static_cast<int>(v);
+        }
         else {
             err = where() + "unknown setting '" + key + "'";
             return false;

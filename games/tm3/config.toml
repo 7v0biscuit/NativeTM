@@ -18,3 +18,9 @@ dir = "../../generated/tm3"
 entries = [0x8005FC20, 0x8005FEC8, 0x800595A8, 0x800596BC, 0x80058EBC, 0x80059D1C, 0x8005EF84, 0x80060274, 0x8005D0E0, 0x8005F0BC, 0x8005D130, 0x800D8CD0]
 # Functions replaced by a logging stub.
 skip = []
+
+[runtime]
+# TM3's loader restarts music from inside its disc-sector handler, with four
+# drive commands per sector; at the usual 4x the handler spills past the next
+# sector and nests until its interrupt stack overflows.
+cpu_speed = 8

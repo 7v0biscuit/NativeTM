@@ -189,7 +189,7 @@ bool build_game_plugin(const BuildRequest& req, std::string& plugin_path, std::s
     fs::remove_all(obj, ec);
     fs::create_directories(obj, ec);
     RecompileResult result;
-    if (!recompile_program(exe, req.entries, req.skip, blocks, src.string(), result, err, req.mods_dir)) return false;
+    if (!recompile_program(exe, req.entries, req.skip, blocks, src.string(), result, err, req.mods_dir, req.cpu_speed)) return false;
     progress("Recompiled " + std::to_string(result.functions) + " functions" +
              (result.blocks ? " and " + std::to_string(result.block_functions) + " in " +
                                   std::to_string(result.blocks) + " unpacked code blocks"

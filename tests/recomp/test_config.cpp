@@ -100,4 +100,17 @@ TEST(parses_code_patches) {
     CHECK_EQ(c.code_patches[1], 0x24030000u);
 }
 
+TEST(parses_the_runtime_cpu_speed) {
+    auto p = write_config("speed", "[runtime]\ncpu_speed = 8\n");
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(p.string(), c, err));
+    CHECK_EQ(c.cpu_speed, 8);
+    RecompConfig d;
+    CHECK(load_config(write_config("nospeed", "[game]\nname = \"x\"\n").string(), d, err));
+    CHECK_EQ(d.cpu_speed, 0);  // not set: the runtime's own default
+    CHECK(!load_config(write_config("fast", "[runtime]\ncpu_speed = 9\n").string(), d, err));
+    CHECK(!load_config(write_config("slow", "[runtime]\ncpu_speed = 0\n").string(), d, err));
+}
+
 int main() { return run_all_tests(); }
