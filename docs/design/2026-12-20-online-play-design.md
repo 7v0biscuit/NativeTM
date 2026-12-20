@@ -17,8 +17,12 @@ two-player mode.
 - Online 1v1 for all five games, with the original game logic.
 - Lobbies of 2 to 8 players, run as a 1v1 bracket.
 - Private lobbies by invite code (unranked), public matchmaking (ranked).
-- A rating per game, a leaderboard in the menu, results counted only when
-  both players' copies of the game agree.
+- Accounts with a public profile, signed in through Discord or GitHub.
+- A ranked rating per game with seasons and tiers, XP and levels that unlock
+  profile cosmetics, results counted only when both players' copies of the
+  game agree.
+- Public leaderboards for every matchmaking mode, in the menu and on a web
+  page anyone can open.
 - Free to run, on the maintainer's Cloudflare account (Workers free tier).
 - Works on Windows, macOS and Linux, between any two of them.
 
@@ -28,14 +32,18 @@ two-player mode.
   games can't do it without rewriting their camera, AI and physics code.
 - Rollback netcode (hiding lag by predicting input). Needs save states; a
   later project.
-- Accounts with passwords or e-mail, chat, friends lists.
+- NativeTM's own passwords or e-mail; chat; friends lists.
+- Unlocks that change the games. Progression is cosmetic only, so every
+  match stays fair and both copies stay in step.
 
 ## Anti-goals
 
 - Sending anything from a player's disc or game code over the network. Only
   controller input, small checksums of game memory, and lobby data travel.
-- Sending anything that identifies the player beyond the display name they
-  choose and a random key NativeTM makes.
+- Showing or sharing anything about a player beyond their profile. The
+  Discord or GitHub user id is kept only to recognise the account; it's
+  never shown, and NativeTM asks those services for no e-mail or other
+  details.
 - Ranked results that one player alone can decide.
 
 ## Constraints
@@ -125,12 +133,59 @@ played, unranked, with players picking the winner by agreement.
   seconds, preferring players with close ratings.
 - **Rating** per game: Elo with K = 32, start 1000, updated after every
   agreed ranked 1v1. Leaderboard of the top 100 per game.
-- **Identity:** on first online use the player picks a display name (3 to 16
-  letters, digits, spaces, `-` and `_`, unique) and the Worker issues a random
-  secret token, kept in the user data folder and sent with every request over
-  the encrypted connection. Losing the token file loses the rating; that's
-  accepted. *(Builder's call: a server-issued token instead of a key pair,
-  so the player needs no signing code.)*
+- **Modes** per game: **Ranked** (rating, seasons) and **Casual** (no
+  rating, XP only). Both use the queue above. Invite-code lobbies are
+  unranked and earn XP. *(My call: "all matchmaking gamemodes" read as
+  these two per game.)*
+
+## Accounts and profiles
+
+- **Sign-in** through Discord or GitHub. The menu's **Sign in** opens the
+  browser at the Worker, which sends the player to the chosen service and
+  back; the launcher waits for that sign-in to finish by polling the Worker
+  with a one-time code, then keeps a session token in the user data folder.
+  Scopes: Discord `identify`, GitHub none beyond the public user id. The
+  maintainer registers one Discord and one GitHub app; their client ids and
+  secrets are Worker secrets.
+- **Profile:** a display name picked at first sign-in (3 to 16 letters,
+  digits, spaces, `-` and `_`, unique, changeable once a season), an icon, a
+  colour and a title from the player's unlocks, level and XP, each game's
+  rating and tier, season badges, wins and losses per game and mode, and the
+  last 20 matches. Anyone can view a profile, in the menu or on the web.
+- **Signing out** deletes the token on that PC. **Delete account** removes
+  the profile and its leaderboard entries.
+- Playing online needs an account: matchmaking, lobbies and results all
+  name a profile.
+
+## Progression
+
+- **XP** for every finished online match: 100, plus 50 for a win, plus 200
+  for winning a lobby's bracket or 100 for reaching its final. Matches that
+  end in a desync or a lost player give XP to nobody.
+- **Levels:** level n to n+1 takes 500 + 100 × n XP. No cap.
+- **Unlocks:** every level unlocks something cosmetic: profile icons,
+  colours, titles, and frames around the name in lobbies and leaderboards.
+  The unlock list is data on the Worker, so new ones can be added without
+  a release.
+
+## Ranked seasons
+
+- **Seasons** of three months. Ratings stay Elo (K = 32, start 1000).
+- **Tiers** from rating: Bronze below 900, Silver 900, Gold 1100, Platinum
+  1300, Diamond 1500, Champion 1700 and up. A player is placed (shown with a
+  tier and on the ranked board) after 10 ranked matches in the season.
+- **Season end:** each player gets a badge for the highest tier reached,
+  and ratings soft-reset to 1000 + (old − 1000) / 2.
+
+## Leaderboards
+
+Public, in the menu and at the Worker's `/leaderboards` web page, with no
+sign-in needed to look:
+
+- **Ranked** per game: the current season by rating, plus past seasons.
+- **Casual** per game: by wins this season.
+- **Level:** everyone by XP.
+- Top 100 on each, with the player's own position shown when signed in.
 
 ## The menu
 
@@ -141,8 +196,10 @@ A new **Online** category in the menu:
   one in.
 - **Lobby screen**: players and their ping, the bracket, Start (host),
   Watch, Leave.
-- **Leaderboard** per game, with the player's own rank.
-- **Online name** and **Online** on/off in its settings.
+- **Leaderboards** for every mode, with the player's own rank.
+- **Profile:** your own, editable (icon, colour, title); others' from lobbies
+  and leaderboards.
+- **Sign in** / **Sign out**, and **Online** on/off in its settings.
 
 ## The server (Cloudflare Worker)
 
@@ -152,8 +209,11 @@ maintainer's `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets.
 - **Durable Objects** (SQLite storage, free tier): `Queue` per game and
   version, `Lobby` per lobby (players, bracket, match state, WebSocket hub
   for lobby events and the relay), `Ladder` per game (ratings, leaderboard),
-  `Names` (display names and tokens).
-- **HTTP API** for joining, leaving, results and the leaderboard; one
+  `Accounts` (profiles, sign-ins, session tokens, XP and unlocks),
+  `Seasons` (season dates and end-of-season resets, run by a Cron
+  Trigger).
+- **HTTP API** for sign-in, profiles, joining, leaving, results and the
+  leaderboards; the public leaderboard and profile pages; one
   **WebSocket** per player while in a lobby for live updates, address
   exchange and, when needed, relayed input.
 - Rate limits per key, input checks on every request.
@@ -177,16 +237,20 @@ maintainer's `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets.
    two players, unranked.
 4. Lobbies of up to 8 with brackets and spectating.
 5. Result readers, game by game (TM1 first).
-6. Matchmaking queue, identity, ratings and leaderboard; ranked play.
+6. Accounts: Discord and GitHub sign-in, profiles.
+7. Matchmaking queue (Ranked and Casual), ratings, XP, levels and unlocks.
+8. Seasons, tiers and the public leaderboards (menu and web page).
 
 ## Calls made while writing this up
 
-- Mbed TLS as the one new library, and server-issued tokens for identity.
+- Mbed TLS as the one new library; sign-in by browser plus polling, so the
+  launcher needs no web server of its own.
 - The higher seed is controller 1 and drives the game's menus.
 - Online matches use the game's default logic settings and the frame limit,
   whatever the player's own settings say; display settings stay the
   player's.
-- One `Names` Durable Object keeps display names unique.
+- One `Accounts` Durable Object keeps display names unique.
+- The XP amounts, level curve, tier thresholds and reset formula above.
 
 ## Left to the builder
 
