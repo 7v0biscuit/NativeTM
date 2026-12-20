@@ -17,6 +17,7 @@
 #define DELAY_ACK 25000u     /* first response */
 #define DELAY_SECOND 30000u  /* second response */
 #define DELAY_SEEK 100000u
+#define ACK_GAP 10000u     /* an overdue sector waits this long after an acknowledgement */
 #define MAX_PENDING 8
 
 void (*rt_xa_sector_hook)(const uint8_t sector[2352]);
@@ -51,6 +52,7 @@ static uint32_t s_pos;
 static int s_motor, s_reading, s_playing, s_busy;
 static uint32_t s_play_count;
 static uint64_t s_next_sector;
+static uint64_t s_acked_at; /* when the game last acknowledged an interrupt */
 static uint8_t s_header[8];
 static int s_header_valid;
 static Pending s_q[MAX_PENDING];
@@ -132,6 +134,7 @@ void cdrom_reset(void) {
     s_setloc = 0;
     s_setloc_pending = 0;
     s_pos = 0;
+    s_acked_at = 0;
     s_motor = s_disc != NULL;
     s_reading = s_playing = s_busy = 0;
     s_qn = 0;
@@ -415,8 +418,10 @@ void cdrom_update(void) {
         raise(p.intr, p.bytes, p.n);
         return;
     }
-    /* A command's answer goes before further sectors. */
-    if (s_qn) return;
+    /* A command's answer goes before further sectors, and a sector held up by
+       a slow acknowledgement still comes a moment after it, not in the same
+       instant: the game's wait loop that acknowledged gets to finish first. */
+    if (s_qn || now < s_acked_at + ACK_GAP) return;
     if ((s_reading || s_playing) && s_disc && now >= s_next_sector) {
         s_next_sector += sector_period();
         if (s_next_sector < now) s_next_sector = now; /* the game kept us waiting */
@@ -471,6 +476,7 @@ void cdrom_write(int reg, uint8_t v) {
         case 2 * 4 + 1: s_ienable = v & 0x1F; break;
         case 3 * 4 + 1:
             if (trace_cd()) fprintf(stderr, "[cd] ack %02X (flag %u)\n", v, s_iflag);
+            if (s_iflag & v & 0x1F) s_acked_at = rt_cycles();
             s_iflag &= (uint8_t)~(v & 0x1F);
             if (v & 0x40) s_param_n = 0;
             break;

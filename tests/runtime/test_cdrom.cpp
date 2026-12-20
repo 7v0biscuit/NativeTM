@@ -322,6 +322,22 @@ TEST(a_command_answers_before_the_next_sector_while_reading) {
     expect_int(1);
 }
 
+TEST(an_overdue_sector_waits_a_moment_after_the_acknowledgement) {
+    start();
+    setloc(16);
+    command(0x06);
+    expect_int(3);
+    CHECK_EQ(wait_int(), 1);
+    uint64_t t = rt_cycles();
+    while (rt_cycles() < t + 1000000) rt_safe_point();  // the next sector is overdue
+    ack();
+    // The game's wait loop that acknowledged must get to leave before the
+    // drive signals again, as with the console's own timing.
+    for (int i = 0; i < 4; ++i) rt_safe_point();
+    CHECK_EQ(mem_read8(CD + 3) & 7, 0);
+    expect_int(1);
+}
+
 TEST(dma_channel_3_copies_the_sector) {
     start();
     setloc(18);
