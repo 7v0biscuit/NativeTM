@@ -42,11 +42,14 @@ jobs:
         run: |
           notes="docs/releases/${TAG}.md"
           title="$(head -n 1 "$notes" | sed 's/^# //')"
-          # A release made by hand on GitHub's website already exists: keep it.
-          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$title" \
-              --notes-file "$notes" --prerelease
+          # Publishing a version again replaces it: the old release and its tag
+          # go, and both are made again on this commit.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
           fi
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" > /dev/null 2>&1 || true
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$title" \
+            --notes-file "$notes" --prerelease
 
   package:
     needs: create
