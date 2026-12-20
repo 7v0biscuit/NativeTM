@@ -28,7 +28,7 @@ public:
                 pending_.pop_back();
                 ends_[s] = trace(s);
             }
-            if (!scan_gaps() && !scan_resumes()) break;
+            if (!scan_gaps() && !scan_resumes() && !fix_splits()) break;
         }
     }
 
@@ -94,6 +94,27 @@ private:
     }
 
     bool is_covered(uint32_t a) const { return covered_[(a - exe_.t_addr) / 4]; }
+
+    // A function cut short by the next one's start: where it branched or
+    // jumped past that start becomes a function too, so the tail call the
+    // branch turns into lands on one.
+    bool fix_splits() {
+        std::vector<uint32_t> targets;
+        for (auto it = starts_.begin(); it != starts_.end(); ++it) {
+            auto next = std::next(it);
+            if (next == starts_.end()) break;
+            uint32_t s = *it, n = *next;
+            if (ends_.at(s) <= n) continue;
+            for (uint32_t a = s; a < n; a += 4) {
+                Insn i = decode(exe_.word_at(a), a);
+                bool links = i.op == Op::BLTZAL || i.op == Op::BGEZAL;
+                if (!((is_branch(i.op) && !links) || i.op == Op::J)) continue;
+                if (i.target >= n && exe_.contains(i.target) && !starts_.count(i.target)) targets.push_back(i.target);
+            }
+        }
+        for (uint32_t t : targets) add(t);
+        return !pending_.empty();
+    }
 
     // setjmp: stores ra, then sp, into the buffer a0 points to.
     bool is_setjmp(uint32_t s) const {

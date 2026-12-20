@@ -119,6 +119,10 @@ TEST(prologue_after_a_return_inside_a_long_trace_starts_a_function) {
     a.nop();
     auto fs = discover_functions(make_exe(a), {});
     CHECK(has(fs, kBase + 16, kBase + 36));
+    // The first function now ends at g, so where it branched past g has to
+    // be a function of its own for the tail call to land on.
+    CHECK(has(fs, kBase, kBase + 16));
+    CHECK(has(fs, kBase + 36, kBase + 44));
 }
 
 TEST(uses_extra_entries) {
