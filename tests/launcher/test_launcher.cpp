@@ -117,6 +117,30 @@ TEST(leaving_the_lobby_goes_to_the_app) {
     CHECK(m.panel() == Model::Panel::none);
 }
 
+TEST(online_rows_become_panel_lines) {
+    const std::vector<InfoLine> lines = online_lines({
+        "  Rook  level 3  (450 XP)  red wheel, Rookie",
+        "  tm1: rating 1520, Silver, 12 ranked matches this season (8 won, 4 lost)",
+        "[nativetm] online: something the player printed",
+        "",
+        "  a very long label that is not a label: still one value",
+    });
+    CHECK_EQ(int(lines.size()), 3);
+    CHECK(lines[0].label.empty());
+    CHECK(lines[0].value == "Rook  level 3  (450 XP)  red wheel, Rookie");
+    CHECK(lines[1].label == "tm1");
+    CHECK(lines[1].value == "rating 1520, Silver, 12 ranked matches this season (8 won, 4 lost)");
+    CHECK(lines[2].label.empty());
+}
+
+TEST(ranked_output_is_picked_out) {
+    CHECK(ranked_text("[nativetm] ranked: match 2 against Rook (controller 1)") == "match 2 against Rook (controller 1)");
+    CHECK(ranked_text("[nativetm] ranked:   seed 1: Rook (rating 1500)") == "  seed 1: Rook (rating 1500)");
+    CHECK(ranked_text("[nativetm] online: couldn't find the NativeTM server").empty());
+    CHECK(online_error("[nativetm] online: couldn't find the NativeTM server") == "Couldn't find the NativeTM server");
+    CHECK(online_error("[nativetm] ranked: lobby of 2 players for tm1:").empty());
+}
+
 TEST(starts_on_the_first_game) {
     Model m(false);
     CHECK_EQ(m.category(), 0);

@@ -110,6 +110,15 @@ struct InfoLine {
     std::string label, value;
 };
 
+// What NativeTM prints for an online command, turned into panel lines: each
+// row it printed ("  text") becomes a line, "label: value" when the part
+// before the first ": " is short. Other output is left out.
+std::vector<InfoLine> online_lines(const std::vector<std::string>& printed);
+// A ranked line's text ("[nativetm] ranked: ..."), or "" for other output.
+std::string ranked_text(const std::string& printed);
+// An online error ("[nativetm] online: ..."), capitalised, or "".
+std::string online_error(const std::string& printed);
+
 // One line of an item's options menu (the XMB's triangle menu).
 struct MenuEntry {
     Icon icon;

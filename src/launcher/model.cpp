@@ -1,6 +1,7 @@
 #include "model.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -705,6 +706,33 @@ const char* Model::info_title(InfoKind kind) {
     case InfoKind::gamepad: return "Gamepad";
     default: return "About NativeTM";
     }
+}
+
+std::vector<InfoLine> online_lines(const std::vector<std::string>& printed) {
+    std::vector<InfoLine> out;
+    for (const std::string& p : printed) {
+        if (p.size() < 3 || p.compare(0, 2, "  ") != 0) continue;
+        const std::string text = p.substr(2);
+        const size_t colon = text.find(": ");
+        if (colon != std::string::npos && colon > 0 && colon <= 16)
+            out.push_back({text.substr(0, colon), text.substr(colon + 2)});
+        else
+            out.push_back({"", text});
+    }
+    return out;
+}
+
+static std::string after(const std::string& s, const char* prefix) {
+    const size_t n = std::strlen(prefix);
+    return s.compare(0, n, prefix) == 0 ? s.substr(n) : std::string();
+}
+
+std::string ranked_text(const std::string& printed) { return after(printed, "[nativetm] ranked: "); }
+
+std::string online_error(const std::string& printed) {
+    std::string e = after(printed, "[nativetm] online: ");
+    if (!e.empty()) e[0] = char(std::toupper(static_cast<unsigned char>(e[0])));
+    return e;
 }
 
 void Model::open_info(InfoKind kind) {
