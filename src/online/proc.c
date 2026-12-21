@@ -176,7 +176,15 @@ void on_self_path(const char* argv0, char* out, size_t cap) {
 int on_self_args(const char* argv0, char** out, char* self, size_t cap) {
     on_self_path(argv0, self, cap);
     out[0] = self;
+#ifdef _WIN32
+    /* The player sets it through the system, which the C library's getenv
+       doesn't always see on Windows. */
+    static char value[1200];
+    const DWORD n = GetEnvironmentVariableA("NATIVETM_PLAY_PLUGIN", value, (DWORD)sizeof value);
+    char* plugin = n > 0 && n < sizeof value ? value : getenv("NATIVETM_PLAY_PLUGIN");
+#else
     char* plugin = getenv("NATIVETM_PLAY_PLUGIN");
+#endif
     if (!plugin || !*plugin) return 1;
     out[1] = (char*)"--play-plugin";
     out[2] = plugin;
