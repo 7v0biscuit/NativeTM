@@ -18,6 +18,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <fstream>
 #include <functional>
 #include <sstream>
@@ -394,6 +395,78 @@ int play_session(const std::string& self, Session& s, std::string& err) {
     return -1;
 }
 
+// An online command runs as a copy of NativeTM; the menu reads what it prints.
+std::mutex g_online_mutex;
+SDL_Process* g_online_process = nullptr;
+bool g_online_cancelled = false;
+
+int run_printing(const std::vector<std::string>& args, const std::function<void(const std::string&)>& line,
+                 std::string& err) {
+    std::vector<const char*> argv;
+    for (const std::string& a : args) argv.push_back(a.c_str());
+    argv.push_back(nullptr);
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, argv.data());
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+    SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
+    SDL_Process* p = SDL_CreateProcessWithProperties(props);
+    SDL_DestroyProperties(props);
+    if (!p) {
+        err = std::string("cannot start NativeTM's online client: ") + SDL_GetError();
+        return -1;
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_online_mutex);
+        g_online_process = p;
+        if (g_online_cancelled) SDL_KillProcess(p, true);
+    }
+    SDL_IOStream* out = SDL_GetProcessOutput(p);
+    std::string pending;
+    char buf[1024];
+    for (;;) {
+        const size_t n = out ? SDL_ReadIO(out, buf, sizeof buf) : 0;
+        if (n == 0) {
+            if (out && SDL_GetIOStatus(out) == SDL_IO_STATUS_NOT_READY) {
+                SDL_Delay(15);
+                continue;
+            }
+            break;
+        }
+        pending.append(buf, n);
+        for (size_t nl; (nl = pending.find('\n')) != std::string::npos;) {
+            std::string l = pending.substr(0, nl);
+            pending.erase(0, nl + 1);
+            if (!l.empty() && l.back() == '\r') l.pop_back();
+            std::fputs((l + "\n").c_str(), stdout);
+            line(l);
+        }
+    }
+    if (!pending.empty()) line(pending);
+    int code = 1;
+    SDL_WaitProcess(p, true, &code);
+    {
+        std::lock_guard<std::mutex> lock(g_online_mutex);
+        g_online_process = nullptr;
+        g_online_cancelled = false;
+    }
+    SDL_DestroyProcess(p);
+    return code;
+}
+
+void cancel_printing() {
+    std::lock_guard<std::mutex> lock(g_online_mutex);
+    g_online_cancelled = true;
+    if (g_online_process) SDL_KillProcess(g_online_process, true);
+}
+
+// A game can be played ranked once its settings say how to read who won.
+bool game_ranked_open(const std::string& id) {
+    RecompConfig cfg;
+    std::string err;
+    if (!load_config((base_dir() / "games" / id / "config.toml").string(), cfg, err)) return false;
+    return !result_reader_empty(cfg.result) && result_reader_complete(cfg.result);
+}
+
 std::string last_disc() {
     std::string last = read_text(last_disc_file());
     while (!last.empty() && (last.back() == '\n' || last.back() == '\r')) last.pop_back();
@@ -461,7 +534,9 @@ int main(int argc, char** argv) {
                                                "--renderer", "--scale", "--true-colour", "--precise-vertices",
                                                "--widescreen", "--frame-limit", "--cpu-speed", "--input",
                                                "--dump", "--dump-every", "--memcard1", "--memcard2",
-                                               "--dump-audio"};
+                                               "--dump-audio", "--ranked", "--server", "--server-key",
+                                               "--online-data", "--name", "--dump-ram", "--own-view",
+                                               "--net-host", "--net-join"};
             for (const char* w : with_value)
                 if (a == w && i + 1 < argc) passthrough.push_back(argv[++i]);
         } else {
@@ -513,6 +588,31 @@ int main(int argc, char** argv) {
             return play_session(self, *session, err);
         };
         host.self_test = [](std::string& err) { return run_self_test(err, print_progress); };
+        // Online: commands run as copies of NativeTM; the menu shows what they print.
+        host.online_available = online_server_built_in() != 0;
+        host.online_signed_in = [] {
+            std::error_code ec;
+            return fs::exists(data_dir() / "online" / "online.dat", ec);
+        };
+        host.ranked_open = game_ranked_open;
+        host.run_online = [self](const std::vector<std::string>& args,
+                                 const std::function<void(const std::string&)>& line, std::string& err) {
+            std::vector<std::string> all{self};
+            all.insert(all.end(), args.begin(), args.end());
+            return run_printing(all, line, err);
+        };
+        host.run_ranked = [&](const std::string& disc, const std::vector<std::string>& args,
+                              const std::function<void(const std::string&)>& status,
+                              const std::function<void(const std::string&)>& line, std::string& err) {
+            if (!host.prepare(disc, false, args, status, err)) return -1;
+            const Session& s = *session;
+            // The ranked client takes the game's options and ends with the disc.
+            std::vector<std::string> all{self, "--play-plugin", s.plugin};
+            all.insert(all.end(), s.game_args.begin(), s.game_args.end() - 1);
+            all.insert(all.end(), {"--ranked", s.game->id, s.game_args.back()});
+            return run_printing(all, line, err);
+        };
+        host.cancel_online = cancel_printing;
         // The auto updater: replaces this copy with the newest release.
         const fs::path install_dir = base_dir(), update_dir = host.data_dir / "update";
         nativetm::player::tidy_after_update(install_dir, update_dir);

@@ -37,6 +37,26 @@ struct LauncherHost {
                        const std::function<void(const std::string&)>& status, std::string& err)>
         install_update;
     std::function<bool(std::string& err)> restart;
+
+    // Online. online_available: this build has a NativeTM server set up.
+    // online_signed_in and ranked_open are quick checks on this PC.
+    bool online_available = false;
+    std::function<bool()> online_signed_in;
+    std::function<bool(const std::string& game_id)> ranked_open;
+    // Runs an online command (NativeTM with these options) and passes each
+    // line it prints to line. Runs on the worker thread. Returns its exit
+    // code, or -1 with err set.
+    std::function<int(const std::vector<std::string>& args, const std::function<void(const std::string&)>& line,
+                      std::string& err)>
+        run_online;
+    // Gets a game ready as prepare does, then runs its ranked queue the way
+    // run_online runs a command. Runs on the worker thread.
+    std::function<int(const std::string& disc, const std::vector<std::string>& args,
+                      const std::function<void(const std::string&)>& status,
+                      const std::function<void(const std::string&)>& line, std::string& err)>
+        run_ranked;
+    // Stops the online command that is running (leaving a lobby).
+    std::function<void()> cancel_online;
 };
 
 // Shows the menu until the player quits. Returns the exit code, or -1 when the

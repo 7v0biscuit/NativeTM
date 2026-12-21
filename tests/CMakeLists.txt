@@ -528,6 +528,26 @@ if(NATIVETM_WINDOW AND NATIVETM_PLUGIN_CC)
   set_tests_properties(player_reuses_its_build PROPERTIES ENVIRONMENT "${player_env}"
                        FIXTURES_REQUIRED player_frames FAIL_REGULAR_EXPRESSION "Recompiling"
                        PASS_REGULAR_EXPRESSION "stopped after 1 frames")
+  # Ranked play started from the player: each match copy must load the game.
+  set(player_duel ${CMAKE_CURRENT_BINARY_DIR}/player_duel)
+  add_custom_command(
+    OUTPUT ${player_duel}/test.cue ${player_duel}/test.bin
+    COMMAND make_test_disc ${player_duel} ${duel_exe}
+    DEPENDS make_test_disc ${duel_exe})
+  add_custom_target(player_duel_files ALL DEPENDS ${player_duel}/test.cue)
+  set(player_duel_env "NATIVETM_CC=${NATIVETM_PLUGIN_CC}" "NATIVETM_DATA_DIR=${player_duel}/data"
+                      "NATIVETM_TEST_GAME=${CMAKE_CURRENT_SOURCE_DIR}/plugin/duel_game.toml")
+  add_test(NAME player_duel_builds
+           COMMAND nativetm-player --headless --renderer software --frames 1 ${player_duel}/test.cue)
+  set_tests_properties(player_duel_builds PROPERTIES ENVIRONMENT "${player_duel_env}" TIMEOUT 900
+                       FIXTURES_SETUP player_duel PASS_REGULAR_EXPRESSION "stopped after 1 frames")
+  if(Python3_FOUND)
+    add_test(NAME server_ranked_through_the_player
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/server/ranked.py four_after_wait
+                     $<TARGET_FILE:nativetm-server> $<TARGET_FILE:nativetm-player> ${player_duel}/test.cue)
+    set_tests_properties(server_ranked_through_the_player PROPERTIES ENVIRONMENT "${player_duel_env}"
+                         FIXTURES_REQUIRED player_duel TIMEOUT 400 RUN_SERIAL TRUE)
+  endif()
   # Online commands that need no game run without a disc.
   add_test(NAME player_online_without_a_game COMMAND nativetm-player --headless --leaderboard level)
   set_tests_properties(player_online_without_a_game PROPERTIES ENVIRONMENT "${player_env}"

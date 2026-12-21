@@ -1,0 +1,12 @@
+# Settings for the synthetic duel disc the player's ranked test boots (no game
+# data): the duel test program, with the same result reader as launcher_duel.
+[game]
+name = "Player duel disc"
+
+[functions]
+entries = []
+skip = []
+
+[result]
+over = "u8 0x801F0000 == 1"
+winner = "u8 0x801F0001"

@@ -294,6 +294,27 @@ int run_launcher(const LauncherHost& host) {
     const Uint64 start = SDL_GetTicksNS();
     Uint64 last = start;
 
+    // What an online command prints, gathered on the worker thread.
+    struct OnlineFeed {
+        std::mutex mutex;
+        std::vector<std::string> lines, lobby;
+        std::string error;
+        bool lobby_changed = false;
+    };
+    auto feed = std::make_shared<OnlineFeed>();
+    std::vector<bool> ranked_open;
+    for (const GameSlot& g : model.games()) ranked_open.push_back(host.ranked_open && host.ranked_open(g.id));
+    std::string online_summary, lobby_title;
+    auto refresh_online = [&] {
+        OnlineState o;
+        o.available = host.online_available;
+        o.signed_in = o.available && host.online_signed_in && host.online_signed_in();
+        o.summary = o.signed_in ? online_summary : std::string();
+        o.ranked_open = ranked_open;
+        model.set_online(o);
+    };
+    refresh_online();
+
     auto set_status = [&](const std::string& text, bool error, double secs) {
         st.status = text;
         st.error = error;
@@ -386,6 +407,11 @@ int run_launcher(const LauncherHost& host) {
     auto handle = [&](Request r) {
         if (r.action == Action::none) return;
         if (launch_at >= 0 && r.action != Action::quit) return;  // the game is starting
+        if (r.action == Action::online_leave) {
+            if (host.cancel_online) host.cancel_online();
+            set_status("Leaving the lobby", false, 3);
+            return;
+        }
         if (worker.busy() && r.action != Action::quit && r.action != Action::open_folder) {
             set_status("One moment: " + st.status, false, 3);
             st.busy = true;
@@ -456,6 +482,145 @@ int run_launcher(const LauncherHost& host) {
                     set_status("Updated to " + rel.tag + ". Restarting", false, 5);
                     restart_after = true;
                     running = false;
+                });
+            break;
+        }
+        case Action::online_sign_in:
+        case Action::online_profile:
+        case Action::online_leaderboard:
+        case Action::online_sign_out: {
+            if (!host.run_online) break;
+            std::vector<std::string> args;
+            std::string title, doing;
+            InfoKind page = InfoKind::profile;
+            const Action a = r.action;
+            if (a == Action::online_sign_in) {
+                args = {"--sign-in", r.arg == 1 ? "github" : "discord"};
+                doing = "Finish signing in in your browser";
+            } else if (a == Action::online_profile) {
+                args = {"--profile"};
+                title = "Profile";
+                doing = "Getting your profile";
+            } else if (a == Action::online_leaderboard) {
+                page = InfoKind::leaderboard;
+                const bool level = r.arg < 0;
+                args = {"--leaderboard", level ? std::string("level")
+                                               : "ranked:" + std::string(model.games()[size_t(r.arg)].id)};
+                title = std::string("Leaderboard: ") + (level ? "Level" : model.games()[size_t(r.arg)].title);
+                doing = "Getting the leaderboard";
+            } else {
+                args = {"--sign-out"};
+                doing = "Signing out";
+            }
+            {
+                std::lock_guard<std::mutex> lock(feed->mutex);
+                feed->lines.clear();
+                feed->error.clear();
+            }
+            st.busy = true;
+            st.busy_title = "Online";
+            st.busy_since = st.time;
+            set_status(doing, false, 0);
+            worker.set_status("");
+            worker.start(
+                [&host, feed, args](std::string& err) {
+                    const int code = host.run_online(
+                        args,
+                        [feed](const std::string& l) {
+                            std::lock_guard<std::mutex> lock(feed->mutex);
+                            feed->lines.push_back(l);
+                            if (const std::string e = online_error(l); !e.empty()) feed->error = e;
+                        },
+                        err);
+                    if (code != 0 && err.empty()) {
+                        std::lock_guard<std::mutex> lock(feed->mutex);
+                        err = feed->error.empty() ? "The NativeTM server didn't answer" : feed->error;
+                    }
+                    return code == 0;
+                },
+                [&, a, page, title](bool ok, const std::string& err) {
+                    st.busy = false;
+                    st.busy_title.clear();
+                    st.busy_since = -1;
+                    std::vector<std::string> lines;
+                    {
+                        std::lock_guard<std::mutex> lock(feed->mutex);
+                        lines = feed->lines;
+                    }
+                    if (!ok) {
+                        set_status(err, true, 10);
+                        refresh_online();
+                        return;
+                    }
+                    if (a == Action::online_sign_in) {
+                        set_status("Signed in", false, 5);
+                    } else if (a == Action::online_sign_out) {
+                        online_summary.clear();
+                        set_status("Signed out", false, 5);
+                    } else {
+                        std::vector<InfoLine> shown = online_lines(lines);
+                        if (shown.empty()) shown.push_back({"", "Nothing here yet"});
+                        if (a == Action::online_profile && !shown.empty()) online_summary = shown[0].value;
+                        model.set_online_page(page, title, std::move(shown));
+                        model.open_info(page);
+                        set_status("", false, 0.1);
+                    }
+                    refresh_online();
+                });
+            break;
+        }
+        case Action::online_ranked: {
+            if (!host.run_ranked) break;
+            const GameSlot& slot = model.games()[size_t(r.arg)];
+            const std::string disc = slot.disc, title = std::string("Ranked: ") + slot.title;
+            const std::vector<std::string> args = model.game_args();
+            {
+                std::lock_guard<std::mutex> lock(feed->mutex);
+                feed->lobby = {"Joining the ranked queue"};
+                feed->error.clear();
+                feed->lobby_changed = true;
+            }
+            lobby_title = title;
+            model.set_online_page(InfoKind::lobby, title, {{"", "Getting the game ready"}});
+            model.open_info(InfoKind::lobby);
+            st.busy = true;
+            st.busy_title = title;
+            st.busy_since = st.time;
+            set_status("Getting " + std::string(slot.title) + " ready", false, 0);
+            worker.set_status("");
+            worker.start(
+                [&host, &worker, feed, disc, args](std::string& err) {
+                    const int code = host.run_ranked(
+                        disc, args, [&worker](const std::string& l) { worker.set_status(l); },
+                        [feed](const std::string& l) {
+                            std::lock_guard<std::mutex> lock(feed->mutex);
+                            if (const std::string t = ranked_text(l); !t.empty()) {
+                                // A new lobby or standings list starts afresh.
+                                if (t.rfind("lobby of ", 0) == 0) feed->lobby.clear();
+                                feed->lobby.push_back(t);
+                                if (feed->lobby.size() > 14) feed->lobby.erase(feed->lobby.begin());
+                                feed->lobby_changed = true;
+                            } else if (const std::string e = online_error(l); !e.empty()) {
+                                feed->error = e;
+                            }
+                        },
+                        err);
+                    if (code != 0 && err.empty()) {
+                        std::lock_guard<std::mutex> lock(feed->mutex);
+                        err = feed->error;
+                    }
+                    return code == 0;
+                },
+                [&, title](bool ok, const std::string& err) {
+                    st.busy = false;
+                    st.busy_title.clear();
+                    st.busy_since = -1;
+                    if (model.panel() == Model::Panel::info && model.panel_info() == InfoKind::lobby)
+                        model.close_panel();
+                    if (ok || err.empty())
+                        set_status("Left the lobby", false, 5);
+                    else
+                        set_status(err, true, 10);
                 });
             break;
         }
@@ -755,6 +920,15 @@ int run_launcher(const LauncherHost& host) {
         }
 
         worker.poll();
+        {
+            std::lock_guard<std::mutex> lock(feed->mutex);
+            if (feed->lobby_changed) {
+                feed->lobby_changed = false;
+                std::vector<InfoLine> lines;
+                for (const std::string& l : feed->lobby) lines.push_back({"", l});
+                model.set_online_page(InfoKind::lobby, lobby_title, std::move(lines));
+            }
+        }
         if (worker.busy()) {
             const std::string line = worker.status();
             if (!line.empty()) st.status = line;
