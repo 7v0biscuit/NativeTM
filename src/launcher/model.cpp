@@ -82,7 +82,7 @@ void spring(float& at, float& vel, float& aim, float target, double dt, bool sna
 
 Model::Model(bool windows) {
     categories_ = {{Icon::wheel, "Games"}, {Icon::sliders, "Settings"}, {Icon::gamepad, "Controls"},
-                   {Icon::memcard, "Saves"}, {Icon::gear, "System"}};
+                   {Icon::memcard, "Saves"}, {Icon::globe, "Online"}, {Icon::gear, "System"}};
     games_ = {
         {"SCUS_943.04", "tm1", "Twisted Metal", "1", "", false},
         {"SCUS_943.06", "tm2", "Twisted Metal 2", "2", "", false},
@@ -203,6 +203,47 @@ std::vector<Item> Model::items(int category) const {
                        Action::open_folder, int(Folder::data)});
         break;
     }
+    case 4: {
+        if (!online_.available) {
+            out.push_back({Icon::globe, "Online isn't available in this build",
+                           "Official releases come with the NativeTM server set up", Action::none, 0});
+            break;
+        }
+        auto open = [&](size_t g) { return g < online_.ranked_open.size() && online_.ranked_open[g]; };
+        if (!online_.signed_in) {
+            out.push_back({Icon::person, "Sign in with Discord", "Opens your browser; NativeTM never sees your password",
+                           Action::online_sign_in, 0});
+            out.push_back({Icon::person, "Sign in with GitHub", "Opens your browser; NativeTM never sees your password",
+                           Action::online_sign_in, 1});
+        } else {
+            out.push_back({Icon::person, "Profile",
+                           online_.summary.empty() ? std::string("Your level, ratings, badges and recent matches")
+                                                   : online_.summary,
+                           Action::online_profile, 0});
+            for (size_t g = 0; g < games_.size(); ++g) {
+                const GameSlot& s = games_[g];
+                Item it{Icon::play, std::string("Ranked: ") + s.title, "", Action::none, int(g)};
+                if (!open(g))
+                    it.detail = "Ranked not open yet: NativeTM can't read this game's winner yet";
+                else if (s.disc.empty() || !s.disc_found)
+                    it.detail = "Needs your disc image before it can play";
+                else {
+                    it.detail = "Find a ranked match  \xC2\xB7  lobbies of up to 8, 1v1 brackets";
+                    it.action = Action::online_ranked;
+                }
+                out.push_back(it);
+            }
+        }
+        out.push_back({Icon::trophy, "Leaderboard: Level", "Everyone by XP, open to all", Action::online_leaderboard, -1});
+        for (size_t g = 0; g < games_.size(); ++g)
+            if (open(g))
+                out.push_back({Icon::trophy, std::string("Leaderboard: ") + games_[g].title,
+                               "This season's ranked ratings, open to all", Action::online_leaderboard, int(g)});
+        if (online_.signed_in)
+            out.push_back({Icon::power, "Sign out", "Your account stays; sign in again any time",
+                           Action::online_sign_out, 0});
+        break;
+    }
     default:
         if (!update_tag_.empty()) {
             const long long mb = (update_bytes_ + (1 << 19)) >> 20;
@@ -257,9 +298,7 @@ Request Model::activate(const Item& it) {
         return {Action::surprise, g};
     }
     case Action::info:
-        panel_ = Panel::info;
-        panel_info_ = InfoKind(it.arg);
-        panel_open_ = 0;
+        open_info(InfoKind(it.arg));
         return {};
     default:
         return {it.action, it.arg};
@@ -407,7 +446,13 @@ Request Model::input(Input in) {
     if (panel_ == Panel::info) {
         // The Keyboard and Gamepad pages let the player try their keys and
         // buttons, so only Back or the options button closes them.
-        const bool trying = panel_info_ != InfoKind::about;
+        if (panel_info_ == InfoKind::lobby) {
+            // Leaving a lobby is a real step, so only Back does it.
+            if (in != Input::back) return {};
+            panel_ = Panel::none;
+            return {Action::online_leave, 0};
+        }
+        const bool trying = panel_info_ == InfoKind::keyboard || panel_info_ == InfoKind::gamepad;
         if (in == Input::back || in == Input::options || (!trying && (in == Input::confirm || in == Input::left)))
             panel_ = Panel::none;
         return {};
@@ -662,7 +707,31 @@ const char* Model::info_title(InfoKind kind) {
     }
 }
 
+void Model::open_info(InfoKind kind) {
+    panel_ = Panel::info;
+    panel_info_ = kind;
+    panel_open_ = 0;
+}
+
+static int page_slot(InfoKind k) { return k == InfoKind::profile ? 0 : k == InfoKind::leaderboard ? 1 : 2; }
+
+std::string Model::info_heading() const {
+    return online_page(panel_info_) ? page_title_[page_slot(panel_info_)] : info_title(panel_info_);
+}
+
+void Model::set_online(const OnlineState& o) {
+    online_ = o;
+    clamp_items();
+}
+
+void Model::set_online_page(InfoKind kind, const std::string& title, std::vector<InfoLine> lines) {
+    if (!online_page(kind)) return;
+    page_title_[page_slot(kind)] = title;
+    page_lines_[page_slot(kind)] = std::move(lines);
+}
+
 std::vector<InfoLine> Model::info(InfoKind kind) const {
+    if (online_page(kind)) return page_lines_[page_slot(kind)];
     switch (kind) {
     case InfoKind::keyboard:
         return {{"D-pad", "Arrow keys"}, {"Cross", "Z"},       {"Circle", "X"},      {"Square", "A"},

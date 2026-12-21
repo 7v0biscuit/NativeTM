@@ -14,6 +14,7 @@ enum class Icon {
     resolution, widescreen, pixels, fullscreen, gauge, colour, vertices,  // one per setting
     remove, reset, more, back,
     dice,  // "Surprise me"
+    globe, trophy, person,  // Online: the category, leaderboards, a profile
 };
 
 enum class Action {
@@ -25,6 +26,12 @@ enum class Action {
     surprise,        // let the launcher pick one of the ready games and start it
     show_disc,       // open the folder a game's disc image is in
     update,          // download the newer NativeTM release and restart into it
+    online_sign_in,      // arg 0: Discord, 1: GitHub
+    online_profile,      // fetch and show the player's own profile
+    online_ranked,       // join the ranked queue for game arg
+    online_leaderboard,  // arg -1: Level, else the ranked board of game arg
+    online_sign_out,
+    online_leave,        // Back on the lobby: leave the queue or lobby
 };
 
 // The PlayStation buttons, as bits, for showing which ones are held down on
@@ -40,7 +47,19 @@ enum : unsigned {
 // The buttons an info line on the Keyboard or Gamepad page is about, in the
 // order its keys are listed ("L1  /  R1" gives l1 then r1). Empty for others.
 std::vector<unsigned> line_buttons(const std::string& label);
-enum class InfoKind { keyboard, gamepad, about };
+enum class InfoKind { keyboard, gamepad, about, profile, leaderboard, lobby };
+// The online pages are filled in by the app from what the server sent.
+inline bool online_page(InfoKind k) {
+    return k == InfoKind::profile || k == InfoKind::leaderboard || k == InfoKind::lobby;
+}
+
+// What the Online category knows, kept up to date by the app.
+struct OnlineState {
+    bool available = false;  // this build has a NativeTM server set up
+    bool signed_in = false;
+    std::string summary;           // the Profile row's detail: name, level
+    std::vector<bool> ranked_open;  // per game: its settings can read who won
+};
 enum class Folder { memcards, data };
 
 struct Item {
@@ -168,6 +187,15 @@ public:
 
     std::vector<InfoLine> info(InfoKind kind) const;
     static const char* info_title(InfoKind kind);
+    // The open info panel's heading (an online page's own title).
+    std::string info_heading() const;
+    // Opens an info panel, as pressing its row does.
+    void open_info(InfoKind kind);
+
+    // Online: what the category shows, and the pages the app fetched.
+    void set_online(const OnlineState& o);
+    const OnlineState& online() const { return online_; }
+    void set_online_page(InfoKind kind, const std::string& title, std::vector<InfoLine> lines);
 
     // The clock, for "played 2 days ago". The app sets it once a second.
     void set_now(long long unix_secs) { now_ = unix_secs; }
@@ -258,6 +286,9 @@ private:
     int sessions_ = 0, session_game_ = -1;
     long long session_secs_ = 0;
     std::string version_ = "dev", update_tag_;
+    OnlineState online_;
+    std::string page_title_[3];
+    std::vector<InfoLine> page_lines_[3];
     long long update_bytes_ = 0;
 };
 

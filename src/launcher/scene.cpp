@@ -246,6 +246,37 @@ void draw_icon(Canvas& c, Icon icon, float cx, float cy, float s, Color col, flo
     const float w = std::max(1.2f, s * 0.075f);  // line weight
     const Rect box{cx - s * 0.5f, cy - s * 0.5f, s, s};
     switch (icon) {
+    case Icon::globe: {
+        stroke_circle(c, cx, cy, s * 0.40f, w, col, alpha);
+        line(c, cx - s * 0.40f, cy, cx + s * 0.40f, cy, w * 0.8f, col, alpha);
+        line(c, cx, cy - s * 0.40f, cx, cy + s * 0.40f, w * 0.8f, col, alpha * 0.8f);
+        // Two meridians and two parallels, as flattened ellipses.
+        auto ellipse = [&](float a, float b, float oy, float k) {
+            stroke_sdf(c, box, w * 0.7f, [&, a, b, oy](float x, float y) {
+                const float u = (x - cx) / a, v = (y - cy - oy) / b;
+                return (std::sqrt(u * u + v * v) - 1.f) * std::min(a, b);
+            }, col, alpha * k);
+        };
+        ellipse(s * 0.19f, s * 0.40f, 0.f, 0.8f);
+        stroke_arc(c, cx, cy - s * 0.62f, s * 0.42f, w * 0.7f, kPi * 0.27f, kPi * 0.73f, col, alpha * 0.65f);
+        stroke_arc(c, cx, cy + s * 0.62f, s * 0.42f, w * 0.7f, kPi * 1.27f, kPi * 1.73f, col, alpha * 0.65f);
+        break;
+    }
+    case Icon::trophy: {
+        const Rect cup{cx - s * 0.22f, cy - s * 0.36f, s * 0.44f, s * 0.40f};
+        stroke_sdf(c, box, w, [&](float x, float y) { return sd_round_rect(x, y, cup, s * 0.16f); }, col, alpha);
+        stroke_arc(c, cx - s * 0.26f, cy - s * 0.20f, s * 0.10f, w * 0.8f, kPi * 0.5f, kPi * 1.5f, col, alpha);
+        stroke_arc(c, cx + s * 0.26f, cy - s * 0.20f, s * 0.10f, w * 0.8f, -kPi * 0.5f, kPi * 0.5f, col, alpha);
+        line(c, cx, cy + s * 0.04f, cx, cy + s * 0.24f, w, col, alpha);
+        line(c, cx - s * 0.16f, cy + s * 0.34f, cx + s * 0.16f, cy + s * 0.34f, w * 1.2f, col, alpha);
+        line(c, cx - s * 0.08f, cy + s * 0.24f, cx + s * 0.08f, cy + s * 0.24f, w, col, alpha);
+        break;
+    }
+    case Icon::person: {
+        stroke_circle(c, cx, cy - s * 0.15f, s * 0.15f, w, col, alpha);
+        stroke_arc(c, cx, cy + s * 0.38f, s * 0.30f, w, kPi * 1.08f, kPi * 1.92f, col, alpha);
+        break;
+    }
     case Icon::wheel: {
         stroke_circle(c, cx, cy, s * 0.40f, w, col, alpha);
         stroke_circle(c, cx, cy, s * 0.13f, w, col, alpha);
@@ -1757,12 +1788,14 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
         for (auto& ch : o.choices) choices.push_back(ch.first);
         current = o.value;
     } else {
-        title = Model::info_title(m.panel_info());
+        title = m.info_heading();
         lines = m.info(m.panel_info());
         if (m.panel_info() == InfoKind::keyboard)
             about = "Press a key to try it: it lights up here. Esc closes this page.";
         else if (m.panel_info() == InfoKind::gamepad)
             about = "Press a button to try it: it lights up here. Circle closes this page.";
+        else if (m.panel_info() == InfoKind::lobby)
+            about = "Each match opens the game; this page comes back after it. Back leaves the lobby.";
     }
     const float pad = 22 * u_;
     const float apx = 13.5f * u_, aline = 18 * u_;
@@ -1924,13 +1957,14 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
             float lx = tx + rx;
             // A key or button the player is trying lights its whole row.
             float row_lit = 0.f;
-            if (info != InfoKind::about)
+            const bool trying = info == InfoKind::keyboard || info == InfoKind::gamepad;
+            if (trying)
                 for (unsigned b : line_buttons(lines[size_t(i)].label)) row_lit = std::max(row_lit, lit_of(b));
             // Once every key on the row has been tried, a tick is drawn at its
             // end, as if by pen.
             {
-                const std::vector<unsigned> bits = info == InfoKind::about ? std::vector<unsigned>{}
-                                                                           : line_buttons(lines[size_t(i)].label);
+                const std::vector<unsigned> bits = !trying ? std::vector<unsigned>{}
+                                                           : line_buttons(lines[size_t(i)].label);
                 double done = bits.empty() ? -1 : 0;
                 for (unsigned b : bits)
                     for (int q = 0; q < 16; ++q)
@@ -2407,7 +2441,8 @@ void Scene::prepare(const Model& m, const SceneState& s) {
     // Buttons held light at once and fade out quickly when let go.
     for (int b = 0; b < 16; ++b)
         button_lit_[b] = (s.held >> b) & 1u ? 1.f : std::max(0.f, button_lit_[b] - (still_ ? 1.f : dt / 0.3f));
-    if (s.held && m.panel() == Model::Panel::info && m.panel_info() != InfoKind::about) {
+    if (s.held && m.panel() == Model::Panel::info &&
+        (m.panel_info() == InfoKind::keyboard || m.panel_info() == InfoKind::gamepad)) {
         tried_at_ = s.time;
         for (int b = 0; b < 16; ++b)
             if (((s.held >> b) & 1u) && first_tried_[b] < 0) first_tried_[b] = s.time;

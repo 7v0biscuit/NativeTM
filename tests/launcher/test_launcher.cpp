@@ -18,11 +18,110 @@ static void settle(Model& m, double secs = 2.0) {
     for (int i = 0; i < int(secs * 60); ++i) m.update(1.0 / 60, false);
 }
 
+static OnlineState signed_in_state() {
+    OnlineState o;
+    o.available = true;
+    o.signed_in = true;
+    o.summary = "Rook  \xC2\xB7  Level 3";
+    o.ranked_open = {true, false, false, false, true};
+    return o;
+}
+
+TEST(online_sits_between_saves_and_system) {
+    Model m(false);
+    CHECK(std::string(m.categories()[4].name) == "Online");
+    CHECK(std::string(m.categories()[5].name) == "System");
+    CHECK(m.categories()[4].icon == Icon::globe);
+}
+
+TEST(online_without_a_server_says_so) {
+    Model m(false);
+    const std::vector<Item> list = m.items(4);
+    CHECK_EQ(int(list.size()), 1);
+    CHECK(list[0].action == Action::none);
+    CHECK(list[0].title == "Online isn't available in this build");
+}
+
+TEST(online_signed_out_offers_sign_in_and_leaderboards) {
+    Model m(false);
+    OnlineState o;
+    o.available = true;
+    o.ranked_open = {true, false, false, false, false};
+    m.set_online(o);
+    const std::vector<Item> list = m.items(4);
+    CHECK_EQ(int(list.size()), 4);
+    CHECK(list[0].title == "Sign in with Discord");
+    CHECK(list[0].action == Action::online_sign_in);
+    CHECK_EQ(list[0].arg, 0);
+    CHECK(list[1].title == "Sign in with GitHub");
+    CHECK_EQ(list[1].arg, 1);
+    CHECK(list[2].title == "Leaderboard: Level");
+    CHECK(list[2].action == Action::online_leaderboard);
+    CHECK_EQ(list[2].arg, -1);
+    CHECK(list[3].title == "Leaderboard: Twisted Metal");
+    CHECK_EQ(list[3].arg, 0);
+}
+
+TEST(online_signed_in_lists_ranked_games) {
+    Model m(false);
+    m.games()[0].disc = "tm1.cue";
+    m.games()[0].disc_found = true;
+    m.set_online(signed_in_state());
+    const std::vector<Item> list = m.items(4);
+    CHECK(list[0].title == "Profile");
+    CHECK(list[0].detail == "Rook  \xC2\xB7  Level 3");
+    CHECK(list[0].action == Action::online_profile);
+    // One ranked row per game, in the Games order.
+    CHECK(list[1].title == "Ranked: Twisted Metal");
+    CHECK(list[1].action == Action::online_ranked);
+    CHECK_EQ(list[1].arg, 0);
+    CHECK(list[1].detail == "Find a ranked match  \xC2\xB7  lobbies of up to 8, 1v1 brackets");
+    CHECK(list[2].title == "Ranked: Twisted Metal 2");
+    CHECK(list[2].action == Action::none);
+    CHECK(list[2].detail == "Ranked not open yet: NativeTM can't read this game's winner yet");
+    CHECK(list[5].title == "Ranked: Twisted Metal: Small Brawl");
+    CHECK(list[5].action == Action::none);
+    CHECK(list[5].detail == "Needs your disc image before it can play");
+    CHECK(list[6].title == "Leaderboard: Level");
+    CHECK(list[7].title == "Leaderboard: Twisted Metal");
+    CHECK(list[8].title == "Leaderboard: Twisted Metal: Small Brawl");
+    CHECK_EQ(list[8].arg, 4);
+    CHECK(list.back().title == "Sign out");
+    CHECK(list.back().action == Action::online_sign_out);
+}
+
+TEST(online_panels_show_what_the_app_fetched) {
+    Model m(false);
+    m.set_online(signed_in_state());
+    m.set_online_page(InfoKind::profile, "Profile", {{"Level", "3"}, {"Twisted Metal", "1520  Silver"}});
+    m.open_info(InfoKind::profile);
+    CHECK(m.panel() == Model::Panel::info);
+    CHECK(m.panel_info() == InfoKind::profile);
+    CHECK(std::string(m.info_heading()) == "Profile");
+    const std::vector<InfoLine> lines = m.info(InfoKind::profile);
+    CHECK_EQ(int(lines.size()), 2);
+    CHECK(lines[1].value == "1520  Silver");
+    m.input(Input::confirm);
+    CHECK(m.panel() == Model::Panel::none);
+}
+
+TEST(leaving_the_lobby_goes_to_the_app) {
+    Model m(false);
+    m.set_online(signed_in_state());
+    m.set_online_page(InfoKind::lobby, "Ranked: Twisted Metal", {{"Lobby", "Waiting for players"}});
+    m.open_info(InfoKind::lobby);
+    CHECK(m.input(Input::confirm).action == Action::none);  // only Back leaves
+    CHECK(m.panel() == Model::Panel::info);
+    const Request r = m.input(Input::back);
+    CHECK(r.action == Action::online_leave);
+    CHECK(m.panel() == Model::Panel::none);
+}
+
 TEST(starts_on_the_first_game) {
     Model m(false);
     CHECK_EQ(m.category(), 0);
     CHECK_EQ(m.item(0), 0);
-    CHECK_EQ(int(m.categories().size()), 5);
+    CHECK_EQ(int(m.categories().size()), 6);
     const std::vector<Item> games = m.items(0);
     CHECK_EQ(int(games.size()), 6);  // five games and "Add a disc image"
     CHECK(games[0].action == Action::play);
@@ -34,9 +133,9 @@ TEST(moves_along_the_bar_and_stops_at_the_ends) {
     m.input(Input::left);
     CHECK_EQ(m.category(), 0);
     for (int i = 0; i < 10; ++i) m.input(Input::right);
-    CHECK_EQ(m.category(), 4);
+    CHECK_EQ(m.category(), 5);
     m.input(Input::left);
-    CHECK_EQ(m.category(), 3);
+    CHECK_EQ(m.category(), 4);
 }
 
 TEST(each_category_remembers_its_item) {
@@ -425,8 +524,8 @@ TEST(reset_all_settings_asks_first) {
     for (Option& o : m.options()) o.value = (o.def + 1) % int(o.choices.size());
     const int changed = m.changed_count();
     CHECK(changed > 1);
-    for (int i = 0; i < 4; ++i) m.input(Input::right);  // System
-    const int at = find_item(m, 4, Action::reset_settings);
+    for (int i = 0; i < 5; ++i) m.input(Input::right);  // System
+    const int at = find_item(m, 5, Action::reset_settings);
     CHECK(at >= 0);
     m.input(Input::first);
     for (int i = 0; i < at; ++i) m.input(Input::down);
