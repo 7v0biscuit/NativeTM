@@ -172,3 +172,13 @@ void on_self_path(const char* argv0, char* out, size_t cap) {
     snprintf(out, cap, "%s", argv0);
 }
 #endif
+
+int on_self_args(const char* argv0, char** out, char* self, size_t cap) {
+    on_self_path(argv0, self, cap);
+    out[0] = self;
+    char* plugin = getenv("NATIVETM_PLAY_PLUGIN");
+    if (!plugin || !*plugin) return 1;
+    out[1] = (char*)"--play-plugin";
+    out[2] = plugin;
+    return 3;
+}

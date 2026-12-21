@@ -528,6 +528,10 @@ if(NATIVETM_WINDOW AND NATIVETM_PLUGIN_CC)
   set_tests_properties(player_reuses_its_build PROPERTIES ENVIRONMENT "${player_env}"
                        FIXTURES_REQUIRED player_frames FAIL_REGULAR_EXPRESSION "Recompiling"
                        PASS_REGULAR_EXPRESSION "stopped after 1 frames")
+  # Online commands that need no game run without a disc.
+  add_test(NAME player_online_without_a_game COMMAND nativetm-player --headless --leaderboard level)
+  set_tests_properties(player_online_without_a_game PROPERTIES ENVIRONMENT "${player_env}"
+                       PASS_REGULAR_EXPRESSION "has no NativeTM server set up" TIMEOUT 60)
   # A program that unpacks code into RAM and calls it: the first run captures
   # the code, the player recompiles it and starts again, and the program's
   # own checks pass on the second run.
@@ -635,3 +639,6 @@ if(Python3_FOUND)
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/server/boards.py
                    $<TARGET_FILE:nativetm-server> $<TARGET_FILE:launcher_spin>)
 endif()
+add_executable(test_online_proc online/test_proc.cpp)
+target_link_libraries(test_online_proc PRIVATE nativetm_online)
+add_test(NAME online_proc COMMAND test_online_proc)

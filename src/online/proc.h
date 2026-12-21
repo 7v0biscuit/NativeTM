@@ -21,6 +21,10 @@ void on_proc_free(OnProc* p);
 
 /* This program's own path, or argv0 when the system can't say. */
 void on_self_path(const char* argv0, char* out, size_t cap);
+/* The start of a copy's command line: this program (its path written into
+   self), then "--play-plugin" and the game when NATIVETM_PLAY_PLUGIN names
+   one (the player runs games that way). Fills out[0..2]; returns how many. */
+int on_self_args(const char* argv0, char** out, char* self, size_t cap);
 
 #ifdef __cplusplus
 }

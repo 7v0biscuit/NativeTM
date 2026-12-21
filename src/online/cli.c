@@ -373,11 +373,9 @@ static int is_ranked_option(const char* a) {
 
 static int start_copy(Match* m, int argc, char** argv, UdpSocket* local) {
     char self[1200], net[64], port_text[16];
-    on_self_path(argv[0], self, sizeof self);
-    char** args = (char**)calloc((size_t)argc + 8, sizeof *args);
+    char** args = (char**)calloc((size_t)argc + 10, sizeof *args);
     if (!args) return -1;
-    int n = 0;
-    args[n++] = self;
+    int n = on_self_args(argv[0], args, self, sizeof self);
     args[n++] = (char*)"--exit-on-result";
     args[n++] = (char*)"--result-file";
     args[n++] = m->result_file;

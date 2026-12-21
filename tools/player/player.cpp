@@ -34,6 +34,7 @@
 
 extern "C" int nativetm_main(int argc, char** argv);
 extern "C" int online_server_built_in(void);
+extern "C" int online_cli(int argc, char** argv);
 
 namespace fs = std::filesystem;
 
@@ -201,16 +202,60 @@ int self_test() {
 // The game runs in a child process (`--play-plugin <plugin> ...`), so that when
 // it reaches code it unpacked at run time the player can capture it, rebuild
 // and start the game again.
+// Online commands keep their sign-in in the user data folder unless told
+// otherwise.
+static bool has_option(int argc, char** argv, const char* name) {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], name) == 0) return true;
+    return false;
+}
+
+static std::string online_data_dir() {
+    fs::path dir = data_dir() / "online";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    return dir.string();
+}
+
 int play_plugin(int argc, char** argv) {
     char lerr[1024];
     if (plugin_load(argv[2], lerr, sizeof lerr) != 0) {
         std::fprintf(stderr, "[nativetm] %s\n", lerr);
         return 1;
     }
+    // A ranked match starts another copy of the game; it needs the game too.
+    std::error_code ec;
+    const std::string plugin = fs::absolute(argv[2], ec).string();
+    SDL_setenv_unsafe("NATIVETM_PLAY_PLUGIN", plugin.c_str(), 1);
+    std::string online_dir;
     std::vector<char*> args{argv[0]};
+    if (has_option(argc, argv, "--ranked") && !has_option(argc, argv, "--online-data")) {
+        online_dir = online_data_dir();
+        args.push_back(const_cast<char*>("--online-data"));
+        args.push_back(online_dir.data());
+    }
     for (int i = 3; i < argc; ++i) args.push_back(argv[i]);
     args.push_back(nullptr);
     return nativetm_main(static_cast<int>(args.size()) - 1, args.data());
+}
+
+// Signing in, profiles and leaderboards need no game, so they run without a disc.
+static int online_command(int argc, char** argv) {
+    static const char* const commands[] = {"--sign-in", "--sign-out", "--delete-account",
+                                           "--profile", "--profile-set", "--leaderboard"};
+    bool any = false;
+    for (const char* c : commands) any = any || has_option(argc, argv, c);
+    if (!any) return -1;
+    std::string online_dir;
+    std::vector<char*> args{argv[0]};
+    if (!has_option(argc, argv, "--online-data")) {
+        online_dir = online_data_dir();
+        args.push_back(const_cast<char*>("--online-data"));
+        args.push_back(online_dir.data());
+    }
+    for (int i = 1; i < argc; ++i) args.push_back(argv[i]);
+    args.push_back(nullptr);
+    return online_cli(static_cast<int>(args.size()) - 1, args.data());
 }
 
 std::string self_path(const char* argv0) {
@@ -391,6 +436,7 @@ int update_command(bool install) {
 
 int main(int argc, char** argv) {
     if (argc >= 3 && std::strcmp(argv[1], "--play-plugin") == 0) return play_plugin(argc, argv);
+    if (const int rc = online_command(argc, argv); rc >= 0) return rc;
     std::vector<std::string> passthrough;
     std::string disc_path;
     bool rebuild = false;
