@@ -103,7 +103,7 @@ More than 120 automated tests check the recompiler, the hardware and every rende
 1. **Every game running:** all five reach matches; next is longer play-testing of each.
 2. **240 updates a second** for every game: movement, physics, weapons, computer drivers and animation stepped 4× finer, checked against the original so each game plays at the same speed. This starts once all five run.
 3. **Mods:** code mods work now: drop a C file that replaces any recompiled function into the game's mods folder ([guide](docs/modding.md)). Still to come: replacement textures, sounds, music and movies, and changes to vehicles, weapons and levels as data files.
-4. **Online play:** matches stay in step frame by frame, each player sees only their own view, and ranked 8-player lobbies with ratings, progression and leaderboards work from the command line. Next is the Online section of the menu, then result readers for TM2, III, 4 and Small Brawl.
+4. **Online play:** matches stay in step frame by frame, each player sees only their own view, and ranked 8-player lobbies with ratings, progression and leaderboards work from the menu's Online section. Next are result readers for TM2, III, 4 and Small Brawl.
 5. **Graphics:** anti-aliasing, texture filtering and texture replacement on Direct3D 12 and Vulkan.
 
 The full plan is in the [roadmap notes](docs/design/roadmap.md).

@@ -19,8 +19,9 @@ A new **Online** category between Saves and System.
   - *Ranked: <game>* for each game: the detail says "Find a ranked match",
     "Needs your disc image" or "Ranked not open yet" (no result reader in
     the game's settings).
-  - *Leaderboards*: a panel per board (Level, then Ranked per game), with
-    left and right to switch boards.
+  - *Leaderboard: Level* and *Leaderboard: <game>* for each game open for
+    ranked: one row per board, each opening its page (changed from one row
+    with left and right to switch: simpler to reach, same boards).
   - *Sign out*.
 - **Lobby panel** while queued or in a lobby: the latest lobby, bracket and
   match lines, with **Leave** on Back. Each match opens the game window as

@@ -142,6 +142,39 @@ int main(int argc, char** argv) {
     model.input(Input::right);
     settle(0.8);
     if (!shot("saves")) return 1;
+    // Online, signed in, then a profile and a lobby page.
+    {
+        OnlineState o;
+        o.available = true;
+        o.signed_in = true;
+        o.summary = "Road Warden  level 4  (1830 XP)  red wheel, Rookie";
+        o.ranked_open = {true, false, false, false, false};
+        model.set_online(o);
+    }
+    model.input(Input::right);
+    settle(0.8);
+    if (!shot("online")) return 1;
+    model.set_online_page(InfoKind::profile, "Profile",
+                          online_lines({"  Road Warden  level 4  (1830 XP)  red wheel, Rookie",
+                                        "  tm1: rating 1532, Silver, 14 ranked matches this season (9 won, 5 lost)",
+                                        "  badge: season 1, tm1, Bronze",
+                                        "  tm1 won against Kestrel (rating 1532)"}));
+    model.open_info(InfoKind::profile);
+    settle(0.8);
+    if (!shot("online-profile")) return 1;
+    model.input(Input::back);
+    model.set_online_page(InfoKind::lobby, "Ranked: Twisted Metal",
+                          {{"", "lobby of 4 players for tm1:"},
+                           {"", "  seed 1: Road Warden (rating 1532)"},
+                           {"", "  seed 2: Kestrel (rating 1510)"},
+                           {"", "  seed 3: Rivet (rating 1498)"},
+                           {"", "  seed 4: Gravel (rating 1480)"},
+                           {"", "match 1 against Gravel (controller 1)"}});
+    model.open_info(InfoKind::lobby);
+    settle(0.8);
+    if (!shot("online-lobby")) return 1;
+    model.input(Input::back);
+    model.input(Input::left);
     // Getting a game ready.
     st.pad_hints = false;
     model.input(Input::left);

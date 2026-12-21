@@ -1813,7 +1813,9 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
             const bool plain = m.panel_info() != InfoKind::keyboard &&
                                !(m.panel_info() == InfoKind::about && lines[i].label == "Games");
             if (!plain) continue;
-            const float room = pw - 2 * pad - 104 * u_ - (pad_kind(lines[i].label) ? 26.f * u_ : 0.f) - 14.f * u_;
+            // Online rows without a label use the label's column too.
+            const float label_room = lines[i].label.empty() && online_page(m.panel_info()) ? 0.f : 104 * u_;
+            const float room = pw - 2 * pad - label_room - (pad_kind(lines[i].label) ? 26.f * u_ : 0.f) - 14.f * u_;
             std::vector<std::string> w = wrap(fonts_.ui, lines[i].value, info_vpx, room);
             if (w.size() > 2) {
                 std::string rest = w[1];
@@ -1996,7 +1998,7 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
             fonts_.body.draw(c, ellipsize(fonts_.body, lines[size_t(i)].label, lpx, label_w - 8 * u_ - (lx - tx - rx)),
                              lpx, lx, base, kMuted, ra);
             const std::string& value = lines[size_t(i)].value;
-            const float vx = tx + label_w + rx;
+            const float vx = tx + (value.size() && lines[size_t(i)].label.empty() && online_page(info) ? 0.f : label_w) + rx;
             if (info == InfoKind::keyboard) {
                 // Keys drawn as keys. Every so often one sinks and lights, in
                 // turn down the page, as if someone were trying them out.

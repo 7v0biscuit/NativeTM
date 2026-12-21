@@ -18,10 +18,19 @@ instead. Set `NATIVETM_CC` to use a different compiler (`zig`,
 ### The menu
 
 The menu follows the XMB layout: categories along the top (Games, Settings,
-Controls, Saves, System) and their items in a column below. Arrow keys, the
+Controls, Saves, Online, System) and their items in a column below. Arrow keys, the
 D-pad or the left stick move; Enter, Space, Cross or Start choose; Esc,
 Backspace, Circle or a right click go back. The mouse points and clicks, and
 the wheel scrolls. F11 or Alt+Enter switches full screen.
+
+**Online** signs in with Discord or GitHub, shows your profile, lists a
+ranked row for each game (closed for games NativeTM can't yet read the winner
+of) and opens the Level and ranked leaderboards, which anyone can view. A
+ranked row gets the game ready, joins its queue and shows the lobby, bracket
+and match lines as they come; each match opens the game window, and Back
+leaves the lobby. Builds without the NativeTM server set up show
+"Online isn't available in this build". The menu runs the online commands
+below as copies of NativeTM and shows what they print.
 
 Settings are kept in `launcher.ini` in your user data folder, with the disc
 image each game was added with (`disc.tm2=...`). They are passed to the game
@@ -211,7 +220,8 @@ answers when joining).
 
 ### Ranked play
 
-`--ranked GAME` signs in with the saved sign-in (see `--sign-in`), joins that
+`NativeTM --ranked GAME "your disc.cue"` (or the per-game launcher with
+`--ranked GAME`) signs in with the saved sign-in (see `--sign-in`), joins that
 game's ranked queue on the NativeTM server and plays a whole lobby: up to 8
 players in a single-elimination bracket seeded by rating, one match at a
 time. Each match runs a fresh copy of the game from boot, and its controller
@@ -226,6 +236,11 @@ season: players placed after 10 ranked matches, by rating, 20 a page
 (`--page N`; `--season N` for a past season's final board). `--leaderboard
 level` lists everyone by XP. `--profile NAME` shows anyone's profile;
 `--profile` alone shows your own. Neither needs signing in.
+
+The NativeTM download runs `--sign-in`, `--sign-out`, `--profile`,
+`--profile-set` and `--leaderboard` without a disc, and keeps the sign-in in
+an `online` folder in your user data folder unless `--online-data DIR` says
+otherwise.
 
 Seasons start on 1 January, 1 April, 1 July and 1 October (UTC). When one
 ends, every placed player gets a badge for the best tier they reached, and
