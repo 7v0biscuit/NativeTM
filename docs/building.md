@@ -184,6 +184,8 @@ machine; never add it to the repository.
 | `--own-view 1` / `2` | Show only that controller's view, full screen, while the game's split view is up (see `[online]` below). Online play always does this, for your own controller. |
 | `--dump-ram DIR` | Save main RAM (2 MB) as `DIR/ram_0001.bin`, ... For finding where a game keeps things, such as its `[result]`. |
 | `--frame-limit on` / `off` | In a window, run at the console's 60 frames a second (default on). `off` runs as fast as the computer can. |
+| `--smoothing predict` / `off` | Frame smoothing (default `predict`). On a screen faster than 60 Hz, the frames between the game's own updates are filled by carrying every shape forward along its recent motion, so motion is smooth with no added delay. The game's speed never changes. Needs the frame limit on. |
+| `--refresh-rate HZ` | The screen's refresh rate for frame smoothing, when the one the system reports is wrong (30 to 500). |
 | `--input FILE` | Press buttons from a script instead of a controller, for unattended runs. Each line is `FRAME [p2] BUTTON...` (or `none`); the buttons stay held until that port's next line. Buttons: `up down left right cross circle square triangle start select l1 l2 r1 r2 l3 r3`. |
 | `--widescreen on` / `off` | Show the 3D view at 16:9 (default off). The game's 3D is projected 3/4 as wide and the window shows the picture at 16:9, so you see more to the sides. What the game draws flat (menus, HUD) keeps its proportions, in the middle 4:3 of the screen. |
 | `--cpu-speed 1`–`8` | Run the game's code as if the CPU were N times the console's (default 4, or the game's own `[runtime] cpu_speed`), so busy scenes keep up. Loops that only wait keep the console's timing. |

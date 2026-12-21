@@ -50,6 +50,31 @@ TEST(different_textures_never_match) {
     CHECK_EQ(match[1], -1);
 }
 
+TEST(repeated_tiles_match_their_nearest_counterpart) {
+    // A row of identical ground tiles that all slid 4 pixels left: each one
+    // pairs with the tile it came from, not the first look-alike.
+    PredShape prev[6], cur[6];
+    for (int i = 0; i < 6; ++i) {
+        prev[i] = tri(40 * i, 0);
+        cur[i] = tri(40 * i - 4, 0);
+    }
+    int match[6];
+    pred_match(prev, 6, cur, 6, match);
+    for (int i = 0; i < 6; ++i) CHECK_EQ(match[i], i);
+}
+
+TEST(shapes_match_when_their_drawing_order_changes) {
+    // Depth sorting reorders shapes between frames, far beyond a few places.
+    PredShape prev[200], cur[200];
+    for (int i = 0; i < 200; ++i) {
+        prev[i] = tri(i, 0, uint16_t(0x10 + i % 8), uint8_t(i / 8 * 3));
+        cur[199 - i] = tri(i + 1, 0, uint16_t(0x10 + i % 8), uint8_t(i / 8 * 3));
+    }
+    int match[200];
+    pred_match(prev, 200, cur, 200, match);
+    for (int i = 0; i < 200; ++i) CHECK_EQ(match[199 - i], i);
+}
+
 TEST(flat_colour_shapes_match_even_when_their_shading_changes) {
     PredShape a = tri(0, 0), b = tri(4, 0);
     a.s.flags = b.s.flags = GPU_GOURAUD;

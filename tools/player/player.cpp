@@ -532,7 +532,8 @@ int main(int argc, char** argv) {
             // Options that take a value keep it with them.
             static const char* with_value[] = {"--filter", "--screenshot", "--frames",
                                                "--renderer", "--scale", "--true-colour", "--precise-vertices",
-                                               "--widescreen", "--frame-limit", "--cpu-speed", "--input",
+                                               "--widescreen", "--frame-limit", "--smoothing", "--refresh-rate",
+                                               "--cpu-speed", "--input",
                                                "--dump", "--dump-every", "--memcard1", "--memcard2",
                                                "--dump-audio", "--ranked", "--server", "--server-key",
                                                "--online-data", "--name", "--dump-ram", "--own-view",

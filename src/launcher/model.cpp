@@ -19,6 +19,7 @@ Icon setting_icon(const char* key) {
     static const Pair pairs[] = {
         {"renderer", Icon::monitor},     {"scale", Icon::resolution},   {"widescreen", Icon::widescreen},
         {"filter", Icon::pixels},        {"fullscreen", Icon::fullscreen}, {"frame-limit", Icon::gauge},
+        {"smoothing", Icon::motion},
         {"cpu-speed", Icon::chip},       {"true-colour", Icon::colour}, {"precise-vertices", Icon::vertices},
         {"motion", Icon::motion},
     };
@@ -115,6 +116,9 @@ Model::Model(bool windows) {
         {"fullscreen", "Full screen", "Open the game full screen.", "--fullscreen", on_off, 0, 0, true},
         {"frame-limit", "Frame limit", "Run at the console's 60 frames a second.", "--frame-limit",
          {{"On", "on"}, {"Off, as fast as possible", "off"}}, 0, 0, false},
+        {"smoothing", "Frame smoothing",
+         "Fills the frames between game updates for smooth motion on high refresh screens, with no added delay.",
+         "--smoothing", {{"Predict ahead", "predict"}, {"Off", "off"}}, 0, 0, false},
         {"cpu-speed", "CPU speed", "Runs busy scenes faster so they keep up. Waits keep their timing.",
          "--cpu-speed", speeds, 3, 3, false},
         {"true-colour", "True colour", "Full 8-bit colour instead of the console's 5 bits.", "--true-colour", tri,

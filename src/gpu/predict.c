@@ -5,7 +5,6 @@
 #include <string.h>
 
 /* How far ahead in the previous frame's drawing order a match is looked for. */
-#define MATCH_WINDOW 64
 
 static int vertex_count(int kind) {
     return kind == PRED_TRI ? 3 : kind == PRED_LINE ? 2 : kind == PRED_RECT ? 1 : 0;
@@ -23,18 +22,101 @@ static int same_shape(const PredShape* a, const PredShape* b) {
     return 1;
 }
 
-void pred_match(const PredShape* prev, int np, const PredShape* cur, int nc, int* match) {
-    int j = 0;
-    for (int i = 0; i < nc; ++i) {
-        match[i] = -1;
-        const int end = j + MATCH_WINDOW < np ? j + MATCH_WINDOW : np;
-        for (int k = j; k < end; ++k)
-            if (same_shape(&prev[k], &cur[i])) {
-                match[i] = k;
-                j = k + 1;
-                break;
-            }
+/* What two shapes must share to be the same shape, folded to one number:
+   equal shapes have equal keys (unequal ones may collide; same_shape decides). */
+static uint32_t shape_key(const PredShape* a) {
+    uint32_t h = 2166136261u;
+#define MIX(x) (h = (h ^ (uint32_t)(x)) * 16777619u)
+    MIX(a->kind);
+    MIX(a->s.flags);
+    if (a->kind == PRED_FILL) {
+        MIX(a->w);
+        MIX(a->h);
+        MIX(a->colour);
+        return h;
     }
+    if (a->kind == PRED_RECT) {
+        MIX(a->w);
+        MIX(a->h);
+    }
+    if (a->s.flags & GPU_TEXTURED) {
+        MIX(a->s.texpage);
+        MIX(a->s.clut);
+        MIX(a->s.texwindow);
+        for (int i = 0; i < vertex_count(a->kind); ++i) {
+            MIX(a->v[i].u);
+            MIX(a->v[i].v);
+        }
+    }
+#undef MIX
+    return h;
+}
+
+/* How far apart two same shapes are (sum over corners, in 1/16 pixels). */
+static long shape_distance(const PredShape* a, const PredShape* b) {
+    if (a->kind == PRED_RECT || a->kind == PRED_FILL) return 16L * (labs((long)a->x - b->x) + labs((long)a->y - b->y));
+    long d = 0;
+    for (int i = 0; i < vertex_count(a->kind); ++i) d += labs((long)a->v[i].x - b->v[i].x) + labs((long)a->v[i].y - b->v[i].y);
+    return d;
+}
+
+typedef struct {
+    uint32_t key;
+    int index;
+} KeyedShape;
+
+static int by_key(const void* pa, const void* pb) {
+    const KeyedShape* a = (const KeyedShape*)pa;
+    const KeyedShape* b = (const KeyedShape*)pb;
+    if (a->key != b->key) return a->key < b->key ? -1 : 1;
+    return a->index - b->index;
+}
+
+void pred_match(const PredShape* prev, int np, const PredShape* cur, int nc, int* match) {
+    /* Every shape of the new frame pairs with the nearest unused shape of the
+       previous frame that has the same kind, texture and palette, wherever it
+       was drawn: depth sorting reorders shapes from frame to frame, and
+       repeated tiles look alike. */
+    for (int i = 0; i < nc; ++i) match[i] = -1;
+    if (np <= 0 || nc <= 0) return;
+    KeyedShape* keyed = (KeyedShape*)malloc((size_t)np * sizeof *keyed);
+    unsigned char* used = (unsigned char*)calloc((size_t)np, 1);
+    if (!keyed || !used) {
+        free(keyed);
+        free(used);
+        return;
+    }
+    for (int k = 0; k < np; ++k) {
+        keyed[k].key = shape_key(&prev[k]);
+        keyed[k].index = k;
+    }
+    qsort(keyed, (size_t)np, sizeof *keyed, by_key);
+    for (int i = 0; i < nc; ++i) {
+        const uint32_t key = shape_key(&cur[i]);
+        int lo = 0, hi = np; /* first entry with this key */
+        while (lo < hi) {
+            const int mid = (lo + hi) / 2;
+            if (keyed[mid].key < key) lo = mid + 1;
+            else hi = mid;
+        }
+        int best = -1;
+        long best_d = 0;
+        for (int e = lo; e < np && keyed[e].key == key; ++e) {
+            const int k = keyed[e].index;
+            if (used[k] || !same_shape(&prev[k], &cur[i])) continue;
+            const long d = shape_distance(&prev[k], &cur[i]);
+            if (best < 0 || d < best_d) {
+                best = k;
+                best_d = d;
+            }
+        }
+        if (best >= 0) {
+            used[best] = 1;
+            match[i] = best;
+        }
+    }
+    free(keyed);
+    free(used);
 }
 
 /* a + (a - b) * t, rounded; the step in whole units of `unit`. */

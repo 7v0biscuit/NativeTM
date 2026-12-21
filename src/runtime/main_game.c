@@ -52,6 +52,7 @@
 #include "wav.h"
 #include "cli.h"
 #include "own_view.h"
+#include "predict.h"
 #include "result.h"
 #include "lockstep.h"
 #include "udp.h"
@@ -301,8 +302,12 @@ static int s_result;
 static int s_exit_on_result;
 static const char* s_result_file;
 
+/* Pictures shown per console refresh (frame smoothing), 1 without it. */
+static int s_pictures = 1;
+
 static void on_frame(void) {
     ++s_frame;
+    gpu_predict_vblank();
     /* Everything the sound chip produced since the last frame. */
     static int16_t audio[4096 * 2];
     size_t got;
@@ -318,10 +323,17 @@ static void on_frame(void) {
     }
 #ifdef NATIVETM_HAVE_WINDOW
     if (s_window_open) {
-        int w = 0, h = 0;
-        const uint8_t* rgb = window_frame(&w, &h);
-        if (s_frame_limit_on) window_wait_frame(1000000000ull / 60);
-        if (rgb) window_present(rgb, w, h);
+        for (int k = 0; k < s_pictures; ++k) {
+            /* Picture k: the newest frame carried forward to its moment
+               (frame smoothing), or the real frame. */
+            float t = gpu_predict_enabled() ? gpu_predict_t(k, s_pictures) : 0.0f;
+            int ahead = t > 0.0f && gpu_predict_begin(t) == 0;
+            int w = 0, h = 0;
+            const uint8_t* rgb = window_frame(&w, &h);
+            if (ahead) gpu_predict_end();
+            if (s_frame_limit_on) window_wait_frame(1000000000ull / 60 / (uint64_t)s_pictures);
+            if (rgb) window_present(rgb, w, h);
+        }
         if (window_poll()) {
             printf("[nativetm] window closed\n");
             stop(0);
@@ -398,7 +410,8 @@ static int usage(const char* prog) {
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
-            "       [--frame-limit on|off] [--input FILE] [--widescreen on|off]\n"
+            "       [--frame-limit on|off] [--smoothing predict|off] [--refresh-rate HZ]\n"
+            "       [--input FILE] [--widescreen on|off]\n"
             "       [--cpu-speed 1-8] [--net-host [PORT] | --net-join HOST:PORT] [--net-delay 0-8]\n"
             "       <extracted-disc-folder | executable>\n",
             prog);
@@ -572,6 +585,8 @@ int main(int argc, char** argv) {
     int net_delay = 2;
     const char* audio_path = NULL;
     int frame_limit = 1;
+    int smoothing = 1; /* predicted in-between frames (window only) */
+    int refresh_hz = 0; /* 0: ask the screen */
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         if (strcmp(a, "--headless") == 0) {
@@ -609,6 +624,21 @@ int main(int argc, char** argv) {
             else if (strcmp(v, "off") == 0) frame_limit = 0;
             else {
                 fprintf(stderr, "[nativetm] --frame-limit needs on or off\n");
+                return 2;
+            }
+        } else if (strcmp(a, "--smoothing") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "predict") == 0) smoothing = 1;
+            else if (strcmp(v, "off") == 0) smoothing = 0;
+            else {
+                fprintf(stderr, "[nativetm] --smoothing takes predict or off, not %s\n", v);
+                return 2;
+            }
+        } else if (strcmp(a, "--refresh-rate") == 0 && i + 1 < argc) {
+            char* end = NULL;
+            refresh_hz = (int)strtol(argv[++i], &end, 10);
+            if (!end || *end || refresh_hz < 30 || refresh_hz > 500) {
+                fprintf(stderr, "[nativetm] --refresh-rate needs a rate from 30 to 500 Hz\n");
                 return 2;
             }
         } else if (strcmp(a, "--dump-audio") == 0 && i + 1 < argc) {
@@ -866,6 +896,15 @@ int main(int argc, char** argv) {
         if (window_open(fullscreen, filter_linear) != 0) return 1;
         s_window_open = 1;
         s_frame_limit_on = frame_limit;
+        if (smoothing && frame_limit) {
+            /* Pictures per console refresh: as many as the screen shows. */
+            int hz = refresh_hz ? refresh_hz : window_refresh_hz();
+            s_pictures = (hz + 30) / 60;
+            if (s_pictures < 1) s_pictures = 1;
+            if (s_pictures > 4) s_pictures = 4;
+            gpu_predict_enable(1);
+            printf("[nativetm] frame smoothing: %d pictures per refresh (%d Hz screen)\n", s_pictures, hz);
+        }
         s_screenshot = screenshot;
         s_scale = scale;
 #ifdef NATIVETM_HAVE_VULKAN
@@ -880,6 +919,8 @@ int main(int argc, char** argv) {
     (void)filter_linear;
     (void)screenshot;
     (void)frame_limit;
+    (void)smoothing;
+    (void)refresh_hz;
     if (!headless) {
         printf("[nativetm] this build has no window support (use --headless)\n");
         return 1;

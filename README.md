@@ -100,7 +100,7 @@ More than 120 automated tests check the recompiler, the hardware and every rende
 ## Road ahead
 
 1. **Every game running:** all five reach matches; next is longer play-testing of each.
-2. **Smooth, low-latency play at high frame rates** for every game, without changing game speed: each game keeps its original pace while the picture is shown at your screen's refresh rate, with input read as late as possible.
+2. **Smooth, low-latency play at high frame rates** for every game, without changing game speed: each game keeps its original pace while the picture is shown at your screen's refresh rate, with input read as late as possible. *Frame smoothing (predicted in-between frames, up to 240 Hz) is in; next is reading input later in each frame.*
 3. **Mods:** code mods work now: drop a C file that replaces any recompiled function into the game's mods folder ([guide](docs/modding.md)). Still to come: replacement textures, sounds, music and movies, and changes to vehicles, weapons and levels as data files.
 4. **Online play:** matches stay in step frame by frame, each player sees only their own view, and ranked 8-player lobbies with ratings, progression and leaderboards work from the menu's Online section. Next are result readers for TM2, III, 4 and Small Brawl.
 5. **Graphics:** anti-aliasing, texture filtering and texture replacement on Direct3D 12 and Vulkan.

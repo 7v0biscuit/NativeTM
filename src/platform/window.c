@@ -162,6 +162,13 @@ void window_pads(WindowPad out[2]) {
     out[0].connected = 1;
 }
 
+int window_refresh_hz(void) {
+    SDL_DisplayID d = s_window ? SDL_GetDisplayForWindow(s_window) : SDL_GetPrimaryDisplay();
+    const SDL_DisplayMode* m = d ? SDL_GetCurrentDisplayMode(d) : NULL;
+    if (!m || m->refresh_rate <= 1.0f) return 60;
+    return (int)(m->refresh_rate + 0.5f);
+}
+
 void window_wait_frame(uint64_t period_ns) {
     uint64_t wait = pacer_wait_ns(&s_pacer, SDL_GetTicksNS(), period_ns);
     if (wait) SDL_DelayPrecise(wait);

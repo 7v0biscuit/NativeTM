@@ -35,6 +35,8 @@ void window_close(void);
 
 /* Waits so frames are shown at a steady period_ns apart (call once a frame). */
 void window_wait_frame(uint64_t period_ns);
+/* The refresh rate of the screen the window is on (60 when unknown). */
+int window_refresh_hz(void);
 /* Seconds since the window opened. */
 double window_seconds(void);
 
