@@ -18,7 +18,7 @@ Five games, one shared runtime. Every improvement to the runtime reaches all fiv
 
 | | Game | Disc (USA) | Where it stands in v0.1.5 |
 | :---: | --- | --- | --- |
-| **1** | Twisted Metal (1995) | SCUS-94304 | **Playable.** Menus, full matches, sound, controllers and memory cards, at 60 updates a second, upscaled and in 16:9. |
+| **1** | Twisted Metal (1995) | SCUS-94304 | **Playable.** Menus, full matches, sound, controllers and memory cards, at the original game speed, upscaled and in 16:9. |
 | **2** | Twisted Metal 2 (1996) | SCUS-94306 | **Reaches matches.** Intro movie, menus, car selection and Tournament matches with driving, the radar and the HUD. Early testing. |
 | **III** | Twisted Metal III (1998) | SCUS-94249 | **Reaches matches.** Boots through its menus and car select into a Tournament match. Runs its code at 8× by default (see its config). |
 | **4** | Twisted Metal 4 (1999) | SCUS-94560 | **Reaches matches.** Boots through loading into a match with driving, the HUD and the pause menu. Some ground areas show bright green patches. Early testing. |
@@ -78,7 +78,6 @@ NativeTM opens on its own XMB-style menu, made for a keyboard, a mouse or a cont
 | **Colour** | 5 bits per channel | Full 8-bit colour |
 | **3D models** | Polygons wobble, because positions are rounded | Drawn at their exact positions, so they hold still |
 | **Screen shape** | 4:3 | True 16:9 with more of the arena on both sides; the HUD keeps its proportions |
-| **Twisted Metal's game loop** | 20 updates a second | 60 updates a second, at the same game speed |
 | **Busy scenes** | Limited by the console's CPU | `--cpu-speed` (4× by default) lets them keep up, while the game's own waits keep their timing |
 | **Controllers** | Two pads | Any gamepad SDL recognises, for two players, plus the keyboard |
 | **Memory cards** | Two card slots | Two card files per game, made on first use |
@@ -94,14 +93,14 @@ flowchart LR
     D --> E["A native game,<br>with the NativeTM runtime"]
 ```
 
-`nativetm-recomp` finds every function in the game's PlayStation executable and translates its MIPS machine code to C. The NativeTM runtime stands in for the console's hardware: the graphics chip, the 3D maths chip, the CD drive, sound, movies, controllers and memory cards. Each game has a small config that adds entry points, skips functions or patches single instructions; that's how Twisted Metal's 20 updates a second become 60. Twisted Metal III and 4 unpack some of their code while they run, so NativeTM captures that code on your machine and recompiles it automatically. [How a game is configured](docs/building.md#adding-another-game)
+`nativetm-recomp` finds every function in the game's PlayStation executable and translates its MIPS machine code to C. The NativeTM runtime stands in for the console's hardware: the graphics chip, the 3D maths chip, the CD drive, sound, movies, controllers and memory cards. Each game has a small config that adds entry points, skips functions or patches single instructions. Twisted Metal III and 4 unpack some of their code while they run, so NativeTM captures that code on your machine and recompiles it automatically. [How a game is configured](docs/building.md#adding-another-game)
 
 More than 120 automated tests check the recompiler, the hardware and every renderer against each other on Windows, Linux and macOS, using small test programs written for this project, so no game data is ever needed. Headless mode, frame dumps and scripted controller input (`--input`) let the real games be tested unattended.
 
 ## Road ahead
 
 1. **Every game running:** all five reach matches; next is longer play-testing of each.
-2. **240 updates a second** for every game: movement, physics, weapons, computer drivers and animation stepped 4× finer, checked against the original so each game plays at the same speed. This starts once all five run.
+2. **Smooth, low-latency play at high frame rates** for every game, without changing game speed: each game keeps its original pace while the picture is shown at your screen's refresh rate, with input read as late as possible.
 3. **Mods:** code mods work now: drop a C file that replaces any recompiled function into the game's mods folder ([guide](docs/modding.md)). Still to come: replacement textures, sounds, music and movies, and changes to vehicles, weapons and levels as data files.
 4. **Online play:** matches stay in step frame by frame, each player sees only their own view, and ranked 8-player lobbies with ratings, progression and leaderboards work from the menu's Online section. Next are result readers for TM2, III, 4 and Small Brawl.
 5. **Graphics:** anti-aliasing, texture filtering and texture replacement on Direct3D 12 and Vulkan.

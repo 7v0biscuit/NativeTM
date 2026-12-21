@@ -258,7 +258,7 @@ also saves it.
 
 **Twisted Metal** is playable from your own disc: it boots through the menus
 into matches with sound and controllers, on all three renderers, with its
-game logic at 60 updates a second (its config lifts the disc's cap of 20).
+game logic at its original pace (at most 20 updates a second, as on the console).
 **Twisted Metal 2** plays its intro movie and reaches matches from your own
 disc. Twisted Metal III, 4 and Small Brawl also reach matches, in early
 testing. Expect a game that isn't there yet to

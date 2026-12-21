@@ -21,13 +21,10 @@ skip = []
 
 [patches]
 # Instruction words replaced before recompiling, as pairs of
-# address, replacement word.
-code = [
-  # The main loop waits until the frame rate drops to the cap read here
-  # (20 on the original disc). Load 60 instead, so the game updates every
-  # frame: `addiu $v1, $zero, 60` in place of `lw $v1, ...`.
-  0x800FFA58, 0x2403003C,
-]
+# address, replacement word. None: the game keeps its own pace. Its main loop
+# updates at most 20 times a second, and raising that cap (0x800FFA58) made
+# parts of the game that step a fixed amount per update run faster.
+code = []
 
 # Where this game keeps a match's result, for ranked play (Two Player Duel).
 # A round is over while the winner/loser screen shows; each controller's
