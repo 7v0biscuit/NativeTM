@@ -30,6 +30,7 @@ struct DxRenderer {
     DxTex sample; /* copy of vram the shaders read (hazards, copies) */
     DxTex native; /* 1x R16_UINT target of uploads */
     DxTex down;   /* 1x fmt target for read-back */
+    DxTex keep;   /* an area of vram kept aside while a predicted frame is drawn */
     ID3D12DescriptorHeap* rtv_heap = nullptr;
     ID3D12DescriptorHeap* srv_heap = nullptr;
     UINT rtv_step = 0, srv_step = 0;
@@ -84,5 +85,7 @@ void dxr_fill(void* self, int x, int y, int w, int h, uint16_t colour);
 void dxr_copy(void* self, int sx, int sy, int dx, int dy, int w, int h);
 void dxr_write(void* self, int x, int y, int w, int h);
 void dxr_sync_read(void* self, int x, int y, int w, int h);
+void dxr_save_region(void* self, int x, int y, int w, int h);
+void dxr_restore_region(void* self, int x, int y, int w, int h);
 
 #endif

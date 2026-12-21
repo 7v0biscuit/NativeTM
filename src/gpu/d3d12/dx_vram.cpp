@@ -151,7 +151,9 @@ int dxr_vram_create(DxRenderer* r) {
                      &r->sample) ||
         make_texture(r, 1024, 512, DXGI_FORMAT_R16_UINT, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST,
                      &r->native) ||
-        make_texture(r, 1024, 512, r->fmt, rt, D3D12_RESOURCE_STATE_RENDER_TARGET, &r->down))
+        make_texture(r, 1024, 512, r->fmt, rt, D3D12_RESOURCE_STATE_RENDER_TARGET, &r->down) ||
+        make_texture(r, r->width, r->height, r->fmt, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST,
+                     &r->keep))
         return -1;
 
     D3D12_DESCRIPTOR_HEAP_DESC hd = {};
@@ -210,6 +212,7 @@ void dxr_vram_destroy(DxRenderer* r) {
     dx_release(r->sample.res);
     dx_release(r->native.res);
     dx_release(r->down.res);
+    dx_release(r->keep.res);
 }
 
 /* ---- command helpers -------------------------------------------------- */
@@ -316,6 +319,30 @@ void dxr_copy(void* self, int sx, int sy, int dx, int dy, int w, int h) {
         dxr_copy_region(r, &r->vram, pieces[i].dx, pieces[i].dy, &r->sample, pieces[i].sx, pieces[i].sy, pieces[i].w,
                     pieces[i].h);
     hw_mark_dirty(&r->batch, dx, dy, w, h);
+}
+
+/* Frame smoothing: the shown area goes aside and comes back exactly. */
+static void keep_copy(DxRenderer* r, DxTex* to, DxTex* from, int x, int y, int w, int h) {
+    HwRect pieces[4];
+    const int n = hw_split(x, y, w, h, pieces);
+    hw_emit(&r->batch);
+    dxctx_begin(&r->ctx);
+    end_target(r);
+    dx_transition(r, from, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    dx_transition(r, to, D3D12_RESOURCE_STATE_COPY_DEST);
+    for (int i = 0; i < n; ++i)
+        dxr_copy_region(r, to, pieces[i].x, pieces[i].y, from, pieces[i].x, pieces[i].y, pieces[i].w, pieces[i].h);
+}
+
+void dxr_save_region(void* self, int x, int y, int w, int h) {
+    DxRenderer* r = (DxRenderer*)self;
+    keep_copy(r, &r->keep, &r->vram, x, y, w, h);
+}
+
+void dxr_restore_region(void* self, int x, int y, int w, int h) {
+    DxRenderer* r = (DxRenderer*)self;
+    keep_copy(r, &r->vram, &r->keep, x, y, w, h);
+    hw_mark_dirty(&r->batch, x, y, w, h);
 }
 
 void dxr_write(void* self, int x, int y, int w, int h) {

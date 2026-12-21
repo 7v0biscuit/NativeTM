@@ -45,6 +45,8 @@ extern "C" GpuBackend* dx_renderer_create(uint16_t* vram, int scale, int true_co
     r->base.line = dxd_line;
     r->base.fill = dxr_fill;
     r->base.copy = dxr_copy;
+    r->base.save_region = dxr_save_region;
+    r->base.restore_region = dxr_restore_region;
     r->base.write = dxr_write;
     r->base.sync_read = dxr_sync_read;
     return &r->base;

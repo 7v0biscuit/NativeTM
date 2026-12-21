@@ -124,4 +124,34 @@ TEST(read_scaled_odd_width) {
     HW_DESTROY(b);
 }
 
+// Reads a scaled area in strips (one read holds at most 2 MB).
+static bool read_area(GpuBackend* b, int W, int H, std::vector<uint8_t>& out) {
+    for (int y = 0; y < H; y += 64) {
+        const int n = H - y < 64 ? H - y : 64;
+        if (HW_READ_SCALED(b, 0, y, W, n, out.data() + size_t(y) * W * 4) != 0) return false;
+    }
+    return true;
+}
+
+TEST(a_saved_area_comes_back_exactly) {
+    // Frame smoothing draws over the shown picture, then puts it back.
+    for (int scale : {1, 4}) {
+        GpuBackend* b = hw_or_skip(scale);
+        gpu_init(b);
+        upload(0, 0, 320, 240, pattern);
+        const int W = 320 * scale, H = 240 * scale;
+        std::vector<uint8_t> before(size_t(W) * H * 4), after(before.size()), drawn(before.size());
+        CHECK(read_area(b, W, H, before));
+        b->save_region(b->self, 0, 0, 320, 240);
+        b->fill(b->self, 16, 16, 64, 64, 0x7C00);  // something over it, on the card only
+        CHECK(read_area(b, W, H, drawn));
+        CHECK(drawn != before);
+        b->restore_region(b->self, 0, 0, 320, 240);
+        CHECK(read_area(b, W, H, after));
+        CHECK(after == before);
+        gpu_init(nullptr);
+        HW_DESTROY(b);
+    }
+}
+
 int main() { return run_all_tests(); }
