@@ -28,15 +28,15 @@ Five games, one shared runtime. Every improvement to the runtime reaches all fiv
 
 **You need** Windows 10 or 11 (64-bit), Linux (x64) or an Apple Silicon Mac, and your own disc image (`.cue`, `.bin` or `.iso`).
 
-1. Download the zip for your system from [Pre-release v0.1.5](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.1.5) and unzip it anywhere.
+1. Download the zip for your system from [Pre-release v0.3](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.3) and unzip it anywhere.
 2. Run **NativeTM** (`NativeTM.exe` on Windows), then choose **Add a disc image** under Games, or drag the disc image onto the menu.
 3. Pick the game and press **Enter** or **Cross**. The first launch builds that game on your PC, which takes a minute or two. After that it starts straight away.
 
 | Download | For |
 | --- | --- |
-| `NativeTM-v0.2-windows-x64.zip` | Windows 10 and 11, 64-bit |
-| `NativeTM-v0.2-linux-x64.zip` | Linux, x64 |
-| `NativeTM-v0.2-macos-arm64.zip` | Macs with Apple Silicon |
+| `NativeTM-v0.3-windows-x64.zip` | Windows 10 and 11, 64-bit |
+| `NativeTM-v0.3-linux-x64.zip` | Linux, x64 |
+| `NativeTM-v0.3-macos-arm64.zip` | Macs with Apple Silicon |
 
 Each zip holds the menu and player, the recompiler and the C compiler that builds your games ([Zig](https://ziglang.org) 0.13.0). Your saves, settings and built games live in your user data folder: `%APPDATA%\NativeTM` on Windows, `~/.local/share/NativeTM` on Linux, `~/Library/Application Support/NativeTM` on macOS.
 
@@ -96,14 +96,14 @@ flowchart LR
 
 `nativetm-recomp` finds every function in the game's PlayStation executable and translates its MIPS machine code to C. The NativeTM runtime stands in for the console's hardware: the graphics chip, the 3D maths chip, the CD drive, sound, movies, controllers and memory cards. Each game has a small config that adds entry points, skips functions or patches single instructions; that's how Twisted Metal's 20 updates a second become 60. Twisted Metal III and 4 unpack some of their code while they run, so NativeTM captures that code on your machine and recompiles it automatically. [How a game is configured](docs/building.md#adding-another-game)
 
-More than 75 automated tests check the recompiler, the hardware and every renderer against each other on Windows, Linux and macOS, using small test programs written for this project, so no game data is ever needed. Headless mode, frame dumps and scripted controller input (`--input`) let the real games be tested unattended.
+More than 120 automated tests check the recompiler, the hardware and every renderer against each other on Windows, Linux and macOS, using small test programs written for this project, so no game data is ever needed. Headless mode, frame dumps and scripted controller input (`--input`) let the real games be tested unattended.
 
 ## Road ahead
 
 1. **Every game running:** all five reach matches; next is longer play-testing of each.
 2. **240 updates a second** for every game: movement, physics, weapons, computer drivers and animation stepped 4× finer, checked against the original so each game plays at the same speed. This starts once all five run.
 3. **Mods:** code mods work now: drop a C file that replaces any recompiled function into the game's mods folder ([guide](docs/modding.md)). Still to come: replacement textures, sounds, music and movies, and changes to vehicles, weapons and levels as data files.
-4. **Online play:** direct connect between friends first, then public matchmaking.
+4. **Online play:** matches stay in step frame by frame, each player sees only their own view, and ranked 8-player lobbies with ratings, progression and leaderboards work from the command line. Next is the Online section of the menu, then result readers for TM2, III, 4 and Small Brawl.
 5. **Graphics:** anti-aliasing, texture filtering and texture replacement on Direct3D 12 and Vulkan.
 
 The full plan is in the [roadmap notes](docs/design/roadmap.md).
