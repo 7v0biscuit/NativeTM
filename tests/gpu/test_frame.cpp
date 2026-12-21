@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -99,6 +100,17 @@ TEST(headless_creates_dump_folder) {
     CHECK_EQ(bmp_write((dir + "/x.bmp").c_str(), px, 1, 1), 0);
     std::remove((dir + "/x.bmp").c_str());
     CHECK(make_dirs("") != 0);
+}
+
+// A full path, as tools pass (on Windows it starts with a drive, C:\...).
+TEST(creates_folders_from_a_full_path) {
+    namespace fs = std::filesystem;
+    fs::path dir = fs::temp_directory_path() / "nativetm_make_dirs" / "a" / "b";
+    fs::remove_all(fs::temp_directory_path() / "nativetm_make_dirs");
+    CHECK_EQ(make_dirs(dir.string().c_str()), 0);
+    CHECK(fs::is_directory(dir));
+    CHECK_EQ(make_dirs(dir.string().c_str()), 0);
+    fs::remove_all(fs::temp_directory_path() / "nativetm_make_dirs");
 }
 
 int main() { return run_all_tests(); }

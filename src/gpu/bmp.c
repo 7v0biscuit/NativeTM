@@ -54,7 +54,11 @@ int make_dirs(const char* path) {
     if (n == 0 || n >= 4096) return -1;
     char buf[4096];
     memcpy(buf, path, n + 1);
-    for (size_t i = 1; i <= n; ++i) {
+    /* A drive ("C:") or the root isn't a folder to make or check: Windows
+       won't stat a bare "C:". */
+    size_t first = 1;
+    if (n >= 2 && buf[1] == ':') first = n >= 3 && (buf[2] == '\\' || buf[2] == '/') ? 3 : 2;
+    for (size_t i = first; i <= n; ++i) {
         if (buf[i] != '/' && buf[i] != '\\' && buf[i] != '\0') continue;
         char saved = buf[i];
         buf[i] = '\0';
