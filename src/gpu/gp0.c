@@ -178,12 +178,16 @@ static int packet_length(uint32_t word) {
 
 /* ---- command execution ------------------------------------------------ */
 
+void gpu_fill_1x(int x, int y, int width, int height, uint16_t colour) {
+    for (int j = 0; j < height; ++j)
+        for (int i = 0; i < width; ++i) VRAM_AT(x + i, y + j) = colour;
+}
+
 static void do_fill(const uint32_t* w) {
     uint16_t colour = rgb24_to_15(w[0]);
     int x = (int)(w[1] & 0x3F0), y = (int)((w[1] >> 16) & 0x1FF);
     int width = (int)(((w[2] & 0x3FF) + 15) & ~15u), height = (int)((w[2] >> 16) & 0x1FF);
-    for (int j = 0; j < height; ++j)
-        for (int i = 0; i < width; ++i) VRAM_AT(x + i, y + j) = colour;
+    gpu_fill_1x(x, y, width, height, colour);
     if (g_gpu.backend && g_gpu.backend->fill) g_gpu.backend->fill(g_gpu.backend->self, x, y, width, height, colour);
 }
 

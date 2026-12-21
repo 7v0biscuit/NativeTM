@@ -176,6 +176,11 @@ static void soft_line(void* self, const GpuDrawState* st, const GpuVertex v[2]) 
     }
 }
 
+/* The front end keeps the 1x copy aside itself, which is all this draws. */
+static void soft_keep(void* self, int x, int y, int w, int h) {
+    (void)self, (void)x, (void)y, (void)w, (void)h;
+}
+
 GpuBackend* soft_renderer_create(uint16_t* vram) {
     Soft* s = (Soft*)calloc(1, sizeof(Soft));
     if (!s) return NULL;
@@ -184,5 +189,7 @@ GpuBackend* soft_renderer_create(uint16_t* vram) {
     s->base.triangle = soft_triangle;
     s->base.rect = soft_rect;
     s->base.line = soft_line;
+    s->base.save_region = soft_keep;
+    s->base.restore_region = soft_keep;
     return &s->base;
 }

@@ -35,5 +35,7 @@ extern uint16_t g_vram[GPU_VRAM_HEIGHT * GPU_VRAM_WIDTH];
 void gpu_gp0_reset(void);
 void gpu_gp0_word(uint32_t word, uint32_t addr);
 uint32_t gpu_gp0_read(void);
+/* Fills the 1x copy (wrapping at the edges), as GP0(02) does. */
+void gpu_fill_1x(int x, int y, int w, int h, uint16_t colour);
 
 #endif

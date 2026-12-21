@@ -50,6 +50,11 @@ struct GpuBackend {
     void (*write)(void* self, int x, int y, int w, int h);
     /* Called before the CPU reads VRAM: bring the 1x copy up to date. */
     void (*sync_read)(void* self, int x, int y, int w, int h);
+    /* Frame smoothing: keep an area of VRAM aside, then put it back exactly
+       (a predicted frame is drawn over it in between). The front end keeps
+       its 1x copy itself. Optional: without them there is no smoothing. */
+    void (*save_region)(void* self, int x, int y, int w, int h);
+    void (*restore_region)(void* self, int x, int y, int w, int h);
 };
 
 /* Software renderer drawing straight into the front end's 1x VRAM. */

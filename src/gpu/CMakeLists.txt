@@ -4,5 +4,6 @@ add_library(nativetm_gpu STATIC
   soft/soft_renderer.c
   frame.c
   bmp.c
+  predict.c
 )
 target_include_directories(nativetm_gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
