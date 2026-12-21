@@ -37,6 +37,14 @@ void window_close(void);
 void window_wait_frame(uint64_t period_ns);
 /* The refresh rate of the screen the window is on (60 when unknown). */
 int window_refresh_hz(void);
+/* Late input: call when the game is about to run a frame (just after the
+   controllers were read), and again when that frame is done. Between the two
+   the window learns how long the game's frames take. */
+void window_frame_started(void);
+void window_frame_done(void);
+/* Waits until the controllers should be read: as late as lets the game's
+   next frame finish just before the next picture is due. */
+void window_wait_for_input(void);
 /* Seconds since the window opened. */
 double window_seconds(void);
 

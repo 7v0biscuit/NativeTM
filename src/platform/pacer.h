@@ -18,6 +18,20 @@ typedef struct {
    grid starts again from now. */
 uint64_t pacer_wait_ns(FramePacer* p, uint64_t now_ns, uint64_t period_ns);
 
+/* Late input: after a frame is shown, how long to wait before reading the
+   controllers so that the game's next frame, taking work_ns, finishes
+   margin_ns before its deadline. 0 when there is no time to spare. */
+uint64_t pacer_late_input_wait_ns(const FramePacer* p, uint64_t now_ns, uint64_t work_ns, uint64_t margin_ns);
+
+/* How long the game's frames take: the slowest of the last WORK_SAMPLES. */
+enum { WORK_SAMPLES = 32 };
+typedef struct {
+    uint64_t ns[WORK_SAMPLES];
+    int count, next;
+} WorkEstimate;
+void work_add(WorkEstimate* e, uint64_t ns);
+uint64_t work_estimate_ns(const WorkEstimate* e);
+
 #ifdef __cplusplus
 }
 #endif

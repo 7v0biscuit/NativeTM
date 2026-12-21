@@ -333,6 +333,14 @@ TEST(frame_smoothing_is_a_setting_that_defaults_to_predict) {
     CHECK(m.game_args() == want);
 }
 
+TEST(low_latency_input_is_a_setting_that_defaults_to_on) {
+    Model m(false);
+    CHECK(m.game_args().empty());
+    m.set_option("late-input", 1);
+    const std::vector<std::string> want = {"--late-input", "off"};
+    CHECK(m.game_args() == want);
+}
+
 TEST(game_args_leave_out_defaults) {
     Model m(false);
     CHECK(m.game_args().empty());

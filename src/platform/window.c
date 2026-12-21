@@ -169,6 +169,21 @@ int window_refresh_hz(void) {
     return (int)(m->refresh_rate + 0.5f);
 }
 
+static WorkEstimate s_work;
+static uint64_t s_started_ns;
+
+void window_frame_started(void) { s_started_ns = SDL_GetTicksNS(); }
+
+void window_frame_done(void) {
+    if (s_started_ns) work_add(&s_work, SDL_GetTicksNS() - s_started_ns);
+}
+
+void window_wait_for_input(void) {
+    /* 2 ms spare covers the controller read, sound and the picture's upload. */
+    const uint64_t wait = pacer_late_input_wait_ns(&s_pacer, SDL_GetTicksNS(), work_estimate_ns(&s_work), 2000000);
+    if (wait) SDL_DelayPrecise(wait);
+}
+
 void window_wait_frame(uint64_t period_ns) {
     uint64_t wait = pacer_wait_ns(&s_pacer, SDL_GetTicksNS(), period_ns);
     if (wait) SDL_DelayPrecise(wait);

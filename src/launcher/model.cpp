@@ -19,7 +19,7 @@ Icon setting_icon(const char* key) {
     static const Pair pairs[] = {
         {"renderer", Icon::monitor},     {"scale", Icon::resolution},   {"widescreen", Icon::widescreen},
         {"filter", Icon::pixels},        {"fullscreen", Icon::fullscreen}, {"frame-limit", Icon::gauge},
-        {"smoothing", Icon::motion},
+        {"smoothing", Icon::motion},     {"late-input", Icon::gauge},
         {"cpu-speed", Icon::chip},       {"true-colour", Icon::colour}, {"precise-vertices", Icon::vertices},
         {"motion", Icon::motion},
     };
@@ -119,6 +119,9 @@ Model::Model(bool windows) {
         {"smoothing", "Frame smoothing",
          "Fills the frames between game updates for smooth motion on high refresh screens, with no added delay.",
          "--smoothing", {{"Predict ahead", "predict"}, {"Off", "off"}}, 0, 0, false},
+        {"late-input", "Low-latency input",
+         "Reads the controller as late as possible, just before the game needs it, so presses show up sooner.",
+         "--late-input", {{"On", "on"}, {"Off", "off"}}, 0, 0, false},
         {"cpu-speed", "CPU speed", "Runs busy scenes faster so they keep up. Waits keep their timing.",
          "--cpu-speed", speeds, 3, 3, false},
         {"true-colour", "True colour", "Full 8-bit colour instead of the console's 5 bits.", "--true-colour", tri,

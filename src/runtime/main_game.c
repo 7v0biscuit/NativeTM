@@ -304,6 +304,8 @@ static const char* s_result_file;
 
 /* Pictures shown per console refresh (frame smoothing), 1 without it. */
 static int s_pictures = 1;
+/* Read the controllers as late as the next frame allows (window only). */
+static int s_late_input;
 
 static void on_frame(void) {
     ++s_frame;
@@ -322,6 +324,7 @@ static void on_frame(void) {
 #endif
     }
 #ifdef NATIVETM_HAVE_WINDOW
+    if (s_window_open && s_late_input) window_frame_done();
     if (s_window_open) {
         for (int k = 0; k < s_pictures; ++k) {
             /* Picture k: the newest frame carried forward to its moment
@@ -334,6 +337,9 @@ static void on_frame(void) {
             if (s_frame_limit_on) window_wait_frame(1000000000ull / 60 / (uint64_t)s_pictures);
             if (rgb) window_present(rgb, w, h);
         }
+        /* Online play waits on the other player each frame, and an input
+           script sets the pads itself: reading late gains nothing there. */
+        if (s_late_input && !s_online && !s_have_input) window_wait_for_input();
         if (window_poll()) {
             printf("[nativetm] window closed\n");
             stop(0);
@@ -401,6 +407,10 @@ static void on_frame(void) {
         printf("[nativetm] stopped after %ld frames\n", s_frame);
         stop(0);
     }
+#ifdef NATIVETM_HAVE_WINDOW
+    /* The game runs its next frame from here. */
+    if (s_window_open && s_late_input) window_frame_started();
+#endif
 }
 
 static int usage(const char* prog) {
@@ -411,6 +421,7 @@ static int usage(const char* prog) {
             "       [--true-colour on|off] [--precise-vertices on|off]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
             "       [--frame-limit on|off] [--smoothing predict|off] [--refresh-rate HZ]\n"
+            "       [--late-input on|off]\n"
             "       [--input FILE] [--widescreen on|off]\n"
             "       [--cpu-speed 1-8] [--net-host [PORT] | --net-join HOST:PORT] [--net-delay 0-8]\n"
             "       <extracted-disc-folder | executable>\n",
@@ -587,6 +598,7 @@ int main(int argc, char** argv) {
     int frame_limit = 1;
     int smoothing = 1; /* predicted in-between frames (window only) */
     int refresh_hz = 0; /* 0: ask the screen */
+    int late_input = 1; /* read the controllers just in time (window only) */
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         if (strcmp(a, "--headless") == 0) {
@@ -632,6 +644,14 @@ int main(int argc, char** argv) {
             else if (strcmp(v, "off") == 0) smoothing = 0;
             else {
                 fprintf(stderr, "[nativetm] --smoothing takes predict or off, not %s\n", v);
+                return 2;
+            }
+        } else if (strcmp(a, "--late-input") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "on") == 0) late_input = 1;
+            else if (strcmp(v, "off") == 0) late_input = 0;
+            else {
+                fprintf(stderr, "[nativetm] --late-input takes on or off, not %s\n", v);
                 return 2;
             }
         } else if (strcmp(a, "--refresh-rate") == 0 && i + 1 < argc) {
@@ -905,6 +925,7 @@ int main(int argc, char** argv) {
             gpu_predict_enable(1);
             printf("[nativetm] frame smoothing: %d pictures per refresh (%d Hz screen)\n", s_pictures, hz);
         }
+        s_late_input = late_input && frame_limit;
         s_screenshot = screenshot;
         s_scale = scale;
 #ifdef NATIVETM_HAVE_VULKAN
@@ -921,6 +942,7 @@ int main(int argc, char** argv) {
     (void)frame_limit;
     (void)smoothing;
     (void)refresh_hz;
+    (void)late_input;
     if (!headless) {
         printf("[nativetm] this build has no window support (use --headless)\n");
         return 1;
