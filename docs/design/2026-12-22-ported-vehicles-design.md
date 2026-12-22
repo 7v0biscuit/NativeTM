@@ -82,7 +82,12 @@ real host can be in the same match, unchanged.
 - **Computer drivers** can be given imported vehicles, chosen in the menu.
 - **Memory:** models go in 6 MB above the game's 2 MB (`mem_use_extra`). The
   game's own memory use doesn't change.
-- **Textures:** the GPU emulation gets a second 1 MB of video memory, reached
+- **How the files get in (built):** the game loads every car's model and
+  textures through one function. NativeTM answers it for a driver with an
+  imported vehicle, so the disc and the game's tables stay as they are. The
+  vehicle is built ahead of time on each of the game's own cars, because the
+  game's code expects that car's wreck, lights and parts.
+- **Textures (not needed so far):** the GPU emulation gets a second 1 MB of video memory, reached
   with a texture page bit the games don't use.
 - **Vehicle packs:** a folder in `mods/<game>/vehicles/` with a model, images
   and a text file of stats and special, for vehicles people make themselves.

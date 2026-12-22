@@ -43,6 +43,10 @@ enum class Action {
     reset_number,        // tuning: put the picked number back as on the disc
     vehicle_sound,       // play the vehicle's next sound
     save_vehicle,        // write its model, textures, sounds and bio as plain files
+    show_mods,           // turn the Mods page to game arg (handled in the model)
+    import_vehicle,      // bring the vehicle shown into the game that takes them
+    drive_import,        // who drives the imported vehicle shown: 0 nobody, 1, 2, 3 the computer
+    remove_import,
 };
 
 // The PlayStation buttons, as bits, for showing which ones are held down on
@@ -78,10 +82,14 @@ struct GarageRow {
     bool bio = false;
     int numbers = 0;  // how many it has
     bool sounds = false;
+    std::string from;  // brought in from this game; empty: the game's own
+    int driver = 0;    // who drives one brought in: 0 nobody, 1, 2, 3 the computer
 };
 struct Garage {
     int game = -1;  // -1: no game with a disc yet
-    std::vector<GarageRow> rows;  // empty: this game's models can't be shown yet
+    bool imports = false;       // vehicles from the other games can be brought in
+    std::string imports_to;     // for another game: the one its vehicles can go to
+    std::vector<GarageRow> rows;  // those brought in, then its own; empty: this game's models can't be shown yet
     int numbers_changed = 0;
     std::vector<std::string> files, code;  // the mods it has
 };
@@ -247,7 +255,8 @@ public:
     Detail detail() const;
 
     // The Mods page, a tab per game. The app fills it in for garage_game().
-    static constexpr int kModRows = 3;  // rows above the vehicles
+    static constexpr int kModRows = 3;  // rows above the vehicles, and one more to import some
+    int mod_rows() const { return kModRows + (garage_.imports ? 1 : 0); }
     void set_garage(const Garage& g);
     const Garage& garage() const { return garage_; }
     int garage_game() const;    // the game it shows, or -1 while its disc is missing

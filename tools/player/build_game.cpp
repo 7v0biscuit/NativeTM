@@ -1,4 +1,5 @@
 #include "build_game.h"
+#include "plugin_api.h"
 
 #include <SDL3/SDL.h>
 
@@ -23,7 +24,10 @@ namespace {
 
 // Bumped whenever generated code or the plugin interface changes, so plugins
 // built by an older player are rebuilt.
-constexpr const char* kBuildVersion = "nativetm-plugin-9";
+// Follows the plugin version, so games built before a change to it are rebuilt.
+#define NATIVETM_TEXT_OF(x) #x
+#define NATIVETM_TEXT(x) NATIVETM_TEXT_OF(x)
+constexpr const char* kBuildVersion = "nativetm-plugin-" NATIVETM_TEXT(NATIVETM_PLUGIN_API_VERSION);
 
 uint64_t fnv1a(uint64_t h, const void* data, size_t n) {
     const uint8_t* p = static_cast<const uint8_t*>(data);
@@ -200,7 +204,7 @@ bool build_game_plugin(const BuildRequest& req, std::string& plugin_path, std::s
         }
     }
     if (!recompile_program(exe, req.entries, req.skip, blocks, src.string(), result, err, req.mods_dir, req.cpu_speed,
-                           req.result, req.online, stats)) return false;
+                           req.result, req.online, stats, req.imports)) return false;
     progress("Recompiled " + std::to_string(result.functions) + " functions" +
              (result.blocks ? " and " + std::to_string(result.block_functions) + " in " +
                                   std::to_string(result.blocks) + " unpacked code blocks"

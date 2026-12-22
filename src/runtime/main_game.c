@@ -13,6 +13,8 @@
      --own-view 1|2      show only that controller's view, full screen, while
                          the game's split view is up (online: always on, for
                          your own controller)
+     --vehicle WHO=DIR   give a driver an imported vehicle: WHO is 1 or 2,
+                         or c1 to c8 for the computer's
      --stats FILE        change vehicle and weapon numbers (written with the
                          game's own numbers when FILE does not exist)
      --file-mods DIR     files in DIR replace the disc's files of the same path
@@ -56,6 +58,7 @@
 #include "cli.h"
 #include "own_view.h"
 #include "stats.h"
+#include "imports.h"
 #include "predict.h"
 #include "result.h"
 #include "lockstep.h"
@@ -454,7 +457,7 @@ static void on_frame(void) {
 static int usage(const char* prog) {
     fprintf(stderr,
             "usage: %s [--headless] [--fullscreen] [--filter nearest|bilinear] [--screenshot FILE]\n"
-            "       [--frames N] [--dump DIR] [--dump-ram DIR] [--file-mods DIR] [--stats FILE] [--dump-every N] [--hash-every N]\n"
+            "       [--frames N] [--dump DIR] [--dump-ram DIR] [--file-mods DIR] [--stats FILE] [--vehicle WHO=DIR] [--dump-every N] [--hash-every N]\n"
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
@@ -664,6 +667,7 @@ int main(int argc, char** argv) {
     const char* audio_path = NULL;
     const char* file_mods = NULL;
     const char* stats_file = NULL;
+    int vehicles = 0;
     int frame_limit = 1;
     int smoothing = 1; /* predicted in-between frames (window only) */
     int refresh_hz = 0; /* 0: ask the screen */
@@ -794,6 +798,13 @@ int main(int argc, char** argv) {
             net_delay = (int)n;
         } else if (strcmp(a, "--file-mods") == 0 && i + 1 < argc) {
             file_mods = argv[++i];
+        } else if (strcmp(a, "--vehicle") == 0 && i + 1 < argc) {
+            char err[1200];
+            if (imports_add(argv[++i], err, sizeof(err)) != 0) {
+                fprintf(stderr, "[nativetm] %s\n", err);
+                return 2;
+            }
+            vehicles = 1;
         } else if (strcmp(a, "--stats") == 0 && i + 1 < argc) {
             stats_file = argv[++i];
         } else if (strcmp(a, "--input") == 0 && i + 1 < argc) {
@@ -924,6 +935,11 @@ int main(int argc, char** argv) {
         return 1;
     }
     free(exe);
+    if (vehicles && s_online) {
+        printf("[nativetm] online: imported vehicles are off, so both games are the same\n");
+        imports_clear();
+        mem_use_extra(0);
+    }
     if (stats_file) use_stats(GAME_STATS, GAME_STAT_COUNT, stats_file, disc);
     cdrom_insert(disc);
     if (s_online) {

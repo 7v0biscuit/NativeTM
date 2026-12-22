@@ -220,7 +220,18 @@ std::vector<Item> Model::items(int category) const {
                        g * 2 + 1});
         out.push_back({Icon::chip, "Code mods", count(garage_.code.size(), "mod", "mods", "None"), Action::open_mods, g * 2});
         if (!read) break;
+        if (garage_.imports) {
+            size_t n = 0;
+            for (const GarageRow& r : garage_.rows) n += !r.from.empty();
+            out.push_back({Icon::disc, "Import vehicles", n == 0 ? std::string("From the other games, as many as you like")
+                                                                 : count(n, "from another game", "from the other games", ""),
+                           Action::show_mods, -1});
+        }
+        static const char* const drives[] = {"nobody drives it", "player 1 drives it", "player 2 drives it", "the computer drives it"};
         for (const GarageRow& r : garage_.rows)
+            if (!r.from.empty())
+                out.push_back({Icon::wheel, r.name, "From " + r.from + " \xC2\xB7 " + drives[r.driver & 3], Action::vehicle, g});
+            else
             out.push_back({Icon::wheel, r.name,
                            std::string(slot.title) + (r.changed == 0   ? std::string(" \xC2\xB7 as on the disc")
                                                       : r.changed == 1 ? std::string(" \xC2\xB7 1 number changed")
@@ -333,6 +344,7 @@ Request Model::activate(const Item& it) {
         open_info(InfoKind(it.arg));
         return {};
     case Action::vehicle:
+    case Action::show_mods:
         open_menu(it);
         return {};
     default:
@@ -373,10 +385,24 @@ void Model::open_menu(const Item& it) {
         if (v < 0) return;
         const GarageRow& r = garage_.rows[size_t(v)];
         menu_title_ = it.title;
+        if (!r.from.empty()) {
+            static const char* const who[] = {"Nobody drives it", "Player 1 drives it", "Player 2 drives it", "The computer drives it"};
+            for (int d : {1, 2, 3, 0})
+                if (d != r.driver) menu_.push_back({d ? Icon::wheel : Icon::back, who[d], {Action::drive_import, d}});
+        } else if (!garage_.imports_to.empty()) {
+            menu_.push_back({Icon::play, "Drive it in " + garage_.imports_to, {Action::import_vehicle, it.arg}});
+        }
         if (r.numbers > 0) menu_.push_back({Icon::sliders, "Change its numbers", {Action::tune_vehicle, it.arg}});
         if (r.bio) menu_.push_back({Icon::person, "Read about the driver", {Action::vehicle_bio, it.arg}});
         if (r.sounds) menu_.push_back({Icon::play, "Play its sounds", {Action::vehicle_sound, it.arg}});
         menu_.push_back({Icon::folder, "Save its model, textures and sounds", {Action::save_vehicle, it.arg}});
+        if (!r.from.empty()) menu_.push_back({Icon::remove, "Take it out of the game", {Action::remove_import, it.arg}, true});
+    } else if (it.action == Action::show_mods) {
+        menu_title_ = "Import from";
+        for (size_t g = 0; g < games_.size(); ++g)
+            if (int(g) != tab_[kMods] && games_[g].disc_found)
+                menu_.push_back({Icon::disc, games_[g].title, {Action::show_mods, int(g)}});
+        if (menu_.empty()) menu_.push_back({Icon::back, "Add another game's disc first", {Action::none, 0}});
     } else {
         return;
     }
@@ -416,6 +442,9 @@ Request Model::menu_confirm() {
     case Action::tune_vehicle:
         panel_ = Panel::tune;
         tune_row_ = 0;
+        return {};
+    case Action::show_mods:
+        set_tab(kMods, r.arg);
         return {};
     case Action::forget_disc: {
         GameSlot& g = games_[size_t(r.arg)];
@@ -570,7 +599,7 @@ Request Model::press(int category, int item) {
 Request Model::press_number(int row, int steps) {
     const int v = garage_vehicle();
     if (panel_ == Panel::none && v >= 0 && row >= 0 && row < garage_.rows[size_t(v)].numbers) {
-        item_[size_t(kMods)] = v + kModRows;  // the one shown is the one changed
+        item_[size_t(kMods)] = v + mod_rows();  // the one shown is the one changed
         garage_hover_ = -1;
         panel_ = Panel::tune;
         tune_row_ = row;
@@ -1013,7 +1042,7 @@ int Model::garage_game() const {
 
 int Model::garage_vehicle() const {
     if (category_ != kMods || garage_.game < 0 || garage_.game != garage_game()) return -1;
-    const int row = (garage_hover_ >= 0 ? garage_hover_ : item(kMods)) - kModRows;
+    const int row = (garage_hover_ >= 0 ? garage_hover_ : item(kMods)) - mod_rows();
     return row >= 0 && row < int(garage_.rows.size()) ? row : -1;
 }
 

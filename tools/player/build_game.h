@@ -18,6 +18,7 @@ struct BuildRequest {
     ResultReader result;                 // the game's [result] reader (none when all zero)
     bool own_program = false;            // a file mod replaced the program
     std::vector<StatDef> stats;          // the game's [stats]: what a stats mod can change
+    ImportCalls imports;                 // the game's [imports]: where it loads vehicles
     OnlineView online;                   // the game's [online] split view (none when all zero)
     std::string config_text;             // part of the cache key
     std::string cache_dir;               // per game; created if missing

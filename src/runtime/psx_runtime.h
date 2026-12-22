@@ -80,6 +80,15 @@ extern const uint32_t recomp_code_mods;
 /* What such an instruction stores: value, unless a mod changes this stat. */
 uint32_t rt_stat(uint32_t index, uint32_t value);
 
+/* Called first thing in the game's own function for reading a file (a0: where
+   to, a1: its name; returns its size). When the call is one that loads a
+   driver's vehicle (told by the address it returns to) and that driver has an
+   imported one, puts the imported file in memory instead and returns 1.
+   s1 counts the drivers of a kind; a model goes in extra memory, so s0, where
+   the caller keeps its place, is moved there and the size returned is 0. */
+int rt_import(CPUContext* ctx, uint32_t textures, uint32_t computer_textures, uint32_t models,
+              uint32_t computer_models);
+
 /* ---- Memory ---- */
 #define PSX_RAM_SIZE        0x200000u
 #define PSX_EXTRA_RAM_SIZE  0x800000u /* with mem_use_extra(1) */

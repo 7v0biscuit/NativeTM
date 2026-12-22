@@ -4,6 +4,7 @@
 #include "launcher_app.h"
 #include "preview.h"
 #include "share.h"
+#include "imported.h"
 
 #include <SDL3/SDL.h>
 
@@ -329,6 +330,9 @@ int run_launcher(const LauncherHost& host) {
         std::vector<veh::GarageStat> stats;
         std::vector<veh::Page> bios;
         std::vector<veh::Sound> sounds;
+        std::vector<veh::Import> imports;  // the first rows, before the game's own vehicles
+        veh::GarageVehicle which;          // the one shown, and the game it is from
+        std::string from;
         Garage list;
     };
     Worker garage_worker;
@@ -352,6 +356,23 @@ int run_launcher(const LauncherHost& host) {
         return model.input(in);
     };
     auto stats_path = [&](int g) { return host.data_dir / "mods" / model.games()[size_t(g)].id / "stats.toml"; };
+    auto imports_path = [&](int g) { return stats_path(g).parent_path() / "imports.txt"; };
+    auto read_imports = [&](int g) {
+        if (!veh::takes_imports(model.games()[size_t(g)].id)) return std::vector<veh::Import>{};
+        std::ifstream in(imports_path(g), std::ios::binary);
+        return veh::parse_imports(std::string{std::istreambuf_iterator<char>(in), {}});
+    };
+    auto game_named = [&](const std::string& id) {
+        for (size_t i = 0; i < model.games().size(); ++i)
+            if (model.games()[i].id == id) return int(i);
+        return -1;
+    };
+    // The game that takes vehicles from the others.
+    auto import_game = [&] {
+        for (size_t i = 0; i < model.games().size(); ++i)
+            if (veh::takes_imports(model.games()[i].id)) return int(i);
+        return -1;
+    };
     // The files that replace the disc's, or the code mods.
     auto mods_in = [&](int g, bool files) {
         std::vector<std::string> out;
@@ -369,7 +390,11 @@ int run_launcher(const LauncherHost& host) {
     auto stamp_of = [&](int g, int vehicle) {
         const std::vector<veh::GarageVehicle> all = veh::garage_vehicles(model.games()[size_t(g)].id);
         std::string s = model.games()[size_t(g)].disc;
-        std::vector<fs::path> watch{stats_path(g)};
+        std::vector<fs::path> watch{stats_path(g), imports_path(g)};
+        const std::vector<veh::Import> imports = read_imports(g);
+        for (const veh::Import& i : imports)
+            if (const int from = game_named(i.game); from >= 0) s += "|" + model.games()[size_t(from)].disc;
+        vehicle -= int(imports.size());
         if (vehicle >= 0 && vehicle < int(all.size())) {
             const fs::path files = host.data_dir / "mods" / model.games()[size_t(g)].id / "files";
             watch.push_back(files / all[size_t(vehicle)].model);
@@ -404,33 +429,59 @@ int run_launcher(const LauncherHost& host) {
                 const fs::path stats_file = stats_path(g);
                 next->list.files = mods_in(g, true);
                 next->list.code = mods_in(g, false);
+                next->imports = read_imports(g);
+                next->list.imports = veh::takes_imports(id);
+                if (const int to = import_game(); to >= 0 && to != g) next->list.imports_to = model.games()[size_t(to)].title;
+                struct Source {
+                    std::string title, disc;
+                };
+                std::vector<Source> sources;
+                for (const veh::Import& i : next->imports) {
+                    const int from = game_named(i.game);
+                    sources.push_back({from < 0 ? i.game : model.games()[size_t(from)].title, from < 0 ? "" : model.games()[size_t(from)].disc});
+                }
                 auto known = std::make_shared<std::vector<veh::NamedNumber>>();
                 if (numbers.count(g)) *known = numbers[g];
                 garage_worker.start(
-                    [&host, next, known, id, disc, stats_file](std::string&) {
+                    [&host, next, known, id, disc, stats_file, sources](std::string&) {
                         if (known->empty()) *known = host.stat_numbers(id, disc);
                         std::ifstream in(stats_file, std::ios::binary);
                         const std::string text{std::istreambuf_iterator<char>(in), {}};
                         const std::vector<veh::GarageVehicle> all = veh::garage_vehicles(id);
                         next->list.game = next->game;
                         next->list.numbers_changed = veh::changed_numbers(*known, text);
+                        const int brought = int(next->imports.size());
+                        for (int i = 0; i < brought; ++i) {
+                            const veh::Import& from = next->imports[size_t(i)];
+                            for (const veh::GarageVehicle& c : veh::garage_vehicles(from.game)) {
+                                if (c.id != from.vehicle) continue;
+                                GarageRow row{c.name, 0, !c.bios.empty(), 0, !c.sounds.empty(), sources[size_t(i)].title, int(from.driver)};
+                                next->list.rows.push_back(row);
+                                if (next->vehicle == i) next->which = c, next->from = from.game;
+                            }
+                        }
                         for (const veh::GarageVehicle& c : all) {
-                            GarageRow row{c.name, 0, !c.bios.empty(), 0, !c.sounds.empty()};
+                            GarageRow row{c.name, 0, !c.bios.empty(), 0, !c.sounds.empty(), "", 0};
                             for (const veh::GarageStat& s : veh::garage_stats(c.id, *known, text)) row.changed += s.changed(), ++row.numbers;
                             next->list.rows.push_back(row);
                         }
-                        if (next->vehicle < 0 || next->vehicle >= int(all.size())) return true;
-                        const veh::GarageVehicle& c = all[size_t(next->vehicle)];
-                        next->stats = veh::garage_stats(c.id, *known, text);
+                        if (next->vehicle < 0 || next->vehicle >= brought + int(all.size())) return true;
+                        if (next->vehicle >= brought) {
+                            next->which = all[size_t(next->vehicle - brought)];
+                            next->from = id;
+                            next->stats = veh::garage_stats(next->which.id, *known, text);
+                        }
+                        const veh::GarageVehicle& c = next->which;
+                        const std::string from_disc = next->vehicle < brought ? sources[size_t(next->vehicle)].disc : disc;
                         const auto read = [&](const std::string& path, std::vector<uint8_t>& out) {
-                            return host.vehicle_file(id, disc, path, out);
+                            return !from_disc.empty() && host.vehicle_file(next->from, from_disc, path, out);
                         };
                         veh::load_garage_car(c, read, next->model, next->error);
                         next->sounds = veh::garage_sounds(c, read);
                         for (const std::string& path : c.bios) {
                             std::vector<uint8_t> bytes;
                             veh::Page page;
-                            if (host.vehicle_file(id, disc, path, bytes) && veh::read_page(bytes, page)) next->bios.push_back(std::move(page));
+                            if (read(path, bytes) && veh::read_page(bytes, page)) next->bios.push_back(std::move(page));
                         }
                         return true;
                     },
@@ -453,9 +504,10 @@ int run_launcher(const LauncherHost& host) {
         if (!garage || garage->game != g || v < 0 || garage->vehicle != v) return;
         garage_since += dt;
         card = VehicleCard{};
-        card.game = g;
+        card.game = std::max(0, game_named(garage->from.empty() ? model.games()[size_t(g)].id : garage->from));
         card.name = garage->list.rows[size_t(v)].name;
         card.note = garage->error.empty() ? "" : "No picture: " + garage->error;
+        if (v < int(garage->imports.size())) card.no_stats = "Drives and fires like the car it takes the place of";
         for (const veh::GarageStat& s : garage->stats)
             card.stats.push_back({s.label, s.changed() ? std::to_string(s.original) + " \xE2\x86\x92 " + std::to_string(s.value)
                                                        : std::to_string(s.value),
@@ -483,6 +535,14 @@ int run_launcher(const LauncherHost& host) {
         st.status = text;
         st.error = error;
         status_until = secs > 0 ? st.time + secs : 1e30;
+    };
+    auto save_imports = [&](int g, const std::vector<veh::Import>& list) {
+        std::error_code ec;
+        fs::create_directories(imports_path(g).parent_path(), ec);
+        const bool ok = write_file(imports_path(g), veh::imports_text(list));
+        if (!ok) set_status("Could not write " + imports_path(g).string(), true, 8);
+        garage_checked = -10;
+        return ok;
     };
 
     auto open_dialog = [&](int target) {
@@ -636,8 +696,7 @@ int run_launcher(const LauncherHost& host) {
             ++number_edits;
             garage_checked = st.time;
             garage->stamp.clear();
-            garage->stats = veh::garage_stats(veh::garage_vehicles(model.games()[size_t(garage->game)].id)[size_t(garage->vehicle)].id,
-                                              numbers[garage->game], text);
+            garage->stats = veh::garage_stats(garage->which.id, numbers[garage->game], text);
             break;
         }
         case Action::vehicle_sound: {
@@ -670,8 +729,7 @@ int run_launcher(const LauncherHost& host) {
                 set_status("This vehicle is still being read", false, 3);
                 break;
             }
-            const std::string id = model.games()[size_t(garage->game)].id;
-            const fs::path dir = host.data_dir / "vehicles" / id / veh::garage_vehicles(id)[size_t(garage->vehicle)].id;
+            const fs::path dir = host.data_dir / "vehicles" / garage->from / garage->which.id;
             std::error_code ec;
             fs::create_directories(dir, ec);
             bool ok = !ec;
@@ -679,6 +737,33 @@ int run_launcher(const LauncherHost& host) {
                 ok = write_file(dir / name, std::string(data.begin(), data.end())) && ok;
             set_status(ok ? "Saved in " + dir.string() : "Could not write to " + dir.string(), !ok, 8);
             if (ok) SDL_OpenURL(file_url(dir).c_str());
+            break;
+        }
+        case Action::import_vehicle: {
+            const int to = import_game();
+            if (to < 0 || !garage || garage->which.id.empty() || model.garage_vehicle() != garage->vehicle) {
+                set_status("This vehicle is still being read", false, 3);
+                break;
+            }
+            std::vector<veh::Import> list = read_imports(to);
+            const std::string there = model.games()[size_t(to)].title;
+            const bool added = veh::add_import(list, garage->from, garage->which.id);
+            if (!added) {
+                set_status(garage->which.name + " is in " + there + " already", false, 5);
+                break;
+            }
+            const char* const who[] = {"nobody drives", "player 1 drives", "player 2 drives", "the computer drives"};
+            if (!save_imports(to, list)) break;
+            set_status("Added to " + there + ": " + who[int(list.back().driver)] + " it, whichever car they pick", false, 7);
+            break;
+        }
+        case Action::drive_import:
+        case Action::remove_import: {
+            if (!garage || garage->vehicle < 0 || garage->vehicle >= int(garage->imports.size()) || model.garage_vehicle() != garage->vehicle) break;
+            std::vector<veh::Import> list = garage->imports;
+            if (r.action == Action::remove_import) list.erase(list.begin() + garage->vehicle);
+            else veh::set_driver(list, size_t(garage->vehicle), veh::Driver(r.arg & 3));
+            save_imports(garage->game, list);
             break;
         }
         case Action::open_mods: {

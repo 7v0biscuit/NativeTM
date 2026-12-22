@@ -30,6 +30,7 @@
 #include "emit.h"
 #include "exe.h"
 #include "launcher_app.h"
+#include "imported.h"
 #include "updater.h"
 #include "config.h"
 #include "disc.h"
@@ -318,6 +319,19 @@ struct Session {
     std::string plugin;  // built and ready to start
 };
 
+// A file from the disc, or the player's replacement for it.
+bool vehicle_file(const std::string& id, const std::string& disc_path, const std::string& path, std::vector<uint8_t>& out) {
+    std::ifstream mod(data_dir() / "mods" / id / "files" / path, std::ios::binary);
+    if (mod) {
+        out.assign(std::istreambuf_iterator<char>(mod), {});
+        return true;
+    }
+    std::string err;
+    std::unique_ptr<DiscImage> disc = DiscImage::open(disc_path, err);
+    std::vector<DiscFile> files;
+    return disc && list_files(*disc, files, err) && read_disc_file(*disc, files, path, out);
+}
+
 // Reads the game from the disc and works out its build and options.
 bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std::string> passthrough, Session& s,
                      std::string& err) {
@@ -380,6 +394,7 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
     s.req.cpu_speed = cfg.cpu_speed;
     s.req.result = cfg.result;
     s.req.online = cfg.online;
+    s.req.imports = cfg.imports;
     s.req.stats = cfg.stats;
     s.req.code_patches = cfg.code_patches;
     s.req.config_text = read_text(config_path);
@@ -402,6 +417,26 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
         fs::create_directories(dir, ec);
         passthrough.push_back(opt);
         passthrough.push_back((dir / (std::string(s.game->id) + "-card" + std::to_string(slot) + ".mcd")).string());
+    }
+    // Vehicles from the other games.
+    if (!online && cfg.imports.load != 0 && std::find(passthrough.begin(), passthrough.end(), "--vehicle") == passthrough.end()) {
+        namespace veh = nativetm::vehicles;
+        std::map<std::string, std::string> discs{{s.game->id, disc_path}};
+        std::istringstream ini(read_text(data_dir() / "launcher.ini"));
+        for (std::string line; std::getline(ini, line);) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            const size_t eq = line.find('=');
+            if (line.rfind("disc.", 0) == 0 && eq != std::string::npos) discs.emplace(line.substr(5, eq - 5), line.substr(eq + 1));
+        }
+        const auto read = [&](const std::string& game, const std::string& path, std::vector<uint8_t>& out) {
+            return discs.count(game) && vehicle_file(game, discs[game], path, out);
+        };
+        for (const std::string& v : veh::make_imports(veh::parse_imports(read_text(mods_dir / "imports.txt")), s.game->id, read,
+                                                      data_dir() / s.game->id / "imported",
+                                                      [](const std::string& t) { std::printf("[nativetm] %s\n", t.c_str()); })) {
+            passthrough.push_back("--vehicle");
+            passthrough.push_back(v);
+        }
     }
     // This game's stats mod; the game writes one with every original number
     // the first time.
@@ -589,7 +624,7 @@ int main(int argc, char** argv) {
                                                "--dump", "--dump-every", "--memcard1", "--memcard2",
                                                "--dump-audio", "--ranked", "--server", "--server-key",
                                                "--online-data", "--name", "--dump-ram", "--own-view",
-                                               "--net-host", "--net-join", "--file-mods", "--stats"};
+                                               "--net-host", "--net-join", "--file-mods", "--stats", "--vehicle"};
             for (const char* w : with_value)
                 if (a == w && i + 1 < argc) passthrough.push_back(argv[++i]);
         } else {
@@ -645,18 +680,7 @@ int main(int argc, char** argv) {
             }
             return out;
         };
-        host.vehicle_file = [](const std::string& id, const std::string& disc_path, const std::string& path,
-                               std::vector<uint8_t>& out) {
-            std::ifstream mod(data_dir() / "mods" / id / "files" / path, std::ios::binary);
-            if (mod) {
-                out.assign(std::istreambuf_iterator<char>(mod), {});
-                return true;
-            }
-            std::string err;
-            std::unique_ptr<DiscImage> disc = DiscImage::open(disc_path, err);
-            std::vector<DiscFile> files;
-            return disc && list_files(*disc, files, err) && read_disc_file(*disc, files, path, out);
-        };
+        host.vehicle_file = vehicle_file;
         host.prepare = [&](const std::string& disc, bool rebuild, const std::vector<std::string>& args,
                            const std::function<void(const std::string&)>& status, std::string& err) {
             auto s = std::make_shared<Session>();

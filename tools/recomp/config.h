@@ -55,6 +55,14 @@ struct StatDef {
 };
 bool parse_stat(const std::string& name, const std::string& text, StatDef& out);
 
+// [imports]: where the game loads the vehicles of a match, for giving a driver
+// one from another game (see rt_import in psx_runtime.h). load is its function
+// for reading a file; the others are the addresses its calls return to.
+struct ImportCalls {
+    uint32_t load = 0;
+    uint32_t textures = 0, computer_textures = 0, models = 0, computer_models = 0;
+};
+
 struct RecompConfig {
     std::string name;
     std::string extracted_dir;  // folder written by `nativetm-recomp extract`
@@ -67,6 +75,7 @@ struct RecompConfig {
     ResultReader result;
     OnlineView online;
     std::vector<StatDef> stats;
+    ImportCalls imports;
 };
 
 // Reads a config file. Supported syntax: [section], key = "string" | integer |

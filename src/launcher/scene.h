@@ -35,6 +35,7 @@ struct VehicleCard {
         bool changed = false;
     };
     std::vector<Stat> stats;
+    std::string no_stats = "No numbers for this one";
     bool page = false;  // the picture is a bio page and takes the whole card
 };
 

@@ -125,6 +125,11 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
             ok = parse_string(value, s) &&
                  parse_result_field(s, true, out.online.when_bytes, out.online.when_addr, out.online.when_value);
         }
+        else if (key == "imports.load") ok = parse_int(value, out.imports.load);
+        else if (key == "imports.textures") ok = parse_int(value, out.imports.textures);
+        else if (key == "imports.computer_textures") ok = parse_int(value, out.imports.computer_textures);
+        else if (key == "imports.models") ok = parse_int(value, out.imports.models);
+        else if (key == "imports.computer_models") ok = parse_int(value, out.imports.computer_models);
         else if (key == "runtime.cpu_speed") {
             uint32_t v = 0;
             ok = parse_int(value, v) && v >= 1 && v <= 8;

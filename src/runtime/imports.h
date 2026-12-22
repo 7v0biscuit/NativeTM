@@ -1,0 +1,26 @@
+/* Vehicles imported from another game, given to drivers of a match. */
+#ifndef NATIVETM_IMPORTS_H
+#define NATIVETM_IMPORTS_H
+
+#include "psx_runtime.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define IMPORT_PLAYERS 2
+#define IMPORT_COMPUTERS 8
+
+/* text is "WHO=FOLDER": WHO is 1 or 2 for a player, or c1 to c8 for the kinds
+   of car the computer drives. The folder has a model and textures for each of
+   the game's own vehicles, under the names of its files (AX.DMD, AX.TMS): the
+   one the driver picked is the one loaded. Turns the extra memory on.
+   Returns 0, or -1 and fills err. */
+int imports_add(const char* text, char* err, int err_len);
+/* Forgets them all. */
+void imports_clear(void);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

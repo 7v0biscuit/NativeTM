@@ -198,13 +198,16 @@ int main(int argc, char** argv) {
         garage.games()[size_t(game)].disc_found = true;
         Garage g;
         g.game = game;
-        g.rows = {{"First car", 0}, {"Second car", 2}, {"Third car", 0}};
+        g.imports = game == 1;
+        if (g.imports)
+            for (int i = 1; i <= 6; ++i) g.rows.push_back({"Imported car " + std::to_string(i), 0, false, 0, false, garage.games()[size_t(i % 2 ? 0 : 2)].title, i == 1 ? 1 : i == 2 ? 2 : 3});
+        for (int i = 1; i <= 12; ++i) g.rows.push_back({"Car " + std::to_string(i), i == 2 ? 2 : 0});
         garage.update(0, false);  // opens on the game with a disc
         garage.set_garage(g);
-        garage.point(Model::kMods, Model::kModRows + 1);
+        garage.point(Model::kMods, garage.mod_rows() + 1);
         for (int i = 0; i < 240; ++i) garage.update(1.0 / 60, false);
         VehicleCard card;
-        card.name = "Second car";
+        card.name = g.rows[1].name;
         card.game = game;
         card.width = 160;
         card.height = 100;

@@ -215,6 +215,19 @@ TEST(parses_the_result_reader) {
     CHECK(!load_config(write_config("half", "[result]\nover = \"u8 0x801F0000 == 1\"\n").string(), d, err));
 }
 
+TEST(parses_where_vehicles_are_loaded) {
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(write_config("imports",
+        "[imports]\nload = 0x80010000\ntextures = 0x80010010\ncomputer_textures = 0x80010020\n"
+        "models = 0x80010030\ncomputer_models = 0x80010040\n").string(), c, err));
+    CHECK_EQ(c.imports.load, 0x80010000u);
+    CHECK_EQ(c.imports.textures, 0x80010010u);
+    CHECK_EQ(c.imports.computer_textures, 0x80010020u);
+    CHECK_EQ(c.imports.models, 0x80010030u);
+    CHECK_EQ(c.imports.computer_models, 0x80010040u);
+}
+
 TEST(parses_the_online_view) {
     RecompConfig c;
     std::string err;

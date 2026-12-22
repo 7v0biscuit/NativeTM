@@ -979,6 +979,52 @@ TEST(mods_page_has_a_tab_per_game) {
     CHECK_EQ(m.item(c), first + 1);  // where it was left
 }
 
+TEST(vehicles_are_imported_from_other_games) {
+    Model m(false);
+    const int c = Model::kMods;
+    const auto open = [&](int category, int item) {
+        m.point(category, item);
+        m.press(category, item);
+    };
+    for (int g : {0, 1}) {
+        m.games()[size_t(g)].disc = "a.cue";
+        m.games()[size_t(g)].disc_found = true;
+    }
+    m.update(0.1, false);
+    Garage g;
+    g.game = 0;
+    g.imports_to = "Twisted Metal 2";
+    g.rows = {{"One", 0, false}};
+    m.set_garage(g);
+    open(c, Model::kModRows);
+    CHECK(m.menu()[0].label == "Drive it in Twisted Metal 2");
+    CHECK(m.press_menu(0).action == Action::import_vehicle);
+    m.set_tab(c, 1);
+    g = Garage{};
+    g.game = 1;
+    g.imports = true;
+    for (int i = 0; i < 40; ++i) g.rows.push_back({"Guest " + std::to_string(i), 0, false, 0, false, "Twisted Metal", i == 0 ? 1 : 0});
+    g.rows.push_back({"Own", 0, false});
+    m.set_garage(g);
+    const int first = m.mod_rows();
+    CHECK_EQ(int(m.items(c).size()), first + 41);
+    CHECK(m.items(c)[size_t(first - 1)].detail == "40 from the other games");
+    CHECK(m.items(c)[size_t(first)].detail == "From Twisted Metal \xC2\xB7 player 1 drives it");
+    open(c, first + 39);
+    CHECK_EQ(m.garage_vehicle(), 39);
+    const Request r = m.press_menu(1);
+    CHECK(r.action == Action::drive_import && r.arg == 2);
+    open(c, first + 39);
+    CHECK(m.press_menu(int(m.menu().size()) - 1).action == Action::remove_import);
+    open(c, first + 40);  // the game's own has none of this
+    CHECK_EQ(int(m.menu().size()), 1);
+    m.close_panel();
+    open(c, first - 1);  // which game to import from
+    CHECK_EQ(int(m.menu().size()), 1);
+    m.press_menu(0);
+    CHECK_EQ(m.garage_game(), 0);
+}
+
 TEST(a_vehicles_numbers_change_on_its_card) {
     Model m(false);
     const int c = Model::kMods, first = Model::kModRows;

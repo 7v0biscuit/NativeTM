@@ -5,7 +5,9 @@
 
 #include "car.h"
 #include "dmd.h"
+#include "imported.h"
 #include "mr.h"
+#include "port.h"
 #include "psxcar.h"
 #include "share.h"
 #include "sounds.h"
@@ -505,6 +507,100 @@ TEST(a_vehicle_can_be_saved_for_other_programs) {
     CHECK(obj.find("usemtl texture-1") != std::string::npos);
     CHECK(obj.find("f 1/1 2/2 4/4 3/3") != std::string::npos);
     CHECK(files.at("texture-1.png")[1] == 'P');
+}
+
+TEST(a_vehicle_is_rebuilt_on_another_games_car) {
+    const Vehicle from = car();
+    Bytes dmd, tms;
+    std::string err;
+    CHECK(port_to_tm2(from, 0.5f, 77, model(), textures(), dmd, tms, err));
+    CHECK_EQ(int(tms[16]), 77);  // its image can't be mistaken for another car's
+    CHECK_EQ(int(tms[20]), 222);  // the shared one stays
+    Vehicle back;
+    CHECK(read_dmd(dmd, tms, 0, back, err));
+    if (back.parts.empty()) return;
+    // Half the size, standing where the old one stood, its beam left out.
+    size_t faces = 0;
+    for (const Part& p : from.parts)
+        for (const Face& f : p.faces) faces += f.blend != Blend::add;
+    CHECK_EQ(back.parts[0].faces.size(), faces);
+    float low = 1e9f, wide = 0;
+    for (const Vec3& v : back.parts[0].vertices) low = std::min(low, v.z), wide = std::max(wide, v.x);
+    CHECK_EQ(int(std::lround(wide)), 25);
+    CHECK_EQ(int(std::lround(low)), -20);
+    // A red corner of the body is still red.
+    bool red = false;
+    for (const Face& f : back.parts[0].faces)
+        if (f.texture >= 0) {
+            const Texture& x = back.textures[size_t(f.texture)];
+            for (uint32_t c : x.pixels) red = red || ((c & 0xFF) > 200 && (c >> 8 & 0xFFFF) == 0);
+        }
+    CHECK(red);
+}
+
+TEST(broken_hosts_are_refused) {
+    const Vehicle from = car();
+    Bytes dmd, tms;
+    std::string err;
+    CHECK(!port_to_tm2(from, 1, 1, {}, textures(), dmd, tms, err));
+    CHECK(!err.empty());
+    CHECK(!port_to_tm2(from, 1, 1, model(), {}, dmd, tms, err));
+    const Bytes whole = model();
+    for (size_t n = 0; n < whole.size(); n += 3)  // must not crash
+        port_to_tm2(from, 1, 1, Bytes(whole.begin(), whole.begin() + long(n)), textures(), dmd, tms, err);
+    CHECK(!port_to_tm2(Vehicle{}, 1, 1, model(), textures(), dmd, tms, err));
+}
+
+TEST(any_number_of_vehicles_can_be_imported) {
+    std::vector<Import> list;
+    int n = 0;
+    for (const char* game : {"tm1", "tm3", "tm4", "smallbrawl"})
+        for (const GarageVehicle& v : garage_vehicles(game)) {
+            CHECK(add_import(list, game, v.id));
+            ++n;
+        }
+    CHECK(n > 50);
+    CHECK_EQ(int(list.size()), n);
+    CHECK(!add_import(list, "tm1", "crimson_fury"));  // once is enough
+    CHECK(list[0].driver == Driver::player1);
+    CHECK(list[1].driver == Driver::player2);
+    CHECK(list[2].driver == Driver::computer);
+    set_driver(list, 5, Driver::player1);
+    CHECK(list[0].driver == Driver::nobody);
+    CHECK(list[5].driver == Driver::player1);
+    const std::vector<Import> again = parse_imports(imports_text(list));
+    CHECK_EQ(again.size(), list.size());
+    for (size_t i = 0; i < std::min(again.size(), list.size()); ++i)
+        CHECK(again[i].game == list[i].game && again[i].vehicle == list[i].vehicle && again[i].driver == list[i].driver);
+    CHECK(parse_imports("nonsense\n../x/y = 1\ntm1/nobody = 1\ntm9/axel = 2\n").empty());
+}
+
+TEST(imported_vehicles_are_made_for_every_car) {
+    const auto dir = std::filesystem::temp_directory_path() / "nativetm-imported-test";
+    std::filesystem::remove_all(dir);
+    const ReadGameFile read = [](const std::string& game, const std::string& path, Bytes& out) {
+        if (game == "tm3") return false;
+        if (path.find("TMS") != std::string::npos) out = textures();
+        else out = model();
+        return true;
+    };
+    int said = 0;
+    const auto log = [&](const std::string&) { ++said; };
+    std::vector<Import> list{{"tm2", "thumper", Driver::player2}, {"tm2", "outlaw_2", Driver::nobody},
+                             {"tm3", "axel", Driver::player1}, {"tm2", "axel", Driver::computer}};
+    const std::vector<std::string> made = make_imports(list, "tm2", read, dir, log);
+    CHECK_EQ(said, 1);  // the disc it can't read
+    CHECK_EQ(int(made.size()), 9);  // player 2, and all eight kinds the computer drives
+    if (made.size() == 9) {
+        CHECK(made[0].rfind("2=", 0) == 0);
+        CHECK(made[1].rfind("c1=", 0) == 0 && made[8].rfind("c8=", 0) == 0);
+        for (const GarageVehicle& v : garage_vehicles("tm2")) {
+            CHECK(std::filesystem::exists(std::filesystem::path(made[0].substr(2)) / std::filesystem::path(v.model).filename()));
+            CHECK(std::filesystem::exists(std::filesystem::path(made[0].substr(2)) / std::filesystem::path(v.textures).filename()));
+        }
+    }
+    CHECK(make_imports(list, "tm4", read, dir, log).empty());
+    std::filesystem::remove_all(dir);
 }
 
 TEST(every_game_has_its_vehicles) {

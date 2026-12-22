@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -58,6 +59,20 @@ TEST(writes_the_game_default_cpu_speed) {
     CHECK(contains(e.table, "const uint32_t recomp_cpu_speed = 8u;"));
     auto d = emit(a, {}, "nospeed");
     CHECK(contains(d.table, "const uint32_t recomp_cpu_speed = 0u;"));  // runtime default
+}
+
+TEST(the_games_loader_asks_for_imported_vehicles_first) {
+    Asm a(kBase);
+    a.jr(RA);
+    a.nop();
+    EmitOptions opt;
+    const uint32_t calls[5] = {kBase, 0x80012340, 0x80012350, 0x80012360, 0x80012370};
+    std::copy(calls, calls + 5, opt.imports);
+    auto e = emit(a, opt, "imports");
+    CHECK(e.ok);
+    CHECK(contains(e.code, "if (rt_import(ctx, 0x80012340u, 0x80012350u, 0x80012360u, 0x80012370u)) {"));
+    auto plain = emit(a, EmitOptions{}, "noimports");
+    CHECK(!contains(plain.code, "rt_import"));
 }
 
 TEST(stats_wrap_the_store_that_sets_them) {

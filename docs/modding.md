@@ -1,6 +1,7 @@
 # Mods
 
-There are three kinds of mod, and a game can use all of them at once:
+There are three kinds of mod, and a game can use all of them at once.
+Vehicles can also be [brought in from the other games](#vehicles-from-the-other-games).
 
 - **Stats mods** change vehicles and weapons with a text file, in all five
   games.
@@ -118,6 +119,28 @@ Press a vehicle for its menu:
   Blender and most 3D programs), its textures and bio as PNG and its sounds as
   WAV, in `vehicles/<game>/<vehicle>` in NativeTM's data folder. They come from
   your disc, so keep them to yourself.
+
+## Vehicles from the other games
+
+Any vehicle from any of the other games can drive in Twisted Metal 2, as many
+as you like. You need both games' discs.
+
+1. On the Mods page, turn to the game it is from and press the vehicle.
+2. Choose **Drive it in Twisted Metal 2**.
+3. Start Twisted Metal 2 and pick any car: yours is the imported one.
+
+Imported vehicles are listed first on Twisted Metal 2's own tab. Press one to
+say who drives it: player 1, player 2, the computer or nobody. A player drives
+one at a time. Those given to the computer are shared out over its cars. **Take
+it out of the game** removes it. None of this changes your discs or the cars
+Twisted Metal 2 came with.
+
+For now an imported vehicle brings its look. It handles, fires and sounds like
+the car you picked, and car select still shows that car. Its own numbers and
+special come next, then the other four games.
+
+The list is `mods/tm2/imports.txt` in NativeTM's data folder. NativeTM builds
+the vehicles from your discs each time the game starts.
 
 ## Good to know
 
