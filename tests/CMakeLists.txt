@@ -656,6 +656,30 @@ target_link_libraries(nativetm-launcher-snapshot PRIVATE nativetm_launcher)
 add_test(NAME xmb_menu_draws_frames
          COMMAND nativetm-launcher-snapshot ${CMAKE_CURRENT_BINARY_DIR}/launcher_frames)
 set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 15 frames")
+# The menu is drawn on several threads: the same frames under a race checker.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  get_target_property(launcher_sources nativetm_launcher SOURCES)
+  get_target_property(launcher_dir nativetm_launcher SOURCE_DIR)
+  set(race_sources)
+  foreach(source ${launcher_sources})
+    if(NOT IS_ABSOLUTE ${source})
+      set(source ${launcher_dir}/${source})
+    endif()
+    if(source MATCHES "/src/launcher/[a-z_]+\\.cpp$")
+      list(APPEND race_sources ${source})
+    endif()
+  endforeach()
+  add_executable(test_launcher_races launcher/snapshot.cpp ${race_sources})
+  target_compile_options(test_launcher_races PRIVATE -fsanitize=thread -O1 -g)
+  target_link_options(test_launcher_races PRIVATE -fsanitize=thread)
+  target_include_directories(test_launcher_races PRIVATE ${PROJECT_SOURCE_DIR}/third_party/stb ${PROJECT_SOURCE_DIR}/src/util)
+  # The fonts come from the library; its own copies of the rest are not used.
+  target_link_libraries(test_launcher_races PRIVATE nativetm_launcher)
+  add_test(NAME xmb_menu_has_no_races
+           COMMAND test_launcher_races ${CMAKE_CURRENT_BINARY_DIR}/launcher_races 640 360)
+  set_tests_properties(xmb_menu_has_no_races PROPERTIES ENVIRONMENT "NATIVETM_LAUNCHER_THREADS=4"
+                       SKIP_REGULAR_EXPRESSION "unexpected memory mapping")
+endif()
 
 add_executable(test_lockstep net/test_lockstep.cpp)
 target_link_libraries(test_lockstep PRIVATE nativetm_net)

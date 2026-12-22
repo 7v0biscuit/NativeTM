@@ -792,14 +792,9 @@ namespace {
 constexpr int kFogW = 256, kFogH = 64;
 }
 
+thread_local Color Scene::accent_ = rgb(196, 20, 30);
+
 void Scene::draw_fog(Canvas& c, double t, bool still) {
-    if (fog_.empty()) {
-        fog_.resize(size_t(kFogW) * kFogH);
-        for (int j = 0; j < kFogH; ++j)
-            for (int i = 0; i < kFogW; ++i)
-                fog_[size_t(j) * kFogW + size_t(i)] =
-                    fbm(float(i) / kFogW * 5.f, float(j) / kFogH * 1.6f, 5, 4421u);
-    }
     const float W = float(c.width()), H = float(c.height());
     const float top = H * 0.66f;
     const int y0 = std::max(c.clip_y0(), int(top + (H - top) * 0.06f)), y1 = c.clip_y1();
@@ -2538,14 +2533,7 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
 // has taken. The menu behind it dims so the card reads as the one thing
 // happening.
 void Scene::draw_busy_card(Canvas& c, const SceneState& s) {
-    static float shown = 0.f;  // eased in and out across frames
-    static double last = 0;
-    const bool want = s.busy && !s.busy_title.empty();
-    const float dt = float(std::clamp(s.time - last, 0.0, 0.1));
-    if (t_record_hits) {
-        last = s.time;
-        shown = still_ ? (want ? 1.f : 0.f) : std::clamp(shown + (want ? dt : -dt) / 0.25f, 0.f, 1.f);
-    }
+    const float shown = busy_open_;
     const float a = ease(shown);
     if (a <= 0.001f) return;
     const float W = float(c.width()), H = float(c.height());
@@ -2703,6 +2691,19 @@ void Scene::draw_launch(Canvas& c, const SceneState& s) {
 void Scene::prepare(const Model& m, const SceneState& s) {
     const float dt = last_frame_ < 0 ? 0.f : float(std::clamp(s.time - last_frame_, 0.0, 0.25));
     last_frame_ = s.time;
+    // Everything the bands share is worked out here, before they start: they
+    // are drawn on several threads at once and may only read it.
+    if (fog_.empty()) {
+        fog_.resize(size_t(kFogW) * kFogH);
+        for (int j = 0; j < kFogH; ++j)
+            for (int i = 0; i < kFogW; ++i)
+                fog_[size_t(j) * kFogW + size_t(i)] =
+                    fbm(float(i) / kFogW * 5.f, float(j) / kFogH * 1.6f, 5, 4421u);
+    }
+    const bool busy = s.busy && !s.busy_title.empty();
+    const float busy_dt = float(std::clamp(s.time - busy_last_, 0.0, 0.1));  // eased in and out across frames
+    busy_last_ = s.time;
+    busy_open_ = still_ ? (busy ? 1.f : 0.f) : std::clamp(busy_open_ + (busy ? busy_dt : -busy_dt) / 0.25f, 0.f, 1.f);
     // Buttons held light at once and fade out quickly when let go.
     for (int b = 0; b < 16; ++b)
         button_lit_[b] = (s.held >> b) & 1u ? 1.f : std::max(0.f, button_lit_[b] - (still_ ? 1.f : dt / 0.3f));
@@ -2941,9 +2942,11 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
     // into bands of rows drawn on several threads at once. Each band draws the
     // whole scene clipped to its rows; only the first records what can be
     // pointed at.
+    const Color accent = accent_;
     parallel_rows(h, [&](int y0, int y1) {
         Canvas band = c.view(y0, y1);
         t_record_hits = y0 == 0;
+        accent_ = accent;
         // The picked game's colour washes through the room's red light. Dark
         // stays dark: each pixel turns towards the hue by its own brightness.
         // Done while copying the backdrop in, so it costs no extra pass.

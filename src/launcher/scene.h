@@ -169,7 +169,9 @@ private:
     Color mood_{1, 1, 1};
     // The red used for focus and selection, turned a little towards the
     // picked game's own colour so the whole menu shares it.
-    Color accent_ = rgb(196, 20, 30);
+    static thread_local Color accent_;  // the Mods page changes it while drawing its rows
+    double busy_last_ = 0;
+    float busy_open_ = 0;
     // The footer's main hint rolls to its new word when it changes.
     const char* main_action(const Model& m) const;
     // The progress card's line and count, read from the status line, and
