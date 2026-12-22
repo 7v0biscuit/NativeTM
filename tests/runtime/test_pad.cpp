@@ -92,7 +92,8 @@ TEST(digital_read_reports_buttons_active_low) {
 // timeout and expects this byte's interrupt in I_STAT before that runs out.
 // Code that takes microseconds on a console still passes a safe point here,
 // so the acknowledge must not land on the first safe point after the byte.
-const uint32_t TIMER2 = 0x1F801120;
+const uint32_t TIMER2 = 0x1F801120, TIMER2_MODE = 0x1F801124;
+const uint32_t TIMEOUT = 430;  // the counter runs at an eighth of the clock
 bool tm3_xfer(uint8_t b, uint8_t* reply) {
     mem_write8(DATA, b);
     (void)mem_read32(TIMER2);       // start a timeout
@@ -101,14 +102,18 @@ bool tm3_xfer(uint8_t b, uint8_t* reply) {
     mem_write16(CTRL, uint16_t(mem_read16(CTRL) | 0x10));
     (void)mem_read32(TIMER2);
     *reply = mem_read8(DATA);
-    (void)mem_read32(TIMER2);       // start the wait for this byte's interrupt
-    return (mem_read32(I_STAT) & 0x80) != 0;  // the next counter read ends the wait
+    const uint32_t from = mem_read32(TIMER2);  // wait for this byte's interrupt
+    do {
+        if (mem_read32(I_STAT) & 0x80) return true;
+    } while (((mem_read32(TIMER2) - from) & 0xFFFF) < TIMEOUT);
+    return false;
 }
 
 TEST(pad_poll_from_a_vblank_handler_gets_every_byte) {
     start();
     RtPad p = pad_with(RT_PAD_START);
     rt_set_pad(0, &p);
+    mem_write32(TIMER2_MODE, 0x200);
     mem_write32(I_STAT, 0);
     select_port(0);
     const uint8_t send[5] = {0x01, 0x42, 0x00, 0x00, 0x00};

@@ -457,6 +457,48 @@ TEST(xa_audio_sectors_go_to_the_sound_hook) {
     rt_xa_sector_hook = nullptr;
 }
 
+// Sound comes off the disc at the disc's pace. A game that is slow to
+// acknowledge an interrupt must not leave holes in its music.
+TEST(cd_audio_keeps_playing_while_an_interrupt_waits) {
+    start();
+    static int sectors = 0;
+    sectors = 0;
+    rt_cdda_sector_hook = [](const uint8_t*) { ++sectors; };
+    command(0x0E, {0x04});  // position reports on
+    expect_int(3);
+    command(0x03, {0x02});  // Play track 2
+    expect_int(3);
+    CHECK_EQ(wait_int(), 1);  // a report, left unacknowledged
+    const int before = sectors;
+    const uint64_t until = rt_cycles() + 33868800u;
+    while (rt_cycles() < until) rt_safe_point();
+    CHECK(sectors - before >= 74 && sectors - before <= 76);  // one second: 75
+    ack();
+    rt_cdda_sector_hook = nullptr;
+}
+
+TEST(xa_audio_keeps_playing_while_a_data_sector_waits) {
+    start();
+    static int xa_seen = 0;
+    xa_seen = 0;
+    rt_xa_sector_hook = [](const uint8_t*) { ++xa_seen; };
+    command(0x0E, {0x40});
+    expect_int(3);
+    setloc(kXaSector - 1);
+    command(0x06);
+    expect_int(3);
+    CHECK_EQ(wait_int(), 1);  // the data sector before it, left unacknowledged
+    const uint64_t until = rt_cycles() + 33868800u / 75 * 3 / 2;
+    while (rt_cycles() < until) rt_safe_point();
+    CHECK_EQ(xa_seen, 1);
+    ack();
+    CHECK_EQ(wait_int(), 1);  // and the data sector after it still arrives
+    auto data = read_fifo(4);
+    CHECK_EQ(int(data[0]), (kXaSector + 1) & 0xFF);
+    ack();
+    rt_xa_sector_hook = nullptr;
+}
+
 TEST(track_list_and_positions) {
     start();
     command(0x13);  // GetTN

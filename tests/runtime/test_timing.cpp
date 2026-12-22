@@ -136,14 +136,29 @@ TEST(wait_event_returns_after_vblank) {
 TEST(timer_counts_and_wraps) {
     start(0);
     mem_write32(0x1F801104, 0);                // timer 0: system clock, no wrap
-    CHECK_EQ(mem_read32(0x1F801100), 2000u);   // each read is a safe point (2 000 cycles)
-    CHECK_EQ(mem_read32(0x1F801100), 4000u);
+    CHECK_EQ(mem_read32(0x1F801100), 16u);     // a read takes 16 cycles
+    CHECK_EQ(mem_read32(0x1F801100), 32u);
+    rt_safe_point();                           // 2 000 cycles
+    CHECK_EQ(mem_read32(0x1F801100), 2048u);
     mem_write32(0x1F801128, 100);              // timer 2 target
     mem_write32(0x1F801124, 0x208);            // clock / 8, wrap at target
-    CHECK_EQ(mem_read32(0x1F801120), 250u % 101u);
+    rt_safe_point();
+    CHECK_EQ(mem_read32(0x1F801120), 252u % 101u);
     mem_write32(0x1F801114, 0x100);            // timer 1: hblank
+    rt_safe_point();
     CHECK_EQ(mem_read32(0x1F801110), 0u);
-    CHECK_EQ(mem_read32(0x1F801110), 1u);      // 4 000 / 2 146
+    rt_safe_point();
+    CHECK_EQ(mem_read32(0x1F801110), 1u);      // 4 032 / 2 146
+}
+
+// The games' VSync routine reads the scanline counter until two reads in a row
+// agree. A read takes next to no time, so nearly every pair must agree.
+TEST(two_counter_reads_in_a_row_agree) {
+    start(0);
+    mem_write32(0x1F801114, 0x100);  // counter 1 counts scanlines
+    int differ = 0;
+    for (int i = 0; i < 200; ++i) differ += mem_read32(0x1F801110) != mem_read32(0x1F801110);
+    CHECK(differ <= 10);
 }
 
 TEST(timer_target_interrupt_repeats) {

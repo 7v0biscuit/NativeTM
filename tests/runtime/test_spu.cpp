@@ -208,6 +208,31 @@ TEST(sound_ram_interrupt_on_address) {
     CHECK_EQ(int(r16(0x1AE) & 0x40), 0);
 }
 
+// The interrupt address counts in 8-byte steps; a block is 16 bytes long.
+TEST(sound_ram_interrupt_in_the_second_half_of_a_block) {
+    start();
+    int n[28] = {};
+    upload(0x5000, block(0, 4 | 2 | 1, n));
+    w16(0x1A4, 0x5008 / 8);
+    w16(0x1AA, uint16_t(r16(0x1AA) | 0x40));
+    voice_setup(2, 0x5000, 0x1000, 0x00FF, 0);
+    key_on(2);
+    run(4);
+    CHECK_EQ(int(r16(0x1AE) & 0x40), 0x40);
+}
+
+// There are 24 voices; the key-on register has room for 32.
+TEST(starting_voices_that_do_not_exist_changes_nothing) {
+    start();
+    w16(0x182, 0x1234);
+    w16(0x1A2, 0x4000);
+    w16(0x18A, 0xFF00);
+    run(4);
+    CHECK_EQ(int(r16(0x182)), 0x1234);
+    CHECK_EQ(int(r16(0x1A2)), 0x4000);
+    CHECK_EQ(int(r16(0x19E) & 0xFF00), 0);
+}
+
 TEST(noise_voice_outputs_noise) {
     start();
     int n[28] = {};
@@ -239,6 +264,92 @@ TEST(cd_audio_is_mixed_at_cd_volume) {
     CHECK(out[101] < -3000);
 }
 
+// The mute and on/off bits are for the chip's voices; disc sound ignores them.
+TEST(cd_audio_plays_while_the_voices_are_muted_or_off) {
+    for (uint16_t cnt : {uint16_t(0x8001), uint16_t(0x4001), uint16_t(0x0001)}) {
+        start();
+        w16(0x1AA, cnt);
+        w16(0x1B0, 0x7FFF);
+        w16(0x1B2, 0x7FFF);
+        uint8_t sector[2352];
+        for (int i = 0; i < 1176; ++i) {
+            int16_t v = 8000;
+            std::memcpy(sector + i * 2, &v, 2);
+        }
+        spu_cd_cdda(sector);
+        auto out = run(100);
+        CHECK(out[100] > 3000);
+    }
+    // and the voices do stop
+    start();
+    int n[28];
+    for (int i = 0; i < 28; ++i) n[i] = 5;
+    upload(0x1000, block(0, 4 | 2 | 1, n));
+    voice_setup(0, 0x1000, 0x1000, 0x00FF, 0);
+    key_on(0);
+    run(100);
+    w16(0x1AA, 0x8001);
+    auto out = run(100);
+    CHECK_EQ(int(out[150]), 0);
+}
+
+// A loop address set while a voice plays wins over the loop marks in the
+// sound data, until the voice is started again.
+TEST(a_loop_address_set_while_playing_is_kept) {
+    start();
+    int hi[28], lo[28];
+    for (int i = 0; i < 28; ++i) hi[i] = 6, lo[i] = 0;
+    upload(0x1000, block(0, 4, hi));          // loop start mark
+    upload(0x1010, block(0, 0, hi));
+    upload(0x1020, block(0, 4 | 2 | 1, hi));  // another mark, and the end
+    upload(0x2000, block(0, 4 | 2 | 1, lo));  // silence, looping
+    voice_setup(0, 0x1000, 0x0800, 0x00FF, 0);
+    key_on(0);
+    run(30);                // in the second block
+    w16(0xE, 0x2000 / 8);
+    auto out = run(400);
+    CHECK_EQ(int(out[out.size() - 2]), 0);
+}
+
+// Sectors reach the chip at the disc's pace, give or take a moment. That must
+// not leave single silent samples between them, which sound like a buzz.
+TEST(cd_music_has_no_holes_between_sectors) {
+    start();
+    w16(0x1AA, uint16_t(r16(0x1AA) | 1));
+    w16(0x1B0, 0x7FFF);
+    w16(0x1B2, 0x7FFF);
+    uint8_t sector[2352];
+    std::memset(sector, 0x20, sizeof(sector));
+    std::vector<int16_t> out;
+    int16_t buf[4096 * 2];
+    const uint64_t t0 = rt_cycles();
+    for (uint64_t k = 0; k < 60; ++k) {
+        const uint64_t due = t0 + k * 588 * 768 + (k % 3) * 900;
+        while (rt_cycles() < due) rt_safe_point();
+        spu_cd_cdda(sector);
+        size_t got;
+        while ((got = rt_audio_read(buf, 4096)) > 0) out.insert(out.end(), buf, buf + got * 2);
+    }
+    int holes = 0;
+    for (size_t i = 200; i < out.size(); i += 2) holes += out[i] == 0;
+    CHECK_EQ(holes, 0);
+}
+
+// Stopping or moving the drive drops the sound it had still to play.
+TEST(stopping_the_drive_drops_waiting_sound) {
+    start();
+    w16(0x1AA, uint16_t(r16(0x1AA) | 1));
+    w16(0x1B0, 0x7FFF);
+    w16(0x1B2, 0x7FFF);
+    uint8_t sector[2352];
+    std::memset(sector, 0x20, sizeof(sector));
+    for (int i = 0; i < 10; ++i) spu_cd_cdda(sector);
+    run(100);
+    spu_cd_flush();
+    auto out = run(100);
+    CHECK_EQ(int(out[100]), 0);
+}
+
 TEST(xa_adpcm_sector_decodes_to_44100) {
     start();
     w16(0x1AA, uint16_t(r16(0x1AA) | 1));
@@ -259,6 +370,70 @@ TEST(xa_adpcm_sector_decodes_to_44100) {
     auto out = run(200);
     CHECK(out[300] > 3000);
     CHECK_EQ(out[300], out[301]);  // mono plays on both sides
+}
+
+// Loud sound must not wrap round inside the reverb, which would crackle.
+TEST(reverb_saturates_instead_of_wrapping) {
+    start();
+    w16(0x1A2, 0xE000);  // work area at 0x70000
+    upload(0x70000, std::vector<uint16_t>(2048, 0x8000));
+    upload(0x72000, std::vector<uint16_t>(2048, 0x7FFF));
+    w16(0x1C4, 0x7FFF);  // vIIR
+    w16(0x1CE, 0x7FFF);  // vWALL
+    w16(0x1D4, 0x0100);  // mLSAME at +0x800
+    w16(0x1E0, 0x0400);  // dLSAME at +0x2000
+    w16(0x1FC, 0x7FFF);  // vLIN
+    int n[28];
+    for (int i = 0; i < 28; ++i) n[i] = 7;
+    upload(0x1000, block(0, 4 | 2 | 1, n));
+    voice_setup(0, 0x1000, 0x1000, 0x00FF, 0);
+    w16(0x198, 1);
+    key_on(0);
+    run(200);
+    w16(0x1AA, uint16_t(r16(0x1AA) | 0x80));  // from here the reverb writes
+    run(8);
+    int wrapped = 0, written = 0;
+    for (uint32_t a = 0x70800; a < 0x70C00; a += 2) {
+        int v = int16_t(spu_ram_read16(a));
+        if (v == -32768) continue;
+        ++written;
+        wrapped += v < 0;
+    }
+    CHECK(written >= 3);
+    CHECK_EQ(wrapped, 0);
+}
+
+// The reverb runs at half the output rate; its sound is filtered back up, not
+// held for two samples each (which adds a harsh edge).
+TEST(reverb_output_is_smooth) {
+    start();
+    w16(0x180, 0);  // reverb alone
+    w16(0x182, 0);
+    w16(0x1AA, uint16_t(r16(0x1AA) | 0x80));
+    w16(0x184, 0x7FFF);
+    w16(0x1A2, 0xE000);
+    w16(0x1C4, 0x7FFF);  // vIIR
+    w16(0x1C6, 0x7FFF);  // vCOMB1
+    w16(0x1D4, 0x0010);  // mLSAME
+    w16(0x1D8, 0x0010);  // mLCOMB1
+    w16(0x1F0, 0x0030);
+    w16(0x1F4, 0x0050);
+    w16(0x1FC, 0x7FFF);
+    int n[28];
+    for (int i = 0; i < 28; ++i) n[i] = int(std::lround(5 * std::sin(i * 2 * 3.14159265 / 28)));
+    upload(0x1000, block(1, 4 | 2 | 1, n));
+    voice_setup(0, 0x1000, 0x1000, 0x00FF, 0);
+    w16(0x198, 1);
+    key_on(0);
+    auto out = run(600);
+    int held[2] = {}, peak = 0;
+    for (size_t i = 400; i + 1 < out.size() / 2; ++i) {
+        peak = std::max(peak, std::abs(int(out[i * 2])));
+        held[i & 1] += out[i * 2] == out[i * 2 + 2];
+    }
+    CHECK(peak > 2000);
+    CHECK(held[0] < 40);
+    CHECK(held[1] < 40);
 }
 
 TEST(reverb_returns_a_delayed_copy) {

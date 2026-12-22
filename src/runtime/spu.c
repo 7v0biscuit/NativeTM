@@ -35,6 +35,8 @@ typedef struct {
     int16_t buf[28 + 3]; /* three previous samples, then the current block */
     int16_t hist[2];
     uint8_t flags;      /* of the current block */
+    int first_block;    /* still in the block it started with */
+    int repeat_set;     /* the game set the loop address while it played */
     int phase;          /* 0 off, 1 attack, 2 decay, 3 sustain, 4 release */
     int32_t env;
     int env_wait;
@@ -54,6 +56,12 @@ static uint16_t s_rev[32];
 static uint32_t s_rev_addr;
 static int s_rev_phase;
 static int32_t s_rev_l, s_rev_r;
+/* The reverb runs at 22 050 Hz: its input is filtered down from the last 39
+   samples and its output filtered back up the same way. */
+#define REV_TAPS 39
+static int16_t s_rev_in[2][REV_TAPS], s_rev_hist[2][REV_TAPS];
+static int s_rev_pos;
+static Sweep s_main_sl, s_main_sr;
 static int32_t s_noise_level = 1, s_noise_timer;
 static uint32_t s_capture;
 static uint64_t s_next_sample;
@@ -61,6 +69,10 @@ static int16_t s_out[OUT_FRAMES * 2];
 static uint32_t s_out_head, s_out_tail;
 static int16_t s_cd[CD_FRAMES * 2];
 static uint32_t s_cd_head, s_cd_tail;
+/* Sound that starts after silence waits a few samples, so that sectors a
+   moment early or late still join up. */
+#define CD_LEAD 8
+static int s_cd_lead = CD_LEAD;
 static int16_t s_xa_hist[2][2];
 static Resampler s_xa_rs;
 static uint8_t s_cdv[4] = {0x80, 0, 0, 0x80}; /* LL, LR, RL, RR */
@@ -180,14 +192,14 @@ static int16_t volume(uint16_t reg, Sweep* s) {
 
 /* ---- voices ----------------------------------------------------------- */
 
-static void load_block(Voice* v, int index) {
+static void load_block(Voice* v) {
     check_irq(v->addr);
+    check_irq(v->addr + 8);
     const uint8_t* b = s_ram + (v->addr & (RAM_SIZE - 16));
     v->flags = b[1];
-    if (v->flags & 4) v->repeat = (uint16_t)(v->addr / 8);
+    if ((v->flags & 4) && !v->repeat_set) v->repeat = (uint16_t)(v->addr / 8);
     memmove(v->buf, v->buf + 28, 3 * sizeof(int16_t));
     spu_adpcm_decode(b, v->hist, v->buf + 3);
-    (void)index;
 }
 
 static void key_on(int i) {
@@ -199,11 +211,14 @@ static void key_on(int i) {
     v->phase = 1;
     v->env = 0;
     v->env_wait = 0;
+    v->first_block = 1;
+    v->repeat_set = 0;
     s_endx &= ~(1u << i);
-    load_block(v, i);
+    load_block(v);
 }
 
 static void next_block(Voice* v, int i) {
+    v->first_block = 0;
     if (v->flags & 1) {
         s_endx |= 1u << i;
         if (v->flags & 2) {
@@ -217,7 +232,7 @@ static void next_block(Voice* v, int i) {
         v->addr += 16;
     }
     v->addr &= RAM_SIZE - 1;
-    load_block(v, i);
+    load_block(v);
 }
 
 static void noise_tick(void) {
@@ -268,7 +283,7 @@ static void rw(uint32_t reg_off, int32_t v) {
     uint32_t a = rev_addr(reg_off * 8);
     if (s_cnt & 0x80) ram_write16(a, (uint16_t)clamp16(v));
 }
-static int32_t mul(int32_t a, int16_t b) { return (a * b) >> 15; }
+static int32_t mul(int32_t a, int16_t b) { return (int32_t)(((int64_t)a * b) >> 15); }
 
 static void reverb(int32_t in_l, int32_t in_r) {
     const int16_t* r = (const int16_t*)s_rev;
@@ -298,6 +313,33 @@ static void reverb(int32_t in_l, int32_t in_r) {
     s_rev_r = clamp16(rt);
     uint32_t next = (s_rev_addr + 2) & (RAM_SIZE - 2);
     s_rev_addr = next < (uint32_t)s_mbase * 8 ? (uint32_t)s_mbase * 8 : next;
+}
+
+/* The half-band filter between 44 100 and 22 050 Hz, over 39 samples ending
+   at the newest: every other weight is zero apart from the middle one. */
+static int32_t half_band(const int16_t ring[REV_TAPS]) {
+    static const int16_t k[10] = {-1, 2, -10, 35, -103, 266, -616, 1332, -2960, 10246};
+    int32_t sum = 0x4000 * ring[(s_rev_pos + 19) % REV_TAPS];
+    for (int i = 0; i < 10; ++i)
+        sum += k[i] * (ring[(s_rev_pos + i * 2) % REV_TAPS] + ring[(s_rev_pos + 38 - i * 2) % REV_TAPS]);
+    return sum >> 15;
+}
+
+/* One output sample's step of the reverb: sound in, reverb out in s_rev_l/r
+   (the unit itself runs on every other one). */
+static void reverb_step(int16_t in_l, int16_t in_r, int32_t* out_l, int32_t* out_r) {
+    s_rev_in[0][s_rev_pos] = in_l;
+    s_rev_in[1][s_rev_pos] = in_r;
+    s_rev_hist[0][s_rev_pos] = s_rev_hist[1][s_rev_pos] = 0;
+    const int at = s_rev_pos;
+    s_rev_pos = (s_rev_pos + 1) % REV_TAPS; /* the oldest sample is now first */
+    if (s_rev_phase ^= 1) {
+        reverb(clamp16(half_band(s_rev_in[0])), clamp16(half_band(s_rev_in[1])));
+        s_rev_hist[0][at] = (int16_t)s_rev_l;
+        s_rev_hist[1][at] = (int16_t)s_rev_r;
+    }
+    *out_l = clamp16(half_band(s_rev_hist[0]) * 2);
+    *out_r = clamp16(half_band(s_rev_hist[1]) * 2);
 }
 
 /* ---- CD audio input ---------------------------------------------------- */
@@ -334,6 +376,13 @@ void spu_cd_cdda(const uint8_t sector[2352]) {
         memcpy(&r, sector + i * 4 + 2, 2);
         cd_push(l, r);
     }
+}
+
+void spu_cd_flush(void) {
+    s_cd_head = s_cd_tail = 0;
+    s_cd_lead = CD_LEAD;
+    memset(s_xa_hist, 0, sizeof(s_xa_hist));
+    resampler_init(&s_xa_rs, s_xa_rs.in_rate, 44100);
 }
 
 /* XA filters (4 of them) on one 28-sample unit. */
@@ -404,6 +453,8 @@ static void sample(void) {
         int16_t vl = volume(v->vol_l, &v->sl), vr = volume(v->vol_r, &v->sr);
         if (!v->phase) {
             v->out = 0;
+            if (i == 1) ram_write16(0x800 + s_capture * 2, 0);
+            if (i == 3) ram_write16(0xC00 + s_capture * 2, 0);
             continue;
         }
         int16_t s = voice_sample(v, i);
@@ -419,15 +470,20 @@ static void sample(void) {
         if (i == 1) ram_write16(0x800 + s_capture * 2, (uint16_t)s);
         if (i == 3) ram_write16(0xC00 + s_capture * 2, (uint16_t)s);
     }
+    if (!(s_cnt & 0x4000)) l = r = 0; /* muted: the voices, not the CD audio */
     int16_t cdl = 0, cdr = 0;
-    if (s_cd_tail != s_cd_head) {
+    if (s_cd_tail == s_cd_head) {
+        s_cd_lead = CD_LEAD;
+    } else if (s_cd_lead > 0) {
+        --s_cd_lead;
+    } else {
         cdl = s_cd[s_cd_tail * 2];
         cdr = s_cd[s_cd_tail * 2 + 1];
         s_cd_tail = (s_cd_tail + 1) % CD_FRAMES;
     }
     ram_write16(0x000 + s_capture * 2, (uint16_t)cdl);
     ram_write16(0x400 + s_capture * 2, (uint16_t)cdr);
-    check_irq(s_capture * 2);
+    for (uint32_t a = 0; a < 0x1000; a += 0x400) check_irq(a + s_capture * 2);
     s_capture = (s_capture + 1) & 0x1FF;
     if (s_cnt & 1) {
         int32_t cl = (cdl * (int16_t)s_cd_l) >> 15, cr = (cdr * (int16_t)s_cd_r) >> 15;
@@ -438,14 +494,12 @@ static void sample(void) {
             rrv += cr;
         }
     }
-    if (!(s_cnt & 0x4000)) l = r = 0; /* muted */
-    static Sweep ml, mr;
-    l = (clamp16(l) * volume(s_main_l, &ml)) >> 15;
-    r = (clamp16(r) * volume(s_main_r, &mr)) >> 15;
-    if (s_rev_phase ^= 1) reverb(clamp16(rl), clamp16(rrv));
-    l += (s_rev_l * (int16_t)s_rev_out_l) >> 15;
-    r += (s_rev_r * (int16_t)s_rev_out_r) >> 15;
-    if (!(s_cnt & 0x8000)) l = r = 0; /* SPU off */
+    int32_t wet_l, wet_r;
+    reverb_step(clamp16(rl), clamp16(rrv), &wet_l, &wet_r);
+    l = (clamp16(l) * volume(s_main_l, &s_main_sl)) >> 15;
+    r = (clamp16(r) * volume(s_main_r, &s_main_sr)) >> 15;
+    l += (wet_l * (int16_t)s_rev_out_l) >> 15;
+    r += (wet_r * (int16_t)s_rev_out_r) >> 15;
     out_push(clamp16(l), clamp16(r));
 }
 
@@ -485,12 +539,18 @@ void spu_reset(void) {
     s_rev_addr = 0;
     s_rev_phase = 0;
     s_rev_l = s_rev_r = 0;
+    memset(s_rev_in, 0, sizeof(s_rev_in));
+    memset(s_rev_hist, 0, sizeof(s_rev_hist));
+    s_rev_pos = 0;
+    memset(&s_main_sl, 0, sizeof(s_main_sl));
+    memset(&s_main_sr, 0, sizeof(s_main_sr));
     s_noise_level = 1;
     s_noise_timer = 0;
     s_capture = 0;
     s_next_sample = rt_cycles() + CYCLES_PER_SAMPLE;
     s_out_head = s_out_tail = 0;
     s_cd_head = s_cd_tail = 0;
+    s_cd_lead = CD_LEAD;
     spu_cd_set_volume(0x80, 0, 0, 0x80);
     spu_cd_set_mute(0, 0);
     memset(s_xa_hist, 0, sizeof(s_xa_hist));
@@ -576,7 +636,10 @@ void spu_write16(uint32_t off, uint16_t v) {
             case 0x8: vo->adsr1 = v; break;
             case 0xA: vo->adsr2 = v; break;
             case 0xC: vo->env = (int16_t)v; break;
-            default: vo->repeat = v; break;
+            default:
+                vo->repeat = v;
+                if (vo->phase && !vo->first_block) vo->repeat_set = 1;
+                break;
         }
         return;
     }
@@ -591,8 +654,10 @@ void spu_write16(uint32_t off, uint16_t v) {
         case 0x186: s_rev_out_r = v; break;
         case 0x188:
         case 0x18A:
-            for (int i = 0; i < 16; ++i)
-                if (v & (1u << i)) key_on(i + (off == 0x18A ? 16 : 0));
+            for (int i = 0; i < 16; ++i) {
+                int k = i + (off == 0x18A ? 16 : 0);
+                if ((v & (1u << i)) && k < 24) key_on(k);
+            }
             break;
         case 0x18C:
         case 0x18E:
@@ -627,6 +692,8 @@ void spu_write16(uint32_t off, uint16_t v) {
             s_cnt = v;
             if (!(v & 0x40)) s_irq_flag = 0;
             if ((v & 0x30) == 0x10) flush_fifo();
+            if (!(v & 0x8000)) /* off: every voice stops */
+                for (int i = 0; i < 24; ++i) s_v[i].phase = 0, s_v[i].env = 0;
             break;
         case 0x1AC: s_xfer_ctrl = v; break;
         case 0x1B0: s_cd_l = v; break;

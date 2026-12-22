@@ -33,4 +33,13 @@ TEST(only_a_huge_backlog_is_dropped) {
     CHECK(audio_sync_should_drop(T * 5, T));
 }
 
+TEST(an_empty_queue_is_filled_once) {
+    // At the start, or after a stall: one short silence, then steady sound,
+    // rather than running dry again and again.
+    CHECK_EQ(audio_sync_silence(0, T), T);
+    CHECK_EQ(audio_sync_silence(T / 10, T), T - T / 10);
+    CHECK_EQ(audio_sync_silence(T / 2, T), 0);
+    CHECK_EQ(audio_sync_silence(T * 2, T), 0);
+}
+
 int main() { return run_all_tests(); }

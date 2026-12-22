@@ -52,6 +52,10 @@ static int s_setloc_pending;
 static uint32_t s_pos;
 static int s_motor, s_reading, s_playing, s_busy;
 static uint32_t s_play_count;
+static uint32_t s_play_from; /* where playback started: its track decides where it ends */
+static uint8_t s_ahead[2352];
+static uint32_t s_ahead_pos;
+static int s_ahead_valid;
 static uint64_t s_next_sector;
 static uint64_t s_acked_at; /* when the game last acknowledged an interrupt */
 static uint8_t s_header[8];
@@ -118,6 +122,7 @@ static void raise(uint8_t intr, const uint8_t* bytes, int n) {
 
 void cdrom_insert(PsxDisc* disc) {
     s_disc = disc;
+    s_ahead_valid = 0;
     cdrom_reset();
 }
 
@@ -149,7 +154,14 @@ static int track_of(uint32_t lba) {
     return t;
 }
 
+/* Stops reading or playing, and with it the sound still on its way. */
+static void halt(void) {
+    s_reading = s_playing = 0;
+    spu_cd_flush();
+}
+
 static void start_motion(int reading) {
+    halt();
     if (s_setloc_pending) {
         s_pos = s_setloc;
         s_setloc_pending = 0;
@@ -158,6 +170,7 @@ static void start_motion(int reading) {
     s_playing = !reading;
     s_motor = 1;
     s_play_count = 0;
+    s_play_from = s_pos;
     s_next_sector = rt_cycles() + DELAY_ACK + DELAY_SEEK + sector_period();
 }
 
@@ -221,19 +234,19 @@ static void command(uint8_t cmd) {
             queue_stat(DELAY_SECOND, 2);
             break;
         case 0x08: /* Stop */
-            s_reading = s_playing = 0;
+            halt();
             queue_stat(DELAY_ACK, 3);
             s_motor = 0;
             queue_stat(DELAY_SECOND, 2);
             break;
         case 0x09: /* Pause */
             queue_stat(DELAY_ACK, 3);
-            s_reading = s_playing = 0;
+            halt();
             queue_stat(DELAY_SECOND, 2);
             break;
         case 0x0A: /* Init */
             s_mode = 0x20;
-            s_reading = s_playing = 0;
+            halt();
             queue_stat(DELAY_ACK, 3);
             s_motor = s_disc != NULL;
             queue_stat(DELAY_SECOND, 2);
@@ -338,7 +351,7 @@ static void command(uint8_t cmd) {
             }
             break;
         case 0x1C: /* Reset */
-            s_reading = s_playing = 0;
+            halt();
             queue_stat(DELAY_ACK, 3);
             break;
         case 0x1E: /* ReadTOC */
@@ -352,24 +365,36 @@ static void command(uint8_t cmd) {
     }
 }
 
+/* The sector at s_pos, read from the disc once however often it is looked at. */
+static const uint8_t* sector_ahead(void) {
+    if (!s_ahead_valid || s_ahead_pos != s_pos) {
+        s_ahead_valid = psx_disc_read_raw(s_disc, s_pos, s_ahead);
+        s_ahead_pos = s_pos;
+    }
+    return s_ahead_valid ? s_ahead : NULL;
+}
+
+/* Streamed XA audio goes to the sound chip; the game never hears of it. */
+static int is_streamed_audio(const uint8_t* raw) {
+    return (s_mode & 0x40) && raw[15] == 2 && (raw[18] & 0x24) == 0x24;
+}
+
 /* One sector of a read: XA audio goes to the sound hook, data raises INT1. */
 static void read_sector(void) {
-    uint8_t raw[2352];
-    if (!psx_disc_read_raw(s_disc, s_pos, raw)) {
+    const uint8_t* raw = sector_ahead();
+    if (!raw) {
         s_reading = 0;
         queue_error(0x04);
         return;
     }
     s_pos++;
-    uint8_t submode = raw[18];
-    int xa_audio = raw[15] == 2 && (submode & 0x24) == 0x24;
-    if ((s_mode & 0x40) && xa_audio) {
+    if (is_streamed_audio(raw)) {
         int pass = !(s_mode & 0x08) || (raw[16] == s_filter_file && raw[17] == s_filter_chan);
         if (pass && rt_xa_sector_hook) rt_xa_sector_hook(raw);
         if (pass) spu_cd_xa(raw);
         return; /* streamed audio never reaches the data buffer */
     }
-    memcpy(s_sector, raw, sizeof(raw));
+    memcpy(s_sector, raw, sizeof(s_sector));
     s_sector_valid = 1;
     s_sector_new = 1;
     memcpy(s_header, raw + 12, 8);
@@ -378,30 +403,31 @@ static void read_sector(void) {
     raise(1, &s, 1);
 }
 
-/* One sector of CD audio playback: position, reports and auto-pause. */
-static void play_sector(void) {
-    uint8_t raw[2352];
-    int track = track_of(s_pos);
-    int tracks = psx_disc_track_count(s_disc);
-    uint32_t end = track < tracks ? psx_disc_track_start(s_disc, track + 1) : psx_disc_sector_count(s_disc);
-    if (s_pos >= end) {
-        if (s_mode & 0x02) { /* auto-pause at the end of the track */
-            s_playing = 0;
-            uint8_t s = stat();
-            raise(4, &s, 1);
-        } else if (s_pos >= psx_disc_sector_count(s_disc)) {
-            s_playing = 0;
-            uint8_t s = stat();
-            raise(4, &s, 1);
-        }
-        if (!s_playing) return;
+/* Whether playback has reached the end of its track (in auto-pause mode) or
+   of the disc. */
+static int at_play_end(void) {
+    const int track = track_of(s_play_from), tracks = psx_disc_track_count(s_disc);
+    const uint32_t disc_end = psx_disc_sector_count(s_disc);
+    if (s_pos >= disc_end) return 1;
+    return (s_mode & 0x02) && track < tracks && s_pos >= psx_disc_track_start(s_disc, track + 1);
+}
+
+/* One sector of CD audio playback: position, reports and auto-pause. While an
+   interrupt waits, playback goes on and its reports are skipped. */
+static void play_sector(int may_interrupt) {
+    if (at_play_end()) {
+        s_playing = 0;
+        uint8_t s = stat();
+        raise(4, &s, 1);
+        return;
     }
-    if (psx_disc_read_raw(s_disc, s_pos, raw)) {
+    const uint8_t* raw = sector_ahead();
+    if (raw) {
         if (rt_cdda_sector_hook) rt_cdda_sector_hook(raw);
         spu_cd_cdda(raw);
     }
     s_pos++;
-    if ((s_mode & 0x04) && ++s_play_count % 10 == 0) { /* report */
+    if ((s_mode & 0x04) && ++s_play_count % 10 == 0 && may_interrupt) { /* report */
         int t = track_of(s_pos);
         uint32_t rel = t ? s_pos - psx_disc_track_start(s_disc, t) : s_pos;
         uint8_t b[8] = {stat(), bcd((uint32_t)t), 0x01, bcd(rel / 75 / 60), bcd(rel / 75 % 60), bcd(rel % 75), 0, 0};
@@ -409,8 +435,24 @@ static void play_sector(void) {
     }
 }
 
+/* Whether the next sector is sound alone, with nothing to tell the game. */
+static int next_is_sound(void) {
+    if (s_playing) return !at_play_end();
+    const uint8_t* raw = sector_ahead();
+    return raw && is_streamed_audio(raw);
+}
+
 void cdrom_update(void) {
     uint64_t now = rt_cycles();
+    const int moving = (s_reading || s_playing) && s_disc;
+    /* Sound comes off the disc at the disc's pace whatever the game is doing;
+       anything else waits until the game has dealt with the last interrupt. */
+    while (moving && (s_reading || s_playing) && now >= s_next_sector && next_is_sound()) {
+        const int may_interrupt = !(s_iflag & 0x1F) && !s_qn && now >= s_acked_at + ACK_GAP;
+        s_next_sector += sector_period();
+        if (s_reading) read_sector();
+        else play_sector(may_interrupt);
+    }
     if (s_iflag & 0x1F) return; /* waiting for the game to acknowledge */
     if (s_qn && s_q[0].due <= now) {
         Pending p = s_q[0];
@@ -424,13 +466,13 @@ void cdrom_update(void) {
        a slow acknowledgement still comes a moment after it, not in the same
        instant: the game's wait loop that acknowledged gets to finish first. */
     if (s_qn || now < s_acked_at + ACK_GAP) return;
-    if ((s_reading || s_playing) && s_disc && now >= s_next_sector) {
+    if (moving && now >= s_next_sector) {
         s_next_sector += sector_period();
         /* A drive that was kept waiting carries on at its own pace: the next
            sector comes a full sector time later, never in a burst. */
         if (s_next_sector < now) s_next_sector = now + sector_period();
         if (s_reading) read_sector();
-        else play_sector();
+        else play_sector(1);
     }
 }
 

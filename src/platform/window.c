@@ -25,7 +25,7 @@ static FramePacer s_pacer;
 static uint64_t s_opened_ns;
 
 #define AUDIO_RATE 44100
-#define AUDIO_TARGET_FRAMES (AUDIO_RATE / 10) /* 100 ms queued */
+#define AUDIO_TARGET_FRAMES (AUDIO_RATE / 20) /* 50 ms queued */
 
 static void add_gamepad(SDL_JoystickID id) {
     for (int i = 0; i < 2; ++i)
@@ -195,6 +195,10 @@ void window_audio_push(const int16_t* samples, int frames) {
     if (!s_audio || frames <= 0) return;
     int queued = SDL_GetAudioStreamQueued(s_audio) / 4;
     if (audio_sync_should_drop(queued, AUDIO_TARGET_FRAMES)) return;
+    static const int16_t silence[AUDIO_TARGET_FRAMES * 2];
+    const int fill = audio_sync_silence(queued, AUDIO_TARGET_FRAMES);
+    if (fill) SDL_PutAudioStreamData(s_audio, silence, fill * 4);
+    queued += fill;
     SDL_SetAudioStreamFrequencyRatio(s_audio, audio_sync_ratio(queued, AUDIO_TARGET_FRAMES));
     SDL_PutAudioStreamData(s_audio, samples, frames * 4);
 }

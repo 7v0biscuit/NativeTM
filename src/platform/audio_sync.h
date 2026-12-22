@@ -13,6 +13,10 @@ extern "C" {
    wanted: 1.0 on target, up to 1.005 when long, down to 0.995 when short. */
 float audio_sync_ratio(int queued, int target);
 
+/* Frames of silence to queue before new sound: enough to reach the target when
+   the queue has (nearly) run dry, else 0. */
+int audio_sync_silence(int queued, int target);
+
 /* Whether the queue is so far behind (over 4x the target, e.g. after the
    game stalled) that new sound should be dropped to catch up. */
 int audio_sync_should_drop(int queued, int target);

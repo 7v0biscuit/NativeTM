@@ -8,6 +8,7 @@
 #include "psx_runtime.h"
 
 #define CYCLES_PER_STEP 2000u
+#define CYCLES_PER_TIMER_READ 16u /* short: games read a counter twice and expect the same value */
 #define CYCLES_PER_FRAME 564480u
 #define CYCLES_PER_HBLANK 2146u
 #define MAX_EVENTS 32
@@ -244,7 +245,10 @@ uint32_t timer_read(uint32_t addr) {
     int n = (int)((addr >> 4) & 3);
     if (n > 2) return 0;
     switch (addr & 0xC) {
-        case 0x0: rt_safe_point(); return timer_value(n);
+        case 0x0:
+            advance(CYCLES_PER_TIMER_READ);
+            deliver();
+            return timer_value(n);
         case 0x4: {
             /* Bit 10: no interrupt being requested (the line is active low,
                and the pulse is too short for a game to see). */

@@ -12,3 +12,5 @@ float audio_sync_ratio(int queued, int target) {
 }
 
 int audio_sync_should_drop(int queued, int target) { return queued > target * 4; }
+
+int audio_sync_silence(int queued, int target) { return queued < target / 4 ? target - queued : 0; }

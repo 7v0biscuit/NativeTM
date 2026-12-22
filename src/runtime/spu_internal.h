@@ -23,6 +23,7 @@ uint16_t spu_ram_read16(uint32_t addr);
 
 /* CD audio input: a CD audio sector (588 stereo frames at 44 100 Hz), or an
    XA-ADPCM sector (returns the number of 44 100 Hz frames it produced). */
+void spu_cd_flush(void); /* forget sound not played yet: the drive stopped or moved */
 void spu_cd_cdda(const uint8_t sector[2352]);
 int spu_cd_xa(const uint8_t sector[2352]);
 /* The CD controller's audio volume matrix (0x80 = full, LL/RR 0x80 and the
