@@ -13,6 +13,7 @@
      --own-view 1|2      show only that controller's view, full screen, while
                          the game's split view is up (online: always on, for
                          your own controller)
+     --file-mods DIR     files in DIR replace the disc's files of the same path
      --dump-ram DIR      save main RAM (2 MB) as DIR/ram_0001.bin, ... (for
                          finding where a game keeps things, e.g. [result])
      --hash-every N      print "[hash] <frame> <hash of RAM>" every N frames, to
@@ -417,7 +418,7 @@ static void on_frame(void) {
 static int usage(const char* prog) {
     fprintf(stderr,
             "usage: %s [--headless] [--fullscreen] [--filter nearest|bilinear] [--screenshot FILE]\n"
-            "       [--frames N] [--dump DIR] [--dump-ram DIR] [--dump-every N] [--hash-every N]\n"
+            "       [--frames N] [--dump DIR] [--dump-ram DIR] [--file-mods DIR] [--dump-every N] [--hash-every N]\n"
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
@@ -491,6 +492,8 @@ static int is_disc_image(const char* path) {
     }
     return 0;
 }
+
+static void log_file_mod(const char* line) { printf("[nativetm] %s\n", line); }
 
 /* Reads a whole file from the disc (a NUL is appended). */
 static uint8_t* read_disc_file(PsxDisc* disc, const char* path, size_t* size) {
@@ -596,6 +599,7 @@ int main(int argc, char** argv) {
     uint16_t net_port = NET_DEFAULT_PORT;
     int net_delay = 2;
     const char* audio_path = NULL;
+    const char* file_mods = NULL;
     int frame_limit = 1;
     int smoothing = 1; /* predicted in-between frames (window only) */
     int refresh_hz = 0; /* 0: ask the screen */
@@ -724,6 +728,8 @@ int main(int argc, char** argv) {
                 return 2;
             }
             net_delay = (int)n;
+        } else if (strcmp(a, "--file-mods") == 0 && i + 1 < argc) {
+            file_mods = argv[++i];
         } else if (strcmp(a, "--input") == 0 && i + 1 < argc) {
             char err[256];
             if (!input_script_load(argv[++i], &s_input, err, sizeof err)) {
@@ -811,6 +817,10 @@ int main(int argc, char** argv) {
             fprintf(stderr, "[nativetm] cannot open the disc image %s: %s\n", input, err);
             return 1;
         }
+        if (file_mods && s_online)
+            printf("[nativetm] online: file mods are off, so both players have the same game\n");
+        else if (file_mods)
+            psx_disc_replace_files(disc, file_mods, log_file_mod);
         size_t cnf_size = 0;
         char* cnf = (char*)read_disc_file(disc, "SYSTEM.CNF", &cnf_size);
         if (!cnf || !boot_path_from_cnf(cnf, "", exe_path, sizeof(exe_path))) {
@@ -821,6 +831,7 @@ int main(int argc, char** argv) {
         free(cnf);
         printf("[nativetm] loading %s from the disc image\n", exe_path);
         exe = read_disc_file(disc, exe_path, &size);
+        if (exe) psx_disc_fix_file_table(disc, exe, size);
     } else {
         if (!boot_path_from_folder(input, exe_path, sizeof(exe_path)))
             snprintf(exe_path, sizeof(exe_path), "%s", input);

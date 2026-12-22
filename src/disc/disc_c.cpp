@@ -49,6 +49,18 @@ int psx_disc_track_audio(const PsxDisc* disc, int track) {
     return disc->image->track(track).audio ? 1 : 0;
 }
 
+int psx_disc_replace_files(PsxDisc* disc, const char* dir, void (*log)(const char* line)) {
+    disc->listed = false;  // places and sizes change
+    disc->files.clear();
+    return replace_files(*disc->image, dir, [&](const std::string& s) {
+        if (log) log(s.c_str());
+    });
+}
+
+int psx_disc_fix_file_table(PsxDisc* disc, uint8_t* program, size_t size) {
+    return fix_file_table(*disc->image, program, size);
+}
+
 int psx_disc_find_file(PsxDisc* disc, const char* path, uint32_t* lba, uint32_t* size) {
     if (!disc->listed) {
         std::string e;

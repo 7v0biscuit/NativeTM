@@ -1,3 +1,48 @@
+# Mods
+
+There are two kinds of mod, and a game can use both at once:
+
+- **File mods** swap files on the disc: images, sounds, music, movies and
+  level data. No programming or rebuilding.
+- **Code mods** replace functions in the game's program.
+
+The game ids are `tm1`, `tm2`, `tm3`, `tm4` and `smallbrawl`.
+
+# File mods
+
+Put your files in `mods/<game>/files/` in the player's data folder, under the
+same path they have on the disc. For example, `mods/tm4/files/DATA/TITLE.TIM`
+replaces `DATA/TITLE.TIM`. The next launch uses them; your disc image is never
+changed.
+
+1. Copy the originals off your disc:
+
+   ```bash
+   NativeTM --extract tm4-files "Twisted Metal 4 (USA).cue"
+   ```
+2. Edit a file, keeping its format. Many images are `.TIM`, the PlayStation's
+   picture format, and sound banks are `.VAB` (`.VH` and `.VB` in Small Brawl).
+   Tools for both are easy to find.
+3. Put the edited file in the `files` folder, under its original path.
+
+A build from source takes the folder as `--file-mods <dir>`.
+
+- **Bigger files work.** One that doesn't fit where the original was is placed
+  after the end of the disc, and the game is told where it went. The game still
+  has to fit it in the console's memory, so keep images at their original width,
+  height and colour depth.
+- **Movies and streamed music** (`.STR` and similar) are stored in a special
+  form. `--extract` writes those as raw 2352-byte sectors, and a replacement has
+  to be in that form too.
+- **What was used** is printed when the game starts: each file replaced, and why
+  any was skipped (no such file on the disc, for example).
+- `SYSTEM.CNF` and the game's program can't be replaced. Change the program with
+  a code mod.
+- File mods are off in online matches, so both players have the same game.
+
+Files from your disc are the game's own, so don't share or commit them, edited
+or not. Share files you made yourself.
+
 # Code mods
 
 NativeTM turns each game's machine code into C on your PC. A code mod is a
@@ -72,8 +117,7 @@ void func_8005E3A0(CPUContext* ctx) {
 
      Then build the game as usual.
 
-The game ids are `tm1`, `tm2`, `tm3`, `tm4` and `smallbrawl`. Functions in
-code a game unpacks while running are named `ovl_<id>_func_<address>`. Their
+Functions in code a game unpacks while running are named `ovl_<id>_func_<address>`. Their
 mods go in the same folder.
 
 ## Rules and tips

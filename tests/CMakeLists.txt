@@ -16,6 +16,9 @@ endforeach()
 add_executable(test_disc_tracks disc/test_disc_tracks.cpp)
 target_link_libraries(test_disc_tracks PRIVATE nativetm_disc)
 add_test(NAME disc_tracks COMMAND test_disc_tracks)
+add_executable(test_file_mods disc/test_file_mods.cpp)
+target_link_libraries(test_file_mods PRIVATE nativetm_disc)
+add_test(NAME disc_file_mods COMMAND test_file_mods)
 
 add_executable(test_runtime runtime/test_runtime.cpp)
 target_link_libraries(test_runtime PRIVATE nativetm_runtime)
@@ -258,6 +261,13 @@ add_custom_command(
   COMMAND make_test_disc ${launcher_image} ${launcher_exe}
   DEPENDS make_test_disc ${launcher_exe})
 add_custom_target(launcher_image_files ALL DEPENDS ${launcher_image}/test.cue)
+# File mods reach the disc the game reads; what can't be used is named.
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/file_mods/BIN/NOT_THERE.DAT "x")
+add_test(NAME launcher_reads_file_mods
+         COMMAND launcher_test --headless --file-mods ${CMAKE_CURRENT_BINARY_DIR}/file_mods ${launcher_image}/test.cue)
+set_tests_properties(launcher_reads_file_mods PROPERTIES
+                     PASS_REGULAR_EXPRESSION "the disc has no BIN/NOT_THERE.DAT")
+
 add_test(NAME launcher_boots_from_disc_image COMMAND launcher_test --headless ${launcher_image}/test.cue)
 set_tests_properties(launcher_boots_from_disc_image PROPERTIES
                      PASS_REGULAR_EXPRESSION "loading BIN/TEST.EXE from the disc image")

@@ -364,6 +364,14 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
         passthrough.push_back(opt);
         passthrough.push_back((dir / (std::string(s.game->id) + "-card" + std::to_string(slot) + ".mcd")).string());
     }
+    // File mods for this game: files that replace the disc's own.
+    if (std::error_code ec; std::find(passthrough.begin(), passthrough.end(), "--file-mods") == passthrough.end()) {
+        const fs::path files = data_dir() / "mods" / s.game->id / "files";
+        if (fs::is_directory(files, ec)) {
+            passthrough.push_back("--file-mods");
+            passthrough.push_back(files.string());
+        }
+    }
     s.game_args = passthrough;
     s.game_args.push_back(disc_path);
     return true;
@@ -522,6 +530,11 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (a == "--check-update" || a == "--update") return update_command(a == "--update");
+        if (a == "--extract") {
+            if (i + 2 < argc) return extract_disc(argv[i + 2], argv[i + 1]);
+            std::fprintf(stderr, "usage: NativeTM --extract <folder> <disc image>\n");
+            return 2;
+        }
         if (a == "--rebuild") {
             rebuild = true;
         } else if (a == "--headless") {
@@ -537,7 +550,7 @@ int main(int argc, char** argv) {
                                                "--dump", "--dump-every", "--memcard1", "--memcard2",
                                                "--dump-audio", "--ranked", "--server", "--server-key",
                                                "--online-data", "--name", "--dump-ram", "--own-view",
-                                               "--net-host", "--net-join"};
+                                               "--net-host", "--net-join", "--file-mods"};
             for (const char* w : with_value)
                 if (a == w && i + 1 < argc) passthrough.push_back(argv[++i]);
         } else {

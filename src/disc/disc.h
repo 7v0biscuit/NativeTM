@@ -1,7 +1,10 @@
 // Reading PlayStation disc images (BIN/CUE, raw BIN, ISO) and extracting files.
 #pragma once
 #include <cstdint>
+#include <array>
 #include <fstream>
+#include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -25,6 +28,16 @@ public:
     // as Mode 2 Form 1 with a generated header; pregaps not stored in any file
     // read as silence.
     bool read_raw(uint32_t lba, uint8_t out[2352]);
+    // Puts a file's contents over sectors from lba on, which may lie past the
+    // end of the disc: whole raw sectors, or data stored as Mode 2 Form 1.
+    bool overlay_file(const std::string& path, uint32_t lba, uint32_t count, bool raw);
+    void patch_sector(uint32_t lba, const uint8_t raw[2352]);
+    // Files replace_files() gave a new place or size.
+    struct Moved {
+        uint32_t old_lba, old_size, lba, size;
+    };
+    std::vector<Moved> moved;
+    // The disc's own length; overlays past its end don't count.
     uint32_t sector_count() const { return sector_count_; }
     int track_count() const { return static_cast<int>(tracks_.size()); }
     // Tracks are numbered from 1.
@@ -37,6 +50,14 @@ private:
         uint32_t count;
         uint64_t offset;    // byte offset of the first sector in the file
     };
+    struct Overlay {
+        std::unique_ptr<std::ifstream> file;
+        uint32_t lba, count;
+        bool raw;
+    };
+    bool read_overlay(Overlay& o, uint32_t lba, uint8_t out[2352]);
+    std::vector<Overlay> overlays_;
+    std::map<uint32_t, std::array<uint8_t, 2352>> patches_;
     std::vector<std::unique_ptr<std::ifstream>> files_;
     std::vector<uint32_t> sector_sizes_;  // per file: 2352 or 2048
     std::vector<Span> spans_;
@@ -48,6 +69,8 @@ struct DiscFile {
     std::string path;  // '/'-separated, without the ";1" version suffix
     uint32_t lba = 0;
     uint32_t size = 0;
+    uint32_t record_lba = 0;     // where its directory record is
+    uint32_t record_offset = 0;  // in that sector's 2048 bytes
 };
 
 bool list_files(DiscImage& disc, std::vector<DiscFile>& out, std::string& err);
@@ -55,6 +78,14 @@ bool list_files(DiscImage& disc, std::vector<DiscFile>& out, std::string& err);
 // Returns the boot executable named by a SYSTEM.CNF ("BOOT = cdrom:\X;1"),
 // as a '/'-separated path, or "" if there is no BOOT line.
 std::string boot_exe_from_system_cnf(const std::string& text);
+
+// Replaces files on the disc with those in dir, which mirrors the disc's
+// folders. Says what it did, or why it skipped a file, through log. Returns
+// how many files were replaced.
+int replace_files(DiscImage& disc, const std::string& dir, const std::function<void(const std::string&)>& log);
+
+// Updates position-and-size entries of replaced files in a program image.
+int fix_file_table(const DiscImage& disc, uint8_t* program, size_t size);
 
 // Extracts every file on the disc into out_dir. Returns a process exit code.
 int extract_disc(const std::string& image_path, const std::string& out_dir);

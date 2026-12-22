@@ -186,7 +186,54 @@ std::unique_ptr<DiscImage> DiscImage::open(const std::string& path, std::string&
     return disc;
 }
 
+namespace {
+void sector_header(uint32_t lba, uint8_t out[2352]) {
+    std::memcpy(out, kSync, 12);
+    uint32_t abs = lba + 150;
+    out[12] = bcd(abs / 75 / 60);
+    out[13] = bcd(abs / 75 % 60);
+    out[14] = bcd(abs % 75);
+    out[15] = 2;
+}
+}  // namespace
+
+bool DiscImage::overlay_file(const std::string& path, uint32_t lba, uint32_t count, bool raw) {
+    auto f = std::make_unique<std::ifstream>(path, std::ios::binary);
+    if (!*f) return false;
+    overlays_.push_back({std::move(f), lba, count, raw});
+    return true;
+}
+
+void DiscImage::patch_sector(uint32_t lba, const uint8_t raw[2352]) {
+    std::memcpy(patches_[lba].data(), raw, 2352);
+}
+
+bool DiscImage::read_overlay(Overlay& o, uint32_t lba, uint8_t out[2352]) {
+    const uint32_t i = lba - o.lba;
+    o.file->clear();
+    std::memset(out, 0, 2352);
+    if (o.raw) {
+        o.file->seekg(static_cast<std::streamoff>(uint64_t(i) * 2352));
+        o.file->read(reinterpret_cast<char*>(out), 2352);
+        if (!*o.file) return false;
+    } else {
+        // The last sector may be short; what's left of it stays zero.
+        o.file->seekg(static_cast<std::streamoff>(uint64_t(i) * 2048));
+        o.file->read(reinterpret_cast<char*>(out + 24), 2048);
+        if (o.file->gcount() == 0) return false;
+        out[18] = out[22] = i + 1 == o.count ? 0x89 : 0x08;  // data; end of file
+    }
+    sector_header(lba, out);
+    return true;
+}
+
 bool DiscImage::read_raw(uint32_t lba, uint8_t out[2352]) {
+    if (auto p = patches_.find(lba); p != patches_.end()) {
+        std::memcpy(out, p->second.data(), 2352);
+        return true;
+    }
+    for (Overlay& o : overlays_)
+        if (lba >= o.lba && lba - o.lba < o.count) return read_overlay(o, lba, out);
     if (lba >= sector_count_) return false;
     for (const Span& s : spans_) {
         if (lba < s.lba || lba >= s.lba + s.count) continue;
@@ -200,12 +247,7 @@ bool DiscImage::read_raw(uint32_t lba, uint8_t out[2352]) {
         }
         // A 2048-byte sector: present it as Mode 2 Form 1.
         std::memset(out, 0, 2352);
-        std::memcpy(out, kSync, 12);
-        uint32_t abs = lba + 150;
-        out[12] = bcd(abs / 75 / 60);
-        out[13] = bcd(abs / 75 % 60);
-        out[14] = bcd(abs % 75);
-        out[15] = 2;
+        sector_header(lba, out);
         out[18] = out[22] = 0x08;
         f.read(reinterpret_cast<char*>(out + 24), 2048);
         return static_cast<bool>(f);
@@ -253,6 +295,7 @@ bool walk_dir(DiscImage& disc, uint32_t lba, uint32_t size, const std::string& p
             bool is_dir = (r[25] & 2) != 0;
             uint8_t name_len = r[32];
             std::string name(reinterpret_cast<const char*>(r + 33), name_len);
+            const uint32_t at = static_cast<uint32_t>(pos);
             pos += len;
             if (name_len == 1 && (name[0] == '\0' || name[0] == '\1')) continue;
             if (auto semi = name.find(';'); semi != std::string::npos) name.resize(semi);
@@ -261,7 +304,7 @@ bool walk_dir(DiscImage& disc, uint32_t lba, uint32_t size, const std::string& p
             if (is_dir) {
                 if (!walk_dir(disc, extent, data_len, path, out, visited, err)) return false;
             } else {
-                out.push_back({path, extent, data_len});
+                out.push_back({path, extent, data_len, lba + s, at});
             }
         }
     }

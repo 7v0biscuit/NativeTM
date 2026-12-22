@@ -21,6 +21,14 @@ int psx_disc_track_count(const PsxDisc* disc);
 /* For tracks 1..count: the LBA of INDEX 01, and whether it is CD audio. */
 uint32_t psx_disc_track_start(const PsxDisc* disc, int track);
 int psx_disc_track_audio(const PsxDisc* disc, int track);
+/* File mods: replaces the disc's files with those in dir, which mirrors the
+   disc's folders. log (may be NULL) gets a line for each file replaced or
+   skipped. Returns how many were replaced; a missing dir is no mods. */
+int psx_disc_replace_files(PsxDisc* disc, const char* dir, void (*log)(const char* line));
+/* Some games never read the directory: their program has a table of each
+   file's position (BCD minute, second, frame, 0) and size. Updates the entries
+   of replaced files in a program image; returns how many. */
+int psx_disc_fix_file_table(PsxDisc* disc, uint8_t* program, size_t size);
 /* Finds a file by its '/'-separated path (case-insensitive, no ";1"). */
 int psx_disc_find_file(PsxDisc* disc, const char* path, uint32_t* lba, uint32_t* size);
 
