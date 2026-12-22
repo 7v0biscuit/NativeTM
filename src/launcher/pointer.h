@@ -46,6 +46,10 @@ inline Request pointer(Model& m, Pointer p, const Hit* hit) {
         if (hit && hit->choice >= 0) return m.press_choice(hit->choice);
         if (hit && hit->panel) return {};
         if (m.panel() != Model::Panel::none) return m.input(Input::back);
+        if (hit && hit->tab >= 0) {
+            m.set_tab(hit->category, hit->tab);
+            return {};
+        }
         if (hit) return m.press(hit->category, hit->item);
         return {};
     }

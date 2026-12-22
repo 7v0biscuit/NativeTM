@@ -18,6 +18,7 @@ struct Hit {
     int item = -1;      // -1 with a category: the category's icon
     int choice = -1;    // a value in the options panel
     bool panel = false; // inside the open panel
+    int tab = -1;       // a tab of the category
 };
 
 // The picked vehicle: its turning picture and its numbers.
@@ -52,7 +53,7 @@ struct SceneState {
     // PlayStation buttons held right now, from the keyboard and from pads
     // (bits from launcher::button), lit on the Keyboard and Gamepad pages.
     unsigned held = 0;
-    // Beside the Vehicles list while one is picked; null: nothing to show.
+    // Beside the Mods list while a vehicle is picked; null: nothing to show.
     const VehicleCard* vehicle = nullptr;
     // A file is being dragged over the window: the edges light up to show
     // that letting go here adds it.
@@ -78,7 +79,8 @@ private:
     void draw_fog(Canvas& c, double t, bool still);
     void draw_header(Canvas& c, const SceneState& s, float enter);
     void draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter);
-    void draw_panel(Canvas& c, const Model& m, const SceneState& s, float rowY, float enter);
+    void draw_panel(Canvas& c, const Model& m, const SceneState& s, float enter);
+    void draw_detail(Canvas& c, const Model& m, float shown);
     void draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_footer(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_busy_card(Canvas& c, const SceneState& s);
@@ -108,6 +110,7 @@ private:
     Model::Panel last_panel_ = Model::Panel::none;  // what the panel showed, kept while it closes
     // When the selection last moved, for the animations that follow a move.
     int last_category_ = -1, last_item_ = -1;
+    int last_tab_ = 0;
     double category_moved_ = -10, item_moved_ = -10;
     // When the side panel last opened (its rows deal in one after another),
     // and when the selected setting's value last changed (its chip rolls).

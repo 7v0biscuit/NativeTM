@@ -1285,35 +1285,32 @@ void Scene::draw_sparks(Canvas& c, float x, float y, float age, uint32_t seed, i
 // ---------------------------------------------------------------------------
 // The XMB itself.
 
-// The part of the width the Vehicles list has before the picked one's card.
-static constexpr float kVehicleLeft = 0.5f;
+// The part of the width the list has before the card about the picked row.
+static constexpr float kCardLeft = 0.5f;
+
+// The card's place; the open settings and pages take the same one.
+static Rect card_place(float W, float H, float u) {
+    return {W * kCardLeft + 12 * u, 158 * u, W * (1.f - kCardLeft) - 60 * u, H - 158 * u - 74 * u};
+}
 
 void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter) {
     const float W = float(c.width()), H = float(c.height());
     const bool still = m.reduce_motion();
-    const float rowY = H * 0.29f, baseX = W * 0.27f, spacing = 128 * u_;
+    const float rowY = 42 * u_, spacing = 104 * u_;
+    const float navX = W * 0.5f - spacing * float(m.categories().size() - 1) * 0.5f;
     const float catAt = m.category_at();
     const float slide = (1.f - enter) * 120.f * u_;
     const auto& cats = m.categories();
     bool lost_disc = false;
     for (const GameSlot& g : m.games()) lost_disc = lost_disc || (!g.disc.empty() && !g.disc_found);
-    // Icons the open panel slides over fade out rather than being cut in half.
-    const float coverLeft = W - (400.f * u_ + 40.f * u_);
-    // A quick move along the bar leaves the far icons trailing a little
-    // behind the near ones, and they catch up as it settles.
-    const float catSpeed = still_ ? 0.f : std::clamp(m.category_speed(), -14.f, 14.f);
     for (int i = 0; i < int(cats.size()); ++i) {
         const float dist = std::fabs(float(i) - catAt);
         const float focus = std::max(0.f, 1.f - dist);
-        const float trail = catSpeed * 0.016f * std::min(dist, 3.f);
-        const float cx = baseX + (float(i) - catAt + trail) * spacing + slide * (1.f + float(i) * 0.25f);
-        if (cx < -spacing || cx > W + spacing) continue;
-        const float size = (36.f + 16.f * focus) * u_;
-        const float edge = clamp01(std::min(cx + spacing * 0.5f, W - cx) / spacing);
-        const float covered = m.panel_open() * clamp01((cx + 80.f * u_ - coverLeft) / (40.f * u_));
-        const float alpha = enter * (0.48f + 0.52f * focus) * edge * (1.f - covered);
+        const float cx = navX + float(i) * spacing;
+        const float size = (24.f + 8.f * focus) * u_;
+        const float alpha = enter * (0.55f + 0.45f * focus);
         if (alpha < 0.03f) continue;
-        add_hit({{cx - 44 * u_, rowY - 38 * u_, 88 * u_, 76 * u_}, i, -1, -1, false});
+        add_hit({{cx - 50 * u_, rowY - 34 * u_, 100 * u_, 76 * u_}, i, -1, -1, false});
         const bool current = i == m.category();
         const float age = still_ ? 10.f : float(s.time - category_moved_);
         const float kick = current ? punch(age) : 0.f;
@@ -1322,9 +1319,9 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
         // and while the menu waits it floats with the picked row.
         const float hop = current && !still_ ? std::sin(kPi * clamp01(age / 0.42f)) * (1.f - clamp01(age / 0.42f)) : 0.f;
         const float bob = current && float_ > 0.f ? float_ * 2.f * u_ * (breath(s.time, 0.2f, 41u) - 0.5f) : 0.f;
-        const float iy = rowY - 14.f * u_ * hop + bob;
+        const float iy = rowY - 7.f * u_ * hop + bob;
         if (focus > 0.05f) {
-            glow(c, cx, rowY, 50.f * u_ * focus, accent_, 0.36f * focus * enter);
+            glow(c, cx, rowY, 38.f * u_ * focus, accent_, 0.36f * focus * enter);
             glow(c, cx, rowY, 22.f * u_ * focus, kHot, (0.16f + 0.25f * std::max(0.f, kick)) * focus * enter);
         }
         // The focused category grows and brightens, with a red pulse when
@@ -1342,14 +1339,15 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             fill_circle(c, nx, ny, 3.4f * u_, kAmber, alpha);
             stroke_circle(c, nx, ny, 3.4f * u_, std::max(1.f, 1.f * u_), rgb(20, 10, 8), 0.6f * alpha);
         }
-        if (focus > 0.02f) {
+        {
+            const float named = 0.62f + 0.38f * focus;
             const std::string name = upper(cats[size_t(i)].name);
             // The picked category's name arrives spread out and draws together.
             const float gather = (current && !still_) ? 1.f - ease(clamp01(age / 0.5f)) : 0.f;
-            const float px = 12.5f * u_, tr = (1.8f + 2.2f * gather) * u_, tw = fonts_.ui.width(name, px, tr);
-            const float ly = rowY + 42 * u_;
-            fonts_.ui.draw(c, name, px, cx - tw * 0.5f + 1.f * u_, ly + 1.2f * u_, rgb(0, 0, 0), 0.7f * alpha * focus, tr);
-            fonts_.ui.draw(c, name, px, cx - tw * 0.5f, ly, kInk, alpha * focus, tr, Blend::over, [&](float, float y) {
+            const float px = 11.5f * u_, tr = (1.4f + 1.6f * gather) * u_, tw = fonts_.ui.width(name, px, tr);
+            const float ly = rowY + 34 * u_;
+            fonts_.ui.draw(c, name, px, cx - tw * 0.5f + 1.f * u_, ly + 1.2f * u_, rgb(0, 0, 0), 0.7f * alpha * named, tr);
+            fonts_.ui.draw(c, name, px, cx - tw * 0.5f, ly, kInk, alpha * named, tr, Blend::over, [&](float, float y) {
                 const float v = clamp01((y - (ly - px * 0.72f)) / (px * 0.72f));
                 return mix(rgb(250, 246, 246), rgb(214, 180, 182), v * v);
             });
@@ -1372,14 +1370,43 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
     const float at = m.item_at(shown);
     bool any_disc = false;
     for (const GameSlot& g : m.games()) any_disc = any_disc || !g.disc.empty();
-    const float columnX = baseX + (float(shown) - catAt) * spacing + slide * 0.6f;
-    float panelLeft = W - (400.f * u_ + 40.f * u_) * m.panel_open();
-    if (shown == Model::kVehicles) panelLeft = std::min(panelLeft, W * kVehicleLeft);
-    auto item_y = [&](float off) {
-        if (off >= 0) return rowY + 96 * u_ + off * 48 * u_ + 20 * u_ * std::min(off, 1.f);
-        if (off >= -1) return rowY - 72 * u_ + (off + 1) * (168 * u_);
-        return rowY - 72 * u_ + (off + 1) * 46 * u_;
+    const float columnX = 96 * u_ + (float(shown) - catAt) * 60 * u_ + slide * 0.6f;
+    const Rect place = card_place(W, H, u_);
+    const float panelLeft = std::min(place.x, W - (400.f * u_ + 40.f * u_) * m.panel_open());
+    // The list scrolls inside its own space, keeping the picked row in view.
+    const std::vector<std::string> tabs = m.tabs(shown);
+    const float listTop = 158 * u_, listH = H - 74 * u_ - listTop, step = 48 * u_, wide = 14 * u_;
+    const float content = float(items.size()) * step + 2 * wide;
+    const float scroll = std::clamp(at * step + wide + step * 0.5f - listH * 0.5f, 0.f, std::max(0.f, content - listH));
+    const auto item_y = [&](float off) {
+        return listTop - scroll + (off + at + 0.5f) * step + wide * (1.f + std::clamp(off, -1.f, 1.f));
     };
+    // The tabs, over the list.
+    if (!tabs.empty()) {
+        float tx = 48 * u_;
+        const float px = 13.5f * u_, th = 30 * u_, ty = 112 * u_;
+        for (int t = 0; t < int(tabs.size()); ++t) {
+            const bool open = t == m.tab(shown);
+            const float tw = fonts_.ui.width(tabs[size_t(t)], px) + 26 * u_;
+            const Rect r{tx, ty, tw, th};
+            Hit hit{r, shown, -1, -1, false};
+            hit.tab = t;
+            add_hit(hit);
+            fill_round_rect(c, r, th * 0.5f, open ? accent_ : rgb(40, 22, 24), columnAlpha * (open ? 0.85f : 0.7f));
+            stroke_round_rect(c, r, th * 0.5f, std::max(1.f, u_), open ? rgb(255, 150, 150) : rgb(150, 120, 122),
+                              columnAlpha * (open ? 0.7f : 0.35f));
+            fonts_.ui.draw(c, tabs[size_t(t)], px, tx + 13 * u_, ty + th * 0.5f + fonts_.ui.ascent(px) * 0.36f, kInk,
+                           columnAlpha * (open ? 1.f : 0.72f));
+            tx += tw + 8 * u_;
+        }
+    } else {
+        fonts_.title.draw(c, upper(cats[size_t(shown)].name), 26 * u_, 48 * u_, 136 * u_, kInk, columnAlpha * 0.9f, 0.8f * u_);
+    }
+    if (scroll > 1.f || content - listH - scroll > 1.f) {
+        // How far down the list this is.
+        const float len = listH * listH / content, y = listTop + scroll / content * listH;
+        fill_round_rect(c, {28 * u_, y, 3 * u_, len}, 1.5f * u_, kInk, 0.22f * columnAlpha);
+    }
     const float listSpeed = still_ ? 0.f : std::clamp(m.item_speed(shown), -30.f, 30.f);
     for (int j = 0; j < int(items.size()); ++j) {
         const Item& it = items[size_t(j)];
@@ -1392,26 +1419,24 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
         const bool picked = j == m.item(shown);
         const float bob = (picked && float_ > 0.f) ? float_ * 2.4f * u_ * (breath(s.time, 0.2f, 23u) - 0.5f) : 0.f;
         const float cy = item_y(off) + bob;
-        if (cy < 96 * u_ || cy > H - 60 * u_) continue;
-        const float crossing = off < 0 && off > -1 ? 1.f - std::sin(-off * kPi) * 0.85f : 1.f;
-        const float fade_far = clamp01(1.f - (std::fabs(off) - (off < 0 ? 2.5f : 5.5f)) * 0.5f);
+        const float fade_far = clamp01((cy - listTop + 4 * u_) / (22 * u_)) * clamp01((listTop + listH - cy + 4 * u_) / (22 * u_));
         // Items deal in from the left one after another when a category opens.
         // Each row's delay varies a little, as if set down by hand, and each
         // runs just past its place before settling into it.
-        const float delay = 0.035f * float(std::max(0, j - int(at) + 1)) +
+        const float delay = 0.025f * std::max(0.f, (cy - listTop) / step) +
                             0.018f * hash01(uint32_t(j) * 977u + uint32_t(shown) * 131u + moves_ * 7u);
         const float dealT = still_ ? 1.f : clamp01((float(s.time - category_moved_) - delay) / 0.26f);
         const float deal = ease(dealT);
         // While the menu rests, the rows other than the picked one dim back.
         const float resting = picked ? 1.f : 1.f - 0.4f * rest_;
-        const float alpha = columnAlpha * crossing * (off < -0.5f ? 0.5f : 0.74f + 0.26f * focus) * fade_far * deal * resting;
+        const float alpha = columnAlpha * (0.74f + 0.26f * focus) * fade_far * deal * resting;
         if (alpha < 0.02f) continue;
         const float dealX = (1.f - ease_back(dealT)) * -40.f * u_;
         const bool game = it.action == Action::play;
         const float tile = game ? (32.f + 30.f * focus) * u_ : (32.f + 10.f * focus) * u_;
         const float colX = columnX + dealX;
         const float rowLeft = colX - 48 * u_;
-        const float rowRight = std::min(std::min(W - 24 * u_, panelLeft - 24 * u_), colX + 600 * u_);
+        const float rowRight = std::min(panelLeft - 24 * u_, colX + 600 * u_);
         const float rowH = std::max(tile, 46.f * u_) + 14 * u_ * focus;
         // The glass stretches along a quick move and springs back as it lands.
         const float stretch = std::min(1.f, std::fabs(listSpeed) * 0.12f) * focus;
@@ -1680,8 +1705,9 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             }
         }
     }
-    draw_vehicle(c, m, s, enter);
-    draw_panel(c, m, s, rowY, enter);
+    if (s.vehicle && m.category() == Model::kMods) draw_vehicle(c, m, s, enter);
+    else draw_detail(c, m, columnAlpha);
+    draw_panel(c, m, s, enter);
 }
 
 // A controller face button: a dark round cap with its symbol in the colour the
@@ -1767,14 +1793,77 @@ static void glass_panel(Canvas& c, Rect panel, float radius, float u_, float alp
 }
 
 // The panel that opens on the right for a setting's choices or an info page.
-void Scene::draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float enter) {
-    if (!s.vehicle || m.category() != Model::kVehicles) return;
-    const VehicleCard& v = *s.vehicle;
-    const float W = float(c.width()), H = float(c.height());
-    const float near = clamp01(1.f - 2.f * std::fabs(m.category_at() - float(Model::kVehicles)));
-    const float alpha = enter * near * (1.f - clamp01(m.panel_open()));
+// What the picked row is about: a setting's choices, a game's disc and saves,
+// how ranked play works. It gives way to the panel when that opens.
+void Scene::draw_detail(Canvas& c, const Model& m, float shown) {
+    const float alpha = shown * (1.f - clamp01(m.panel_open()));
     if (alpha <= 0.01f) return;
-    const Rect card{W * kVehicleLeft, H * 0.40f, W * (0.97f - kVehicleLeft), H * 0.47f};
+    const Model::Detail d = m.detail();
+    if (d.title.empty()) return;
+    Rect card = card_place(float(c.width()), float(c.height()), u_);
+    const float pad = 24 * u_, x = card.x + pad, w = card.w - 2 * pad, end = card.y + card.h - 16 * u_;
+    {
+        // Only as tall as what it says.
+        float need = 24 * u_ + fonts_.title.ascent(28 * u_) + 46 * u_ + 21 * u_ * float(wrap(fonts_.body, d.about, 15 * u_, w).size());
+        need += 38 * u_ * float(d.choices.size());
+        if (d.choices.empty())
+            for (const InfoLine& l : d.lines)
+                need += 11 * u_ + 20 * u_ * float(wrap(fonts_.ui, l.value, 14.5f * u_, w - (l.label.empty() ? 0.f : 112 * u_)).size());
+        card.h = std::min(card.h, need + 22 * u_);
+    }
+    glass_panel(c, card, 14 * u_, u_, alpha * 0.9f);
+    float y = card.y + 24 * u_ + fonts_.title.ascent(28 * u_);
+    fonts_.title.draw(c, ellipsize(fonts_.title, upper(d.title), 28 * u_, w * 0.94f), 28 * u_, x, y, kInk, alpha, 0.6f * u_);
+    y += 30 * u_;
+    for (const std::string& l : wrap(fonts_.body, d.about, 15 * u_, w)) {
+        fonts_.body.draw(c, l, 15 * u_, x, y, kWarm, alpha * 0.92f);
+        y += 21 * u_;
+    }
+    if (d.choices.empty() && d.lines.empty()) return;
+    y += 6 * u_;
+    line(c, x, y, x + w, y, std::max(1.f, u_), rgb(220, 200, 204), 0.16f * alpha);
+    y += 10 * u_;
+    if (!d.choices.empty()) {
+        const float rh = std::min(38 * u_, (end - y) / float(d.choices.size()));
+        const float px = std::min(16 * u_, rh * 0.46f);
+        for (int i = 0; i < int(d.choices.size()); ++i) {
+            const bool on = i == d.current;
+            const float cy = y + rh * 0.5f, base = cy + fonts_.ui.ascent(px) * 0.36f;
+            if (on) fill_round_rect(c, {x - 10 * u_, y + 2 * u_, w + 20 * u_, rh - 4 * u_}, 8 * u_, accent_, 0.26f * alpha);
+            stroke_circle(c, x + 7 * u_, cy, 6 * u_, std::max(1.f, 1.3f * u_), on ? kInk : rgb(150, 136, 138), 0.8f * alpha);
+            if (on) fill_circle(c, x + 7 * u_, cy, 3 * u_, kInk, alpha);
+            std::string text = d.choices[size_t(i)];
+            for (size_t k; (k = text.find("  ")) != std::string::npos;) text.erase(k, 1);
+            fonts_.ui.draw(c, ellipsize(fonts_.ui, text, px, w - 110 * u_), px, x + 26 * u_, base, kInk, alpha * (on ? 1.f : 0.72f));
+            if (i == d.usual) {
+                const float tw = fonts_.body.width("Default", 12.5f * u_);
+                fonts_.body.draw(c, "Default", 12.5f * u_, x + w - tw, base, kWarm, alpha * 0.55f);
+            }
+            y += rh;
+        }
+        return;
+    }
+    const float px = 14.5f * u_, label = 112 * u_;
+    for (const InfoLine& l : d.lines) {
+        const float in = l.label.empty() ? 0.f : label;
+        const std::vector<std::string> text = wrap(fonts_.ui, l.value, px, w - in);
+        if (y + 24 * u_ > end) break;
+        fonts_.body.draw(c, l.label, 13.5f * u_, x, y + 17 * u_, kWarm, alpha * 0.62f);
+        for (const std::string& t : text) {
+            if (y + 20 * u_ > end) break;
+            fonts_.ui.draw(c, t, px, x + in, y + 17 * u_, kInk, alpha * 0.95f);
+            y += 20 * u_;
+        }
+        y += 11 * u_;
+    }
+}
+
+void Scene::draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float enter) {
+    const VehicleCard& v = *s.vehicle;
+    const float alpha = enter * clamp01(1.f - 2.f * std::fabs(m.category_at() - float(Model::kMods))) *
+                        (1.f - clamp01(m.panel_open()));
+    if (alpha <= 0.01f) return;
+    const Rect card = card_place(float(c.width()), float(c.height()), u_);
     glass_panel(c, card, 14 * u_, u_, alpha * 0.9f);
     const float pad = 18 * u_, statW = std::min(232 * u_, card.w * 0.44f);
     if (!v.page)
@@ -1820,13 +1909,15 @@ void Scene::draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float e
     }
 }
 
-void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float rowY, float enter) {
+void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float enter) {
     const float open = m.panel_open();
     if (open <= 0.01f) return;
     const float W = float(c.width()), H = float(c.height());
-    const float pw = 400 * u_;
+    const Rect place = card_place(W, H, u_);
+    const bool narrow = (m.panel() != Model::Panel::none ? m.panel() : last_panel_) == Model::Panel::menu;
+    const float pw = narrow ? 400 * u_ : place.w;
     // The spring can carry the panel a little past its place as it lands.
-    const float px = W - 40 * u_ - pw + (1.f - (open < 1.f ? ease(open) : open)) * 60.f * u_;
+    const float px = W - 48 * u_ - pw + (1.f - (open < 1.f ? ease(open) : open)) * 60.f * u_;
     const float alpha = ease(open) * enter;
     // While closing, keep drawing what was open.
     const Model::Panel kind = m.panel() != Model::Panel::none ? m.panel() : last_panel_;
@@ -1886,9 +1977,9 @@ void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float row
             info_text[i] = std::move(w);
         }
     float ph = header + float(rows) * rowH + extra + 18 * u_;
-    const float maxH = H - 150 * u_;
+    const float maxH = place.h;
     ph = std::min(ph, maxH);
-    const float py = std::clamp(rowY - 40 * u_, 104 * u_, H - 46 * u_ - ph);
+    const float py = place.y;
     const Rect panel{px, py, pw, ph};
     const float radius = 14 * u_;
     add_hit({panel, -1, -1, -1, true});
@@ -2237,10 +2328,12 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
         if (m.panel() == Model::Panel::info) hints = {{2, "", "Close"}};
         else hints = {{1, "", panel ? "Choose" : act}, {2, "", "Back"}};
         if (menu) hints.insert(hints.begin() + 1, {4, "", "Options"});
+        if (!panel && !m.tabs(m.category()).empty()) hints.insert(hints.end() - 1, {0, "L1  R1", "Tab"});
     } else {
         if (m.panel() == Model::Panel::info) hints = {{0, "Esc", "Close"}};
         else hints = {{0, "Enter", panel ? "Choose" : act}, {0, "Esc", "Back"}};
-        if (!panel) hints.insert(hints.begin() + 1, {3, "", "Category"});
+        if (!panel) hints.insert(hints.begin() + 1, {3, "", "Section"});
+        if (!panel && !m.tabs(m.category()).empty()) hints.insert(hints.begin() + 1, {0, "Q  W", "Tab"});
         if (menu) hints.insert(hints.begin() + 1, {0, "Tab", "Options"});
     }
     // The main hint's word rolls to its new one when it changes, and its key
@@ -2680,6 +2773,12 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
     now_ = s.time;
     const float enter = still ? 1.f : ease(float(s.time) / 0.9f);
     // Note when the selection moves, for the animations that follow it.
+    if (m.tab(m.category()) != last_tab_ && m.category() == last_category_) {
+        category_moved_ = s.time;  // the new tab's rows deal in
+        ++moves_;
+        last_item_ = m.item(m.category());
+    }
+    last_tab_ = m.tab(m.category());
     if (m.category() != last_category_) {
         if (last_category_ >= 0) {
             category_moved_ = s.time;

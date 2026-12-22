@@ -85,10 +85,12 @@ The most common ones:
 - A ricochet bomb set above 100 drops to 100 after its first bounce.
 - `[boss_trapper]` and `[boss_piecemeal]` are the bosses.
 
-## Seeing your changes: the Vehicles page
+## Seeing your changes: the Mods page
 
-**Vehicles** in the NativeTM menu shows each vehicle of a game turning on the
-spot, with its numbers down the right side. Point at one with the mouse or pick
+**Mods** in the NativeTM menu has a tab for each game. At the top are its
+numbers, replaced files and code mods, with how many you have; press one to
+open it. Below them is each vehicle, turning on the spot with its numbers down
+the right side. Point at one with the mouse or pick
 it with the arrow keys.
 
 - Everything comes from your own disc, with your mods on top: models and
@@ -100,7 +102,7 @@ it with the arrow keys.
   opens its numbers for editing.
 
 Twisted Metal and Twisted Metal 2 have pictures and bios so far. For the other
-three games the page opens the stats file only.
+three games the page has the numbers, files and code rows only.
 
 ## Good to know
 

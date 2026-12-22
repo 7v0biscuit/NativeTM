@@ -337,6 +337,20 @@ int run_launcher(const LauncherHost& host) {
     double garage_checked = -10, garage_since = 0, garage_drawn = 0;
     int bio_page = 0;  // 0: the vehicle, then its pages
     auto stats_path = [&](int g) { return host.data_dir / "mods" / model.games()[size_t(g)].id / "stats.toml"; };
+    // The files that replace the disc's, or the code mods.
+    auto mods_in = [&](int g, bool files) {
+        std::vector<std::string> out;
+        const fs::path dir = files ? stats_path(g).parent_path() / "files" : stats_path(g).parent_path();
+        std::error_code ec;
+        fs::recursive_directory_iterator it(dir, ec), end;
+        for (; !ec && it != end; it.increment(ec)) {
+            if (!files && it->is_directory(ec)) it.disable_recursion_pending();
+            else if (it->is_regular_file(ec) && (files || it->path().extension() == ".c"))
+                out.push_back(it->path().lexically_relative(dir).generic_string());
+        }
+        std::sort(out.begin(), out.end());
+        return out;
+    };
     auto stamp_of = [&](int g, int vehicle) {
         const std::vector<veh::GarageVehicle> all = veh::garage_vehicles(model.games()[size_t(g)].id);
         std::string s = model.games()[size_t(g)].disc;
@@ -352,12 +366,14 @@ int run_launcher(const LauncherHost& host) {
             const auto t = fs::last_write_time(p, ec);
             s += "|" + (ec ? std::string("-") : std::to_string(t.time_since_epoch().count()));
         }
+        for (const std::string& f : mods_in(g, true)) s += "|" + f;
+        for (const std::string& f : mods_in(g, false)) s += "|" + f;
         return s;
     };
     auto update_garage = [&](double dt) {
         garage_worker.poll();
         st.vehicle = nullptr;
-        if (model.category() != Model::kVehicles) return;
+        if (model.category() != Model::kMods) return;
         const int g = model.garage_game(), v = model.garage_vehicle();
         if (g < 0 || !host.stat_numbers || !host.vehicle_file) return;
         const bool other = !garage || garage->game != g || (v >= 0 && garage->vehicle != v);
@@ -371,6 +387,8 @@ int run_launcher(const LauncherHost& host) {
                 next->stamp = stamp;
                 const std::string id = model.games()[size_t(g)].id, disc = model.games()[size_t(g)].disc;
                 const fs::path stats_file = stats_path(g);
+                next->list.files = mods_in(g, true);
+                next->list.code = mods_in(g, false);
                 auto known = std::make_shared<std::vector<veh::NamedNumber>>();
                 if (numbers.count(g)) *known = numbers[g];
                 garage_worker.start(
@@ -380,6 +398,7 @@ int run_launcher(const LauncherHost& host) {
                         const std::string text{std::istreambuf_iterator<char>(in), {}};
                         const std::vector<veh::GarageVehicle> all = veh::garage_vehicles(id);
                         next->list.game = next->game;
+                        next->list.numbers_changed = veh::changed_numbers(*known, text);
                         for (const veh::GarageVehicle& c : all) {
                             GarageRow row{c.name, 0, !c.bios.empty()};
                             for (const veh::GarageStat& s : veh::garage_stats(c.id, *known, text)) row.changed += s.changed();
@@ -429,7 +448,7 @@ int run_launcher(const LauncherHost& host) {
             const float t = model.reduce_motion() ? 0.f : float(garage_since);
             view.turn = 2.4f + t * 0.7f;
             view.wheels = t * 4.f;
-            veh::draw_preview(garage->model, view, std::max(160, tex_w / 4), std::max(120, tex_w / 5), picture);
+            veh::draw_preview(garage->model, view, std::max(160, tex_h * 5 / 12), std::max(160, tex_h * 5 / 12), picture);
             card.width = picture.width;
             card.height = picture.height;
             card.pixels = picture.pixels;
@@ -566,6 +585,14 @@ int run_launcher(const LauncherHost& host) {
         case Action::vehicle_bio:
             if (garage && !garage->bios.empty()) bio_page = (bio_page + 1) % (int(garage->bios.size()) + 1);
             break;
+        case Action::open_mods: {
+            fs::path dir = stats_path(r.arg / 2).parent_path();
+            if (r.arg % 2) dir /= "files";
+            std::error_code ec;
+            fs::create_directories(dir, ec);
+            if (!SDL_OpenURL(file_url(dir).c_str())) set_status("Could not open " + dir.string(), true, 8);
+            break;
+        }
         case Action::edit_stats: {
             const fs::path file = stats_path(r.arg);
             std::error_code ec;
@@ -905,6 +932,8 @@ int run_launcher(const LauncherHost& host) {
                 else if (k == SDLK_RIGHT) handle(model.input(Input::right));
                 else if (k == SDLK_UP) handle(model.input(Input::up));
                 else if (k == SDLK_DOWN) handle(model.input(Input::down));
+                else if (k == SDLK_Q) handle(model.input(Input::prev_tab));
+                else if (k == SDLK_W) handle(model.input(Input::next_tab));
                 else if (k == SDLK_HOME) handle(model.input(Input::first));
                 else if (k == SDLK_END) handle(model.input(Input::last));
                 else if (k == SDLK_PAGEUP) handle(model.input(Input::page_up));
@@ -942,8 +971,8 @@ int run_launcher(const LauncherHost& host) {
                 case SDL_GAMEPAD_BUTTON_EAST:
                 case SDL_GAMEPAD_BUTTON_BACK: handle(model.input(Input::back)); break;
                 case SDL_GAMEPAD_BUTTON_NORTH: handle(model.input(Input::options)); break;
-                case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: handle(model.input(Input::page_up)); break;
-                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: handle(model.input(Input::page_down)); break;
+                case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: handle(model.input(Input::prev_tab)); break;
+                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: handle(model.input(Input::next_tab)); break;
                 default: break;
                 }
                 break;
@@ -952,13 +981,13 @@ int run_launcher(const LauncherHost& host) {
                 // never moves the selection (see pointer.h).
                 if (std::fabs(e.motion.xrel) + std::fabs(e.motion.yrel) >= 2.f) st.pad_hints = false;
                 // On the Vehicles page it shows the vehicle it is over.
-                if (model.category() == Model::kVehicles) {
+                if (model.category() == Model::kMods) {
                     SDL_ConvertEventToRenderCoordinates(renderer, &e);
                     int ow = 1, oh = 1;
                     SDL_GetCurrentRenderOutputSize(renderer, &ow, &oh);
                     const Hit* over = hit_at(scene.hits(), e.motion.x * float(tex_w) / float(std::max(1, ow)),
                                              e.motion.y * float(tex_h) / float(std::max(1, oh)));
-                    model.hover_vehicle(over && over->category == Model::kVehicles ? over->item : -1);
+                    model.hover_vehicle(over && over->category == Model::kMods ? over->item : -1);
                 }
                 break;
             case SDL_EVENT_MOUSE_WHEEL:

@@ -83,9 +83,8 @@ void spring(float& at, float& vel, float& aim, float target, double dt, bool sna
 }  // namespace
 
 Model::Model(bool windows) {
-    categories_ = {{Icon::wheel, "Games"}, {Icon::sliders, "Settings"}, {Icon::gamepad, "Controls"},
-                   {Icon::memcard, "Saves"}, {Icon::globe, "Online"}, {Icon::gear, "System"},
-                   {Icon::gauge, "Vehicles"}};
+    categories_ = {{Icon::wheel, "Games"}, {Icon::sliders, "Settings"}, {Icon::gauge, "Mods"},
+                   {Icon::memcard, "Saves"}, {Icon::globe, "Online"}, {Icon::gear, "System"}};
     games_ = {
         {"SCUS_943.04", "tm1", "Twisted Metal", "1", "", false},
         {"SCUS_943.06", "tm2", "Twisted Metal 2", "2", "", false},
@@ -136,11 +135,7 @@ Model::Model(bool windows) {
         {"updates", "Updates", "Checks GitHub for a newer NativeTM each time the menu opens.", "",
          {{"Ask first", "ask"}, {"Install automatically", "auto"}, {"Off", "off"}}, 0, 0, false},
     };
-    for (size_t i = 0; i < options_.size(); ++i) {
-        if (std::strcmp(options_[i].key, "rebuild") == 0 || std::strcmp(options_[i].key, "updates") == 0)
-            system_shown_.push_back(int(i));
-        else settings_shown_.push_back(int(i));
-    }
+    tab_.assign(categories_.size(), 0);
     item_.assign(categories_.size(), 0);
     item_at_.assign(categories_.size(), 0.f);
     item_vel_.assign(categories_.size(), 0.f);
@@ -183,19 +178,56 @@ std::vector<Item> Model::items(int category) const {
         out.push_back({Icon::disc, "Add a disc image", "Pick a .cue, .bin or .iso and NativeTM works out which game it is",
                        Action::add_disc, 0});
         break;
-    case 1:
-        for (int index : settings_shown_) {
-            const char* key = options_[size_t(index)].key;
-            const Icon icon = setting_icon(key);
-            option_item(index, icon);
+    case kSettings: {
+        static const std::vector<const char*> keys[] = {
+            {"renderer", "scale", "widescreen", "filter", "fullscreen", "true-colour", "precise-vertices"},
+            {"frame-limit", "smoothing", "late-input", "cpu-speed"},
+            {},
+            {"motion", "updates", "rebuild"}};
+        const int t = tab_[kSettings];
+        for (const char* key : keys[t]) option_item(option_index(key), setting_icon(key));
+        if (t == 2) {
+            out.push_back({Icon::keyboard, "Keyboard", "Arrow keys drive  \xC2\xB7  Z X A S for the face buttons",
+                           Action::info, int(InfoKind::keyboard)});
+            out.push_back({Icon::gamepad, "Gamepad", "Any controller SDL knows, matched by button position", Action::info,
+                           int(InfoKind::gamepad)});
+        } else if (t == 3) {
+            const int n = changed_count();
+            out.push_back({Icon::reset, "Reset all settings",
+                           n == 0   ? std::string("Everything is as it came")
+                           : n == 1 ? std::string("1 setting is changed from its default")
+                                    : std::to_string(n) + " settings are changed from their defaults",
+                           Action::reset_settings, 0});
         }
         break;
-    case 2:
-        out.push_back({Icon::keyboard, "Keyboard", "Arrow keys drive  \xC2\xB7  Z X A S for the face buttons",
-                       Action::info, int(InfoKind::keyboard)});
-        out.push_back({Icon::gamepad, "Gamepad", "Any controller SDL knows, matched by button position", Action::info,
-                       int(InfoKind::gamepad)});
+    }
+    case kMods: {
+        const int g = tab_[kMods];
+        const GameSlot& slot = games_[size_t(g)];
+        if (garage_game() < 0) {
+            out.push_back({Icon::disc, "Add this game's disc", std::string(slot.title) + " is read from your own disc image",
+                           Action::change_disc, g});
+            break;
+        }
+        const bool read = garage_.game == g;
+        const auto count = [&](size_t n, const char* one, const char* many, const char* none) {
+            return !read ? std::string("Reading") : n == 0 ? std::string(none) : n == 1 ? std::string("1 ") + one
+                                                                                      : std::to_string(n) + " " + many;
+        };
+        out.push_back({Icon::sliders, "Numbers", count(size_t(garage_.numbers_changed), "changed", "changed", "All as on the disc"),
+                       Action::edit_stats, g});
+        out.push_back({Icon::folder, "Replaced files", count(garage_.files.size(), "file", "files", "None"), Action::open_mods,
+                       g * 2 + 1});
+        out.push_back({Icon::chip, "Code mods", count(garage_.code.size(), "mod", "mods", "None"), Action::open_mods, g * 2});
+        if (!read) break;
+        for (const GarageRow& r : garage_.rows)
+            out.push_back({Icon::wheel, r.name,
+                           r.changed == 0   ? std::string("As on the disc")
+                           : r.changed == 1 ? std::string("1 number changed")
+                                            : std::to_string(r.changed) + " numbers changed",
+                           r.bio ? Action::vehicle_bio : Action::edit_stats, g});
         break;
+    }
     case 3: {
         // One row per game that has a disc or a save, the way the XMB lists saved data.
         bool any = false;
@@ -212,66 +244,45 @@ std::vector<Item> Model::items(int category) const {
                        Action::open_folder, int(Folder::data)});
         break;
     }
-    case kVehicles: {
-        const int g = garage_game();
-        if (g < 0) {
-            out.push_back({Icon::disc, "Add a disc image first", "Vehicles are read from your own discs", Action::add_disc, 0});
-            break;
-        }
-        const GameSlot& s = games_[size_t(g)];
-        out.push_back({Icon::disc, s.title, ready_count() > 1 ? "Press to see another game's vehicles" : "The vehicles on your disc",
-                       Action::garage_game, g});
-        if (garage_.game != g) break;  // still being read
-        if (garage_.rows.empty())
-            out.push_back({Icon::info, "Previews aren't ready for this game yet",
-                           "Its vehicles can still be changed: press to open their numbers", Action::edit_stats, g});
-        for (const GarageRow& r : garage_.rows)
-            out.push_back({Icon::wheel, r.name,
-                           r.changed == 0   ? std::string("As on the disc")
-                           : r.changed == 1 ? std::string("1 number changed")
-                                            : std::to_string(r.changed) + " numbers changed",
-                           r.bio ? Action::vehicle_bio : Action::edit_stats, g});
-        break;
-    }
     case 4: {
         if (!online_.available) {
             out.push_back({Icon::globe, "Online isn't available in this build",
                            "Official releases come with the NativeTM server set up", Action::none, 0});
             break;
         }
-        auto open = [&](size_t g) { return g < online_.ranked_open.size() && online_.ranked_open[g]; };
-        if (!online_.signed_in) {
+        const auto open = [&](size_t g) { return g < online_.ranked_open.size() && online_.ranked_open[g]; };
+        const int t = tab_[kOnline];
+        if (t < 2 && !online_.signed_in) {
             out.push_back({Icon::person, "Sign in with Discord", "Opens your browser; NativeTM never sees your password",
                            Action::online_sign_in, 0});
             out.push_back({Icon::person, "Sign in with GitHub", "Opens your browser; NativeTM never sees your password",
                            Action::online_sign_in, 1});
-        } else {
-            out.push_back({Icon::person, "Profile",
-                           online_.summary.empty() ? std::string("Your level, ratings, badges and recent matches")
-                                                   : online_.summary,
-                           Action::online_profile, 0});
+            break;
+        }
+        if (t == 0) {
             for (size_t g = 0; g < games_.size(); ++g) {
                 const GameSlot& s = games_[g];
-                Item it{Icon::play, std::string("Ranked: ") + s.title, "", Action::none, int(g)};
-                if (!open(g))
-                    it.detail = "Ranked not open yet: NativeTM can't read this game's winner yet";
-                else if (s.disc.empty() || !s.disc_found)
-                    it.detail = "Needs your disc image before it can play";
+                Item it{Icon::play, s.title, "", Action::none, int(g)};
+                if (!open(g)) it.detail = "Ranked isn't open yet";
+                else if (s.disc.empty() || !s.disc_found) it.detail = "Needs your disc image";
                 else {
-                    it.detail = "Find a ranked match  \xC2\xB7  lobbies of up to 8, 1v1 brackets";
+                    it.detail = "Find a ranked match";
                     it.action = Action::online_ranked;
                 }
                 out.push_back(it);
             }
+        } else if (t == 1) {
+            out.push_back({Icon::person, "Profile",
+                           online_.summary.empty() ? std::string("Your level, ratings, badges and recent matches")
+                                                   : online_.summary,
+                           Action::online_profile, 0});
+            out.push_back({Icon::power, "Sign out", "Your account stays; sign in again any time", Action::online_sign_out, 0});
+        } else {
+            out.push_back({Icon::trophy, "Level", "Everyone by XP", Action::online_leaderboard, -1});
+            for (size_t g = 0; g < games_.size(); ++g)
+                if (open(g))
+                    out.push_back({Icon::trophy, games_[g].title, "This season's ratings", Action::online_leaderboard, int(g)});
         }
-        out.push_back({Icon::trophy, "Leaderboard: Level", "Everyone by XP, open to all", Action::online_leaderboard, -1});
-        for (size_t g = 0; g < games_.size(); ++g)
-            if (open(g))
-                out.push_back({Icon::trophy, std::string("Leaderboard: ") + games_[g].title,
-                               "This season's ranked ratings, open to all", Action::online_leaderboard, int(g)});
-        if (online_.signed_in)
-            out.push_back({Icon::power, "Sign out", "Your account stays; sign in again any time",
-                           Action::online_sign_out, 0});
         break;
     }
     default:
@@ -283,17 +294,8 @@ std::vector<Item> Model::items(int category) const {
                                "Games and saves stay as they are",
                            Action::update, 0});
         }
-        for (int index : system_shown_) option_item(index, Icon::wrench);
         out.push_back({Icon::chip, "Check the compiler", "Builds a tiny test program to make sure games will build",
                        Action::self_test, 0});
-        {
-            const int n = changed_count();
-            out.push_back({Icon::reset, "Reset all settings",
-                           n == 0   ? std::string("Everything is as it came")
-                           : n == 1 ? std::string("1 setting is changed from its default")
-                                    : std::to_string(n) + " settings are changed from their defaults",
-                           Action::reset_settings, 0});
-        }
         out.push_back({Icon::info, "About NativeTM", "Twisted Metal, recompiled to run natively", Action::info,
                        int(InfoKind::about)});
         out.push_back({Icon::power, "Quit", "Close NativeTM for now", Action::quit, 0});
@@ -326,16 +328,6 @@ Request Model::activate(const Item& it) {
         const int g = surprise_pick();
         if (g < 0) return {};
         return {Action::surprise, g};
-    }
-    case Action::garage_game: {
-        const int n = int(games_.size());
-        for (int k = 1; k < n; ++k) {
-            const int g = (it.arg + k) % n;
-            if (games_[size_t(g)].disc.empty() || !games_[size_t(g)].disc_found) continue;
-            garage_pick_ = g;
-            break;
-        }
-        return {};
     }
     case Action::info:
         open_info(InfoKind(it.arg));
@@ -519,6 +511,11 @@ Request Model::input(Input in) {
     case Input::options:
         if (it >= 0 && it < int(list.size())) open_menu(list[size_t(it)]);
         break;
+    case Input::prev_tab:
+    case Input::next_tab:
+        if (tabs(category_).empty()) it = step_index(it, int(list.size()), in == Input::prev_tab ? Input::page_up : Input::page_down);
+        else set_tab(category_, tab_[size_t(category_)] + (in == Input::next_tab ? 1 : -1));
+        break;
     case Input::back: it = 0; break;
     default: break;
     }
@@ -568,6 +565,9 @@ Request Model::press_choice(int choice) {
 }
 
 void Model::update(double dt, bool reduce) {
+    if (!mods_tab_set_)
+        for (int g = 0; g < int(games_.size()); ++g)
+            if (games_[size_t(g)].disc_found) { set_tab(kMods, g); break; }
     clamp_items();
     spring(category_at_, category_vel_, category_aim_, float(category_), dt, reduce, 20.f, 0.72f);
     for (size_t c = 0; c < categories_.size(); ++c)
@@ -939,26 +939,107 @@ int Model::game_for_boot(const std::string& boot_file) const {
 
 namespace nativetm::launcher {
 
+std::vector<std::string> Model::tabs(int category) const {
+    if (category == kSettings) return {"Picture", "Performance", "Controls", "Launcher"};
+    if (category == kMods) return {"Twisted Metal", "2", "III", "4", "Small Brawl"};
+    if (category == kOnline && online_.available) return {"Play", "Profile", "Leaderboards"};
+    return {};
+}
+
+void Model::set_tab(int category, int tab) {
+    if (panel_ != Panel::none) return;
+    const int n = int(tabs(category).size());
+    if (n == 0) return;
+    tab = std::clamp(tab, 0, n - 1);
+    const size_t c = size_t(category);
+    if (category == kMods) mods_tab_set_ = true;
+    if (tab == tab_[c]) return;
+    garage_hover_ = -1;
+    tab_item_[{category, tab_[c]}] = item_[c];
+    tab_[c] = tab;
+    const auto left = tab_item_.find({category, tab});
+    item_[c] = std::clamp(left == tab_item_.end() ? 0 : left->second, 0, std::max(0, int(items(category).size()) - 1));
+    item_at_[c] = item_aim_[c] = float(item_[c]);
+    item_vel_[c] = 0;
+}
+
 int Model::garage_game() const {
-    const auto ready = [&](int g) {
-        return g >= 0 && g < int(games_.size()) && !games_[size_t(g)].disc.empty() && games_[size_t(g)].disc_found;
-    };
-    if (ready(garage_pick_)) return garage_pick_;
-    for (int g = 0; g < int(games_.size()); ++g)
-        if (ready(g)) return g;
-    return -1;
+    const int g = tab_[kMods];
+    const GameSlot& s = games_[size_t(g)];
+    return !s.disc.empty() && s.disc_found ? g : -1;
 }
 
 int Model::garage_vehicle() const {
-    if (category_ != kVehicles || garage_.game < 0 || garage_.game != garage_game()) return -1;
-    const int row = (garage_hover_ > 0 ? garage_hover_ : item(kVehicles)) - 1;
+    if (category_ != kMods || garage_.game < 0 || garage_.game != garage_game()) return -1;
+    const int row = (garage_hover_ >= 0 ? garage_hover_ : item(kMods)) - kModRows;
     return row >= 0 && row < int(garage_.rows.size()) ? row : -1;
 }
 
 void Model::set_garage(const Garage& g) {
     garage_ = g;
-    int& at = item_[kVehicles];
-    at = std::min(at, std::max(0, int(items(kVehicles).size()) - 1));
+    clamp_items();
+}
+
+Model::Detail Model::detail() const {
+    Detail d;
+    const std::vector<Item> list = items(category_);
+    const int at = item_[size_t(category_)];
+    if (at < 0 || at >= int(list.size())) return d;
+    const Item& it = list[size_t(at)];
+    d.title = it.title;
+    d.about = it.detail;
+    const auto names = [&](const std::vector<std::string>& from) {
+        for (size_t i = 0; i < from.size() && i < 7; ++i) d.lines.push_back({"", from[i]});
+        if (from.size() > 7) d.lines.push_back({"", "and " + std::to_string(from.size() - 7) + " more"});
+    };
+    switch (it.action) {
+    case Action::play: {
+        const GameSlot& g = games_[size_t(it.arg)];
+        d.about = g.disc.empty()   ? "Press to choose its disc image. The first start builds the game, which takes a few minutes."
+                  : g.disc_found ? "Press to play."
+                                 : "The disc image has moved. Press to choose it again.";
+        d.lines.push_back({"Disc", g.disc.empty() ? "Not added" : file_name(g.disc)});
+        d.lines.push_back({"Played", played_text(it.arg)});
+        d.lines.push_back({"Saves", saves_text(it.arg)});
+        break;
+    }
+    case Action::option: {
+        const Option& o = options_[size_t(it.arg)];
+        d.about = o.about;
+        for (const auto& c : o.choices) d.choices.push_back(c.first);
+        d.current = o.value;
+        d.usual = o.def;
+        break;
+    }
+    case Action::info: d.lines = info(InfoKind(it.arg)); break;
+    case Action::add_disc: d.about = "NativeTM needs the USA release of each game, as a .cue, .bin or .iso made from your own disc."; break;
+    case Action::edit_stats:
+        d.about = "Armor, speed, weapon damage and more, in one text file. Press to open it. Save it and this page follows.";
+        d.lines.push_back({"Now", it.detail});
+        d.lines.push_back({"Online", "Matches always use the disc's own numbers"});
+        break;
+    case Action::open_mods:
+        d.about = it.arg % 2 ? "Put a file here under its name on the disc to replace it: textures, models, sounds, music. Press to open the folder."
+                             : "C files that replace parts of the game's code. Press to open the folder.";
+        if (garage_.game == it.arg / 2) names(it.arg % 2 ? garage_.files : garage_.code);
+        break;
+    case Action::online_ranked:
+        d.about = "Press to join the queue. Each match opens the game, and the lobby comes back after it.";
+        d.lines = {{"Lobby", "Up to 8 players"}, {"Matches", "1v1 bracket, seeded by rating"},
+                   {"Screen", "Only your own view, full screen"}, {"Mods", "Off, so every match is fair"}};
+        break;
+    case Action::none:
+        if (category_ == kOnline && online_.available)
+            d.about = it.detail + (it.detail.rfind("Needs", 0) == 0 ? ". Add it under Games first." : " for this game.");
+        break;
+    case Action::online_sign_in:
+        d.lines = {{"Ranked", "A rating and tier for each game"}, {"Progress", "XP, levels, icons, colours and titles"},
+                   {"Seasons", "A new one every three months"}};
+        break;
+    case Action::online_leaderboard: d.about = it.detail + ". Open to everyone, signed in or not. Press to see it."; break;
+    default: break;
+    }
+    return d;
 }
 
 }  // namespace nativetm::launcher

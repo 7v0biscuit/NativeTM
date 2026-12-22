@@ -2,7 +2,9 @@
 // items under each, the settings and where each game's disc is. Nothing here
 // touches the window, so all of it can be tested without one.
 #pragma once
+#include <map>
 #include <string>
+#include <utility>
 #include <utility>
 #include <vector>
 
@@ -32,7 +34,7 @@ enum class Action {
     online_leaderboard,  // arg -1: Level, else the ranked board of game arg
     online_sign_out,
     online_leave,        // Back on the lobby: leave the queue or lobby
-    garage_game,         // the Vehicles page's next game (handled in the model)
+    open_mods,           // open a mods folder: game * 2, plus 1 for its files folder
     edit_stats,          // open the stats file of game arg
     vehicle_bio,         // turn to the next page about the vehicle, then back to it
 };
@@ -63,7 +65,7 @@ struct OnlineState {
     std::string summary;           // the Profile row's detail: name, level
     std::vector<bool> ranked_open;  // per game: its settings can read who won
 };
-// The Vehicles page: one game's vehicles, kept up to date by the app.
+// The Mods page: one game's mods and vehicles, kept up to date by the app.
 struct GarageRow {
     std::string name;
     int changed = 0;  // how many of its numbers a mod changes
@@ -72,6 +74,8 @@ struct GarageRow {
 struct Garage {
     int game = -1;  // -1: no game with a disc yet
     std::vector<GarageRow> rows;  // empty: this game's models can't be shown yet
+    int numbers_changed = 0;
+    std::vector<std::string> files, code;  // the mods it has
 };
 enum class Folder { memcards, data };
 
@@ -112,7 +116,7 @@ struct Option {
     bool flag_only = false;  // the option is only present ("--fullscreen") when on
 };
 
-enum class Input { left, right, up, down, confirm, back, options, first, last, page_up, page_down };
+enum class Input { left, right, up, down, confirm, back, options, first, last, page_up, page_down, prev_tab, next_tab };
 
 struct Request {
     Action action = Action::none;
@@ -219,13 +223,28 @@ public:
     const OnlineState& online() const { return online_; }
     void set_online_page(InfoKind kind, const std::string& title, std::vector<InfoLine> lines);
 
-    // The Vehicles page. The app fills it in for garage_game().
-    static constexpr int kVehicles = 6;  // its category
+    // Some categories are split into tabs; items() lists the open tab's rows.
+    static constexpr int kGames = 0, kSettings = 1, kMods = 2, kSaves = 3, kOnline = 4, kSystem = 5;
+    std::vector<std::string> tabs(int category) const;
+    int tab(int category) const { return tab_[size_t(category)]; }
+    void set_tab(int category, int tab);
+
+    // What the card beside the list says about the picked row.
+    struct Detail {
+        std::string title, about;
+        std::vector<std::string> choices;  // of a setting
+        int current = -1, usual = -1;
+        std::vector<InfoLine> lines;
+    };
+    Detail detail() const;
+
+    // The Mods page, a tab per game. The app fills it in for garage_game().
+    static constexpr int kModRows = 3;  // rows above the vehicles
     void set_garage(const Garage& g);
     const Garage& garage() const { return garage_; }
-    int garage_game() const;    // the game it shows, or -1
+    int garage_game() const;    // the game it shows, or -1 while its disc is missing
     int garage_vehicle() const;  // the vehicle pointed at or picked, or -1
-    // The mouse is over this item of the Vehicles page (-1: over none). It
+    // The mouse is over this item of the Mods page (-1: over none). It
     // shows that vehicle without moving the list.
     void hover_vehicle(int item) { garage_hover_ = item; }
 
@@ -297,7 +316,6 @@ private:
     std::vector<Category> categories_;
     std::vector<GameSlot> games_;
     std::vector<Option> options_;
-    std::vector<int> settings_shown_, system_shown_;
     int presses_ = 0;
     int category_ = 0;
     std::vector<int> item_;
@@ -320,7 +338,9 @@ private:
     std::string version_ = "dev", update_tag_;
     Garage garage_;
     int garage_hover_ = -1;
-    int garage_pick_ = -1;  // the game chosen on the Vehicles page
+    std::vector<int> tab_;
+    std::map<std::pair<int, int>, int> tab_item_;  // the row each tab was left on
+    bool mods_tab_set_ = false;  // until then it opens on the first game with a disc
     OnlineState online_;
     std::string page_title_[3];
     std::vector<InfoLine> page_lines_[3];

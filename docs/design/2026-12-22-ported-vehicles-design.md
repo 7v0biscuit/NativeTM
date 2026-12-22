@@ -183,7 +183,7 @@ Each step is usable on its own and is pushed when it's done.
 
 ## Seeing vehicles, bios and voices (added on request)
 
-- **Vehicles page:** in the menu, each vehicle turns on the spot with its
+- **Mods page:** in the menu, a tab per game; each vehicle turns on the spot with its
   numbers beside it. It follows the player's mods while they edit them. An
   imported vehicle shows here the same way, with its converted numbers.
 - **Bios:** an imported vehicle brings its driver's bio pages. This replaces

@@ -246,6 +246,7 @@ TEST(a_stats_mod_shows_in_the_garage) {
     CHECK(modded[0].changed());
     CHECK(!modded[1].changed());  // not a number
     CHECK(garage_stats("nobody", n, "").empty());
+    CHECK_EQ(changed_numbers(n, "[axel]\narmor = 400\ntop_speed = 50\n[nobody]\narmor = 3\n"), 1);
 }
 
 TEST(bio_pages_are_read) {

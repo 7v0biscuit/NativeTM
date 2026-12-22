@@ -106,6 +106,18 @@ std::vector<GarageStat> garage_stats(const std::string& vehicle, const std::vect
     return out;
 }
 
+int changed_numbers(const std::vector<NamedNumber>& originals, const std::string& stats_file) {
+    const auto changed = changes(stats_file);
+    int n = 0;
+    std::string last;
+    for (const NamedNumber& o : originals) {
+        const auto it = changed.find(o.name);
+        if (o.name != last && it != changed.end() && it->second != o.value) ++n;
+        last = o.name;
+    }
+    return n;
+}
+
 std::string stats_template(const std::vector<NamedNumber>& originals) {
     std::string out = "# Remove the # in front of a line and change its number.\n", group, last;
     for (const NamedNumber& n : originals) {

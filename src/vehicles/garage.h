@@ -35,6 +35,8 @@ struct GarageStat {
 // the changes a stats mod makes. Lines the game would refuse are left out.
 std::vector<GarageStat> garage_stats(const std::string& vehicle, const std::vector<NamedNumber>& originals,
                                      const std::string& stats_file);
+// How many of the game's numbers a stats mod changes.
+int changed_numbers(const std::vector<NamedNumber>& originals, const std::string& stats_file);
 // A fresh stats file: every number, none changed.
 std::string stats_template(const std::vector<NamedNumber>& originals);
 

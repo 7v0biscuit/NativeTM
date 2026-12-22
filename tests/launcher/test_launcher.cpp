@@ -48,18 +48,25 @@ TEST(online_signed_out_offers_sign_in_and_leaderboards) {
     o.available = true;
     o.ranked_open = {true, false, false, false, false};
     m.set_online(o);
-    const std::vector<Item> list = m.items(4);
-    CHECK_EQ(int(list.size()), 4);
-    CHECK(list[0].title == "Sign in with Discord");
-    CHECK(list[0].action == Action::online_sign_in);
-    CHECK_EQ(list[0].arg, 0);
-    CHECK(list[1].title == "Sign in with GitHub");
-    CHECK_EQ(list[1].arg, 1);
-    CHECK(list[2].title == "Leaderboard: Level");
-    CHECK(list[2].action == Action::online_leaderboard);
-    CHECK_EQ(list[2].arg, -1);
-    CHECK(list[3].title == "Leaderboard: Twisted Metal");
-    CHECK_EQ(list[3].arg, 0);
+    // Play and Profile both ask to sign in.
+    for (int t : {0, 1}) {
+        m.set_tab(Model::kOnline, t);
+        const std::vector<Item> list = m.items(4);
+        CHECK_EQ(int(list.size()), 2);
+        CHECK(list[0].title == "Sign in with Discord");
+        CHECK(list[0].action == Action::online_sign_in);
+        CHECK_EQ(list[0].arg, 0);
+        CHECK(list[1].title == "Sign in with GitHub");
+        CHECK_EQ(list[1].arg, 1);
+    }
+    m.set_tab(Model::kOnline, 2);
+    const std::vector<Item> boards = m.items(4);
+    CHECK_EQ(int(boards.size()), 2);
+    CHECK(boards[0].title == "Level");
+    CHECK(boards[0].action == Action::online_leaderboard);
+    CHECK_EQ(boards[0].arg, -1);
+    CHECK(boards[1].title == "Twisted Metal");
+    CHECK_EQ(boards[1].arg, 0);
 }
 
 TEST(online_signed_in_lists_ranked_games) {
@@ -67,27 +74,28 @@ TEST(online_signed_in_lists_ranked_games) {
     m.games()[0].disc = "tm1.cue";
     m.games()[0].disc_found = true;
     m.set_online(signed_in_state());
-    const std::vector<Item> list = m.items(4);
-    CHECK(list[0].title == "Profile");
-    CHECK(list[0].detail == "Rook  \xC2\xB7  Level 3");
-    CHECK(list[0].action == Action::online_profile);
-    // One ranked row per game, in the Games order.
-    CHECK(list[1].title == "Ranked: Twisted Metal");
-    CHECK(list[1].action == Action::online_ranked);
-    CHECK_EQ(list[1].arg, 0);
-    CHECK(list[1].detail == "Find a ranked match  \xC2\xB7  lobbies of up to 8, 1v1 brackets");
-    CHECK(list[2].title == "Ranked: Twisted Metal 2");
-    CHECK(list[2].action == Action::none);
-    CHECK(list[2].detail == "Ranked not open yet: NativeTM can't read this game's winner yet");
-    CHECK(list[5].title == "Ranked: Twisted Metal: Small Brawl");
-    CHECK(list[5].action == Action::none);
-    CHECK(list[5].detail == "Needs your disc image before it can play");
-    CHECK(list[6].title == "Leaderboard: Level");
-    CHECK(list[7].title == "Leaderboard: Twisted Metal");
-    CHECK(list[8].title == "Leaderboard: Twisted Metal: Small Brawl");
-    CHECK_EQ(list[8].arg, 4);
-    CHECK(list.back().title == "Sign out");
-    CHECK(list.back().action == Action::online_sign_out);
+    // One row per game, in the Games order.
+    const std::vector<Item> play = m.items(4);
+    CHECK_EQ(int(play.size()), 5);
+    CHECK(play[0].title == "Twisted Metal");
+    CHECK(play[0].action == Action::online_ranked);
+    CHECK_EQ(play[0].arg, 0);
+    CHECK(play[1].title == "Twisted Metal 2");
+    CHECK(play[1].action == Action::none);
+    CHECK(play[1].detail == "Ranked isn't open yet");
+    CHECK(play[4].action == Action::none);
+    CHECK(play[4].detail == "Needs your disc image");
+    m.set_tab(Model::kOnline, 1);
+    const std::vector<Item> me = m.items(4);
+    CHECK(me[0].title == "Profile");
+    CHECK(me[0].detail == "Rook  \xC2\xB7  Level 3");
+    CHECK(me[0].action == Action::online_profile);
+    CHECK(me[1].action == Action::online_sign_out);
+    m.set_tab(Model::kOnline, 2);
+    const std::vector<Item> boards = m.items(4);
+    CHECK_EQ(int(boards.size()), 3);
+    CHECK(boards[2].title == "Twisted Metal: Small Brawl");
+    CHECK_EQ(boards[2].arg, 4);
 }
 
 TEST(online_panels_show_what_the_app_fetched) {
@@ -145,7 +153,7 @@ TEST(starts_on_the_first_game) {
     Model m(false);
     CHECK_EQ(m.category(), 0);
     CHECK_EQ(m.item(0), 0);
-    CHECK_EQ(int(m.categories().size()), 7);
+    CHECK_EQ(int(m.categories().size()), 6);
     const std::vector<Item> games = m.items(0);
     CHECK_EQ(int(games.size()), 6);  // five games and "Add a disc image"
     CHECK(games[0].action == Action::play);
@@ -157,9 +165,9 @@ TEST(moves_along_the_bar_and_stops_at_the_ends) {
     m.input(Input::left);
     CHECK_EQ(m.category(), 0);
     for (int i = 0; i < 10; ++i) m.input(Input::right);
-    CHECK_EQ(m.category(), 6);
-    m.input(Input::left);
     CHECK_EQ(m.category(), 5);
+    m.input(Input::left);
+    CHECK_EQ(m.category(), 4);
 }
 
 TEST(each_category_remembers_its_item) {
@@ -310,7 +318,7 @@ TEST(panel_keeps_arrows_to_itself) {
 TEST(info_panel_opens_and_closes) {
     Model m(false);
     m.input(Input::right);
-    m.input(Input::right);
+    m.set_tab(Model::kSettings, 2);
     m.input(Input::confirm);
     CHECK(m.panel() == Model::Panel::info);
     CHECK(m.panel_info() == InfoKind::keyboard);
@@ -564,8 +572,9 @@ TEST(reset_all_settings_asks_first) {
     for (Option& o : m.options()) o.value = (o.def + 1) % int(o.choices.size());
     const int changed = m.changed_count();
     CHECK(changed > 1);
-    for (int i = 0; i < 5; ++i) m.input(Input::right);  // System
-    const int at = find_item(m, 5, Action::reset_settings);
+    m.input(Input::right);  // Settings, its Launcher tab
+    m.set_tab(Model::kSettings, 3);
+    const int at = find_item(m, Model::kSettings, Action::reset_settings);
     CHECK(at >= 0);
     m.input(Input::first);
     for (int i = 0; i < at; ++i) m.input(Input::down);
@@ -787,7 +796,7 @@ TEST(surprise_me_picks_a_ready_game_other_than_the_last) {
 TEST(keyboard_and_gamepad_pages_stay_open_while_trying_keys) {
     Model m(false);
     m.input(Input::right);
-    m.input(Input::right);
+    m.set_tab(Model::kSettings, 2);
     m.input(Input::confirm);
     CHECK(m.panel() == Model::Panel::info);
     m.input(Input::confirm);
@@ -916,40 +925,70 @@ TEST(about_shows_the_version) {
     CHECK(found);
 }
 
-TEST(vehicles_page_lists_the_picked_games_vehicles) {
+TEST(mods_page_has_a_tab_per_game) {
     Model m(false);
-    const int c = Model::kVehicles;
+    const int c = Model::kMods, first = Model::kModRows;
+    CHECK_EQ(int(m.tabs(c).size()), int(m.games().size()));
     CHECK_EQ(m.garage_game(), -1);
-    CHECK_EQ(int(m.items(c).size()), 1);  // asks for a disc
-    for (int g : {0, 1}) {
+    CHECK_EQ(int(m.items(c).size()), 1);  // asks for the disc
+    CHECK(m.items(c)[0].action == Action::change_disc);
+    for (int g : {1, 2}) {
         m.games()[size_t(g)].disc = "a.cue";
         m.games()[size_t(g)].disc_found = true;
     }
-    CHECK_EQ(m.garage_game(), 0);
+    m.update(0.1, false);
+    CHECK_EQ(m.garage_game(), 1);  // opens on the first game with a disc
     Garage g;
-    g.game = 0;
-    g.rows = {{"One", 0}, {"Two", 3}};
+    g.game = 1;
+    g.rows = {{"One", 0, false}, {"Two", 3, false}};
+    g.numbers_changed = 3;
+    g.files = {"TMS/AX.TMS"};
     m.set_garage(g);
-    CHECK_EQ(int(m.items(c).size()), 3);
-    CHECK(m.items(c)[2].detail == "3 numbers changed");
-    m.point(c, 2);
+    CHECK_EQ(int(m.items(c).size()), first + 2);
+    CHECK(m.items(c)[0].detail == "3 changed");
+    CHECK(m.items(c)[1].detail == "1 file");
+    CHECK(m.items(c)[2].detail == "None");
+    CHECK(m.items(c)[size_t(first + 1)].detail == "3 numbers changed");
+    m.point(c, 1);
+    CHECK_EQ(m.garage_vehicle(), -1);
+    CHECK_EQ(int(m.detail().lines.size()), 1);
+    m.point(c, first + 1);
     CHECK_EQ(m.garage_vehicle(), 1);
-    CHECK(m.press(c, 2).action == Action::edit_stats);
-    m.hover_vehicle(1);
+    CHECK(m.press(c, first + 1).action == Action::edit_stats);
+    m.hover_vehicle(first);
     CHECK_EQ(m.garage_vehicle(), 0);  // pointed at, not picked
-    CHECK_EQ(m.item(c), 2);
+    CHECK_EQ(m.item(c), first + 1);
     m.input(Input::up);
     m.input(Input::down);
     CHECK_EQ(m.garage_vehicle(), 1);
     g.rows[1].bio = true;
     m.set_garage(g);
-    CHECK(m.press(c, 2).action == Action::vehicle_bio);
+    CHECK(m.press(c, first + 1).action == Action::vehicle_bio);
     CHECK(m.has_menu());
-    m.point(c, 0);
-    CHECK_EQ(m.garage_vehicle(), -1);
-    m.press(c, 0);  // the next game with a disc
-    CHECK_EQ(m.garage_game(), 1);
-    CHECK_EQ(int(m.items(c).size()), 1);  // until its vehicles are read
+    m.input(Input::next_tab);
+    CHECK_EQ(m.garage_game(), 2);
+    CHECK_EQ(m.garage_vehicle(), -1);  // until its vehicles are read
+    m.input(Input::prev_tab);
+    CHECK_EQ(m.item(c), first + 1);  // where it was left
+}
+
+TEST(settings_are_split_into_tabs_and_none_is_lost) {
+    Model m(false);
+    size_t seen = 0;
+    for (int t = 0; t < int(m.tabs(Model::kSettings).size()); ++t) {
+        m.set_tab(Model::kSettings, t);
+        CHECK(!m.items(Model::kSettings).empty());
+        for (const Item& it : m.items(Model::kSettings)) seen += it.action == Action::option;
+    }
+    CHECK_EQ(int(seen), int(m.options().size()));
+    m.set_tab(Model::kSettings, 99);  // stops at the last
+    CHECK_EQ(m.tab(Model::kSettings), 3);
+    m.set_tab(Model::kSettings, 0);
+    m.input(Input::right);
+    const Model::Detail d = m.detail();
+    CHECK(d.title == m.options()[0].title);
+    CHECK_EQ(int(d.choices.size()), int(m.options()[0].choices.size()));
+    CHECK_EQ(d.current, m.options()[0].value);
 }
 
 int main() { return run_all_tests(); }

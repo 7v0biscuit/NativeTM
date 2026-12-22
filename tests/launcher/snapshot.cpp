@@ -130,14 +130,17 @@ int main(int argc, char** argv) {
     settle(0.8);
     if (!shot("settings-panel")) return 1;
     model.input(Input::back);
-    // Controls, with the pad's buttons drawn.
-    model.input(Input::right);
+    // The gamepad's page, with its buttons drawn.
+    model.set_tab(Model::kSettings, 2);
+    model.input(Input::down);
     settle(0.6);
     model.input(Input::confirm);
     settle(0.8);
     st.pad_hints = true;
     if (!shot("controls-info")) return 1;
     model.input(Input::back);
+    model.set_tab(Model::kSettings, 0);
+    model.input(Input::right);
     // Saves, one row per game.
     model.input(Input::right);
     settle(0.8);
@@ -175,6 +178,7 @@ int main(int argc, char** argv) {
     if (!shot("online-lobby")) return 1;
     model.input(Input::back);
     model.input(Input::left);
+    model.input(Input::left);
     // Getting a game ready.
     st.pad_hints = false;
     model.input(Input::left);
@@ -195,8 +199,9 @@ int main(int argc, char** argv) {
         Garage g;
         g.game = 1;
         g.rows = {{"First car", 0}, {"Second car", 2}, {"Third car", 0}};
+        garage.update(0, false);  // opens on the game with a disc
         garage.set_garage(g);
-        garage.point(Model::kVehicles, 2);
+        garage.point(Model::kMods, Model::kModRows + 1);
         for (int i = 0; i < 240; ++i) garage.update(1.0 / 60, false);
         VehicleCard card;
         card.name = "Second car";
@@ -214,8 +219,7 @@ int main(int argc, char** argv) {
         gc.resize(w, h);
         std::vector<uint32_t> gp(size_t(w) * size_t(h));
         Scene gscene(fonts);
-        gs.time = 5;
-        gscene.draw(gc, garage, gs, gp.data(), w);
+        for (gs.time = 5; gs.time < 6; gs.time += 0.1) gscene.draw(gc, garage, gs, gp.data(), w);
         gs.time = 8;
         gscene.draw(gc, garage, gs, gp.data(), w);
         if (!write_bmp(dir + "/vehicles.bmp", gp, w, h)) return 1;
