@@ -676,11 +676,21 @@ private:
             case Op::NOR: set(i.rd, "~(" + s + " | " + t + ")"); break;
             case Op::SLT: set(i.rd, "(int32_t)" + s + " < (int32_t)" + t); break;
             case Op::SLTU: set(i.rd, s + " < " + t); break;
-            case Op::ADDI: case Op::ADDIU: set(i.rt, offset(s, i.simm)); break;
+            case Op::ADDI: case Op::ADDIU:
+                if (stat != g_stat_at.end())
+                    set(i.rt, "rt_stat(" + std::to_string(stat->second) + "u, " + hex(static_cast<uint32_t>(i.simm)) + ")");
+                else
+                    set(i.rt, offset(s, i.simm));
+                break;
             case Op::SLTI: set(i.rt, "(int32_t)" + s + " < " + std::to_string(i.simm)); break;
             case Op::SLTIU: set(i.rt, s + " < " + hex(static_cast<uint32_t>(i.simm))); break;
             case Op::ANDI: set(i.rt, s + " & " + hex(i.uimm)); break;
-            case Op::ORI: set(i.rt, i.rs == 0 ? hex(i.uimm) : s + " | " + hex(i.uimm)); break;
+            case Op::ORI:
+                if (stat != g_stat_at.end())
+                    set(i.rt, "rt_stat(" + std::to_string(stat->second) + "u, " + hex(i.uimm) + ")");
+                else
+                    set(i.rt, i.rs == 0 ? hex(i.uimm) : s + " | " + hex(i.uimm));
+                break;
             case Op::XORI: set(i.rt, s + " ^ " + hex(i.uimm)); break;
             case Op::LUI: set(i.rt, hex(i.uimm << 16)); break;
             case Op::LB: load("(uint32_t)(int32_t)(int8_t)mem_read8(" + addr + ")"); break;
@@ -768,7 +778,12 @@ bool resolve_stats(const PsxExe& exe, std::vector<StatDef>& stats, std::string& 
             continue;
         }
         const Insn store = decode(exe.word_at(d.addr), d.addr);
-        if (store.op != Op::SB && store.op != Op::SH && store.op != Op::SW) return fail("no store instruction");
+        if ((store.op == Op::ADDIU || store.op == Op::ORI) && store.rs == 0 && store.rt != 0) {
+            d.original = store.op == Op::ORI ? int32_t(store.uimm) : store.simm;  // it loads the number itself
+            continue;
+        }
+        if (store.op != Op::SB && store.op != Op::SH && store.op != Op::SW)
+            return fail("it neither stores nor loads a number");
         // The constant it stores: loaded by an earlier instruction close by.
         bool found = store.rt == 0;
         d.original = 0;

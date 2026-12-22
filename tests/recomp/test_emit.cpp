@@ -90,10 +90,41 @@ TEST(stats_wrap_the_store_that_sets_them) {
     CHECK(contains(e.table, "{\"weapons.missile\", 4u, 0x80010018u, 12},"));
     CHECK(contains(e.table, "const uint32_t recomp_stat_count = 3u;"));
     // A different version of the game: nothing is set there.
-    std::vector<StatDef> wrong = {{"truck.armor", 0, kBase, 0}};
+    std::vector<StatDef> wrong = {{"truck.armor", 0, kBase + 16, 0}};
     CHECK(!resolve_stats(exe, wrong, err));
     CHECK(contains(err, "truck.armor"));
     wrong = {{"weapons.missile", 4, 0x80100000, 0}};
+    CHECK(!resolve_stats(exe, wrong, err));
+}
+
+TEST(stats_wrap_the_load_of_a_number) {
+    // A weapon's damage handed to a routine: one load in plain code, one in
+    // the delay slot of the call.
+    Asm a(kBase);
+    a.addiu(A3, ZERO, 15);
+    a.jal("sub");
+    a.addiu(A1, ZERO, -7);
+    a.addiu(V0, V0, 1);  // not a load of a number
+    a.jr(RA);
+    a.nop();
+    a.label("sub");
+    a.jr(RA);
+    a.nop();
+    ExeSpec s;
+    s.words = a.finish();
+    PsxExe exe;
+    std::string err;
+    parse_psx_exe(build_exe(s), exe, err);
+    std::vector<StatDef> stats = {{"weapons.power", 0, kBase, 0}, {"weapons.ram", 0, kBase + 8, 0}};
+    CHECK(resolve_stats(exe, stats, err));
+    CHECK_EQ(stats[0].original, 15);
+    CHECK_EQ(stats[1].original, -7);
+    EmitOptions opt;
+    opt.stats = stats;
+    auto e = emit(a, opt, "statload");
+    CHECK(contains(e.code, "ctx->a3 = rt_stat(0u, 0x0000000Fu);"));
+    CHECK(contains(e.code, "ctx->a1 = rt_stat(1u, 0xFFFFFFF9u);"));
+    std::vector<StatDef> wrong = {{"weapons.power", 0, kBase + 12, 0}};
     CHECK(!resolve_stats(exe, wrong, err));
 }
 

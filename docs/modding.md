@@ -3,7 +3,7 @@
 There are three kinds of mod, and a game can use all of them at once:
 
 - **Stats mods** change vehicles and weapons with a text file. Twisted Metal
-  for now; the other games follow.
+  and Twisted Metal 2 for now; the other games follow.
 - **File mods** swap files on the disc: images, sounds, music, movies and
   level data. No programming or rebuilding.
 - **Code mods** replace functions in the game's program.
@@ -36,15 +36,22 @@ Nothing is rebuilt. Lines that still start with `#` leave the game as it is.
 | `acceleration` | How quickly it gets there |
 | `braking` | How quickly it stops |
 | `steering` | How sharply it turns |
+| `grip` | How well it holds the road in turns (Twisted Metal 2) |
 | `special_damage` | Damage one hit of its special weapon does |
-| `special_cost` | Energy one special uses, out of 20: lower means more shots |
+| `special_cost` | Energy one special uses, out of 20: lower means more shots (Twisted Metal) |
 
 | Under `[weapons]` | What it does |
 |---|---|
 | `machine_gun`, `fire_missile`, `homing_missile`, `power_missile`, `tag_missile`, `rear_missile`, `mine`, `tacks` | Damage of one hit |
 | `fire_wall` | Damage of one lick of flame. Thumper's special uses it too |
-| `special_recharge` | Time until special energy goes up by one: lower is faster |
+| `napalm` | Damage when it lands; the burning after it is separate (Twisted Metal 2) |
+| `special_recharge` | Time until special energy goes up by one: lower is faster (Twisted Metal) |
 
+- Each game's file lists only what that game has. In Twisted Metal 2,
+  `special_damage` covers Sweet Tooth, Warthog, Mr. Grimm, Spectre, Roadkill,
+  Axel and Minion (for each missile, where it fires several). The other
+  specials, the ricochet bomb and the remote bomb work their damage out as they
+  go and can't be changed here yet.
 - A change applies to every vehicle of that kind, computer drivers included.
 - Any whole number the game can hold is allowed. The game wasn't made for
   extreme ones, so a very fast car may drive through walls.
