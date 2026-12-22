@@ -1293,6 +1293,20 @@ static Rect card_place(float W, float H, float u) {
     return {W * kCardLeft + 12 * u, 158 * u, W * (1.f - kCardLeft) - 60 * u, H - 158 * u - 74 * u};
 }
 
+// What sets each game's vehicles apart on the Mods page.
+struct GameLook {
+    const char* year;
+    Color colour, bright;
+};
+static const GameLook& look_of(int game) {
+    static const GameLook looks[] = {{"1995", rgb(206, 92, 26), rgb(255, 170, 104)},
+                                     {"1996", rgb(196, 20, 30), rgb(255, 150, 150)},
+                                     {"1998", rgb(78, 142, 44), rgb(178, 226, 142)},
+                                     {"1999", rgb(126, 66, 190), rgb(208, 172, 255)},
+                                     {"2001", rgb(24, 128, 190), rgb(150, 214, 255)}};
+    return looks[std::clamp(game, 0, 4)];
+}
+
 void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter) {
     const float W = float(c.width()), H = float(c.height());
     const bool still = m.reduce_motion();
@@ -1392,7 +1406,8 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             Hit hit{r, shown, -1, -1, false};
             hit.tab = t;
             add_hit(hit);
-            fill_round_rect(c, r, th * 0.5f, open ? accent_ : rgb(40, 22, 24), columnAlpha * (open ? 0.85f : 0.7f));
+            const Color own = shown == Model::kMods ? look_of(t).colour : accent_;  // each game its own
+            fill_round_rect(c, r, th * 0.5f, open ? own : rgb(40, 22, 24), columnAlpha * (open ? 0.85f : 0.7f));
             stroke_round_rect(c, r, th * 0.5f, std::max(1.f, u_), open ? rgb(255, 150, 150) : rgb(150, 120, 122),
                               columnAlpha * (open ? 0.7f : 0.35f));
             fonts_.ui.draw(c, tabs[size_t(t)], px, tx + 13 * u_, ty + th * 0.5f + fonts_.ui.ascent(px) * 0.36f, kInk,
@@ -1407,6 +1422,8 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
         const float len = listH * listH / content, y = listTop + scroll / content * listH;
         fill_round_rect(c, {28 * u_, y, 3 * u_, len}, 1.5f * u_, kInk, 0.22f * columnAlpha);
     }
+    const Color usual = accent_;
+    if (shown == Model::kMods) accent_ = look_of(m.tab(shown)).colour;  // its rows light up in its own colour
     const float listSpeed = still_ ? 0.f : std::clamp(m.item_speed(shown), -30.f, 30.f);
     for (int j = 0; j < int(items.size()); ++j) {
         const Item& it = items[size_t(j)];
@@ -1705,6 +1722,7 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             }
         }
     }
+    accent_ = usual;
     if (s.vehicle && m.category() == Model::kMods) draw_vehicle(c, m, s, enter);
     else draw_detail(c, m, columnAlpha);
     draw_panel(c, m, s, enter);
@@ -1858,6 +1876,66 @@ void Scene::draw_detail(Canvas& c, const Model& m, float shown) {
     }
 }
 
+// The ground each game's vehicles stand on: a road, a city from above, a ring
+// of light, a checkered floor, a playroom rug.
+void Scene::draw_stage(Canvas& c, Rect f, int game, float time, float alpha) {
+    const GameLook& look = look_of(game);
+    const float cx = f.x + f.w * 0.5f, rx = f.w * 0.5f, ry = f.h * 0.5f, cy = f.y + ry;
+    const float spin = still_ ? 0.f : time * 0.9f;
+    for (int y = std::max(c.clip_y0(), int(f.y)); y < std::min(c.clip_y1(), int(f.y + f.h)); ++y)
+        for (int x = std::max(c.clip_x0(), int(f.x)); x < std::min(c.clip_x1(), int(f.x + f.w)); ++x) {
+            // Where this point is on a round floor seen from low down.
+            const float px = (float(x) + 0.5f - cx) / rx, py = (float(y) + 0.5f - cy) / ry, d = std::sqrt(px * px + py * py);
+            if (d >= 1.f) continue;
+            const float u = px * std::cos(spin) + py * std::sin(spin), v = py * std::cos(spin) - px * std::sin(spin);
+            const float edge = clamp01((1.f - d) * 5.f);
+            float a = 0.10f, lit = 0;
+            switch (game) {
+            case 0: a = std::fabs(u) < 0.42f ? 0.26f : 0.08f;
+                lit = std::fabs(u) < 0.03f && std::fmod(v + 2.f, 0.4f) < 0.24f ? 1.f : 0.f; break;
+            case 1: lit = std::min(std::fmod(u + 2.f, 0.25f), std::fmod(v + 2.f, 0.25f)) < 0.03f ? 0.55f : 0.f; break;
+            case 2: lit = std::fabs(d - 0.9f) < 0.035f || std::fabs(d - 0.62f) < 0.012f ? 0.9f : 0.f; break;
+            case 3: lit = (int(std::floor(u * 5.f)) + int(std::floor(v * 5.f))) & 1 ? 0.34f : 0.f; break;
+            default: {
+                const float gx = std::fmod(u + 2.f, 0.25f) - 0.125f, gy = std::fmod(v + 2.f, 0.25f) - 0.125f;
+                lit = gx * gx + gy * gy < 0.0022f ? 0.8f : 0.f;
+            }
+            }
+            c.put(x, y, mix(look.colour, look.bright, lit), alpha * edge * std::max(a, lit * 0.5f));
+        }
+}
+
+// How high a number is among the game's vehicles, drawn the way that game
+// would: a bar, blocks, bullets, diamonds or beads.
+void Scene::draw_meter(Canvas& c, Rect bar, int game, float share, bool changed, float alpha) {
+    const GameLook& look = look_of(game);
+    const Color on = changed ? rgb(255, 196, 84) : mix(look.colour, look.bright, 0.3f);
+    if (game == 0) {
+        fill_round_rect(c, bar, bar.h / 2, kInk, alpha * 0.13f);
+        fill_round_rect(c, {bar.x, bar.y, std::max(bar.h, bar.w * share), bar.h}, bar.h / 2, on, alpha * 0.95f);
+        return;
+    }
+    const int n = game == 1 ? 12 : game == 2 ? 20 : 14;
+    const float step = bar.w / float(n), mid = bar.y + bar.h / 2;
+    for (int i = 0; i < n; ++i) {
+        const float fill = clamp01(share * float(n) - float(i)), x = bar.x + step * float(i);
+        const Color ink = mix(kInk, on, fill > 0 ? 1.f : 0.f);
+        const float a = alpha * (0.13f + 0.82f * fill);
+        if (game == 1) {
+            fill_round_rect(c, {x, bar.y, step - 2 * u_, bar.h}, 1.f * u_, ink, a);
+        } else if (game == 2) {
+            fill_round_rect(c, {x, mid - bar.h, step * 0.55f, bar.h * 2}, step * 0.27f, ink, a);
+        } else {
+            const float r = std::min(step * 0.4f, bar.h * 1.05f);
+            if (game == 4) fill_circle(c, x + step / 2, mid, r, ink, a);
+            else
+                c.shade({x, mid - r, step, 2 * r},
+                        [&](float px, float py) { return (std::fabs(px - x - step / 2) + std::fabs(py - mid) - r) * 0.7f; },
+                        [&](float, float, float& k) { k *= a; return ink; });
+        }
+    }
+}
+
 void Scene::draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float enter) {
     const VehicleCard& v = *s.vehicle;
     const float alpha = enter * clamp01(1.f - 2.f * std::fabs(m.category_at() - float(Model::kMods))) *
@@ -1866,9 +1944,18 @@ void Scene::draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float e
     const Rect card = card_place(float(c.width()), float(c.height()), u_);
     glass_panel(c, card, 14 * u_, u_, alpha * 0.9f);
     const float pad = 18 * u_, statW = std::min(232 * u_, card.w * 0.44f);
-    if (!v.page)
-        fonts_.display.draw(c, ellipsize(fonts_.display, v.name, 28 * u_, card.w - 2 * pad), 28 * u_, card.x + pad,
-                        card.y + 36 * u_, kInk, alpha, 1.f * u_);
+    const GameLook& look = look_of(v.game);
+    if (!v.page) {
+        fonts_.display.draw(c, ellipsize(fonts_.display, v.name, 28 * u_, card.w - statW - 3 * pad), 28 * u_, card.x + pad,
+                            card.y + 40 * u_, kInk, alpha, 1.f * u_);
+        // The game it is from, over its numbers.
+        const std::string from = v.game >= 0 && v.game < int(m.games().size()) ? upper(m.tabs(Model::kMods)[size_t(v.game)]) : "";
+        const Rect tag{card.x + card.w - pad - statW, card.y + 18 * u_, statW, 28 * u_};
+        fill_round_rect(c, tag, 6 * u_, look.colour, alpha * 0.92f);
+        const float px = 13 * u_, yw = fonts_.ui.width(look.year, px);
+        fonts_.ui.draw(c, ellipsize(fonts_.ui, from, px, statW - yw - 30 * u_), px, tag.x + 10 * u_, tag.y + 18.5f * u_, kInk, alpha);
+        fonts_.ui.draw(c, look.year, px, tag.x + tag.w - yw - 10 * u_, tag.y + 18.5f * u_, kInk, alpha * 0.75f);
+    }
     // The picture, in what is left of the stats.
     const Rect pic = v.page ? Rect{card.x + 8 * u_, card.y + 8 * u_, card.w - 16 * u_, card.h - 16 * u_}
                             : Rect{card.x + pad, card.y + 48 * u_, card.w - statW - 3 * pad, card.h - 62 * u_};
@@ -1881,7 +1968,10 @@ void Scene::draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float e
     } else {
         const float k = std::min(pic.w / float(v.width), pic.h / float(v.height));
         const float w = float(v.width) * k, h = float(v.height) * k, x0 = pic.x + (pic.w - w) / 2, y0 = pic.y + (pic.h - h) / 2;
-        if (!v.page) glow(c, x0 + w / 2, y0 + h * 0.78f, w * 0.5f, accent_, 0.16f * alpha);
+        if (!v.page) {
+            const float fh = w * 0.34f;
+            draw_stage(c, {x0, y0 + h * 0.72f - fh / 2, w, fh}, v.game, float(std::fmod(s.time, 6283.0)), alpha);
+        }
         for (int y = std::max(c.clip_y0(), int(y0)); y < std::min(c.clip_y1(), int(y0 + h)); ++y)
             for (int x = std::max(c.clip_x0(), int(x0)); x < std::min(c.clip_x1(), int(x0 + w)); ++x) {
                 const int sx = std::clamp(int((float(x) + 0.5f - x0) / k), 0, v.width - 1),
@@ -1892,9 +1982,9 @@ void Scene::draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float e
     }
     if (v.page) return;
     // Its numbers, down the right side.
-    const float sx = card.x + card.w - pad - statW, room = card.h - 62 * u_;
+    const float sx = card.x + card.w - pad - statW, room = card.h - 72 * u_;
     const float line_h = std::min(38 * u_, room / float(std::max<size_t>(1, v.stats.size())));
-    float y = card.y + 54 * u_;
+    float y = card.y + 62 * u_;
     if (v.stats.empty()) fonts_.body.draw(c, "No numbers for this one", 13.5f * u_, sx, y + 12 * u_, kInk, alpha * 0.7f);
     for (const VehicleCard::Stat& t : v.stats) {
         const float px = std::min(13.5f * u_, line_h * 0.44f);
@@ -1903,8 +1993,7 @@ void Scene::draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float e
         fonts_.body.draw(c, ellipsize(fonts_.body, t.label, px, statW - vw - 10 * u_), px, sx, y + px, kInk, alpha * 0.8f);
         fonts_.ui.draw(c, t.value, px, sx + statW - vw, y + px, ink, alpha);
         const Rect bar{sx, y + px + line_h * 0.17f, statW, std::max(2.f, line_h * 0.11f)};
-        fill_round_rect(c, bar, bar.h / 2, kInk, alpha * 0.13f);
-        fill_round_rect(c, {bar.x, bar.y, std::max(bar.h, bar.w * t.share), bar.h}, bar.h / 2, t.changed ? ink : accent_, alpha * 0.95f);
+        draw_meter(c, bar, v.game, t.share, t.changed, alpha);
         y += line_h;
     }
 }

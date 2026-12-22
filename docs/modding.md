@@ -101,8 +101,9 @@ it with the arrow keys.
 - Press a vehicle to read about its driver. *Options* (Tab, or a right click)
   opens its numbers for editing.
 
-Twisted Metal and Twisted Metal 2 have pictures and bios so far. For the other
-three games the page has the numbers, files and code rows only.
+Each game has its own colour, ground and kind of meter, and every vehicle says
+which game it is from. All five games have pictures. The bosses, Dark Tooth and
+Twisted Metal 4's custom cars have no bio on the disc.
 
 ## Good to know
 

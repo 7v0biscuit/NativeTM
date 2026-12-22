@@ -36,6 +36,7 @@ struct Face {
     std::array<std::array<float, 2>, 4> uv{};        // in texels
     Blend blend = Blend::solid;
     bool lit = false;
+    bool one_sided = false;  // not drawn from behind
 };
 
 struct Part {

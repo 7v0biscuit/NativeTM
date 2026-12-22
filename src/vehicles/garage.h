@@ -12,7 +12,7 @@ namespace nativetm::vehicles {
 struct GarageVehicle {
     std::string id;     // its group in the stats file
     std::string name;
-    std::string model, textures;  // files on the disc
+    std::string model, textures;  // files on the disc; no textures when the model holds them
     int index = 0;                // in the model file
     std::vector<std::string> bios;  // pages about its driver: pictures on the disc
 };
@@ -40,7 +40,7 @@ int changed_numbers(const std::vector<NamedNumber>& originals, const std::string
 // A fresh stats file: every number, none changed.
 std::string stats_template(const std::vector<NamedNumber>& originals);
 
-// A plain 15-bit TIM picture, as the bios are.
+// A TIM picture, as the bios are.
 struct Page {
     int width = 0, height = 0;
     std::vector<uint32_t> pixels;  // 0xAABBGGRR

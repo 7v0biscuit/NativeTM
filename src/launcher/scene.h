@@ -24,6 +24,7 @@ struct Hit {
 // The picked vehicle: its turning picture and its numbers.
 struct VehicleCard {
     std::string name, note;  // note: shown instead of a picture that isn't there
+    int game = 0;            // which game it is from: its name, colours and stage
     int width = 0, height = 0;
     std::vector<uint32_t> pixels;  // 0xAABBGGRR
     struct Stat {
@@ -81,6 +82,8 @@ private:
     void draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_panel(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_detail(Canvas& c, const Model& m, float shown);
+    void draw_stage(Canvas& c, Rect floor, int game, float time, float alpha);
+    void draw_meter(Canvas& c, Rect bar, int game, float share, bool changed, float alpha);
     void draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_footer(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_busy_card(Canvas& c, const SceneState& s);

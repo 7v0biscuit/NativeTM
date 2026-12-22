@@ -222,9 +222,9 @@ std::vector<Item> Model::items(int category) const {
         if (!read) break;
         for (const GarageRow& r : garage_.rows)
             out.push_back({Icon::wheel, r.name,
-                           r.changed == 0   ? std::string("As on the disc")
-                           : r.changed == 1 ? std::string("1 number changed")
-                                            : std::to_string(r.changed) + " numbers changed",
+                           std::string(slot.title) + (r.changed == 0   ? std::string(" \xC2\xB7 as on the disc")
+                                                      : r.changed == 1 ? std::string(" \xC2\xB7 1 number changed")
+                                                                       : " \xC2\xB7 " + std::to_string(r.changed) + " numbers changed"),
                            r.bio ? Action::vehicle_bio : Action::edit_stats, g});
         break;
     }
@@ -941,7 +941,7 @@ namespace nativetm::launcher {
 
 std::vector<std::string> Model::tabs(int category) const {
     if (category == kSettings) return {"Picture", "Performance", "Controls", "Launcher"};
-    if (category == kMods) return {"Twisted Metal", "2", "III", "4", "Small Brawl"};
+    if (category == kMods) return {"Twisted Metal", "Twisted Metal 2", "Twisted Metal III", "Twisted Metal 4", "Small Brawl"};
     if (category == kOnline && online_.available) return {"Play", "Profile", "Leaderboards"};
     return {};
 }

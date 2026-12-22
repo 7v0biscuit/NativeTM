@@ -97,6 +97,22 @@ TEST(stats_wrap_the_store_that_sets_them) {
     CHECK(!resolve_stats(exe, wrong, err));
 }
 
+TEST(numbers_in_a_disc_file_are_read) {
+    std::vector<uint8_t> file(12, 0);
+    file[2] = 0xFE, file[3] = 0xFF;                                    // s16 -2
+    file[4] = 0x34, file[5] = 0x12, file[6] = 0x02, file[7] = 0x24;    // addiu v0, zero, 0x1234
+    StatDef d;
+    CHECK(parse_stat("axel.grip", "s16 2 A.BIN", d));
+    CHECK(resolve_file_stat(file, d));
+    CHECK_EQ(d.original, -2);
+    CHECK(parse_stat("axel.speed", "set 0x80100004 4 A.BIN", d));
+    CHECK(resolve_file_stat(file, d));
+    CHECK_EQ(d.original, 0x1234);
+    d.offset = 8;  // no number is loaded there
+    CHECK(!resolve_file_stat(file, d));
+    d.offset = 10;  // past the end
+    CHECK(!resolve_file_stat(file, d));
+}
 TEST(stats_can_be_in_a_disc_file) {
     StatDef d;
     CHECK(parse_stat("axel.damage", "s32 0x91DC DATA/AXEL.MR", d));

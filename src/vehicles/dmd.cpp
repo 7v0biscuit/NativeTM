@@ -1,4 +1,5 @@
 #include "dmd.h"
+#include "vram.h"
 
 #include <algorithm>
 #include <cmath>
@@ -63,21 +64,6 @@ constexpr uint32_t kModelMagic = 0x50535844, kTextureMagic = 0x50535854;  // "DX
 constexpr uint32_t kMesh = 0xFF00;
 constexpr int kMaxDepth = 32;
 constexpr size_t kMaxParts = 4096;
-
-struct Bytes {
-    const std::vector<uint8_t>& b;
-    bool has(size_t o, size_t n) const { return o <= b.size() && n <= b.size() - o; }
-    uint16_t u16(size_t o) const { return has(o, 2) ? uint16_t(b[o] | b[o + 1] << 8) : uint16_t(0); }
-    int16_t s16(size_t o) const { return int16_t(u16(o)); }
-    uint32_t u32(size_t o) const { return u16(o) | uint32_t(u16(o + 2)) << 16; }
-    int32_t s32(size_t o) const { return int32_t(u32(o)); }
-};
-
-uint32_t colour15(uint16_t c) {
-    if (c == 0) return 0;  // the console's clear pixel
-    const auto up = [](uint32_t v) { return v << 3 | v >> 2; };
-    return 0xFF000000u | up(c & 31u) | up(c >> 5 & 31u) << 8 | up(c >> 10 & 31u) << 16;
-}
 
 struct Tim {
     int bits = 0;  // 4, 8 or 16
@@ -285,15 +271,9 @@ private:
     }
 
     void fill_vram() {
-        vram_.assign(1024 * 512, 0);
-        const auto put = [&](int x, int y, int w, int h, const std::vector<uint16_t>& from) {
-            for (int j = 0; j < h && y + j < 512; ++j)
-                for (int i = 0; i < w && x + i < 1024; ++i)
-                    vram_[size_t((y + j) * 1024 + x + i)] = from[size_t(j * w + i)];
-        };
         for (const Tim& t : tims_) {
-            put(t.px, t.py, t.pw, t.ph, t.pixels);
-            put(t.cx, t.cy, t.cw, t.ch, t.palette);
+            vram_.put(t.px, t.py, t.pw, t.ph, t.pixels);
+            vram_.put(t.cx, t.cy, t.cw, t.ch, t.palette);
         }
     }
 
@@ -303,17 +283,10 @@ private:
         const uint16_t kind = page & 0x19F;  // blending is the face's
         const auto key = std::make_tuple(clut, kind, window & 0xFFFFF);
         if (auto it = made_.find(key); it != made_.end()) return it->second;
+        if (placed_) return made_[key] = vram_.texture(clut, page, window, v_);
         Texture t;
         const int depth = page >> 7 & 3, bits = depth == 0 ? 4 : depth == 1 ? 8 : 16;
-        if (placed_) {
-            const int x0 = (page & 15) * 64, y0 = (page & 16) ? 256 : 0;
-            const int cx = (clut & 63) * 16, cy = clut >> 6 & 511;
-            t.width = t.height = 256;
-            fill(t, window, [&](int u, int v) {
-                const uint16_t w = vram_[size_t(((y0 + v) & 511) * 1024 + ((x0 + u * bits / 16) & 1023))];
-                return bits == 16 ? w : vram_[size_t(cy * 1024 + ((cx + part_of(w, u, bits)) & 1023))];
-            });
-        } else {
+        {
             // Twisted Metal 2 places textures as it loads them; in the file, a
             // face's page is the number of its image.
             const size_t which = page & 31;
@@ -322,10 +295,10 @@ private:
             t.width = tim.pw * 16 / bits;
             t.height = tim.ph;
             if (t.width <= 0 || t.height <= 0) return made_[key] = -1;
-            fill(t, 0, [&](int u, int v) {
+            fill_texture(t, 0, [&](int u, int v) {
                 const uint16_t w = tim.pixels[size_t(v * tim.pw + u * bits / 16)];
                 if (bits == 16) return w;
-                const size_t c = size_t(part_of(w, u, bits));
+                const size_t c = size_t(texel_of(w, u, bits));
                 return c < tim.palette.size() ? tim.palette[c] : uint16_t(0);
             });
         }
@@ -333,26 +306,11 @@ private:
         return made_[key] = int(v_.textures.size()) - 1;
     }
 
-    static int part_of(uint16_t word, int u, int bits) {
-        return bits == 8 ? word >> ((u & 1) * 8) & 255 : word >> ((u & 3) * 4) & 15;
-    }
-
-    template <class Get>
-    static void fill(Texture& t, uint32_t window, Get&& get) {
-        const int mask_x = int(window & 31) * 8, mask_y = int(window >> 5 & 31) * 8;
-        const int off_x = int(window >> 10 & 31) * 8, off_y = int(window >> 15 & 31) * 8;
-        t.pixels.resize(size_t(t.width) * size_t(t.height));
-        for (int v = 0; v < t.height; ++v)
-            for (int u = 0; u < t.width; ++u)
-                t.pixels[size_t(v * t.width + u)] =
-                    colour15(get((u & ~mask_x) | (off_x & mask_x), (v & ~mask_y) | (off_y & mask_y)));
-    }
-
     Bytes b_;
     uint32_t base_;
     Vehicle& v_;
     std::vector<Tim> tims_;
-    std::vector<uint16_t> vram_;
+    VideoMemory vram_;
     bool placed_ = false, has_textures_ = false;
     int visited_ = 0;
     std::map<std::tuple<uint16_t, uint16_t, uint32_t>, int> made_;

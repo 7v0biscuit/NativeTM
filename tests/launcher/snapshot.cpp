@@ -191,13 +191,13 @@ int main(int argc, char** argv) {
     st.status = "Compiling the game for this computer (312 of 540)";
     settle(0.8);
     if (!shot("getting-ready")) return 1;
-    // The Vehicles page, with a made-up vehicle.
-    {
+    // The Mods page of each game, with a made-up vehicle.
+    for (int game = 0; game < 5; ++game) {
         Model garage(true);
-        garage.games()[1].disc = "Twisted Metal 2 (USA).cue";
-        garage.games()[1].disc_found = true;
+        garage.games()[size_t(game)].disc = "Game (USA).cue";
+        garage.games()[size_t(game)].disc_found = true;
         Garage g;
-        g.game = 1;
+        g.game = game;
         g.rows = {{"First car", 0}, {"Second car", 2}, {"Third car", 0}};
         garage.update(0, false);  // opens on the game with a disc
         garage.set_garage(g);
@@ -205,6 +205,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 240; ++i) garage.update(1.0 / 60, false);
         VehicleCard card;
         card.name = "Second car";
+        card.game = game;
         card.width = 160;
         card.height = 100;
         card.pixels.assign(160 * 100, 0);
@@ -222,7 +223,7 @@ int main(int argc, char** argv) {
         for (gs.time = 5; gs.time < 6; gs.time += 0.1) gscene.draw(gc, garage, gs, gp.data(), w);
         gs.time = 8;
         gscene.draw(gc, garage, gs, gp.data(), w);
-        if (!write_bmp(dir + "/vehicles.bmp", gp, w, h)) return 1;
+        if (!write_bmp(dir + "/vehicles" + std::to_string(game + 1) + ".bmp", gp, w, h)) return 1;
         ++shots;
     }
     std::printf("wrote %d frames to %s\n", shots, dir.c_str());

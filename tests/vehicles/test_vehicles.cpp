@@ -3,7 +3,10 @@
 #include <cmath>
 #include <cstring>
 
+#include "car.h"
 #include "dmd.h"
+#include "mr.h"
+#include "psxcar.h"
 #include "preview.h"
 #include "../testing.h"
 #include "garage.h"
@@ -269,6 +272,186 @@ TEST(a_missing_model_says_so) {
     std::string err;
     CHECK(!load_garage_car(garage_vehicles("tm2")[0], [](const std::string&, std::vector<uint8_t>&) { return false; }, v, err));
     CHECK(!err.empty());
+}
+
+namespace {
+// A square body with a picture on it and one square wheel, as each of the
+// later games would keep it. The picture is all one red.
+void picture(File& f) {  // at 640, 0: 16 by 4 words; its palette is its last row
+    f.h(640), f.h(0), f.h(16), f.h(4);
+    for (int i = 0; i < 48; ++i) f.h(0x1111);
+    for (int i = 0; i < 16; ++i) f.h(i == 1 ? 0x001F : 0);
+}
+constexpr uint32_t kPalette = 3 * 64 + 40;  // 640 / 16, row 3
+void face20(File& f, uint32_t command) {
+    f.w(command << 24), f.w(kPalette << 16), f.w(0x000A0002u), f.w(0x02020200u), f.w(0x03020100u);
+}
+void corners(File& f, int half) {  // y is down in the file
+    for (int k = 0; k < 4; ++k) f.h(k & 1 ? half : -half), f.h(k & 2 ? half : -half), f.h(7), f.h(0);
+}
+
+Bytes car_file() {
+    File f;
+    f.w(0x18), f.w(0x18), f.w(0), f.w(0), f.w(0), f.w(0);
+    f.w(8), f.w(0), f.w(2), f.w(3), f.w(8);
+    for (int i = 0; i < 6; ++i) f.w(0);
+    const auto part = [&](int face, int faces, int corner, int x, int y, int z, int flag) {
+        for (int i = 0; i < 2; ++i) f.h(face), f.h(faces), f.h(corner), f.h(4);
+        f.h(x), f.h(y), f.h(z), f.b.push_back(uint8_t(flag)), f.b.push_back(0);
+    };
+    part(0, 2, 0, 50, 60, 70, 0);     // drawn where its corners are
+    part(2, 1, 4, 100, 10, -30, 1);   // about its middle
+    face20(f, 0x2C);
+    for (int i = 0; i < 5; ++i) f.w(0xCDCDCDCDu);  // one left empty
+    face20(f, 0x2C);
+    corners(f, 40), corners(f, 8);
+    f.set(16, uint32_t(f.b.size()));
+    picture(f);
+    return f.b;
+}
+
+void name_of(File& f, const std::string& n) {
+    for (char c : n) f.b.push_back(uint8_t(c));
+    for (size_t i = n.size(); i % 4 != 0 || i == n.size(); ++i) f.b.push_back(0);
+}
+size_t padded(const std::string& n) { return (n.size() / 4 + 1) * 4; }
+void node(File& f, const std::string& n, int nodes, int values) {
+    f.b.push_back(uint8_t(padded(n))), f.b.push_back(uint8_t(nodes)), f.h(values), name_of(f, n);
+}
+void value(File& f, const std::string& n, const Bytes& v, bool packed = false) {
+    File body;
+    if (packed) {  // zlib, stored as it is
+        body.h(0x0178), body.b.push_back(1), body.h(int(v.size())), body.h(int(~v.size()));
+    }
+    body.b.insert(body.b.end(), v.begin(), v.end());
+    if (packed) body.w(0);
+    f.b.push_back(uint8_t(padded(n))), f.b.push_back(3), f.h(0xFFFF);
+    f.w(uint32_t(body.b.size())), f.w(packed ? uint32_t(v.size()) : 0);
+    name_of(f, n);
+    f.b.insert(f.b.end(), body.b.begin(), body.b.end());
+    while (f.b.size() % 4) f.b.push_back(0);
+}
+Bytes mr_file() {
+    File f, image, faces, points, body, wheel;
+    picture(image);
+    for (int i = 0; i < 2; ++i) face20(faces, 0), faces.b[size_t(i) * 24] = 0x2C, faces.w(0);
+    corners(points, 40), corners(points, 8);
+    const auto group = [](File& g, int face, int corner, int x, int y, int z, int flag) {
+        for (int i = 0; i < 2; ++i) g.h(face), g.h(1), g.h(corner), g.h(4), g.h(0), g.h(0);
+        g.h(x), g.h(y), g.h(z), g.h(flag);
+    };
+    group(body, 0, 0, 50, 60, 70, 0), group(wheel, 1, 4, 100, 10, -30, 1);
+    f.w(0xCCCC0067u);
+    node(f, "Root", 1, 0);
+    node(f, "display", 1, 1);
+    value(f, "car.bit", image.b, true);
+    node(f, "resolution", 1, 2);
+    value(f, "FaceList", faces.b), value(f, "VertexList", points.b, true);
+    node(f, "r0", 1, 0);
+    node(f, "Groups", 0, 2);
+    value(f, "base", body.b), value(f, "rl_wheel", wheel.b);
+    return f.b;
+}
+
+Bytes psx_file() {
+    File f;
+    constexpr uint32_t base = 0x80015800u;
+    f.w(0xBABECAFEu), f.w(20), f.w(0), f.w(0), f.w(0);
+    f.w(2), f.w(0), f.w(0xE2000000u), f.w(0x00001234u), f.w(0);
+    picture(f);
+    f.w(0xFFFFFFFFu);
+    f.set(8, uint32_t(f.b.size() - 20));
+    const size_t m = f.b.size();
+    const auto here = [&] { return base + uint32_t(f.b.size() - m); };
+    f.set(12, uint32_t(m));
+    f.w(0xDEADBEEFu), f.w(0), f.w(0), f.w(base), f.w(3), f.w(base + 32), f.w(0), f.w(0);
+    f.w(0), f.w(0), f.w(0), f.w(0), f.w(1), f.w(0);
+    const auto mesh = [&](int half, uint32_t kind) {
+        const uint32_t at = here();
+        f.w(0), f.w(0x80050001u), f.w(0), f.w(0), f.w(0);
+        f.w(0x00340410u | (kind ? 0u : 0x20u));
+        f.w(kPalette << 16 | (kind ? kind : 0x0Au));
+        for (int k = 0; k < 4; ++k) f.h(k & 1 ? half : -half), f.h(7), f.h(k & 2 ? half : -half), f.h(0x8410);
+        f.w(0), f.w(2), f.w(2), f.w(0x0202);
+        if (!kind) f.w(0xE2000000u);
+        return at;
+    };
+    const auto move = [&](uint32_t to, int x, int y, int z) {
+        const uint32_t at = here();
+        f.w(0x81000004u), f.h(4096), f.h(0), f.h(0), f.h(0), f.h(4096), f.h(0), f.h(0), f.h(0), f.h(4096), f.h(0);
+        f.w(uint32_t(x)), f.w(uint32_t(y)), f.w(uint32_t(z)), f.w(to);
+        return at;
+    };
+    const auto scale = [&](uint32_t mode, uint32_t to) {
+        const uint32_t at = here();
+        f.w(0x81000009u), f.w(mode), f.w(to);
+        return at;
+    };
+    const uint32_t body = mesh(40 * 32, 0), wheel = mesh(8, 0x1234);
+    const uint32_t placed = move(scale(3, move(wheel, 999, 999, 999)), 100 * 32, 30 * 32, -10 * 32);
+    const uint32_t both = here();
+    f.w(0x82000001u), f.w(0), f.w(0), f.w(0), f.w(body), f.w(placed);
+    const uint32_t root = scale(8, both);
+    f.set(m + 52, root);
+    f.set(16, uint32_t(f.b.size() - m));
+    return f.b;
+}
+
+using ReadFile = bool (*)(const Bytes&, Vehicle&, std::string&);
+void check_later_game(const Bytes& file, ReadFile read) {
+    Vehicle v;
+    std::string err;
+    CHECK(read(file, v, err));
+    CHECK(v.parts.size() == 2);
+    if (v.parts.size() != 2) return;
+    const Vec3 b = v.parts[0].place.apply(v.parts[0].vertices[0]), w = v.parts[1].place.apply(v.parts[1].vertices[0]);
+    CHECK(std::fabs(b.x + 40) < 0.1f);
+    CHECK(std::fabs(std::fabs(b.z) - 40) < 0.1f);
+    CHECK(std::fabs(w.x - 92) < 0.1f);
+    CHECK(std::fabs(w.y - (30 * (read == read_psx_car ? 1 : -1) + 7 * (read == read_psx_car ? 1.f : 1.f))) < 0.1f);
+    const Face& f = v.parts[0].faces[0];
+    CHECK(v.parts[0].faces.size() == (read == read_psx_car ? 2u : 1u));
+    CHECK(f.texture >= 0);
+    if (f.texture >= 0) CHECK(v.textures[size_t(f.texture)].pixels[0] == 0xFF0000FFu);
+    CHECK(int(f.colour[0][1]) == 128);
+
+    Bytes cut = file;  // cut short anywhere, or scribbled over: never a crash
+    for (size_t n = 0; n < file.size(); n += 3) {
+        cut.assign(file.begin(), file.begin() + long(n));
+        read(cut, v, err);
+    }
+    uint32_t seed = 7;
+    for (int i = 0; i < 3000; ++i) {
+        cut = file;
+        for (int k = 0; k < 4; ++k) {
+            seed = seed * 1103515245u + 12345u;
+            cut[(seed >> 8) % cut.size()] = uint8_t(seed >> 3);
+        }
+        read(cut, v, err);
+    }
+}
+}  // namespace
+
+TEST(twisted_metal_3_cars_are_read) { check_later_game(car_file(), read_car); }
+TEST(twisted_metal_4_cars_are_read) { check_later_game(mr_file(), read_mr_car); }
+TEST(small_brawl_cars_are_read) { check_later_game(psx_file(), read_psx_car); }
+
+TEST(bios_with_a_palette_are_read) {
+    File f;
+    f.w(0x10), f.w(9), f.w(12 + 512), f.h(0), f.h(480), f.h(256), f.h(1);
+    for (int i = 0; i < 256; ++i) f.h(i == 2 ? 0x001F : 0);
+    f.w(12 + 4), f.h(640), f.h(0), f.h(1), f.h(2), f.h(0x0002), f.h(0x0200);
+    Page p;
+    CHECK(read_page(f.b, p));
+    CHECK(p.width == 2);
+    CHECK(p.height == 2);
+    CHECK(p.pixels == (std::vector<uint32_t>{0xFF0000FFu, 0xFF000000u, 0xFF000000u, 0xFF0000FFu}));
+    f.b.resize(200);
+    CHECK(!read_page(f.b, p));
+}
+
+TEST(every_game_has_its_vehicles) {
+    for (const char* game : {"tm1", "tm2", "tm3", "tm4", "smallbrawl"}) CHECK(garage_vehicles(game).size() >= 12);
 }
 
 int main() { return run_all_tests(); }

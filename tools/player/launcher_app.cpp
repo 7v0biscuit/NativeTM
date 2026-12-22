@@ -431,6 +431,7 @@ int run_launcher(const LauncherHost& host) {
         if (!garage || garage->game != g || v < 0 || garage->vehicle != v) return;
         garage_since += dt;
         card = VehicleCard{};
+        card.game = g;
         card.name = garage->list.rows[size_t(v)].name;
         card.note = garage->error.empty() ? "" : "No picture: " + garage->error;
         for (const veh::GarageStat& s : garage->stats)

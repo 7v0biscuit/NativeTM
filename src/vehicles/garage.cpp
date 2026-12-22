@@ -5,7 +5,11 @@
 #include <map>
 #include <sstream>
 
+#include "car.h"
 #include "dmd.h"
+#include "mr.h"
+#include "psxcar.h"
+#include "vram.h"
 
 namespace nativetm::vehicles {
 
@@ -33,6 +37,60 @@ std::vector<GarageVehicle> garage_vehicles(const std::string& game) {
             const std::string code = c[2];
             out.push_back({c[0], c[1], "DMD/" + code + ".DMD", "TMS/" + code + ".TMS", 0, {}});
             if (code != "BB") out.back().bios.push_back("BIOS/" + code + "INFO.TIM");  // Dark Tooth has none
+        }
+    } else if (game == "tm3") {
+        static const char* const cars[][3] = {
+            {"auger", "Auger", "AUGER"},          {"axel", "Axel", "AXEL"},
+            {"club_kid", "Club Kid", "CLUBKID"},  {"firestarter", "Firestarter", "FIRE"},
+            {"flower_power", "Flower Power", "FPOWER"}, {"hammerhead", "Hammerhead", "HAMMER"},
+            {"mr_grimm", "Mr. Grimm", "GRIMM"},   {"outlaw", "Outlaw", "OUTLAW"},
+            {"roadkill", "Roadkill", "RDKILL"},   {"spectre", "Spectre", "SPECTRE"},
+            {"thumper", "Thumper", "THUMPER"},    {"warthog", "Warthog", "WARTHOG"},
+            {"sweet_tooth", "Sweet Tooth", "SWEET"}, {"minion", "Minion", "MINION"},
+            {"darkside", "Darkside", "DARKSIDE"}, {"primeval", "Primeval", "PRIMEVAL"}};
+        for (const auto& c : cars) {
+            const std::string file = c[2];
+            out.push_back({c[0], c[1], "CARS/" + file + ".CAR", "", 0, {}});
+            if (file != "DARKSIDE" && file != "PRIMEVAL") out.back().bios.push_back("MENU/I" + file + ".TIM");  // the bosses have none
+        }
+    } else if (game == "tm4") {
+        static const char* const cars[][3] = {
+            {"sweet_tooth", "Sweet Tooth", "STOOTH"}, {"orbital", "Orbital", "ORBITAL"},
+            {"pizza_boy", "Pizza Boy", "PIZZA"},      {"capt_grimm", "Capt. Grimm", "PIRATE"},
+            {"calypso", "Calypso", "CALYPSO"},        {"quatro", "Quatro", "QUATRO"},
+            {"goggle_eyes", "Goggle Eyes", "GOGGLE"}, {"meter_maid", "Meter Maid", "MAID"},
+            {"gen_warthog", "Gen. Warthog", "TANK"},  {"microblast", "Microblast", "TOY"},
+            {"trash_man", "Trash Man", "TRASH"},      {"the_joneses", "The Joneses", "WAGON"},
+            {"drag_queen", "Drag Queen", "DRAG"},     {"mr_zombie", "Mr. Zombie", "ZOMBIE"},
+            {"crusher", "Crusher", "CRUSHER"},        {"moon_buggy", "Moon Buggy", "MOON"},
+            {"rc_car", "RC Car", "RCCAR"},            {"super_auger", "Super Auger", "AUGER"},
+            {"super_axel", "Super Axel", "AXEL"},     {"super_thumper", "Super Thumper", "THUMP"},
+            {"super_slamm", "Super Slamm", "SLAM"},   {"minion", "Minion", "MINION"}};
+        for (const auto& c : cars) {
+            const std::string file = c[2];
+            out.push_back({c[0], c[1], "DATA/" + file + ".MR", "", 0, {"DATA/MENU/" + file + ".TIM"}});
+        }
+        // The bodies players build their own cars from.
+        static const char* const bodies[][3] = {
+            {"custom_small", "Custom small car", "SMA"},   {"custom_medium", "Custom medium car", "MEDA"},
+            {"custom_large", "Custom large car", "LRGA"},  {"custom_suv", "Custom SUV", "SUVA"},
+            {"custom_van", "Custom van", "VANA"},          {"custom_caddy", "Custom caddy", "CADA"},
+            {"custom_diablo", "Custom diablo", "DIABA"},   {"custom_mini", "Custom mini", "MINIA"},
+            {"custom_vette", "Custom vette", "VETTA"}};
+        for (const auto& c : bodies) out.push_back({c[0], c[1], std::string("DATA/") + c[2] + ".MR", "", 0, {}});
+    } else if (game == "smallbrawl") {
+        static const char* const cars[][3] = {
+            {"axel", "Axel", "AX"},             {"crimson_fury", "Crimson Fury", "CF"}, {"darkside", "Darkside", "DS"},
+            {"hammerhead", "Hammerhead", "HH"}, {"mime", "Mime", "MM"},                 {"mr_grimm", "Mr. Grimm", "MG"},
+            {"slam", "Slam", "MS"},             {"outlaw", "Outlaw", "OL"},             {"piecemeal", "Piecemeal", "PM"},
+            {"shadow", "Shadow", "SH"},         {"spectre", "Spectre", "SP"},           {"sweet_tooth", "Sweet Tooth", "ST"},
+            {"thumper", "Thumper", "TP"},       {"trapper", "Trapper", "TR"},           {"twister", "Twister", "TW"},
+            {"warthog", "Warthog", "WH"},       {"boss_piecemeal", "Boss Piecemeal", "PB"},
+            {"boss_trapper", "Boss Trapper", "TB"}};
+        for (const auto& c : cars) {
+            const std::string code = c[2];
+            out.push_back({c[0], c[1], "CAR/" + code + ".PSX", "", 0, {}});
+            if (code != "PB" && code != "TB") out.back().bios.push_back("SHL/CARI/" + code + "INFO.TIM");
         }
     }
     return out;
@@ -131,17 +189,24 @@ std::string stats_template(const std::vector<NamedNumber>& originals) {
 }
 
 bool read_page(const std::vector<uint8_t>& tim, Page& out) {
-    const auto u16 = [&](size_t at) { return uint32_t(tim[at]) | uint32_t(tim[at + 1]) << 8; };
-    if (tim.size() < 20 || tim[0] != 0x10 || tim[4] != 2) return false;
-    const uint32_t w = u16(16), h = u16(18);
-    if (!w || !h || w > 1024 || h > 512 || tim.size() < 20 + size_t(w) * h * 2) return false;
-    out.width = int(w);
+    const Bytes b{tim};
+    const uint32_t flags = b.u32(4), kind = flags & 7;
+    if (b.u32(0) != 0x10 || kind > 2) return false;
+    size_t o = 8, palette = 0;
+    if (flags & 8) {
+        palette = o + 12;
+        o += b.u32(o);
+    }
+    if (kind != 2 && (!palette || !b.has(palette, kind == 0 ? 32 : 512))) return false;
+    const size_t w = b.u16(o + 8), h = b.u16(o + 10), per = kind == 0 ? 4 : kind == 1 ? 2 : 1;
+    if (!w || !h || w > 1024 || h > 512 || !b.has(o + 12, w * h * 2)) return false;
+    out.width = int(w * per);
     out.height = int(h);
-    out.pixels.resize(size_t(w) * h);
+    out.pixels.resize(w * per * h);
     for (size_t i = 0; i < out.pixels.size(); ++i) {
-        const uint32_t v = u16(20 + i * 2);
-        const auto up = [](uint32_t c) { return (c & 31) << 3 | (c & 31) >> 2; };
-        out.pixels[i] = 0xFF000000u | up(v >> 10) << 16 | up(v >> 5) << 8 | up(v);
+        uint16_t c = b.u16(o + 12 + i / per * 2);
+        if (per > 1) c = b.u16(palette + size_t(texel_of(c, int(i % per), int(16 / per))) * 2);
+        out.pixels[i] = colour15(c) | 0xFF000000u;  // clear is black here
     }
     return true;
 }
@@ -153,6 +218,13 @@ bool load_garage_car(const GarageVehicle& which, const std::function<bool(const 
         err = "the disc has no " + which.model;
         return false;
     }
+    const auto ends = [&](const char* with) {
+        const std::string end = with;
+        return which.model.size() > end.size() && which.model.compare(which.model.size() - end.size(), end.size(), end) == 0;
+    };
+    if (ends(".CAR")) return read_car(model, out, err);
+    if (ends(".MR")) return read_mr_car(model, out, err);
+    if (ends(".PSX")) return read_psx_car(model, out, err);
     read(which.textures, textures);  // without them it is drawn plain
     return read_dmd(model, textures, which.index, out, err);
 }

@@ -46,6 +46,8 @@ struct EmitOptions {
 // Checks each stat against the program and fills in its original number: the
 // instruction must store a constant, or the address be in the program's data.
 bool resolve_stats(const PsxExe& exe, std::vector<StatDef>& stats, std::string& err);
+// The same for one kept in another of the disc's files, given that file.
+bool resolve_file_stat(const std::vector<uint8_t>& file, StatDef& d);
 
 // Writes recomp.h, recomp_funcs.c, recomp_code_NNN.c and recomp_all.c into out_dir.
 bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std::string& out_dir,

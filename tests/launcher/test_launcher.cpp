@@ -948,7 +948,8 @@ TEST(mods_page_has_a_tab_per_game) {
     CHECK(m.items(c)[0].detail == "3 changed");
     CHECK(m.items(c)[1].detail == "1 file");
     CHECK(m.items(c)[2].detail == "None");
-    CHECK(m.items(c)[size_t(first + 1)].detail == "3 numbers changed");
+    CHECK(m.items(c)[size_t(first + 1)].detail == "Twisted Metal 2 \xC2\xB7 3 numbers changed");
+    CHECK(m.items(c)[size_t(first)].detail == "Twisted Metal 2 \xC2\xB7 as on the disc");
     m.point(c, 1);
     CHECK_EQ(m.garage_vehicle(), -1);
     CHECK_EQ(int(m.detail().lines.size()), 1);

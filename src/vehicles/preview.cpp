@@ -118,6 +118,8 @@ void draw_preview(const Vehicle& car, const PreviewView& view, int width, int he
                 s.c[k] = {p.x, p.y, p.z, f.uv[k][0], f.uv[k][1], {}};
                 for (size_t q = 0; q < 3; ++q) s.c[k].c[q] = float(f.colour[k][q]) * light;
             }
+            if (f.one_sided && (s.c[1].x - s.c[0].x) * (s.c[2].y - s.c[0].y) - (s.c[1].y - s.c[0].y) * (s.c[2].x - s.c[0].x) <= 0)
+                continue;
             if (f.blend != Blend::solid) {
                 glass.push_back(s);
                 continue;

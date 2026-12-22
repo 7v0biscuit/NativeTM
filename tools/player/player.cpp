@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <fstream>
@@ -630,10 +631,12 @@ int main(int argc, char** argv) {
                 !read_disc_file(*disc, files, boot_exe_from_system_cnf(std::string(cnf.begin(), cnf.end())), program) ||
                 !parse_psx_exe(program, exe, err))
                 return out;
+            std::map<std::string, std::vector<uint8_t>> read;  // the disc's other files with numbers in them
             for (const StatDef& d : cfg.stats) {
                 std::vector<StatDef> one{d};
-                // Those kept in the disc's other files are read by the game itself.
-                if (d.file.empty() && resolve_stats(exe, one, err)) out.push_back({d.name, one[0].original});
+                if (!d.file.empty() && !read.count(d.file)) read_disc_file(*disc, files, d.file, read[d.file]);
+                if (d.file.empty() ? resolve_stats(exe, one, err) : resolve_file_stat(read[d.file], one[0]))
+                    out.push_back({d.name, one[0].original});
             }
             return out;
         };

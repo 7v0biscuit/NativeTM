@@ -760,6 +760,22 @@ std::string code_file_name(size_t n) {
 
 }  // namespace
 
+bool resolve_file_stat(const std::vector<uint8_t>& file, StatDef& d) {
+    const bool code = d.bytes == 0, sign = (d.bytes & RECOMP_COND_SIGNED) != 0;
+    const size_t size = code ? 4 : d.bytes & 0xFFu, at = code ? d.offset : d.addr;
+    if (size > 4 || at > file.size() || size > file.size() - at) return false;
+    uint32_t v = 0;
+    for (size_t i = 0; i < size; ++i) v |= uint32_t(file[at + i]) << (8 * i);
+    if (code) {
+        const Insn load = decode(v, 0);
+        if ((load.op != Op::ADDIU && load.op != Op::ORI) || load.rs != 0) return false;
+        d.original = load.op == Op::ORI ? int32_t(load.uimm) : load.simm;
+    } else {
+        d.original = size == 1 && sign ? int32_t(int8_t(v)) : size == 2 && sign ? int32_t(int16_t(v)) : int32_t(v);
+    }
+    return true;
+}
+
 bool resolve_stats(const PsxExe& exe, std::vector<StatDef>& stats, std::string& err) {
     for (StatDef& d : stats) {
         if (!d.file.empty()) continue;  // the runtime reads it from the disc
