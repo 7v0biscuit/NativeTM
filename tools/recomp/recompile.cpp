@@ -121,33 +121,47 @@ struct ModFile {
     fs::path source;
     std::string copy;  // file name in the output folder
     std::vector<std::string> names;
+    std::string before, after;  // what the copy gets around the mod's text
 };
 
-bool read_mods(const std::string& dir, std::vector<ModFile>& mods, std::string& err) {
+// Mods that replace the same function stack, in file name order: the last one
+// is what the game calls, and each one's original_ is the mod before it.
+void stack_mods(std::vector<ModFile>& mods) {
+    std::map<std::string, std::vector<ModFile*>> by_name;
+    for (ModFile& m : mods)
+        for (const std::string& n : m.names) by_name[n].push_back(&m);
+    const auto own = [](const ModFile& m, const std::string& n) {
+        return m.copy.substr(0, m.copy.size() - 2) + "_" + n;
+    };
+    for (const auto& [name, chain] : by_name)
+        for (size_t i = 0; chain.size() > 1 && i < chain.size(); ++i) {
+            const auto rename = [&](const std::string& from, const std::string& to) {
+                chain[i]->before += "void " + to + "(CPUContext* ctx);\n#define " + from + " " + to + "\n";
+                chain[i]->after += "#undef " + from + "\n";
+            };
+            if (i > 0) rename("original_" + name, own(*chain[i - 1], name));
+            if (i + 1 < chain.size()) rename(name, own(*chain[i], name));
+        }
+}
+
+void read_mods(const std::string& dir, std::vector<ModFile>& mods) {
     std::error_code ec;
-    if (dir.empty() || !fs::is_directory(dir, ec)) return true;
+    if (dir.empty() || !fs::is_directory(dir, ec)) return;
     std::vector<fs::path> files;
     for (const auto& e : fs::directory_iterator(dir, ec))
         if (e.is_regular_file() && e.path().extension() == ".c") files.push_back(e.path());
     std::sort(files.begin(), files.end());
-    std::set<std::string> copies, defined;
+    std::set<std::string> copies;
     for (const fs::path& f : files) {
         std::ifstream in(f, std::ios::binary);
         std::stringstream ss;
         ss << in.rdbuf();
-        ModFile m{f, "mod_" + safe_stem(f) + ".c", mod_function_names(ss.str())};
-        if (!copies.insert(m.copy).second) {
-            err = "mods: two mod files have the same name once made safe: " + m.copy;
-            return false;
-        }
-        for (const std::string& n : m.names)
-            if (!defined.insert(n).second) {
-                err = "mods: " + n + " is replaced by more than one mod (again in " + f.filename().string() + ")";
-                return false;
-            }
+        ModFile m{f, "mod_" + safe_stem(f) + ".c", mod_function_names(ss.str()), "", ""};
+        for (int k = 2; !copies.insert(m.copy).second; ++k)
+            m.copy = "mod_" + safe_stem(f) + "_" + std::to_string(k) + ".c";
         mods.push_back(std::move(m));
     }
-    return true;
+    stack_mods(mods);
 }
 
 // Whether `n` bytes of block b at address a equal what `bytes` holds there.
@@ -289,7 +303,7 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
     std::vector<CodeBlock> blocks = captured;
     sort_out_blocks(exe, blocks, entries);
     std::vector<ModFile> mods;
-    if (!read_mods(mods_dir, mods, err)) return false;
+    read_mods(mods_dir, mods);
 
     EmitOptions main_options;
     main_options.skip = skip;
@@ -396,7 +410,15 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
         if (e.is_regular_file() && n.rfind("mod_", 0) == 0 && e.path().extension() == ".c") fs::remove(e.path(), ec);
     }
     for (const ModFile& m : mods) {
-        fs::copy_file(m.source, fs::path(out_dir) / m.copy, fs::copy_options::overwrite_existing, ec);
+        if (m.before.empty()) {
+            fs::copy_file(m.source, fs::path(out_dir) / m.copy, fs::copy_options::overwrite_existing, ec);
+        } else {
+            std::ifstream in(m.source, std::ios::binary);
+            std::ofstream out(fs::path(out_dir) / m.copy, std::ios::binary);
+            out << "#include \"recomp.h\"\n" << m.before << "#line 1 \"" << m.source.filename().string() << "\"\n"
+                << in.rdbuf() << "\n" << m.after;
+            if (!out.flush()) ec = std::make_error_code(std::errc::io_error);
+        }
         if (ec) {
             err = "mods: cannot copy " + m.source.string() + ": " + ec.message();
             return false;

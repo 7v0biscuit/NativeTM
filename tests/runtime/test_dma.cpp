@@ -54,6 +54,21 @@ TEST(linked_list_feeds_gp0) {
     CHECK_EQ(mem_read32(D2_CHCR) & (1u << 24), 0u);
 }
 
+TEST(linked_list_can_run_through_extra_memory) {
+    start();
+    mem_use_extra(1);
+    put32(0x2000, 0x300000);  // empty, on to the extra memory
+    put32(0x300000, (3u << 24) | 0xFFFFFF);
+    put32(0x300004, 0x020000FF);
+    put32(0x300008, xy(0, 0));
+    put32(0x30000C, xy(16, 2));
+    mem_write32(D2_MADR, 0x2000);
+    mem_write32(D2_BCR, 0);
+    mem_write32(D2_CHCR, 0x01000401);
+    CHECK_EQ(int(px(5, 1)), 0x001F);
+    mem_use_extra(0);
+}
+
 TEST(block_upload_to_vram) {
     start();
     mem_write32(GP0, 0xA0000000);

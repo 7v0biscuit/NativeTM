@@ -23,7 +23,7 @@ namespace {
 
 // Bumped whenever generated code or the plugin interface changes, so plugins
 // built by an older player are rebuilt.
-constexpr const char* kBuildVersion = "nativetm-plugin-8";
+constexpr const char* kBuildVersion = "nativetm-plugin-9";
 
 uint64_t fnv1a(uint64_t h, const void* data, size_t n) {
     const uint8_t* p = static_cast<const uint8_t*>(data);

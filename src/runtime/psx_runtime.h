@@ -82,6 +82,7 @@ uint32_t rt_stat(uint32_t index, uint32_t value);
 
 /* ---- Memory ---- */
 #define PSX_RAM_SIZE        0x200000u
+#define PSX_EXTRA_RAM_SIZE  0x800000u /* with mem_use_extra(1) */
 #define PSX_SCRATCH_BASE    0x1F800000u
 #define PSX_SCRATCH_SIZE    0x400u
 #define PSX_IO_BASE         0x1F801000u
@@ -98,6 +99,11 @@ void mem_write8(uint32_t addr, uint8_t value);
 void mem_write16(uint32_t addr, uint16_t value);
 void mem_write32(uint32_t addr, uint32_t value);
 uint8_t* mem_ram(void);
+/* How much of it there is: the console's 2 MB, or 8 MB with the extra. */
+uint32_t mem_ram_size(void);
+/* Gives mods 6 MB more, at 0x80200000 to 0x807FFFFF, where a console repeats
+   its 2 MB. Off unless asked for, so an unmodified game sees a console. */
+void mem_use_extra(int on);
 /* A 64-bit FNV-1a hash of guest RAM and the scratchpad: two copies of a game
    in step give the same value. */
 uint64_t rt_state_hash(void);

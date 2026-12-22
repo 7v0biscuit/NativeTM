@@ -11,27 +11,28 @@ a game that is allowed online.
 
 - Pick a ported vehicle in the menu and play as it, in any of the five games.
 - It brings its look, its stats and its special.
+- It gets a slot of its own. Every vehicle the game came with stays.
+- Any number of vehicles can be imported, and offline nothing about them is
+  held back: any stat, any size of model, vehicles people made themselves.
 - It works online, for both players, without giving anyone custom numbers.
 - Nothing from a disc is published: the vehicle is made on the player's PC
   from their own two discs.
 
 ## Non-goals
 
-- Extra slots. A ported vehicle takes the place of one already in the game;
-  each game's car select keeps its size.
-- Changing a ported vehicle's numbers. Offline, a stats mod can do that.
-- Ending movies, voices and story text. The replaced vehicle's stay.
-- Custom vehicles that are in no Twisted Metal.
+- Ending movies, voices and story text. An imported vehicle uses its host's
+  (see Extra slots).
 
 ## What would make it a failure
 
-- A ported vehicle that is better than anything the game has.
+- Online, a ported vehicle that is better than anything the game has.
+- An extra slot that breaks the vehicles or levels the game came with.
 - Two PCs working out different numbers and drifting apart online.
 - A special that only looks like the original one.
 
 ## Approaches
 
-1. **Look only.** The replaced vehicle's stats and special stay. Fair without
+1. **Look only.** Another vehicle's stats and special are used. Fair without
    any rules, and the least work. Not chosen: the vehicle would only be a skin.
 2. **Look, stats and special, rebuilt in the target game (chosen).** The model
    and numbers are converted; the special is written again on top of the
@@ -62,11 +63,30 @@ vehicle to its files). Five of each cover every pair. The common vehicle has:
 - its stats, and the median of its game's playable vehicles for each one
 - the id of its special
 
-The writer fits the vehicle to the replaced one: scaled to the original's
-length on the target's scale, wheels put where the game turns them, and faces
-and textures reduced until they fit the space the replaced vehicle had.
+The writer scales the vehicle by the ratio of the two games' median vehicle
+lengths and puts its wheels where the target turns them. Nothing is reduced:
+the extra memory below holds the whole model.
 
-Converted files go through the file mods that exist already.
+### Extra slots
+
+The games were built for a fixed number of vehicles, checked in many places,
+so an imported vehicle doesn't widen those tables. It gets an id past the
+game's last one, which only NativeTM's own code sees, and names a **host**: a
+vehicle of the game whose set-up code runs first. NativeTM then changes that
+one car, not the host's kind: its model, textures, stats and special. The
+real host can be in the same match, unchanged.
+
+- **Car select:** the imported vehicles follow the last original one. The game
+  sees the host's id and NativeTM remembers which imported one was meant, for
+  each player.
+- **Computer drivers** can be given imported vehicles, chosen in the menu.
+- **Memory:** models go in 6 MB above the game's 2 MB (`mem_use_extra`). The
+  game's own memory use doesn't change.
+- **Textures:** the GPU emulation gets a second 1 MB of video memory, reached
+  with a texture page bit the games don't use.
+- **Vehicle packs:** a folder in `mods/<game>/vehicles/` with a model, images
+  and a text file of stats and special, for vehicles people make themselves.
+  Imported ones are the same thing, made by NativeTM from a disc.
 
 ### Stats
 
@@ -74,7 +94,8 @@ A vehicle keeps its standing, not its raw numbers, because the scales differ.
 
 - Each stat is the source number times the target's median, divided by the
   source's median, over playable vehicles. Bosses don't count.
-- The result is held between the target's lowest and highest playable vehicle.
+- Online, the result is held between the target's lowest and highest playable
+  vehicle. Offline it isn't, and any number can be edited.
 - Damage is taken against armor: a special that takes a tenth of a median
   car's health still does.
 - Where the games measure a thing differently, the nearest pair is used:
@@ -97,7 +118,7 @@ small set of building blocks written on its own functions:
 | State | Freezing, burning, slowing the car that was hit |
 
 A special that doesn't fit the blocks gets code of its own. The runtime calls
-ours in place of the replaced vehicle's special. The code is NativeTM's; the
+ours in place of the host's special, for that car only. The code is NativeTM's; the
 configs hold only addresses, as they do for stats.
 
 A vehicle is offered in a game only once its special works there. Until then
@@ -105,23 +126,25 @@ the menu doesn't list it.
 
 ### Menu
 
-*Ported vehicles* under each game lists its slots, such as "Sweet Tooth", with
-the vehicles that can take each one. A vehicle whose disc NativeTM hasn't seen
-is listed with "needs the Twisted Metal disc". The car select shows the new
-vehicle where the game draws a model there; a drawn portrait stays the old one.
+*Imported vehicles* under each game lists the ones available, each on or off.
+A vehicle whose disc NativeTM hasn't seen is listed with "needs the Twisted
+Metal disc". The car select shows the imported vehicle where the game draws a
+model there; a drawn portrait is the host's.
 
 ### Online
 
 - Both PCs work the vehicle out from their own discs and compare a fingerprint
   of the result before the match. If they differ, or a player lacks the disc,
   the match uses the game's own vehicles and says why.
-- Both players' choices apply on both PCs. If they want the same slot, the
-  higher seed's choice is used (the host's in a direct match).
+- Both players' choices apply on both PCs. Slots can't clash.
+- Vehicle packs people made, and edited numbers, stay off online.
 - Stats, file and code mods stay off, as now. Numbers can't be edited: they
   are worked out again for the match.
 
 ## Order
 
+0. Lift the limits mods have today: memory, how many stats, mods that change
+   the same function.
 1. Twisted Metal cars in Twisted Metal 2. First car: Crimson Fury, the whole
    way through, then the rest that Twisted Metal 2 doesn't have.
 2. The menu and online parts, on that pair.
@@ -144,15 +167,16 @@ Each step is usable on its own and is pushed when it's done.
 
 ## Decided here
 
-- Holding stats within the target's own range. Without it, a vehicle at the
-  edge of one game could be stronger than anything in another.
-- Taking a slot instead of adding one.
+- Holding stats within the target's own range online. Without it, a vehicle at
+  the edge of one game could be stronger than anything in another.
+- Extra slots that borrow a host instead of longer tables in each game.
 - Not offering a vehicle until its special is done.
 
 ## Risks
 
 - Specials are the bulk of the work: each is studied in one game and built
   again in others, and "plays the same" is a judgement.
-- Memory. A Small Brawl car's file is about twice the size of a Twisted
-  Metal 2 one, so some detail will be lost.
+- Room for shapes: each game has a fixed amount of memory for the shapes of
+  one frame. Several very detailed vehicles at once could fill it, so that
+  buffer may have to move to the extra memory too.
 - The three later formats are only partly understood today.

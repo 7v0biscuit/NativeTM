@@ -79,6 +79,31 @@ TEST(recompiling_with_mods_copies_them_and_renames_what_they_replace) {
     CHECK(contains(slurp(root / "out" / "recomp_code_000.c"), "void func_80010010(CPUContext* ctx) {"));
 }
 
+// Mods that change the same function stack: each one's "original" is the mod
+// before it, by file name.
+TEST(two_mods_can_change_the_same_function) {
+    fs::path root = fs::temp_directory_path() / "nativetm_mods_stack";
+    fs::remove_all(root);
+    fs::create_directories(root / "mods");
+    const char* body = "#include \"recomp.h\"\nvoid func_80010010(CPUContext* ctx) { original_func_80010010(ctx); ctx->v0 *= 2; }\n";
+    std::ofstream(root / "mods" / "a.c") << body;
+    std::ofstream(root / "mods" / "b.c") << body;
+    std::ofstream(root / "mods" / "b!.c") << "static int helper(void) { return 1; }\n";  // same safe name as b_.c
+    std::ofstream(root / "mods" / "b_.c") << "static int helper2(void) { return 1; }\n";
+    RecompileResult r;
+    std::string err;
+    PsxExe exe = program();
+    CHECK(recompile_program(exe, {}, {}, {}, (root / "out").string(), r, err, (root / "mods").string()));
+    CHECK_EQ(int(r.mods), 4);
+    const std::string a = slurp(root / "out" / "mod_a.c"), b = slurp(root / "out" / "mod_b.c");
+    CHECK(contains(a, "#define func_80010010 mod_a_func_80010010\n"));
+    CHECK(!contains(a, "#define original_"));
+    CHECK(contains(b, "#define original_func_80010010 mod_a_func_80010010\n"));
+    CHECK(!contains(b, "#define func_80010010"));
+    CHECK(contains(b, "#undef original_func_80010010\n"));
+    CHECK(contains(a, body));
+}
+
 TEST(a_mod_that_replaces_nothing_is_an_error) {
     fs::path root = fs::temp_directory_path() / "nativetm_mods_bad";
     fs::remove_all(root);

@@ -95,13 +95,17 @@ add_custom_command(
 add_custom_command(
   OUTPUT ${mod_gen}/recomp_all.c
   BYPRODUCTS ${mod_gen}/recomp.h ${mod_gen}/recomp_funcs.c ${mod_gen}/recomp_code_000.c ${mod_gen}/mod_wrap_entry.c
+             ${mod_gen}/mod_wrap_again.c
   COMMAND nativetm-recomp recompile --exe ${mod_exe} --out ${mod_gen} --mods ${CMAKE_CURRENT_SOURCE_DIR}/e2e/mods
   DEPENDS nativetm-recomp ${mod_exe} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/mods/wrap_entry.c
+          ${CMAKE_CURRENT_SOURCE_DIR}/e2e/mods/wrap_again.c
   COMMENT "Recompiling test program calls with a code mod")
 add_executable(e2e_calls_mod e2e/compare_main.c ${mod_gen}/recomp_all.c)
 target_include_directories(e2e_calls_mod PRIVATE ${mod_gen})
 target_link_libraries(e2e_calls_mod PRIVATE nativetm_ref_interp nativetm_runtime)
 add_test(NAME e2e_calls_mod COMMAND e2e_calls_mod ${mod_exe})
+add_test(NAME e2e_mods_stack COMMAND e2e_calls_mod ${mod_exe})
+set_tests_properties(e2e_mods_stack PROPERTIES PASS_REGULAR_EXPRESSION "wrap_again ran")
 
 # End-to-end: build each synthetic program, recompile it, and compare the
 # recompiled code against the reference interpreter.

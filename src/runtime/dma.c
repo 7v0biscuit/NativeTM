@@ -20,12 +20,14 @@ void dma_reset(void) {
     s_dicr = 0;
 }
 
+#define RAM_WORDS (mem_ram_size() - 4)
+
 static uint32_t ram_rd(uint32_t a) {
     uint32_t v;
-    memcpy(&v, mem_ram() + (a & 0x1FFFFC), 4);
+    memcpy(&v, mem_ram() + (a & RAM_WORDS), 4);
     return v;
 }
-static void ram_wr(uint32_t a, uint32_t v) { memcpy(mem_ram() + (a & 0x1FFFFC), &v, 4); }
+static void ram_wr(uint32_t a, uint32_t v) { memcpy(mem_ram() + (a & RAM_WORDS), &v, 4); }
 
 /* Bit 31: force (15) or master enable (23) with a flagged, enabled channel. */
 static void update_master(void) {
@@ -56,13 +58,13 @@ static void run_gpu(void) {
     uint32_t chcr = s_chcr[2];
     uint32_t mode = (chcr >> 9) & 3;
     if (mode == 2) {
-        uint32_t addr = s_madr[2] & 0x1FFFFC;
+        uint32_t addr = s_madr[2] & RAM_WORDS;
         for (int guard = 0; guard < LIST_GUARD; ++guard) {
             uint32_t header = ram_rd(addr);
             uint32_t count = header >> 24;
             for (uint32_t i = 0; i < count; ++i) gpu_gp0_write_from(ram_rd(addr + 4 + 4 * i), addr + 4 + 4 * i);
             if (header & 0x800000) break;
-            addr = header & 0x1FFFFC;
+            addr = header & RAM_WORDS;
         }
         s_madr[2] = 0x00FFFFFF;
         return;
@@ -80,9 +82,9 @@ static void run_gpu(void) {
 static void run_otc(void) {
     uint32_t n = s_bcr[6] & 0xFFFF;
     if (n == 0) n = 0x10000;
-    uint32_t addr = s_madr[6] & 0x1FFFFC;
+    uint32_t addr = s_madr[6] & RAM_WORDS;
     for (uint32_t i = 0; i < n; ++i, addr -= 4)
-        ram_wr(addr, i == n - 1 ? 0x00FFFFFFu : ((addr - 4) & 0x1FFFFF));
+        ram_wr(addr, i == n - 1 ? 0x00FFFFFFu : ((addr - 4) & (mem_ram_size() - 1)));
 }
 
 /* CD-ROM to RAM: the data queue, word by word. */

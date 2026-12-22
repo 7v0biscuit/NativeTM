@@ -210,8 +210,12 @@ mods go in the same folder.
 ## Rules and tips
 
 - A mod can only replace functions the game has. The build stops with the
-  mod's file name if it names one it doesn't, or if two mods replace the same
-  one.
+  mod's file name if it names one it doesn't.
+- Several mods can change the same function. They stack in file name order:
+  the last one is what the game calls, and `original_func_...` in each is the
+  mod before it. A mod that never calls its original cuts off those before it.
+- `mem_use_extra(1)` gives a mod 6 MB of memory the console didn't have, at
+  `0x80200000` to `0x807FFFFF`. The game's own code doesn't use it.
 - Addresses are written in capitals, as in the recompiled code.
 - `rt_log_once("text %08X", value)` prints a line once, which helps check
   that a mod runs.

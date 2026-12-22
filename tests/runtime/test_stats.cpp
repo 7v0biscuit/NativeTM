@@ -181,6 +181,20 @@ TEST(any_number_the_game_can_hold_is_allowed) {
     CHECK_EQ(rt_stat(1, 90), uint32_t(-90));
 }
 
+TEST(a_game_can_have_any_number_of_stats) {
+    std::vector<std::string> names;
+    for (int i = 0; i < 5000; ++i) names.push_back("cars.s" + std::to_string(i));
+    std::vector<RecompStat> stats;
+    for (const auto& n : names) stats.push_back({n.c_str(), 0u, 0x80012000u, 7, nullptr, 0u});
+    const RecompStat* own = stats_read_originals(stats.data(), 5000, nullptr, log_line);
+    const fs::path p = file("many.toml");
+    std::ofstream(p, std::ios::binary) << "[cars]\ns4999 = 42\n";
+    CHECK_EQ(stats_load(own, 5000, p.string().c_str(), log_line), 1);
+    CHECK_EQ(rt_stat(4999, 7), 42u);
+    CHECK_EQ(rt_stat(4998, 7), 7u);
+    CHECK_EQ(rt_stat(5000, 7), 7u);
+}
+
 TEST(a_missing_file_is_reported) {
     g_log.clear();
     CHECK_EQ(stats_load(kStats, 4, file("nope.toml").string().c_str(), log_line), -1);

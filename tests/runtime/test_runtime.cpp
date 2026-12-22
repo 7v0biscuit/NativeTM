@@ -92,6 +92,29 @@ TEST(ram_is_mirrored_across_segments) {
     CHECK_EQ(mem_ram()[0x10], 0x78);
 }
 
+// Mods can have more memory than the console did, above the game's own.
+TEST(extra_memory_is_there_only_when_asked_for) {
+    mem_reset();
+    const uint64_t plain = rt_state_hash();
+    CHECK_EQ(mem_ram_size(), 0x200000u);
+    mem_use_extra(1);
+    CHECK_EQ(mem_ram_size(), 0x800000u);
+    mem_write32(0x80000010, 0x11111111);
+    mem_write32(0x80200010, 0x22222222);
+    mem_write32(0x807FFFFC, 0x33333333);
+    CHECK_EQ(mem_read32(0x80000010), 0x11111111u);
+    CHECK_EQ(mem_read32(0xA0200010), 0x22222222u);
+    CHECK_EQ(mem_read32(0x807FFFFC), 0x33333333u);
+    CHECK_EQ(mem_ram()[0x200010], 0x22);
+    const uint64_t with = rt_state_hash();
+    mem_write32(0x80300000, 1);
+    CHECK(rt_state_hash() != with);  // two PCs must agree about it too
+    mem_use_extra(0);
+    CHECK_EQ(mem_read32(0x80200010), 0x11111111u);  // the console's mirror again
+    mem_reset();
+    CHECK(rt_state_hash() == plain);
+}
+
 TEST(scratchpad_is_separate_memory) {
     mem_reset();
     mem_write32(0x1F800004, 0xCAFEBABE);

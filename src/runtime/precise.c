@@ -41,7 +41,7 @@ void rt_precise_reset(void) {
 }
 
 int rt_precise_lookup(uint32_t addr, uint32_t word, int32_t* x16, int32_t* y16) {
-    uint32_t phys = addr & 0x1FFFFCu;
+    uint32_t phys = addr & (mem_ram_size() - 4);
     const PreciseSlot* s = &s_slots[slot_of(phys)];
     if (s->addr != phys + 1 || s->word != word || !s->precise) return 0;
     *x16 = s->x16;
@@ -58,7 +58,7 @@ void rt_swc2(CPUContext* ctx, int reg, uint32_t addr) {
     int precise = gte_precise_sxy(&ctx->gte, slot, &x16, &y16);
     /* Only RAM is tracked; that is where DMA reads drawing commands from. */
     uint32_t phys = addr & 0x1FFFFFFCu;
-    if (phys >= 0x200000u) return;
+    if (phys >= mem_ram_size()) return;
     PreciseSlot* s = &s_slots[slot_of(phys)];
     s->addr = phys + 1;
     s->word = value;
@@ -87,7 +87,7 @@ void rt_precise_note_read(CPUContext* ctx, int reg, uint32_t value) {
 
 void rt_precise_note_write(uint32_t addr, uint32_t value) {
     const uint32_t phys = addr & 0x1FFFFFFCu;
-    if (phys >= 0x200000u) return;
+    if (phys >= mem_ram_size()) return;
     for (int i = 0; i < g_precise_pending; ++i) {
         const Pending* p = &s_pending[i];
         if (p->word == value) {
@@ -98,7 +98,7 @@ void rt_precise_note_write(uint32_t addr, uint32_t value) {
 }
 
 int rt_vertex_from_gte(uint32_t addr, uint32_t word) {
-    uint32_t phys = addr & 0x1FFFFCu;
+    uint32_t phys = addr & (mem_ram_size() - 4);
     const PreciseSlot* s = &s_slots[slot_of(phys)];
     return s->addr == phys + 1 && s->word == word;
 }

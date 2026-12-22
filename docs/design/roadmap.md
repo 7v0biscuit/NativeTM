@@ -24,7 +24,8 @@ and the frame-rate work also need changes per game.
    gameplay data changes (vehicles, weapons, levels) and code mods
    - Stats mods: vehicle and weapon numbers in a text file (done for
      all five games)
-   - Vehicles ported from one Twisted Metal to another
+   - Vehicles ported from one Twisted Metal to another, in extra slots, and
+     vehicles people make themselves
    - Online matches use the original game: no mods and no changed numbers.
      Ported vehicles are the one planned exception
 10. Online play: direct connect between friends first, then public

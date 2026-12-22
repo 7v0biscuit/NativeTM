@@ -5,28 +5,27 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_STATS 1024u
-
 static const RecompStat* s_stats;
 static uint32_t s_count;
-static uint8_t s_set[MAX_STATS];
-static int32_t s_value[MAX_STATS];
+static uint8_t* s_set; /* s_count of each */
+static int32_t* s_value;
 
 #define STAT_MISSING 0xFFu /* bytes: this disc doesn't have it */
 
 uint32_t rt_stat(uint32_t index, uint32_t value) {
-    if (index >= MAX_STATS || !s_set[index]) return value;
+    if (index >= s_count || !s_set[index]) return value;
     /* Code from the disc: other code can be loaded at the same address. */
     if (s_stats[index].file && value != (uint32_t)s_stats[index].original) return value;
     return (uint32_t)s_value[index];
 }
 
-static RecompStat s_own[MAX_STATS];
-
 const RecompStat* stats_read_originals(const RecompStat* stats, uint32_t count, PsxDisc* disc,
                                        void (*log)(const char*)) {
     char msg[512];
-    if (count > MAX_STATS) count = MAX_STATS;
+    static RecompStat* s_own;
+    free(s_own);
+    s_own = calloc(count ? count : 1, sizeof *s_own);
+    if (!s_own) return stats;
     for (uint32_t i = 0; i < count; ++i) {
         RecompStat* s = &s_own[i];
         *s = stats[i];
@@ -64,9 +63,12 @@ static char* trim(char* s) {
 
 int stats_load(const RecompStat* stats, uint32_t count, const char* path, void (*log)(const char*)) {
     char line[256], group[64] = "", msg[512], name[192];
-    memset(s_set, 0, sizeof s_set);
+    free(s_set);
+    free(s_value);
+    s_set = calloc(count ? count : 1, sizeof *s_set);
+    s_value = calloc(count ? count : 1, sizeof *s_value);
     s_stats = stats;
-    s_count = count < MAX_STATS ? count : MAX_STATS;
+    s_count = s_set && s_value ? count : 0;
     FILE* f = fopen(path, "rb");
     if (!f) {
         snprintf(msg, sizeof msg, "cannot read %s", path);

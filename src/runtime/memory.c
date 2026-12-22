@@ -4,7 +4,8 @@
 #include "psx_io.h"
 #include "psx_runtime.h"
 
-static uint8_t g_ram[PSX_RAM_SIZE];
+static uint8_t g_ram[PSX_EXTRA_RAM_SIZE];
+static uint32_t g_ram_size = PSX_RAM_SIZE;
 static uint8_t g_scratch[PSX_SCRATCH_SIZE];
 
 void mem_reset(void) {
@@ -14,10 +15,12 @@ void mem_reset(void) {
 }
 
 uint8_t* mem_ram(void) { return g_ram; }
+uint32_t mem_ram_size(void) { return g_ram_size; }
+void mem_use_extra(int on) { g_ram_size = on ? PSX_EXTRA_RAM_SIZE : PSX_RAM_SIZE; }
 
 uint64_t rt_state_hash(void) {
     uint64_t h = 0xcbf29ce484222325ull;
-    for (size_t i = 0; i < sizeof(g_ram); ++i) h = (h ^ g_ram[i]) * 0x100000001b3ull;
+    for (size_t i = 0; i < g_ram_size; ++i) h = (h ^ g_ram[i]) * 0x100000001b3ull;
     for (size_t i = 0; i < sizeof(g_scratch); ++i) h = (h ^ g_scratch[i]) * 0x100000001b3ull;
     return h;
 }
@@ -27,7 +30,7 @@ static uint8_t* host_ptr(uint32_t addr, uint32_t* phys_out) {
     uint32_t phys = addr & 0x1FFFFFFFu;
     if (addr >= 0xFFFE0000u) phys = addr; /* cache control (KSEG2) */
     *phys_out = phys;
-    if (phys < 0x00800000u) return g_ram + (phys & (PSX_RAM_SIZE - 1));
+    if (phys < 0x00800000u) return g_ram + (phys & (g_ram_size - 1));
     if (phys >= PSX_SCRATCH_BASE && phys < PSX_SCRATCH_BASE + PSX_SCRATCH_SIZE)
         return g_scratch + (phys - PSX_SCRATCH_BASE);
     return NULL;

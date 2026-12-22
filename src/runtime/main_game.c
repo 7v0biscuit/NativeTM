@@ -421,7 +421,7 @@ static void on_frame(void) {
         char path[4200];
         snprintf(path, sizeof(path), "%s/ram_%04ld.bin", s_dump_ram_dir, s_frame);
         FILE* f = fopen(path, "wb");
-        if (!f || fwrite(mem_ram(), 1, PSX_RAM_SIZE, f) != PSX_RAM_SIZE)
+        if (!f || fwrite(mem_ram(), 1, mem_ram_size(), f) != mem_ram_size())
             fprintf(stderr, "[nativetm] cannot write %s\n", path);
         if (f) fclose(f);
     }
