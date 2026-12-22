@@ -19,13 +19,14 @@ entries = []
 # Functions replaced by a logging stub.
 skip = []
 
-# Where this game keeps a match's result, for ranked play. Not found yet, so
-# ranked play stays closed for this game. When it is known:
-# [result]
-# over = "u8 0x80000000 == 1"   # the match has ended when this value matches
-# winner = "u8 0x80000000"      # 1 = controller 1 won, 2 = controller 2
+[result]
+# Two-player Deathmatch. TM4 allocates a record per car; the number of cars
+# in the arena is 0 in menus and while loading, and each controller's car
+# pointer goes null the frame that car is destroyed (until it respawns).
+over = "u32 0x8005A704 != 0"         # cars in the arena
+winner_1 = "u32 0x8005A44C == 0"     # controller 2's car destroyed
+winner_2 = "u32 0x8005A3DC == 0"     # controller 1's car destroyed
 
-# How the two-player mode splits the screen, for online play (not found yet):
-# [online]
-# split = "top-bottom"                 # or "left-right"
-# split_when = "u8 0x80000000 == 1"    # while the split view is up
+[online]
+split = "top-bottom"
+split_when = "u32 0x8005A704 != 0"   # cars in the arena
