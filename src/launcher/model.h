@@ -36,7 +36,13 @@ enum class Action {
     online_leave,        // Back on the lobby: leave the queue or lobby
     open_mods,           // open a mods folder: game * 2, plus 1 for its files folder
     edit_stats,          // open the stats file of game arg
+    vehicle,             // a vehicle's row: opens its menu (handled in the model)
     vehicle_bio,         // turn to the next page about the vehicle, then back to it
+    tune_vehicle,        // change its numbers on its card (handled in the model)
+    change_number,       // tuning: move the picked number by arg steps
+    reset_number,        // tuning: put the picked number back as on the disc
+    vehicle_sound,       // play the vehicle's next sound
+    save_vehicle,        // write its model, textures, sounds and bio as plain files
 };
 
 // The PlayStation buttons, as bits, for showing which ones are held down on
@@ -70,6 +76,8 @@ struct GarageRow {
     std::string name;
     int changed = 0;  // how many of its numbers a mod changes
     bool bio = false;
+    int numbers = 0;  // how many it has
+    bool sounds = false;
 };
 struct Garage {
     int game = -1;  // -1: no game with a disc yet
@@ -193,7 +201,7 @@ public:
     // welcome first, then a few small facts about the player's games.
     std::vector<std::string> footer_lines(float hour) const;
 
-    enum class Panel { none, options, info, menu };
+    enum class Panel { none, options, info, menu, tune };
     Panel panel() const { return panel_; }
     int panel_option() const { return panel_option_; }
     int panel_choice() const { return panel_choice_; }
@@ -246,7 +254,12 @@ public:
     int garage_vehicle() const;  // the vehicle pointed at or picked, or -1
     // The mouse is over this item of the Mods page (-1: over none). It
     // shows that vehicle without moving the list.
-    void hover_vehicle(int item) { garage_hover_ = item; }
+    void hover_vehicle(int item) { garage_hover_ = panel_ == Panel::tune ? -1 : item; }
+    // Changing a vehicle's numbers: which one is picked, or -1 when not.
+    int tune_row() const { return panel_ == Panel::tune ? tune_row_ : -1; }
+    // A click on a number: starts changing them with it picked, or once it is
+    // picked moves it by steps.
+    Request press_number(int row, int steps);
 
     // The clock, for "played 2 days ago". The app sets it once a second.
     void set_now(long long unix_secs) { now_ = unix_secs; }
@@ -317,6 +330,7 @@ private:
     std::vector<GameSlot> games_;
     std::vector<Option> options_;
     int presses_ = 0;
+    int tune_row_ = 0;
     int category_ = 0;
     std::vector<int> item_;
     float category_at_ = 0, category_vel_ = 0, category_aim_ = 0;

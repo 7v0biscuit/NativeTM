@@ -636,7 +636,12 @@ int main(int argc, char** argv) {
                 std::vector<StatDef> one{d};
                 if (!d.file.empty() && !read.count(d.file)) read_disc_file(*disc, files, d.file, read[d.file]);
                 if (d.file.empty() ? resolve_stats(exe, one, err) : resolve_file_stat(read[d.file], one[0]))
-                    out.push_back({d.name, one[0].original});
+                    {
+                    const uint32_t size = d.bytes & 0xFFu;
+                    const bool sign = d.bytes & RECOMP_COND_SIGNED;
+                    const long long top = size == 1 ? (sign ? 127 : 255) : size == 4 ? 2147483647LL : size == 2 && !sign ? 65535 : 32767;
+                    out.push_back({d.name, one[0].original, -top - 1, std::max<long long>(top, one[0].original)});
+                }
             }
             return out;
         };

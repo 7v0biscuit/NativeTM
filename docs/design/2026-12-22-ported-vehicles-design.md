@@ -20,8 +20,8 @@ a game that is allowed online.
 
 ## Non-goals
 
-- Ending movies, voices and story text. An imported vehicle uses its host's
-  (see Extra slots).
+- Ending movies. An imported vehicle uses its host's (see Extra slots). Its
+  driver's bio and its own sounds do come along, where its disc has them.
 
 ## What would make it a failure
 

@@ -98,12 +98,26 @@ it with the arrow keys.
 - Leave the page open while you edit. When you save a stats file, a texture or
   a model, the page shows it within a second. A changed number is yellow and
   shows the original next to it.
-- Press a vehicle to read about its driver. *Options* (Tab, or a right click)
-  opens its numbers for editing.
 
 Each game has its own colour, ground and kind of meter, and every vehicle says
 which game it is from. All five games have pictures. The bosses, Dark Tooth and
 Twisted Metal 4's custom cars have no bio on the disc.
+
+Press a vehicle for its menu:
+
+- **Change its numbers** puts them under your keys, on the card. Up and down
+  pick one, left and right change it, Q and W (L1 and R1) go ten steps, and
+  Tab (Triangle) puts it back as on the disc. Clicking a number works too: the
+  left half lowers it, the right half raises it. Every change is written to
+  the game's `stats.toml` straight away; the rest of the file stays as it was.
+- **Read about the driver** turns through the disc's pages about them.
+- **Play its sounds** plays the next of the sounds the vehicle keeps for
+  itself: engine, special and so on. Twisted Metal and Twisted Metal 2 keep
+  every sound in one bank for all vehicles, so theirs aren't listed.
+- **Save its model, textures and sounds** writes `vehicle.obj` (opens in
+  Blender and most 3D programs), its textures and bio as PNG and its sounds as
+  WAV, in `vehicles/<game>/<vehicle>` in NativeTM's data folder. They come from
+  your disc, so keep them to yourself.
 
 ## Good to know
 

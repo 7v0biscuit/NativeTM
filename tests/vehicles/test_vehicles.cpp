@@ -7,6 +7,8 @@
 #include "dmd.h"
 #include "mr.h"
 #include "psxcar.h"
+#include "share.h"
+#include "sounds.h"
 #include "preview.h"
 #include "../testing.h"
 #include "garage.h"
@@ -448,6 +450,61 @@ TEST(bios_with_a_palette_are_read) {
     CHECK(p.pixels == (std::vector<uint32_t>{0xFF0000FFu, 0xFF000000u, 0xFF000000u, 0xFF0000FFu}));
     f.b.resize(200);
     CHECK(!read_page(f.b, p));
+}
+
+TEST(one_number_changes_and_the_rest_stays) {
+    const std::string file = "# mine\n[axel]\n#armor = 100\nspeed = 5   # fast\n\n[minion]\narmor = 7\n";
+    CHECK(with_number(file, "axel.armor", 130, 100) ==
+          "# mine\n[axel]\narmor = 130\nspeed = 5   # fast\n\n[minion]\narmor = 7\n");
+    CHECK(with_number(file, "axel.speed", 9, 4) ==
+          "# mine\n[axel]\n#armor = 100\nspeed = 9  # fast\n\n[minion]\narmor = 7\n");
+    CHECK(with_number(file, "minion.armor", 8, 8) ==
+          "# mine\n[axel]\n#armor = 100\nspeed = 5   # fast\n\n[minion]\n#armor = 8\n");
+    CHECK(with_number(file, "axel.grip", 3, 2) ==
+          "# mine\n[axel]\n#armor = 100\nspeed = 5   # fast\ngrip = 3\n\n[minion]\narmor = 7\n");
+    CHECK(with_number("", "axel.grip", 3, 2) == "[axel]\ngrip = 3\n");
+}
+
+TEST(sound_banks_are_read) {
+    File block;  // two blocks: a filter-less ramp, then the end
+    block.h(0x000C), block.w(0x77777777u), block.w(0x77777777u), block.w(0x77777777u), block.h(0x7777);
+    for (int i = 0; i < 4; ++i) block.b.insert(block.b.end(), block.b.begin(), block.b.begin() + 16);
+    block.b[block.b.size() - 15] = 3;
+    File vab;
+    vab.w(0x56414270u), vab.w(7), vab.w(0), vab.w(0), vab.h(0), vab.h(1), vab.h(1), vab.h(1);
+    vab.b.resize(0x820 + 512 + 512, 0);
+    vab.b[0x820 + 4] = 72, vab.b[0x820 + 22] = 1;            // an octave up: half the rate
+    vab.b[0x820 + 512 + 2] = uint8_t(block.b.size() / 8);
+    vab.b.insert(vab.b.end(), block.b.begin(), block.b.end());
+    std::vector<Sound> s;
+    CHECK(read_vab(vab.b, 0, s));
+    CHECK(s.size() == 1);
+    CHECK(s[0].rate == 22050);
+    CHECK(s[0].loops);
+    CHECK(s[0].samples.size() == block.b.size() / 16 * 28);
+    CHECK(s[0].samples[0] == 7);
+    File vh;
+    vh.w(0x4B4E4253u);
+    vh.b.resize(48, 0);
+    vh.b[40] = 48;
+    vh.w(0x003C7F00u), vh.w(0), vh.w(0), vh.w(0), vh.w(0), vh.w(0);
+    CHECK(read_vh(vh.b, block.b, s));
+    CHECK(s.size() == 1 && s[0].rate == 44100);
+    for (size_t n = 0; n < vab.b.size(); n += 7) read_vab(Bytes(vab.b.begin(), vab.b.begin() + long(n)), 0, s);
+    const Bytes wav = wav_file(Sound{8000, false, {1, -1}});
+    CHECK(wav.size() == 48 && wav[44] == 1 && wav[46] == 0xFF);
+}
+
+TEST(a_vehicle_can_be_saved_for_other_programs) {
+    Vehicle v;
+    std::string err;
+    CHECK(read_car(car_file(), v, err));
+    const auto files = share_files(v, {Sound{8000, false, {1, 2}}}, {Page{1, 1, {0xFF0000FFu}}});
+    for (const char* name : {"vehicle.obj", "vehicle.mtl", "texture-1.png", "sound-1.wav", "bio-1.png"}) CHECK(files.count(name) == 1);
+    const std::string obj(files.at("vehicle.obj").begin(), files.at("vehicle.obj").end());
+    CHECK(obj.find("usemtl texture-1") != std::string::npos);
+    CHECK(obj.find("f 1/1 2/2 4/4 3/3") != std::string::npos);
+    CHECK(files.at("texture-1.png")[1] == 'P');
 }
 
 TEST(every_game_has_its_vehicles) {

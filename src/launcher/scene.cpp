@@ -1986,7 +1986,28 @@ void Scene::draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float e
     const float line_h = std::min(38 * u_, room / float(std::max<size_t>(1, v.stats.size())));
     float y = card.y + 62 * u_;
     if (v.stats.empty()) fonts_.body.draw(c, "No numbers for this one", 13.5f * u_, sx, y + 12 * u_, kInk, alpha * 0.7f);
-    for (const VehicleCard::Stat& t : v.stats) {
+    const int tuning = m.tune_row();
+    if (tuning >= 0) {
+        Hit whole{card, -1, -1, -1, true};
+        add_hit(whole);
+    }
+    for (size_t row = 0; row < v.stats.size(); ++row) {
+        const VehicleCard::Stat& t = v.stats[row];
+        const Rect all{sx - 14 * u_, y - line_h * 0.12f, statW + 28 * u_, line_h * 0.98f};
+        for (int side = 0; side < 2; ++side) {  // left half: less, right half: more
+            Hit hit{{all.x + float(side) * all.w / 2, all.y, all.w / 2, all.h}, -1, -1, -1, false};
+            hit.number = int(row);
+            hit.steps = side ? 1 : -1;
+            add_hit(hit);
+        }
+        if (int(row) == tuning) {
+            fill_round_rect(c, all, 7 * u_, look.colour, alpha * 0.45f);
+            stroke_round_rect(c, all, 7 * u_, std::max(1.f, u_), look.bright, alpha * 0.8f);
+            for (int side = 0; side < 2; ++side) {
+                const float ax = side ? all.x + all.w - 4.5f * u_ : all.x + 4.5f * u_, ay = all.y + all.h / 2, dir = side ? -1.f : 1.f;
+                for (int i = -1; i <= 1; i += 2) line(c, ax, ay, ax + dir * 4 * u_, ay + float(i) * 5 * u_, 1.8f * u_, kInk, alpha);
+            }
+        }
         const float px = std::min(13.5f * u_, line_h * 0.44f);
         const Color ink = t.changed ? rgb(255, 196, 84) : kInk;
         const float vw = fonts_.ui.width(t.value, px);
@@ -2415,11 +2436,13 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
     const bool menu = !panel && m.has_menu();
     if (s.pad_hints) {
         if (m.panel() == Model::Panel::info) hints = {{2, "", "Close"}};
+        else if (m.tune_row() >= 0) hints = {{3, "", "Change"}, {0, "L1  R1", "By ten"}, {4, "", "As on the disc"}, {2, "", "Done"}};
         else hints = {{1, "", panel ? "Choose" : act}, {2, "", "Back"}};
         if (menu) hints.insert(hints.begin() + 1, {4, "", "Options"});
         if (!panel && !m.tabs(m.category()).empty()) hints.insert(hints.end() - 1, {0, "L1  R1", "Tab"});
     } else {
         if (m.panel() == Model::Panel::info) hints = {{0, "Esc", "Close"}};
+        else if (m.tune_row() >= 0) hints = {{3, "", "Change"}, {0, "Q  W", "By ten"}, {0, "Tab", "As on the disc"}, {0, "Esc", "Done"}};
         else hints = {{0, "Enter", panel ? "Choose" : act}, {0, "Esc", "Back"}};
         if (!panel) hints.insert(hints.begin() + 1, {3, "", "Section"});
         if (!panel && !m.tabs(m.category()).empty()) hints.insert(hints.begin() + 1, {0, "Q  W", "Tab"});
@@ -2955,7 +2978,7 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
         if (out) band.to_argb(out, stride, y0, y1);
         t_record_hits = false;
     });
-    if (m.panel() != Model::Panel::none) last_panel_ = m.panel();
+    if (m.panel() != Model::Panel::none && m.panel() != Model::Panel::tune) last_panel_ = m.panel();
 
     // Only what is on screen can be pointed at.
     std::vector<Hit> shown;

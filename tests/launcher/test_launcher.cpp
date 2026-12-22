@@ -955,7 +955,10 @@ TEST(mods_page_has_a_tab_per_game) {
     CHECK_EQ(int(m.detail().lines.size()), 1);
     m.point(c, first + 1);
     CHECK_EQ(m.garage_vehicle(), 1);
-    CHECK(m.press(c, first + 1).action == Action::edit_stats);
+    CHECK(m.press(c, first + 1).action == Action::none);  // its menu opens
+    CHECK(m.panel() == Model::Panel::menu);
+    CHECK_EQ(int(m.menu().size()), 1);  // only what there is: no numbers, bio or sounds yet
+    m.close_panel();
     m.hover_vehicle(first);
     CHECK_EQ(m.garage_vehicle(), 0);  // pointed at, not picked
     CHECK_EQ(m.item(c), first + 1);
@@ -964,13 +967,57 @@ TEST(mods_page_has_a_tab_per_game) {
     CHECK_EQ(m.garage_vehicle(), 1);
     g.rows[1].bio = true;
     m.set_garage(g);
-    CHECK(m.press(c, first + 1).action == Action::vehicle_bio);
     CHECK(m.has_menu());
+    m.press(c, first + 1);
+    CHECK(m.menu()[0].request.action == Action::vehicle_bio);
+    CHECK(m.press_menu(0).action == Action::vehicle_bio);
+    CHECK(m.panel() == Model::Panel::none);
     m.input(Input::next_tab);
     CHECK_EQ(m.garage_game(), 2);
     CHECK_EQ(m.garage_vehicle(), -1);  // until its vehicles are read
     m.input(Input::prev_tab);
     CHECK_EQ(m.item(c), first + 1);  // where it was left
+}
+
+TEST(a_vehicles_numbers_change_on_its_card) {
+    Model m(false);
+    const int c = Model::kMods, first = Model::kModRows;
+    m.games()[0].disc = "a.cue";
+    m.games()[0].disc_found = true;
+    m.point(c, 0);
+    Garage g;
+    g.game = 0;
+    g.rows = {{"One", 0, false, 3, true}, {"Two", 0, false, 2, false}};
+    m.set_garage(g);
+    CHECK_EQ(m.tune_row(), -1);
+    m.point(c, first);
+    m.input(Input::confirm);
+    CHECK(m.menu()[1].request.action == Action::vehicle_sound);
+    CHECK(m.press_menu(1).action == Action::vehicle_sound);
+    CHECK(m.panel() == Model::Panel::menu);  // stays, for the next sound
+    m.press_menu(0);
+    CHECK_EQ(m.tune_row(), 0);
+    m.input(Input::up);
+    CHECK_EQ(m.tune_row(), 0);
+    m.input(Input::last);
+    CHECK_EQ(m.tune_row(), 2);
+    CHECK_EQ(m.item(c), first);  // the list doesn't move
+    Request r = m.input(Input::left);
+    CHECK(r.action == Action::change_number && r.arg == -1);
+    CHECK_EQ(m.input(Input::next_tab).arg, 10);
+    CHECK(m.input(Input::options).action == Action::reset_number);
+    CHECK(m.press_number(1, 1).action == Action::none);  // picks it first
+    CHECK_EQ(m.tune_row(), 1);
+    CHECK_EQ(m.press_number(1, 1).arg, 1);
+    CHECK(m.press_number(3, 1).action == Action::none);
+    m.hover_vehicle(first + 1);
+    CHECK_EQ(m.garage_vehicle(), 0);  // the mouse doesn't swap the vehicle meanwhile
+    m.input(Input::back);
+    CHECK_EQ(m.tune_row(), -1);
+    m.hover_vehicle(first + 1);  // a click on the numbers of the one shown
+    m.press_number(1, 1);
+    CHECK_EQ(m.garage_vehicle(), 1);
+    CHECK_EQ(m.tune_row(), 1);
 }
 
 TEST(settings_are_split_into_tabs_and_none_is_lost) {

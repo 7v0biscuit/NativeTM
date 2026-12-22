@@ -19,6 +19,8 @@ struct Hit {
     int choice = -1;    // a value in the options panel
     bool panel = false; // inside the open panel
     int tab = -1;       // a tab of the category
+    int number = -1;    // one of the vehicle's numbers
+    int steps = 0;      // how far a click there moves it
 };
 
 // The picked vehicle: its turning picture and its numbers.

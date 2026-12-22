@@ -225,7 +225,7 @@ std::vector<Item> Model::items(int category) const {
                            std::string(slot.title) + (r.changed == 0   ? std::string(" \xC2\xB7 as on the disc")
                                                       : r.changed == 1 ? std::string(" \xC2\xB7 1 number changed")
                                                                        : " \xC2\xB7 " + std::to_string(r.changed) + " numbers changed"),
-                           r.bio ? Action::vehicle_bio : Action::edit_stats, g});
+                           Action::vehicle, g});
         break;
     }
     case 3: {
@@ -332,6 +332,9 @@ Request Model::activate(const Item& it) {
     case Action::info:
         open_info(InfoKind(it.arg));
         return {};
+    case Action::vehicle:
+        open_menu(it);
+        return {};
     default:
         return {it.action, it.arg};
     }
@@ -343,7 +346,7 @@ bool Model::has_menu() const {
     const int it = item_[size_t(category_)];
     if (it < 0 || it >= int(list.size())) return false;
     return list[size_t(it)].action == Action::play || list[size_t(it)].action == Action::option ||
-           list[size_t(it)].action == Action::vehicle_bio;
+           list[size_t(it)].action == Action::vehicle;
 }
 
 void Model::open_menu(const Item& it) {
@@ -365,10 +368,15 @@ void Model::open_menu(const Item& it) {
         if (changed(o))
             menu_.push_back({Icon::reset, "Back to " + o.choices[size_t(o.def)].first, {Action::reset_option, it.arg},
                              true});
-    } else if (it.action == Action::vehicle_bio) {
+    } else if (it.action == Action::vehicle) {
+        const int v = garage_vehicle();
+        if (v < 0) return;
+        const GarageRow& r = garage_.rows[size_t(v)];
         menu_title_ = it.title;
-        menu_.push_back({Icon::person, "Read about the driver", {Action::vehicle_bio, it.arg}});
-        menu_.push_back({Icon::sliders, "Change its numbers", {Action::edit_stats, it.arg}});
+        if (r.numbers > 0) menu_.push_back({Icon::sliders, "Change its numbers", {Action::tune_vehicle, it.arg}});
+        if (r.bio) menu_.push_back({Icon::person, "Read about the driver", {Action::vehicle_bio, it.arg}});
+        if (r.sounds) menu_.push_back({Icon::play, "Play its sounds", {Action::vehicle_sound, it.arg}});
+        menu_.push_back({Icon::folder, "Save its model, textures and sounds", {Action::save_vehicle, it.arg}});
     } else {
         return;
     }
@@ -401,9 +409,14 @@ Request Model::menu_confirm() {
         return {};
     }
     const Request r = menu_[size_t(menu_choice_)].request;
+    if (r.action == Action::vehicle_sound) return r;  // stays open, for the next one
     panel_ = Panel::none;
     switch (r.action) {
     case Action::option: return activate({Icon::option, "", "", Action::option, r.arg});
+    case Action::tune_vehicle:
+        panel_ = Panel::tune;
+        tune_row_ = 0;
+        return {};
     case Action::forget_disc: {
         GameSlot& g = games_[size_t(r.arg)];
         if (!g.disc.empty()) dirty_ = true;
@@ -460,6 +473,20 @@ Request Model::input(Input in) {
         if (is_list_key(in)) menu_choice_ = step_index(menu_choice_, int(menu_.size()), in);
         else if (in == Input::confirm) return menu_confirm();
         else if (in == Input::back || in == Input::left || in == Input::options) panel_ = Panel::none;
+        return {};
+    }
+    if (panel_ == Panel::tune) {
+        const int v = garage_vehicle(), n = v < 0 ? 0 : garage_.rows[size_t(v)].numbers;
+        switch (in) {
+        case Input::left: return {Action::change_number, -1};
+        case Input::right: return {Action::change_number, 1};
+        case Input::prev_tab: return {Action::change_number, -10};
+        case Input::next_tab: return {Action::change_number, 10};
+        case Input::options: return {Action::reset_number, 0};
+        case Input::back:
+        case Input::confirm: panel_ = Panel::none; break;
+        default: tune_row_ = step_index(tune_row_, n, in); break;
+        }
         return {};
     }
     if (panel_ == Panel::options) {
@@ -540,6 +567,21 @@ Request Model::press(int category, int item) {
     return activate(list[size_t(item_[size_t(category)])]);
 }
 
+Request Model::press_number(int row, int steps) {
+    const int v = garage_vehicle();
+    if (panel_ == Panel::none && v >= 0 && row >= 0 && row < garage_.rows[size_t(v)].numbers) {
+        item_[size_t(kMods)] = v + kModRows;  // the one shown is the one changed
+        garage_hover_ = -1;
+        panel_ = Panel::tune;
+        tune_row_ = row;
+        return {};
+    }
+    if (panel_ != Panel::tune || v < 0 || row < 0 || row >= garage_.rows[size_t(v)].numbers) return {};
+    const bool same = row == tune_row_;
+    tune_row_ = row;
+    return same ? Request{Action::change_number, steps} : Request{};
+}
+
 void Model::point_choice(int choice) {
     if (panel_ != Panel::options) return;
     const int n = int(options_[size_t(panel_option_)].choices.size());
@@ -577,7 +619,7 @@ void Model::update(double dt, bool reduce) {
     spring(menu_choice_at_, menu_choice_vel_, menu_choice_aim_, float(menu_choice_), dt, reduce, 26.f, 0.8f, 5.f);
     // The panel swings in on a spring, just past its place and back; it
     // closes with a plain quick fade.
-    if (panel_ == Panel::none) {
+    if (panel_ == Panel::none || panel_ == Panel::tune) {  // tuning happens on the card itself
         panel_open_ = approach(panel_open_, 0.f, dt, reduce, 16.f);
         panel_open_vel_ = 0;
         panel_open_aim_ = panel_open_;

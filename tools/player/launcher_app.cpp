@@ -3,6 +3,7 @@
 // the compiler) done on a worker thread so the menu keeps moving.
 #include "launcher_app.h"
 #include "preview.h"
+#include "share.h"
 
 #include <SDL3/SDL.h>
 
@@ -327,6 +328,7 @@ int run_launcher(const LauncherHost& host) {
         veh::Vehicle model;
         std::vector<veh::GarageStat> stats;
         std::vector<veh::Page> bios;
+        std::vector<veh::Sound> sounds;
         Garage list;
     };
     Worker garage_worker;
@@ -336,6 +338,19 @@ int run_launcher(const LauncherHost& host) {
     std::map<int, std::vector<veh::NamedNumber>> numbers;  // per game, read once
     double garage_checked = -10, garage_since = 0, garage_drawn = 0;
     int bio_page = 0;  // 0: the vehicle, then its pages
+    int number_edits = 0, sound_at = 0;
+    SDL_AudioStream* speaker = nullptr;
+    // A bio stays up until it is put away: Select turns the page, Back closes it.
+    auto key = [&](Input in) -> Request {
+        if (bio_page > 0 && model.category() == Model::kMods && model.panel() == Model::Panel::none && garage) {
+            if (in == Input::confirm) return {Action::vehicle_bio, 0};
+            if (in == Input::back) {
+                bio_page = 0;
+                return {};
+            }
+        }
+        return model.input(in);
+    };
     auto stats_path = [&](int g) { return host.data_dir / "mods" / model.games()[size_t(g)].id / "stats.toml"; };
     // The files that replace the disc's, or the code mods.
     auto mods_in = [&](int g, bool files) {
@@ -400,16 +415,18 @@ int run_launcher(const LauncherHost& host) {
                         next->list.game = next->game;
                         next->list.numbers_changed = veh::changed_numbers(*known, text);
                         for (const veh::GarageVehicle& c : all) {
-                            GarageRow row{c.name, 0, !c.bios.empty()};
-                            for (const veh::GarageStat& s : veh::garage_stats(c.id, *known, text)) row.changed += s.changed();
+                            GarageRow row{c.name, 0, !c.bios.empty(), 0, !c.sounds.empty()};
+                            for (const veh::GarageStat& s : veh::garage_stats(c.id, *known, text)) row.changed += s.changed(), ++row.numbers;
                             next->list.rows.push_back(row);
                         }
                         if (next->vehicle < 0 || next->vehicle >= int(all.size())) return true;
                         const veh::GarageVehicle& c = all[size_t(next->vehicle)];
                         next->stats = veh::garage_stats(c.id, *known, text);
-                        veh::load_garage_car(
-                            c, [&](const std::string& path, std::vector<uint8_t>& out) { return host.vehicle_file(id, disc, path, out); },
-                            next->model, next->error);
+                        const auto read = [&](const std::string& path, std::vector<uint8_t>& out) {
+                            return host.vehicle_file(id, disc, path, out);
+                        };
+                        veh::load_garage_car(c, read, next->model, next->error);
+                        next->sounds = veh::garage_sounds(c, read);
                         for (const std::string& path : c.bios) {
                             std::vector<uint8_t> bytes;
                             veh::Page page;
@@ -417,11 +434,16 @@ int run_launcher(const LauncherHost& host) {
                         }
                         return true;
                     },
-                    [&, next, known, g](bool, const std::string&) {
+                    [&, next, known, g, edits = number_edits](bool, const std::string&) {
                         numbers[g] = *known;
+                        if (edits != number_edits) {  // changed meanwhile: read again
+                            garage_checked = -10;
+                            return;
+                        }
                         if (!garage || garage->vehicle != next->vehicle || garage->game != next->game) {
                             garage_since = 0;
                             bio_page = 0;
+                            sound_at = 0;
                         }
                         garage = next;
                         model.set_garage(next->list);
@@ -586,6 +608,79 @@ int run_launcher(const LauncherHost& host) {
         case Action::vehicle_bio:
             if (garage && !garage->bios.empty()) bio_page = (bio_page + 1) % (int(garage->bios.size()) + 1);
             break;
+        case Action::change_number:
+        case Action::reset_number: {
+            const int row = model.tune_row();
+            if (!garage || row < 0 || row >= int(garage->stats.size()) || model.garage_vehicle() != garage->vehicle) break;
+            veh::GarageStat& s = garage->stats[size_t(row)];
+            // A hundredth of the original, rounded to a tidy step.
+            long long step = 1;
+            for (long long tidy = 1; tidy * 100 <= std::llabs(s.original); tidy *= 10)
+                for (int m : {1, 2, 5})
+                    if (tidy * m * 100 <= std::llabs(s.original)) step = tidy * m;
+            const long long value =
+                r.action == Action::reset_number ? s.original : std::clamp(s.value + r.arg * step, s.low, s.high);
+            if (value == s.value) break;
+            const fs::path file = stats_path(garage->game);
+            std::error_code ec;
+            fs::create_directories(file.parent_path(), ec);
+            std::ifstream in(file, std::ios::binary);
+            std::string text{std::istreambuf_iterator<char>(in), {}};
+            in.close();
+            if (text.empty()) text = veh::stats_template(numbers[garage->game]);
+            text = veh::with_number(text, s.name, value, s.original);
+            if (!write_file(file, text)) {
+                set_status("Could not write " + file.string(), true, 8);
+                break;
+            }
+            ++number_edits;
+            garage_checked = st.time;
+            garage->stamp.clear();
+            garage->stats = veh::garage_stats(veh::garage_vehicles(model.games()[size_t(garage->game)].id)[size_t(garage->vehicle)].id,
+                                              numbers[garage->game], text);
+            break;
+        }
+        case Action::vehicle_sound: {
+            if (!garage || garage->sounds.empty() || model.garage_vehicle() != garage->vehicle) {
+                set_status("Its sounds are still being read", false, 3);
+                break;
+            }
+            const int n = int(garage->sounds.size());
+            const veh::Sound& s = garage->sounds[size_t(sound_at % n)];
+            if (speaker) SDL_DestroyAudioStream(speaker);
+            speaker = nullptr;
+            if (!SDL_WasInit(SDL_INIT_AUDIO)) SDL_InitSubSystem(SDL_INIT_AUDIO);
+            const SDL_AudioSpec spec{SDL_AUDIO_S16, 1, s.rate};
+            speaker = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+            if (!speaker) {
+                set_status(std::string("No sound: ") + SDL_GetError(), true, 6);
+                break;
+            }
+            // One that goes round and round is held for two seconds.
+            const int times = s.loops ? std::max(1, int(std::ceil(2.0 / std::max(0.05, s.seconds())))) : 1;
+            for (int i = 0; i < times; ++i) SDL_PutAudioStreamData(speaker, s.samples.data(), int(s.samples.size() * 2));
+            SDL_FlushAudioStream(speaker);
+            SDL_ResumeAudioStreamDevice(speaker);
+            set_status("Sound " + std::to_string(sound_at % n + 1) + " of " + std::to_string(n) + (n > 1 ? ". Press again for the next" : ""), false, 4);
+            ++sound_at;
+            break;
+        }
+        case Action::save_vehicle: {
+            if (!garage || !garage->error.empty() || garage->vehicle < 0 || model.garage_vehicle() != garage->vehicle) {
+                set_status("This vehicle is still being read", false, 3);
+                break;
+            }
+            const std::string id = model.games()[size_t(garage->game)].id;
+            const fs::path dir = host.data_dir / "vehicles" / id / veh::garage_vehicles(id)[size_t(garage->vehicle)].id;
+            std::error_code ec;
+            fs::create_directories(dir, ec);
+            bool ok = !ec;
+            for (const auto& [name, data] : veh::share_files(garage->model, garage->sounds, garage->bios))
+                ok = write_file(dir / name, std::string(data.begin(), data.end())) && ok;
+            set_status(ok ? "Saved in " + dir.string() : "Could not write to " + dir.string(), !ok, 8);
+            if (ok) SDL_OpenURL(file_url(dir).c_str());
+            break;
+        }
         case Action::open_mods: {
             fs::path dir = stats_path(r.arg / 2).parent_path();
             if (r.arg % 2) dir /= "files";
@@ -929,23 +1024,23 @@ int run_launcher(const LauncherHost& host) {
                     SDL_SetWindowFullscreen(window, !fs_now);
                     break;
                 }
-                if (k == SDLK_LEFT) handle(model.input(Input::left));
-                else if (k == SDLK_RIGHT) handle(model.input(Input::right));
-                else if (k == SDLK_UP) handle(model.input(Input::up));
-                else if (k == SDLK_DOWN) handle(model.input(Input::down));
-                else if (k == SDLK_Q) handle(model.input(Input::prev_tab));
-                else if (k == SDLK_W) handle(model.input(Input::next_tab));
-                else if (k == SDLK_HOME) handle(model.input(Input::first));
-                else if (k == SDLK_END) handle(model.input(Input::last));
-                else if (k == SDLK_PAGEUP) handle(model.input(Input::page_up));
-                else if (k == SDLK_PAGEDOWN) handle(model.input(Input::page_down));
+                if (k == SDLK_LEFT) handle(key(Input::left));
+                else if (k == SDLK_RIGHT) handle(key(Input::right));
+                else if (k == SDLK_UP) handle(key(Input::up));
+                else if (k == SDLK_DOWN) handle(key(Input::down));
+                else if (k == SDLK_Q) handle(key(Input::prev_tab));
+                else if (k == SDLK_W) handle(key(Input::next_tab));
+                else if (k == SDLK_HOME) handle(key(Input::first));
+                else if (k == SDLK_END) handle(key(Input::last));
+                else if (k == SDLK_PAGEUP) handle(key(Input::page_up));
+                else if (k == SDLK_PAGEDOWN) handle(key(Input::page_down));
                 else if (k == SDLK_TAB || k == SDLK_MENU || k == SDLK_APPLICATION) {
-                    if (!e.key.repeat) handle(model.input(Input::options));
+                    if (!e.key.repeat) handle(key(Input::options));
                 }
                 else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
-                    if (!e.key.repeat) handle(model.input(Input::confirm));
+                    if (!e.key.repeat) handle(key(Input::confirm));
                 } else if (k == SDLK_ESCAPE || k == SDLK_BACKSPACE) {
-                    if (!e.key.repeat) handle(model.input(Input::back));
+                    if (!e.key.repeat) handle(key(Input::back));
                 }
                 break;
             }
@@ -963,17 +1058,17 @@ int run_launcher(const LauncherHost& host) {
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
                 st.pad_hints = true;
                 switch (e.gbutton.button) {
-                case SDL_GAMEPAD_BUTTON_DPAD_LEFT: handle(model.input(Input::left)); break;
-                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: handle(model.input(Input::right)); break;
-                case SDL_GAMEPAD_BUTTON_DPAD_UP: handle(model.input(Input::up)); break;
-                case SDL_GAMEPAD_BUTTON_DPAD_DOWN: handle(model.input(Input::down)); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_LEFT: handle(key(Input::left)); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: handle(key(Input::right)); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_UP: handle(key(Input::up)); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_DOWN: handle(key(Input::down)); break;
                 case SDL_GAMEPAD_BUTTON_SOUTH:
-                case SDL_GAMEPAD_BUTTON_START: handle(model.input(Input::confirm)); break;
+                case SDL_GAMEPAD_BUTTON_START: handle(key(Input::confirm)); break;
                 case SDL_GAMEPAD_BUTTON_EAST:
-                case SDL_GAMEPAD_BUTTON_BACK: handle(model.input(Input::back)); break;
-                case SDL_GAMEPAD_BUTTON_NORTH: handle(model.input(Input::options)); break;
-                case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: handle(model.input(Input::prev_tab)); break;
-                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: handle(model.input(Input::next_tab)); break;
+                case SDL_GAMEPAD_BUTTON_BACK: handle(key(Input::back)); break;
+                case SDL_GAMEPAD_BUTTON_NORTH: handle(key(Input::options)); break;
+                case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: handle(key(Input::prev_tab)); break;
+                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: handle(key(Input::next_tab)); break;
                 default: break;
                 }
                 break;
@@ -1059,7 +1154,7 @@ int run_launcher(const LauncherHost& host) {
             stick_next = st.time + (dir != stick_dir ? 0.38 : 0.12);
             stick_dir = dir;
             st.pad_hints = true;
-            handle(model.input(Input(dir)));
+            handle(key(Input(dir)));
         }
         st.controllers = int(pads.size());
 

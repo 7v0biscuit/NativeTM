@@ -24,7 +24,7 @@ std::vector<GarageVehicle> garage_vehicles(const std::string& game) {
         static const char* const page[] = {"01", "02", "03", "11", "04", "06", "08", "09", "07", "05", "10", "12"};
         for (const auto& c : cars) {
             const std::string bio = std::string("UABIOS/SCNDB") + page[out.size()];
-            out.push_back({c[0], c[1], "UADMD/CARS.DMD", "UADMD/CARS.TMS", int(out.size()), {bio + ".TIM", bio + "B.TIM"}});
+            out.push_back({c[0], c[1], "UADMD/CARS.DMD", "UADMD/CARS.TMS", int(out.size()), {bio + ".TIM", bio + "B.TIM"}, {}});
         }
     } else if (game == "tm2") {
         static const char* const cars[][3] = {
@@ -35,7 +35,7 @@ std::vector<GarageVehicle> garage_vehicles(const std::string& game) {
             {"sweet_tooth", "Sweet Tooth", "ST"}, {"minion", "Minion", "MN"},      {"dark_tooth", "Dark Tooth", "BB"}};
         for (const auto& c : cars) {
             const std::string code = c[2];
-            out.push_back({c[0], c[1], "DMD/" + code + ".DMD", "TMS/" + code + ".TMS", 0, {}});
+            out.push_back({c[0], c[1], "DMD/" + code + ".DMD", "TMS/" + code + ".TMS", 0, {}, {}});
             if (code != "BB") out.back().bios.push_back("BIOS/" + code + "INFO.TIM");  // Dark Tooth has none
         }
     } else if (game == "tm3") {
@@ -50,7 +50,7 @@ std::vector<GarageVehicle> garage_vehicles(const std::string& game) {
             {"darkside", "Darkside", "DARKSIDE"}, {"primeval", "Primeval", "PRIMEVAL"}};
         for (const auto& c : cars) {
             const std::string file = c[2];
-            out.push_back({c[0], c[1], "CARS/" + file + ".CAR", "", 0, {}});
+            out.push_back({c[0], c[1], "CARS/" + file + ".CAR", "", 0, {}, {"CARS/" + file + ".CAR"}});
             if (file != "DARKSIDE" && file != "PRIMEVAL") out.back().bios.push_back("MENU/I" + file + ".TIM");  // the bosses have none
         }
     } else if (game == "tm4") {
@@ -68,7 +68,7 @@ std::vector<GarageVehicle> garage_vehicles(const std::string& game) {
             {"super_slamm", "Super Slamm", "SLAM"},   {"minion", "Minion", "MINION"}};
         for (const auto& c : cars) {
             const std::string file = c[2];
-            out.push_back({c[0], c[1], "DATA/" + file + ".MR", "", 0, {"DATA/MENU/" + file + ".TIM"}});
+            out.push_back({c[0], c[1], "DATA/" + file + ".MR", "", 0, {"DATA/MENU/" + file + ".TIM"}, {"DATA/" + file + ".MR"}});
         }
         // The bodies players build their own cars from.
         static const char* const bodies[][3] = {
@@ -77,19 +77,22 @@ std::vector<GarageVehicle> garage_vehicles(const std::string& game) {
             {"custom_van", "Custom van", "VANA"},          {"custom_caddy", "Custom caddy", "CADA"},
             {"custom_diablo", "Custom diablo", "DIABA"},   {"custom_mini", "Custom mini", "MINIA"},
             {"custom_vette", "Custom vette", "VETTA"}};
-        for (const auto& c : bodies) out.push_back({c[0], c[1], std::string("DATA/") + c[2] + ".MR", "", 0, {}});
+        for (const auto& c : bodies) {
+            const std::string file = std::string("DATA/") + c[2] + ".MR";
+            out.push_back({c[0], c[1], file, "", 0, {}, {file}});
+        }
     } else if (game == "smallbrawl") {
-        static const char* const cars[][3] = {
-            {"axel", "Axel", "AX"},             {"crimson_fury", "Crimson Fury", "CF"}, {"darkside", "Darkside", "DS"},
-            {"hammerhead", "Hammerhead", "HH"}, {"mime", "Mime", "MM"},                 {"mr_grimm", "Mr. Grimm", "MG"},
-            {"slam", "Slam", "MS"},             {"outlaw", "Outlaw", "OL"},             {"piecemeal", "Piecemeal", "PM"},
-            {"shadow", "Shadow", "SH"},         {"spectre", "Spectre", "SP"},           {"sweet_tooth", "Sweet Tooth", "ST"},
-            {"thumper", "Thumper", "TP"},       {"trapper", "Trapper", "TR"},           {"twister", "Twister", "TW"},
-            {"warthog", "Warthog", "WH"},       {"boss_piecemeal", "Boss Piecemeal", "PB"},
-            {"boss_trapper", "Boss Trapper", "TB"}};
+        static const char* const cars[][4] = {
+            {"axel", "Axel", "AX", "AXEL"},             {"crimson_fury", "Crimson Fury", "CF", "CRMS"}, {"darkside", "Darkside", "DS", "DARK"},
+            {"hammerhead", "Hammerhead", "HH", "HAMR"}, {"mime", "Mime", "MM", "MIME"},                 {"mr_grimm", "Mr. Grimm", "MG", "GRIM"},
+            {"slam", "Slam", "MS", "SLAM"},             {"outlaw", "Outlaw", "OL", "OTLW"},             {"piecemeal", "Piecemeal", "PM", "PIEC"},
+            {"shadow", "Shadow", "SH", "SHDW"},         {"spectre", "Spectre", "SP", "SPCT"},           {"sweet_tooth", "Sweet Tooth", "ST", "SWET"},
+            {"thumper", "Thumper", "TP", "THMP"},       {"trapper", "Trapper", "TR", "TRAP"},           {"twister", "Twister", "TW", "TWIS"},
+            {"warthog", "Warthog", "WH", "WART"},       {"boss_piecemeal", "Boss Piecemeal", "PB", "PIEC"},
+            {"boss_trapper", "Boss Trapper", "TB", "TRAP"}};
         for (const auto& c : cars) {
             const std::string code = c[2];
-            out.push_back({c[0], c[1], "CAR/" + code + ".PSX", "", 0, {}});
+            out.push_back({c[0], c[1], "CAR/" + code + ".PSX", "", 0, {}, {"SNDVH/" + std::string(c[3]) + ".VH", "SNDVB/" + std::string(c[3]) + ".VB"}});
             if (code != "PB" && code != "TB") out.back().bios.push_back("SHL/CARI/" + code + "INFO.TIM");
         }
     }
@@ -156,6 +159,8 @@ std::vector<GarageStat> garage_stats(const std::string& vehicle, const std::vect
         s.name = n.name;
         s.label = label_of(n.name.substr(dot + 1));
         s.original = n.value;
+        s.low = n.value >= 0 ? std::max(0LL, n.low) : n.low;
+        s.high = n.high;
         s.value = now(n);
         const long long top = highest[n.name.substr(dot)];
         s.share = top > 0 ? std::clamp(float(double(s.value) / double(top)), 0.f, 1.f) : 0.f;
@@ -174,6 +179,45 @@ int changed_numbers(const std::vector<NamedNumber>& originals, const std::string
         last = o.name;
     }
     return n;
+}
+
+std::string with_number(const std::string& stats_file, const std::string& name, long long value, long long original) {
+    const size_t dot = name.find('.');
+    const std::string group = name.substr(0, dot), key = name.substr(dot + 1);
+    const std::string line = (value == original ? "#" : "") + key + " = " + std::to_string(value);
+    std::vector<std::string> lines;
+    std::istringstream in(stats_file);
+    for (std::string l; std::getline(in, l);) lines.push_back(l);
+    // The last live line for it counts, as when the file is read; failing
+    // that, one with a # in front; failing that, the end of its group.
+    long live = -1, off = -1, end = -1;
+    std::string at;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        std::string l = trimmed(lines[i]);
+        if (l.size() > 1 && l.front() == '[' && l.find(']') != std::string::npos) at = trimmed(l.substr(1, l.find(']') - 1));
+        if (at != group) continue;
+        if (!l.empty()) end = long(i);
+        const bool note = !l.empty() && l[0] == '#';
+        if (note) l = trimmed(l.substr(1));
+        const size_t eq = l.find('=');
+        if (eq == std::string::npos || trimmed(l.substr(0, eq)) != key) continue;
+        (note ? off : live) = long(i);
+    }
+    const long where = live >= 0 ? live : off;
+    if (where >= 0) {
+        const std::string was = lines[size_t(where)];
+        const size_t note = was.find('#', was.find('='));  // keep a note written after the number
+        lines[size_t(where)] = line + (note == std::string::npos ? "" : "  " + trimmed(was.substr(note)));
+    } else if (end >= 0) {
+        lines.insert(lines.begin() + end + 1, line);
+    } else {
+        if (!lines.empty() && !trimmed(lines.back()).empty()) lines.push_back("");
+        lines.push_back("[" + group + "]");
+        lines.push_back(line);
+    }
+    std::string out;
+    for (const std::string& l : lines) out += l + "\n";
+    return out;
 }
 
 std::string stats_template(const std::vector<NamedNumber>& originals) {
@@ -227,6 +271,24 @@ bool load_garage_car(const GarageVehicle& which, const std::function<bool(const 
     if (ends(".PSX")) return read_psx_car(model, out, err);
     read(which.textures, textures);  // without them it is drawn plain
     return read_dmd(model, textures, which.index, out, err);
+}
+
+std::vector<Sound> garage_sounds(const GarageVehicle& which,
+                                 const std::function<bool(const std::string&, std::vector<uint8_t>&)>& read) {
+    std::vector<Sound> out;
+    std::vector<uint8_t> bank, body;
+    if (which.sounds.empty() || !read(which.sounds[0], bank)) return out;
+    if (which.sounds.size() > 1) {
+        if (read(which.sounds[1], body)) read_vh(bank, body, out);
+        return out;
+    }
+    MrNode root;
+    if (read_mr(bank, root)) {
+        if (const std::vector<uint8_t>* vab = root.value("car.vab")) read_vab(*vab, 0, out);
+    } else {
+        read_vab(bank, Bytes{bank}.u32(20), out);  // the last part of a .CAR
+    }
+    return out;
 }
 
 }  // namespace nativetm::vehicles

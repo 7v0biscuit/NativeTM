@@ -20,7 +20,7 @@ inline const Hit* hit_at(const std::vector<Hit>& hits, float x, float y) {
     const Hit* hit = nullptr;
     for (const Hit& h : hits)
         if (x >= h.area.x && y >= h.area.y && x < h.area.x + h.area.w && y < h.area.y + h.area.h) {
-            if (!hit || h.choice >= 0 || (hit->panel && hit->choice < 0 && !h.panel)) hit = &h;
+            if (!hit || h.choice >= 0 || h.number >= 0 || (hit->panel && hit->choice < 0 && !h.panel)) hit = &h;
         }
     return hit;
 }
@@ -44,6 +44,7 @@ inline Request pointer(Model& m, Pointer p, const Hit* hit) {
     case Pointer::left:
         if (hit && hit->choice >= 0 && m.panel() == Model::Panel::menu) return m.press_menu(hit->choice);
         if (hit && hit->choice >= 0) return m.press_choice(hit->choice);
+        if (hit && hit->number >= 0) return m.press_number(hit->number, hit->steps);
         if (hit && hit->panel) return {};
         if (m.panel() != Model::Panel::none) return m.input(Input::back);
         if (hit && hit->tab >= 0) {

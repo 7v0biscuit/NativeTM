@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "sounds.h"
 #include "vehicle.h"
 
 namespace nativetm::vehicles {
@@ -15,6 +16,7 @@ struct GarageVehicle {
     std::string model, textures;  // files on the disc; no textures when the model holds them
     int index = 0;                // in the model file
     std::vector<std::string> bios;  // pages about its driver: pictures on the disc
+    std::vector<std::string> sounds;  // the bank it keeps its own sounds in; Small Brawl's has a second file
 };
 // Empty for a game whose models can't be read yet.
 std::vector<GarageVehicle> garage_vehicles(const std::string& game);
@@ -22,11 +24,12 @@ std::vector<GarageVehicle> garage_vehicles(const std::string& game);
 struct NamedNumber {
     std::string name;  // "axel.armor"
     long long value = 0;
+    long long low = -2147483648LL, high = 2147483647LL;  // what fits where the game keeps it
 };
 
 struct GarageStat {
     std::string name, label;
-    long long original = 0, value = 0;
+    long long original = 0, value = 0, low = 0, high = 0;
     float share = 0;  // of the highest in the game, 0 to 1
     bool changed() const { return value != original; }
 };
@@ -37,6 +40,9 @@ std::vector<GarageStat> garage_stats(const std::string& vehicle, const std::vect
                                      const std::string& stats_file);
 // How many of the game's numbers a stats mod changes.
 int changed_numbers(const std::vector<NamedNumber>& originals, const std::string& stats_file);
+// The stats file with one number changed and everything else in it as it was.
+// Setting the original again puts a # in front of the line.
+std::string with_number(const std::string& stats_file, const std::string& name, long long value, long long original);
 // A fresh stats file: every number, none changed.
 std::string stats_template(const std::vector<NamedNumber>& originals);
 
@@ -51,5 +57,8 @@ bool read_page(const std::vector<uint8_t>& tim, Page& out);
 // disc's otherwise.
 bool load_garage_car(const GarageVehicle& which, const std::function<bool(const std::string&, std::vector<uint8_t>&)>& read,
                      Vehicle& out, std::string& err);
+// Its own sounds; none when the game keeps them all in one bank for everyone.
+std::vector<Sound> garage_sounds(const GarageVehicle& which,
+                                 const std::function<bool(const std::string&, std::vector<uint8_t>&)>& read);
 
 }  // namespace nativetm::vehicles
