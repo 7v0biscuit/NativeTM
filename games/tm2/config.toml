@@ -43,6 +43,9 @@ setup = 0x800FE15C
 setup_player = 0x800FDB2C
 setup_computer = 0x80100268
 drivers = 0x8016475C
+# Where it looks up which car fires a special.
+special = 0x80105AD4
+special_computer = 0x80105B14
 
 # Numbers a stats mod can change (docs/modding.md): "set" is the instruction
 # that stores or loads one.

@@ -82,13 +82,13 @@ TEST(an_imported_car_gets_its_own_numbers) {
     imports_use_stats(stats, 3);
     CPUContext c{};
     c.s1 = 0x80040000u;
-    mem_write16(c.s1 + 6, 1);
+    mem_write16(c.s1, 1);
     c.ra = 1;
     rt_import_setup(&c, 1, 2, 0x80050000u);
     CHECK_EQ(rt_stat(0, 100), 120u);
     CHECK_EQ(rt_stat(1, 7), 7u);  // not one of its own
     CHECK_EQ(rt_stat(2, 80), 90u);
-    mem_write16(c.s1 + 6, 0);  // player 1 drives the game's own
+    mem_write16(c.s1, 0);  // player 1 drives the game's own
     rt_import_setup(&c, 1, 2, 0x80050000u);
     CHECK_EQ(rt_stat(0, 100), 100u);
     mem_write8(0x80050005u, 2);  // two kinds: cars 4 and 9
@@ -102,6 +102,44 @@ TEST(an_imported_car_gets_its_own_numbers) {
     rt_import_setup(&c, 1, 2, 0x80050000u);
     CHECK_EQ(rt_stat(0, 100), 100u);
     imports_clear();
+    mem_use_extra(0);
+}
+
+TEST(an_imported_car_fires_its_own_special) {
+    mem_reset();
+    imports_clear();
+    const std::string two = made("two", "MODEL", "PAINT!"), three = made("three", "OTHER", "SKIN");
+    std::ofstream(two + "/numbers.txt") << "special = 128\nspecial_damage = 9\narmor = 120\n";
+    std::ofstream(three + "/numbers.txt") << "special = 48\n";
+    char err[1200];
+    CHECK(imports_add(("2=" + two).c_str(), err, sizeof(err)) == 0);
+    CHECK(imports_add(("c1=" + three).c_str(), err, sizeof(err)) == 0);
+    static const RecompStat stats[] = {{"spectre.special_damage", 0, 0, 12, nullptr, 0}, {"axel.armor", 0, 0, 100, nullptr, 0}};
+    imports_use_stats(stats, 2);
+    CPUContext c{};
+    const uint32_t one = 0x80040000u, other = 0x80041000u, computer = 0x80042000u;
+    mem_write16(one, 0);
+    mem_write16(other, 1);
+    c.ra = 1;
+    c.s1 = one;
+    rt_import_setup(&c, 1, 2, 0x80050000u);
+    c.s1 = other;
+    rt_import_setup(&c, 1, 2, 0x80050000u);
+    mem_write8(0x80050005u, 1);
+    mem_write8(0x8005000Au, 4);
+    c.ra = 2;
+    c.s0 = computer;
+    c.a1 = (4 + 2) << 4;
+    rt_import_setup(&c, 1, 2, 0x80050000u);
+    CHECK_EQ(rt_import_special(other, 144), 128u);
+    CHECK_EQ(rt_stat(0, 12), 9u);
+    CHECK_EQ(rt_import_special(one, 144), 144u);  // drives the game's own
+    CHECK_EQ(rt_stat(0, 12), 12u);
+    CHECK_EQ(rt_import_special(computer, 96), 48u);
+    CHECK_EQ(rt_stat(0, 12), 12u);  // that one brings no number
+    CHECK_EQ(rt_import_special(0x80099000u, 32), 32u);
+    imports_clear();
+    CHECK_EQ(rt_import_special(other, 144), 144u);
     mem_use_extra(0);
 }
 

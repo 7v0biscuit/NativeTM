@@ -5,6 +5,7 @@
 //   smallbrawl/sweet_tooth = computer
 //   tm4/orbital =                 nobody for now
 //   tm4/orbital.armor = 150       one of its numbers, changed
+//   tm4/orbital.special = spectre whose special it fires, changed
 #pragma once
 #include <cstdint>
 #include <filesystem>
@@ -23,7 +24,18 @@ struct Import {
     std::string game, vehicle;  // "tm1", "crimson_fury"
     Driver driver = Driver::nobody;
     std::vector<std::pair<std::string, long long>> numbers;  // changed by the player: "armor", 150
+    std::string special;  // chosen by the player: "spectre"; empty: the nearest to its own
 };
+
+// The specials of the game's own cars that an imported one can fire.
+struct Special {
+    const char* id;    // whose it is there
+    const char* name;  // "Spectre's homing missile"
+    int code;          // the game's own number for that car
+};
+const std::vector<Special>& import_specials();
+// The one it fires: the player's choice, or the nearest to its own.
+const Special* special_of(const Import& which);
 
 // Whether vehicles can be brought into this game yet.
 bool takes_imports(const std::string& game);

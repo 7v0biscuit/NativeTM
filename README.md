@@ -33,7 +33,7 @@ Finished on `main` since v0.3. [Build it yourself](docs/building.md) to try it n
 - **A new menu,** with tabs and a card about whatever you pick.
 - **Mods for all five games:** replace files, change vehicle and weapon numbers, or replace code.
 - **A Mods page** with every vehicle turning in 3D, drawn from your own disc in its own game's colours. Change its numbers right there, read its driver's bio, play its own sounds (Twisted Metal III, 4 and Small Brawl), and save its model and textures for other programs.
-- **Vehicles from the other games in Twisted Metal 2:** bring in as many as you like and choose who drives each. They bring their look, armor, speed and handling; their specials come later.
+- **Vehicles from the other games in Twisted Metal 2:** bring in as many as you like and choose who drives each. They bring their look, armor, speed, handling and a special like their own.
 - **Ranked play for all five games,** each player with their own full-screen view.
 - **Sound fixes** in every game.
 

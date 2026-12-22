@@ -33,8 +33,8 @@ struct EmitOptions {
     // p1_bytes, p1_addr, p1_value, p2_bytes, p2_addr, p2_value
     uint32_t result[11] = {};
     // [imports]: load, textures, computer_textures, models, computer_models,
-    // setup, setup_player, setup_computer, drivers.
-    uint32_t imports[9] = {};
+    // setup, setup_player, setup_computer, drivers, special, special_computer.
+    uint32_t imports[11] = {};
     // For the main program: the [online] split view, written as recomp_online.
     uint32_t online[4] = {};  // split, when_bytes, when_addr, when_value
     // For the main program: what a stats mod can change, resolved, written as

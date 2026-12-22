@@ -600,6 +600,44 @@ TEST(an_imported_vehicle_keeps_its_standing) {
     CHECK(parse_imports(imports_text(again)).at(0).numbers == again[0].numbers);
 }
 
+TEST(an_imported_vehicle_brings_a_special) {
+    // Every vehicle fires one of the specials the game can give it.
+    for (const char* game : {"tm1", "tm3", "tm4", "smallbrawl"})
+        for (const GarageVehicle& v : garage_vehicles(game)) CHECK(special_of({game, v.id, Driver::player1, {}}) != nullptr);
+    for (const Special& s : import_specials()) {
+        bool there = false;
+        for (const GarageVehicle& v : garage_vehicles("tm2")) there = there || v.id == s.id;
+        CHECK(there);
+    }
+    const std::vector<NamedNumber> own = {{"thumper.armor", 1000}, {"auger.special_damage", 100}, {"warthog.special_damage", 80},
+                                          {"primeval.special_damage", 900}, {"club_kid.special_damage", 125}};
+    const std::vector<NamedNumber> target = {{"warthog.special_damage", 8}, {"spectre.special_damage", 12}, {"axel.special_damage", 16},
+                                             {"minion.special_damage", 10}};
+    const auto damage = [&](const Import& i) {
+        for (const GarageStat& s : imported_stats(i, own, target))
+            if (s.name == "special_damage") return int(s.value);
+        return -1;
+    };
+    Import i{"tm3", "warthog", Driver::player1, {}};
+    CHECK_EQ(std::string(special_of(i)->id), "warthog");
+    CHECK_EQ(damage(i), 8);  // the same driver's special
+    i.vehicle = "auger";
+    CHECK_EQ(damage(i), 13);  // four fifths of the middle one, there and here
+    i.vehicle = "primeval";
+    CHECK_EQ(damage(i), 15);  // never far from what that special does here
+    i.vehicle = "thumper";
+    CHECK_EQ(damage(i), -1);  // that special has no number
+    i.vehicle = "warthog", i.special = "spectre";  // the player's choice
+    CHECK_EQ(std::string(special_of(i)->id), "spectre");
+    CHECK_EQ(damage(i), 8);
+    i.numbers = {{"special_damage", 60}};
+    CHECK_EQ(damage(i), 60);
+    const std::vector<Import> again = parse_imports(imports_text({i}));
+    CHECK(again.size() == 1 && again[0].special == "spectre" && again[0].numbers == i.numbers);
+    const std::vector<Import> wrong = parse_imports("tm3/warthog = 1\ntm3/warthog.special = shadow\n");
+    CHECK(wrong.size() == 1 && wrong[0].special.empty());  // not one it can give
+}
+
 TEST(imported_vehicles_are_made_for_every_car) {
     const auto dir = std::filesystem::temp_directory_path() / "nativetm-imported-test";
     std::filesystem::remove_all(dir);
@@ -624,6 +662,7 @@ TEST(imported_vehicles_are_made_for_every_car) {
         std::ifstream own(std::filesystem::path(made[0].substr(2)) / "numbers.txt");
         std::string line;
         CHECK(bool(std::getline(own, line)) && line == "armor = 110");
+        CHECK(bool(std::getline(own, line)) && line == "special = 112");
         CHECK(made[1].rfind("c1=", 0) == 0 && made[8].rfind("c8=", 0) == 0);
         for (const GarageVehicle& v : garage_vehicles("tm2")) {
             CHECK(std::filesystem::exists(std::filesystem::path(made[0].substr(2)) / std::filesystem::path(v.model).filename()));

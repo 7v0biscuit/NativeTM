@@ -394,11 +394,21 @@ void Model::open_menu(const Item& it) {
         } else if (!garage_.imports_to.empty()) {
             menu_.push_back({Icon::play, "Drive it in " + garage_.imports_to, {Action::import_vehicle, it.arg}});
         }
+        if (!r.special.empty() && !garage_.specials.empty())
+            menu_.push_back({Icon::more, "Special: " + r.special, {Action::choose_special, it.arg}});
         if (r.numbers > 0) menu_.push_back({Icon::sliders, "Change its numbers", {Action::tune_vehicle, it.arg}});
         if (r.bio) menu_.push_back({Icon::person, "Read about the driver", {Action::vehicle_bio, it.arg}});
         if (r.sounds) menu_.push_back({Icon::play, "Play its sounds", {Action::vehicle_sound, it.arg}});
         menu_.push_back({Icon::folder, "Save its model, textures and sounds", {Action::save_vehicle, it.arg}});
         if (!r.from.empty()) menu_.push_back({Icon::remove, "Take it out of the game", {Action::remove_import, it.arg}, true});
+    } else if (it.action == Action::choose_special) {
+        const int v = garage_vehicle();
+        if (v < 0) return;
+        menu_title_ = "Its special";
+        const GarageRow& r = garage_.rows[size_t(v)];
+        for (size_t k = 0; k < garage_.specials.size(); ++k)
+            if (garage_.specials[k] != r.special) menu_.push_back({Icon::more, garage_.specials[k], {Action::import_special, int(k)}});
+        if (r.special_chosen) menu_.push_back({Icon::reset, "Back to the nearest to its own", {Action::import_special, -1}});
     } else if (it.action == Action::show_mods) {
         menu_title_ = "Import from";
         for (size_t g = 0; g < games_.size(); ++g)
@@ -444,6 +454,9 @@ Request Model::menu_confirm() {
     case Action::tune_vehicle:
         panel_ = Panel::tune;
         tune_row_ = 0;
+        return {};
+    case Action::choose_special:
+        open_menu({Icon::more, "", "", Action::choose_special, r.arg});
         return {};
     case Action::show_mods:
         set_tab(kMods, r.arg);

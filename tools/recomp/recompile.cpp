@@ -333,6 +333,8 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
     main_options.imports[6] = imports.setup_player;
     main_options.imports[7] = imports.setup_computer;
     main_options.imports[8] = imports.drivers;
+    main_options.imports[9] = imports.special;
+    main_options.imports[10] = imports.special_computer;
     if (!resolve_stats(exe, main_options.stats, err)) return false;
     for (const CodeBlock& b : blocks) main_options.overlay_modules.push_back(module_name(b));
     std::vector<Function> functions = discover_functions(exe, entries);

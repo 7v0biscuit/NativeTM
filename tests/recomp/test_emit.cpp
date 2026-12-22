@@ -61,6 +61,24 @@ TEST(writes_the_game_default_cpu_speed) {
     CHECK(contains(d.table, "const uint32_t recomp_cpu_speed = 0u;"));  // runtime default
 }
 
+TEST(the_game_asks_which_special_a_driver_fires) {
+    Asm a(kBase);
+    a.lw(T0, 144, A0);
+    a.lw(T1, 48, A0);
+    a.lw(T2, 52, A0);
+    a.jr(RA);
+    a.nop();
+    EmitOptions opt;
+    opt.imports[9] = kBase;
+    opt.imports[10] = kBase + 4;
+    auto e = emit(a, opt, "special");
+    CHECK(e.ok);
+    CHECK(contains(e.code, "ctx->t0 = rt_import_special(ctx->a0, mem_read32(ctx->a0 + 144));"));
+    CHECK(contains(e.code, "ctx->t1 = rt_import_special(ctx->a0, mem_read32(ctx->a0 + 48));"));
+    CHECK(contains(e.code, "ctx->t2 = mem_read32(ctx->a0 + 52);"));
+    CHECK(!contains(emit(a, EmitOptions{}, "nospecial").code, "rt_import_special"));
+}
+
 TEST(the_games_loader_asks_for_imported_vehicles_first) {
     Asm a(kBase);
     a.jr(RA);

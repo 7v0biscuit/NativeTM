@@ -142,8 +142,33 @@ own game gets a fifth more than the middle car here. A number its own game
 doesn't have is the middle one. **Change its numbers** works as it does for the
 game's own cars.
 
-For now it fires and sounds like the car you picked, and car select still shows
-that car. Its special comes next, then the other four games.
+It also fires a special of its own, whichever car you picked. Twisted Metal 2
+does the firing, so it is one of eleven of that game's specials: the driver's
+own if Twisted Metal 2 has the same driver, otherwise the nearest one.
+
+| Fires | Vehicles |
+| --- | --- |
+| Sweet Tooth's napalm | Yellow Jacket, Trash Man, Piecemeal, Trapper |
+| Outlaw 2's lightning | Outlaw, Orbital, Moon Buggy |
+| Warthog's rockets | Quatro, Gen. Warthog, Microblast, The Joneses |
+| Mr. Grimm's soul | Flower Power, Capt. Grimm, Mr. Zombie |
+| Grasshopper's leap | Hammerhead, Darkside (III and Small Brawl), Super Slamm |
+| Thumper's flames | Firestarter, Super Thumper |
+| Spectre's homing missile | Pit Viper, Goggle Eyes, Drag Queen, Shadow |
+| Roadkill's blades | Crimson Fury, Darkside (Twisted Metal), Pizza Boy, Meter Maid, R/C Car, the custom cars |
+| Twister's whirlwind | Club Kid, Mime |
+| Axel's shockwave | Auger, Crusher, Super Auger, Super Axel, Slam |
+| Minion's missiles | Primeval, Calypso |
+
+To give it another, press the vehicle and choose **Special**. Some of these are
+only roughly like the original. How much a shot hurts keeps its standing among
+its own game's specials, within half to one and a half times what that special
+does in Twisted Metal 2. The lightning, leap, flames and whirlwind have no such
+number. The specials of Hammerhead, Mr. Slam and Shadow in Twisted Metal 2 only
+work from their own cars.
+
+For now it sounds like the car you picked, and car select still shows that car.
+The other four games come later.
 
 The list is `mods/tm2/imports.txt` in NativeTM's data folder. NativeTM builds
 the vehicles from your discs each time the game starts.

@@ -91,8 +91,12 @@ int rt_import(CPUContext* ctx, uint32_t textures, uint32_t computer_textures, ui
 /* Called first thing in the function that gives a driver's car its numbers:
    works out whose it is, so an imported vehicle gets its own. A player's call
    returns to player with the driver in s1, a computer's to computer with the
-   kind of car in a1. drivers is the game's list of who drives what. */
+   driver in s0 and the kind of car in a1. drivers is the game's list of who drives what. */
 void rt_import_setup(CPUContext* ctx, uint32_t player, uint32_t computer, uint32_t drivers);
+
+/* Which car's special a driver fires: car, unless the driver at this address
+   has an imported vehicle that comes with another. */
+uint32_t rt_import_special(uint32_t driver, uint32_t car);
 
 /* ---- Memory ---- */
 #define PSX_RAM_SIZE        0x200000u

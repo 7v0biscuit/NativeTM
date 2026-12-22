@@ -451,12 +451,14 @@ int run_launcher(const LauncherHost& host) {
                         next->list.game = next->game;
                         next->list.numbers_changed = veh::changed_numbers(*known, text);
                         const int brought = int(next->imports.size());
+                        for (const veh::Special& s : veh::import_specials()) next->list.specials.push_back(s.name);
                         std::map<std::string, std::vector<veh::NamedNumber>> others;  // the games they came from
                         for (int i = 0; i < brought; ++i) {
                             const veh::Import& from = next->imports[size_t(i)];
                             for (const veh::GarageVehicle& c : veh::garage_vehicles(from.game)) {
                                 if (c.id != from.vehicle) continue;
                                 GarageRow row{c.name, 0, !c.bios.empty(), 0, !c.sounds.empty(), sources[size_t(i)].title, int(from.driver)};
+                                if (const veh::Special* s = veh::special_of(from)) row.special = s->name, row.special_chosen = !from.special.empty();
                                 next->list.rows.push_back(row);
                                 if (!others.count(from.game)) others[from.game] = host.stat_numbers(from.game, sources[size_t(i)].disc);
                                 const std::vector<veh::GarageStat> stats = veh::imported_stats(from, others[from.game], *known);
@@ -772,10 +774,13 @@ int run_launcher(const LauncherHost& host) {
             break;
         }
         case Action::drive_import:
+        case Action::import_special:
         case Action::remove_import: {
             if (!garage || garage->vehicle < 0 || garage->vehicle >= int(garage->imports.size()) || model.garage_vehicle() != garage->vehicle) break;
             std::vector<veh::Import> list = garage->imports;
             if (r.action == Action::remove_import) list.erase(list.begin() + garage->vehicle);
+            else if (r.action == Action::import_special)
+                list[size_t(garage->vehicle)].special = r.arg >= 0 && r.arg < int(veh::import_specials().size()) ? veh::import_specials()[size_t(r.arg)].id : "";
             else veh::set_driver(list, size_t(garage->vehicle), veh::Driver(r.arg & 3));
             save_imports(garage->game, list);
             break;

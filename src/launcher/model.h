@@ -47,6 +47,8 @@ enum class Action {
     import_vehicle,      // bring the vehicle shown into the game that takes them
     drive_import,        // who drives the imported vehicle shown: 0 nobody, 1, 2, 3 the computer
     remove_import,
+    choose_special,      // list the specials the imported vehicle can fire (handled in the model)
+    import_special,      // it fires number arg of Garage::specials; -1: the nearest to its own
 };
 
 // The PlayStation buttons, as bits, for showing which ones are held down on
@@ -84,12 +86,15 @@ struct GarageRow {
     bool sounds = false;
     std::string from;  // brought in from this game; empty: the game's own
     int driver = 0;    // who drives one brought in: 0 nobody, 1, 2, 3 the computer
+    std::string special;    // what one brought in fires
+    bool special_chosen = false;  // by the player
 };
 struct Garage {
     int game = -1;  // -1: no game with a disc yet
     bool imports = false;       // vehicles from the other games can be brought in
     std::string imports_to;     // for another game: the one its vehicles can go to
     std::vector<GarageRow> rows;  // those brought in, then its own; empty: this game's models can't be shown yet
+    std::vector<std::string> specials;  // those a vehicle brought in can fire
     int numbers_changed = 0;
     std::vector<std::string> files, code;  // the mods it has
 };

@@ -64,6 +64,9 @@ struct ImportCalls {
     // Its function that gives a driver's car its numbers, where a player's and
     // a computer driver's call to it return to, and its list of who drives what.
     uint32_t setup = 0, setup_player = 0, setup_computer = 0, drivers = 0;
+    // The instructions that load which car fires a special, for a player's and
+    // for a computer driver's.
+    uint32_t special = 0, special_computer = 0;
 };
 
 struct RecompConfig {

@@ -43,7 +43,49 @@ bool write(const std::filesystem::path& file, const std::vector<uint8_t>& data) 
     return bool(out);
 }
 
+// The nearest to each vehicle's own. One of the same name is that driver's.
+const std::map<std::string, const char*>& nearest_specials() {
+    static const std::map<std::string, const char*> table = {
+        {"tm1/yellow_jacket", "sweet_tooth"}, {"tm1/darkside", "roadkill"}, {"tm1/hammerhead", "grasshopper"},
+        {"tm1/outlaw", "outlaw_2"}, {"tm1/crimson_fury", "roadkill"}, {"tm1/pit_viper", "spectre"}, {"tm1/road_kill", "roadkill"},
+        {"tm3/auger", "axel"}, {"tm3/club_kid", "twister"}, {"tm3/firestarter", "thumper"}, {"tm3/flower_power", "mr_grimm"},
+        {"tm3/hammerhead", "grasshopper"}, {"tm3/outlaw", "outlaw_2"}, {"tm3/darkside", "grasshopper"}, {"tm3/primeval", "minion"},
+        {"tm4/orbital", "outlaw_2"}, {"tm4/pizza_boy", "roadkill"}, {"tm4/capt_grimm", "mr_grimm"}, {"tm4/calypso", "minion"},
+        {"tm4/quatro", "warthog"}, {"tm4/goggle_eyes", "spectre"}, {"tm4/meter_maid", "roadkill"}, {"tm4/gen_warthog", "warthog"},
+        {"tm4/microblast", "warthog"}, {"tm4/trash_man", "sweet_tooth"}, {"tm4/the_joneses", "warthog"}, {"tm4/drag_queen", "spectre"},
+        {"tm4/mr_zombie", "mr_grimm"}, {"tm4/crusher", "axel"}, {"tm4/moon_buggy", "outlaw_2"}, {"tm4/super_auger", "axel"},
+        {"tm4/super_axel", "axel"}, {"tm4/super_thumper", "thumper"}, {"tm4/super_slamm", "grasshopper"},
+        {"smallbrawl/crimson_fury", "roadkill"}, {"smallbrawl/darkside", "grasshopper"}, {"smallbrawl/hammerhead", "grasshopper"},
+        {"smallbrawl/mime", "twister"}, {"smallbrawl/slam", "axel"}, {"smallbrawl/outlaw", "outlaw_2"}, {"smallbrawl/piecemeal", "sweet_tooth"},
+        {"smallbrawl/shadow", "spectre"}, {"smallbrawl/trapper", "sweet_tooth"}, {"smallbrawl/boss_trapper", "sweet_tooth"},
+        {"smallbrawl/boss_piecemeal", "sweet_tooth"}};
+    return table;
+}
+
+const Special* find_special(const std::string& id) {
+    for (const Special& s : import_specials())
+        if (id == s.id) return &s;
+    return nullptr;
+}
+
 }  // namespace
+
+// Hammerhead's, Mr. Slam's and Shadow's only work from their own cars.
+const std::vector<Special>& import_specials() {
+    static const std::vector<Special> list = {
+        {"sweet_tooth", "Sweet Tooth's napalm", 0x10}, {"outlaw_2", "Outlaw 2's lightning", 0x30}, {"warthog", "Warthog's rockets", 0x40},
+        {"mr_grimm", "Mr. Grimm's soul", 0x50}, {"grasshopper", "Grasshopper's leap", 0x60}, {"thumper", "Thumper's flames", 0x70},
+        {"spectre", "Spectre's homing missile", 0x80}, {"roadkill", "Roadkill's blades", 0x90}, {"twister", "Twister's whirlwind", 0xA0},
+        {"axel", "Axel's shockwave", 0xB0}, {"minion", "Minion's missiles", 0xE0}};
+    return list;
+}
+
+const Special* special_of(const Import& which) {
+    if (const Special* s = find_special(which.special)) return s;
+    if (const Special* s = find_special(which.vehicle)) return s;
+    const auto near = nearest_specials().find(which.game + "/" + which.vehicle);
+    return find_special(near == nearest_specials().end() ? "roadkill" : near->second);
+}
 
 bool takes_imports(const std::string& game) { return game == "tm2"; }
 
@@ -57,6 +99,11 @@ std::vector<Import> parse_imports(const std::string& text) {
         const size_t slash = name.find('/'), dot = name.find('.');
         if (slash == std::string::npos) continue;
         if (dot != std::string::npos) {
+            if (name.substr(dot + 1) == "special") {
+                for (Import& i : out)
+                    if (i.game + "/" + i.vehicle == name.substr(0, dot) && find_special(who)) i.special = who;
+                continue;
+            }
             char* end = nullptr;
             const long long value = std::strtoll(who.c_str(), &end, 10);
             for (Import& i : out)
@@ -64,7 +111,7 @@ std::vector<Import> parse_imports(const std::string& text) {
                     i.numbers.push_back({name.substr(dot + 1), value});
             continue;
         }
-        Import i{name.substr(0, slash), name.substr(slash + 1), Driver::nobody, {}};
+        Import i{name.substr(0, slash), name.substr(slash + 1), Driver::nobody, {}, {}};
         GarageVehicle v;
         if (!find(i.game, i.vehicle, v)) continue;
         out.push_back(i);
@@ -80,6 +127,7 @@ std::string imports_text(const std::vector<Import>& list) {
     for (const Import& i : list) {
         const std::string name = i.game + "/" + i.vehicle;
         out += name + " = " + who[int(i.driver)] + "\n";
+        if (!i.special.empty()) out += name + ".special = " + i.special + "\n";
         for (const auto& n : i.numbers) out += name + "." + n.first + " = " + std::to_string(n.second) + "\n";
     }
     return out;
@@ -92,7 +140,7 @@ bool add_import(std::vector<Import>& list, const std::string& game, const std::s
         if (i.driver == Driver::player1) taken[0] = true;
         if (i.driver == Driver::player2) taken[1] = true;
     }
-    list.push_back({game, vehicle, !taken[0] ? Driver::player1 : !taken[1] ? Driver::player2 : Driver::computer, {}});
+    list.push_back({game, vehicle, !taken[0] ? Driver::player1 : !taken[1] ? Driver::player2 : Driver::computer, {}, {}});
     return true;
 }
 
@@ -162,6 +210,33 @@ std::vector<GarageStat> imported_stats(const Import& which, const std::vector<Na
         g.share = std::clamp(float(double(g.value) / double(std::max({1LL, to.top, g.original, g.value}))), 0.f, 1.f);
         out.push_back(g);
     }
+    // A shot of its special keeps its standing too, near what the special it
+    // fires does here. The games count shots differently, so a driver this
+    // game has as well simply does what theirs does.
+    const Special* special = special_of(which);
+    const auto damage_of = [](const std::vector<NamedNumber>& all, const std::string& who) {
+        return std::find_if(all.begin(), all.end(), [&](const NamedNumber& n) {
+            return n.name == who + ".special_damage" || n.name == who + ".special_damage_1";
+        });
+    };
+    const auto here = special ? damage_of(new_game, special->id) : new_game.end();
+    if (here != new_game.end() && here->value > 0) {
+        const auto own = damage_of(own_game, which.vehicle);
+        const long long middle = kind_of(own_game, own != own_game.end() ? own->name.substr(own->name.find('.') + 1) : "").middle;
+        GarageStat g;
+        g.name = "special_damage";
+        g.label = stat_label(g.name);
+        g.low = std::max(0LL, here->low), g.high = here->high;
+        g.original = here->value;
+        if (own != own_game.end() && own->value > 0 && middle > 0 && which.vehicle != special->id)
+            g.original = std::clamp((2 * own->value * here->value + middle) / (2 * middle), (here->value + 1) / 2, here->value * 3 / 2);
+        g.original = g.value = std::clamp(g.original, g.low, g.high);
+        for (const auto& n : which.numbers)
+            if (n.first == g.name) g.value = std::clamp(n.second, g.low, g.high);
+        const Kind to = kind_of(new_game, g.name);
+        g.share = std::clamp(float(double(g.value) / double(std::max({1LL, to.top, g.original, g.value}))), 0.f, 1.f);
+        out.push_back(g);
+    }
     return out;
 }
 
@@ -208,7 +283,9 @@ std::vector<std::string> make_imports(const std::vector<Import>& list, const std
             continue;
         }
         std::string own;
+        const Special* special = special_of(i);
         for (const GarageStat& s : imported_stats(i, numbers(i.game), numbers(game))) own += s.name + " = " + std::to_string(s.value) + "\n";
+        if (special) own += "special = " + std::to_string(special->code) + "\n";
         write(folder / "numbers.txt", std::vector<uint8_t>(own.begin(), own.end()));
         if (i.driver == Driver::computer) computer.push_back(folder.string());
         else out.push_back((i.driver == Driver::player1 ? "1=" : "2=") + folder.string());

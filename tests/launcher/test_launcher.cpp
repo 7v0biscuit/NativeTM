@@ -1004,6 +1004,8 @@ TEST(vehicles_are_imported_from_other_games) {
     g.game = 1;
     g.imports = true;
     for (int i = 0; i < 40; ++i) g.rows.push_back({"Guest " + std::to_string(i), 0, false, 0, false, "Twisted Metal", i == 0 ? 1 : 0});
+    g.specials = {"Fire", "Ice"};
+    g.rows.back().special = "Fire", g.rows.back().special_chosen = true;
     g.rows.push_back({"Own", 0, false});
     m.set_garage(g);
     const int first = m.mod_rows();
@@ -1016,6 +1018,17 @@ TEST(vehicles_are_imported_from_other_games) {
     CHECK(r.action == Action::drive_import && r.arg == 2);
     open(c, first + 39);
     CHECK(m.press_menu(int(m.menu().size()) - 1).action == Action::remove_import);
+    // Its special is picked from a list.
+    open(c, first + 39);
+    int at = 0;
+    while (at < int(m.menu().size()) && m.menu()[size_t(at)].request.action != Action::choose_special) ++at;
+    CHECK(m.press_menu(at).action == Action::none);
+    CHECK_EQ(int(m.menu().size()), 2);  // not the one it has, and the way back
+    const Request pick = m.press_menu(0);
+    CHECK(pick.action == Action::import_special && pick.arg == 1);
+    open(c, first + 39);
+    m.press_menu(at);
+    CHECK(m.press_menu(1).arg == -1);
     open(c, first + 40);  // the game's own has none of this
     CHECK_EQ(int(m.menu().size()), 1);
     m.close_panel();

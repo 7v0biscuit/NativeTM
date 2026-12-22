@@ -220,7 +220,9 @@ TEST(parses_where_vehicles_are_loaded) {
     std::string err;
     CHECK(load_config(write_config("imports",
         "[imports]\nload = 0x80010000\ntextures = 0x80010010\ncomputer_textures = 0x80010020\n"
-        "models = 0x80010030\ncomputer_models = 0x80010040\n").string(), c, err));
+        "models = 0x80010030\ncomputer_models = 0x80010040\nspecial = 0x80010050\nspecial_computer = 0x80010060\n").string(), c, err));
+    CHECK_EQ(c.imports.special, 0x80010050u);
+    CHECK_EQ(c.imports.special_computer, 0x80010060u);
     CHECK_EQ(c.imports.load, 0x80010000u);
     CHECK_EQ(c.imports.textures, 0x80010010u);
     CHECK_EQ(c.imports.computer_textures, 0x80010020u);

@@ -21,6 +21,22 @@ typedef struct {
 } Number;
 static Number s_number[IMPORT_PLAYERS + IMPORT_COMPUTERS][NUMBERS];
 static int s_setting_up = -1; /* whose car is getting its numbers */
+static int s_firing = -1;     /* who fired the last special */
+/* Which driver is at which address, noted as their cars are set up. */
+#define CARS 32
+static struct {
+    uint32_t at;
+    int who;
+} s_car[CARS];
+
+static void note_car(uint32_t at, int who) {
+    int k = 0;
+    while (k < CARS - 1 && s_car[k].at && s_car[k].at != at) ++k;
+    s_car[k].at = at;
+    s_car[k].who = who;
+}
+
+static const int32_t* number_of(int who, const char* name);
 static const RecompStat* s_stats;
 static uint32_t s_stat_count;
 
@@ -44,22 +60,35 @@ void imports_use_stats(const RecompStat* stats, uint32_t count) {
 }
 
 int imports_number(uint32_t index, uint32_t* value) {
-    if (s_setting_up < 0 || index >= s_stat_count) return 0;
+    if (index >= s_stat_count) return 0;
     const char* dot = strchr(s_stats[index].name, '.');
     if (!dot) return 0;
-    for (int i = 0; i < NUMBERS && s_number[s_setting_up][i].name[0]; ++i)
-        if (strcmp(s_number[s_setting_up][i].name, dot + 1) == 0) {
-            *value = (uint32_t)s_number[s_setting_up][i].value;
-            return 1;
-        }
-    return 0;
+    const int32_t* n = number_of(strncmp(dot, ".special", 8) == 0 ? s_firing : s_setting_up, dot + 1);
+    if (n) *value = (uint32_t)*n;
+    return n != NULL;
+}
+
+static const int32_t* number_of(int who, const char* name) {
+    if (who < 0) return NULL;
+    for (int i = 0; i < NUMBERS && s_number[who][i].name[0]; ++i)
+        if (strcmp(s_number[who][i].name, name) == 0) return &s_number[who][i].value;
+    return NULL;
+}
+
+uint32_t rt_import_special(uint32_t driver, uint32_t car) {
+    s_firing = -1;
+    for (int k = 0; k < CARS && s_car[k].at; ++k)
+        if (s_car[k].at == driver) s_firing = s_car[k].who;
+    const int32_t* n = number_of(s_firing, "special");
+    return n ? (uint32_t)*n : car;
 }
 
 void rt_import_setup(CPUContext* ctx, uint32_t player, uint32_t computer, uint32_t drivers) {
     s_setting_up = -1;
     if (ctx->ra == player) {
-        const uint32_t n = mem_read16(ctx->s1 + 6);
+        const uint32_t n = mem_read16(ctx->s1); /* the record starts with whose it is */
         if (n < IMPORT_PLAYERS && s_folder[n][0]) s_setting_up = (int)n;
+        note_car(ctx->s1, s_setting_up);
     } else if (ctx->ra == computer) {
         /* The list counts cars from 0, the call from 2 and in sixteens. */
         const uint32_t kinds = mem_read8(drivers + 5);
@@ -68,6 +97,7 @@ void rt_import_setup(CPUContext* ctx, uint32_t player, uint32_t computer, uint32
                 if (s_folder[IMPORT_PLAYERS + k][0]) s_setting_up = (int)(IMPORT_PLAYERS + k);
                 break;
             }
+        note_car(ctx->s0, s_setting_up);
     }
 }
 
@@ -91,7 +121,8 @@ int imports_add(const char* text, char* err, int err_len) {
 void imports_clear(void) {
     memset(s_folder, 0, sizeof(s_folder));
     memset(s_number, 0, sizeof(s_number));
-    s_setting_up = -1;
+    s_setting_up = s_firing = -1;
+    memset(s_car, 0, sizeof(s_car));
 }
 
 /* Copies folder/name into memory; name is what follows the last slash of the

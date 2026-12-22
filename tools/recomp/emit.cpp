@@ -48,7 +48,7 @@ std::string offset(const std::string& base, int32_t v) {
 std::string g_prefix = "func_";
 // Store instructions that set a stat, and the stat's index.
 std::map<uint32_t, size_t> g_stat_at;
-uint32_t g_imports[9] = {};
+uint32_t g_imports[11] = {};
 std::string fn_name(uint32_t a) { return g_prefix + addr8(a); }
 
 // Checksum of the first bytes of a function, compared against RAM before an
@@ -701,7 +701,12 @@ private:
             case Op::LUI: set(i.rt, hex(i.uimm << 16)); break;
             case Op::LB: load("(uint32_t)(int32_t)(int8_t)mem_read8(" + addr + ")"); break;
             case Op::LH: load("(uint32_t)(int32_t)(int16_t)mem_read16(" + addr + ")"); break;
-            case Op::LW: load("mem_read32(" + addr + ")"); break;
+            case Op::LW:
+                if (i.pc && (i.pc == g_imports[9] || i.pc == g_imports[10]))  // which car's special this driver fires
+                    load("rt_import_special(" + reg(i.rs) + ", mem_read32(" + addr + "))");
+                else
+                    load("mem_read32(" + addr + ")");
+                break;
             case Op::LBU: load("mem_read8(" + addr + ")"); break;
             case Op::LHU: load("mem_read16(" + addr + ")"); break;
             case Op::LWL: load("rt_lwl(" + t + ", " + addr + ")"); break;
@@ -838,7 +843,7 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
     fs::path dir(out_dir);
     g_prefix = options.module.empty() ? "func_" : options.module + "_func_";
     g_stat_at.clear();
-    for (int k = 0; k < 9; ++k) g_imports[k] = options.module.empty() ? options.imports[k] : 0;
+    for (int k = 0; k < 11; ++k) g_imports[k] = options.module.empty() ? options.imports[k] : 0;
     for (size_t i = 0; i < options.stats.size(); ++i)
         if (options.stats[i].bytes == 0 && options.stats[i].file.empty() == options.module.empty()) g_stat_at[options.stats[i].addr] = i;
     // Functions called by name. One whose copy in another block differs is

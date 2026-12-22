@@ -101,8 +101,10 @@ A vehicle keeps its standing, not its raw numbers, because the scales differ.
   source's median, over playable vehicles. Bosses don't count.
 - Online, the result is held between the target's lowest and highest playable
   vehicle. Offline it isn't, and any number can be edited.
-- Damage is taken against armor: a special that takes a tenth of a median
-  car's health still does.
+- A special's damage keeps its standing among its own game's specials, within
+  half to one and a half times what the special it uses does in the target
+  game. Taking it against armor made every one too weak: the games count shots
+  differently.
 - Where the games measure a thing differently, the nearest pair is used:
   Twisted Metal III and 4 have engine power and drag, the others have top speed
   and acceleration. A stat the source doesn't have gets the target's median.
@@ -121,6 +123,10 @@ small set of building blocks written on its own functions:
 | Blast | A shockwave or explosion around the car |
 | Charge | Ramming and grabbing |
 | State | Freezing, burning, slowing the car that was hit |
+
+In Twisted Metal 2 the blocks are, for now, eleven of its own specials: each
+vehicle fires the nearest, and the player can pick another. Slowing, freezing
+and shapes of their own come later.
 
 A special that doesn't fit the blocks gets code of its own. The runtime calls
 ours in place of the host's special, for that car only. The code is NativeTM's; the
