@@ -107,7 +107,7 @@ TEST(parses_a_stat_kept_in_several_places) {
         "van.speed = \"s32 0x80012000\"\n");
     RecompConfig c;
     std::string err;
-    CHECK(load_config(p, c, err));
+    CHECK(load_config(p.string(), c, err));
     CHECK_EQ(c.stats.size(), size_t(3));
     CHECK_EQ(c.stats[0].name, std::string("van.armor"));
     CHECK_EQ(c.stats[1].name, std::string("van.armor"));
