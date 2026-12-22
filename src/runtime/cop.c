@@ -9,7 +9,11 @@ void rt_rfe(CPUContext* ctx) {
     ctx->cop0[12] = (sr & ~0xFu) | ((sr >> 2) & 0xFu);
 }
 
-uint32_t rt_mfc2(CPUContext* ctx, int reg) { return gte_read_data(&ctx->gte, reg); }
+uint32_t rt_mfc2(CPUContext* ctx, int reg) {
+    const uint32_t v = gte_read_data(&ctx->gte, reg);
+    if (reg >= 12 && reg <= 15) rt_precise_note_read(ctx, reg, v);
+    return v;
+}
 void rt_mtc2(CPUContext* ctx, int reg, uint32_t value) { gte_write_data(&ctx->gte, reg, value); }
 uint32_t rt_cfc2(CPUContext* ctx, int reg) { return gte_read_ctrl(&ctx->gte, reg); }
 void rt_ctc2(CPUContext* ctx, int reg, uint32_t value) { gte_write_ctrl(&ctx->gte, reg, value); }

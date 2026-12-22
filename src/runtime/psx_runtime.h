@@ -127,6 +127,12 @@ void rt_swc2(CPUContext* ctx, int reg, uint32_t addr);
 /* Fits GpuPreciseLookup; `addr` is a physical address. */
 int rt_precise_lookup(uint32_t addr, uint32_t word, int32_t* x16, int32_t* y16);
 void rt_precise_reset(void);
+/* Screen positions read from the GTE into a CPU register (MFC2 of SXY0-2 or
+   SXYP) are remembered for a moment; a 32-bit RAM write of one of them marks
+   that word as projected, like an SWC2 of it would. */
+void rt_precise_note_read(CPUContext* ctx, int reg, uint32_t value);
+extern int g_precise_pending;
+void rt_precise_note_write(uint32_t addr, uint32_t value);
 /* Whether the word at addr is a screen position the GTE projected (stored
    with SWC2 and not changed since). For widescreen. */
 int rt_vertex_from_gte(uint32_t addr, uint32_t word);

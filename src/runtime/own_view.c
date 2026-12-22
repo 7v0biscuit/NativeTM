@@ -6,6 +6,21 @@ int own_view_active(const RecompOnlineView* v) {
     return rt_cond_holds(v->when_bytes, v->when_addr, v->when_value);
 }
 
+static int s_up, s_count;
+
+void own_view_hold_reset(void) { s_up = 0; s_count = 0; }
+
+int own_view_hold(int active) {
+    /* s_count: frames in a row the condition has disagreed with s_up. */
+    if (!!active == s_up) {
+        s_count = 0;
+    } else if (++s_count >= (s_up ? OWN_VIEW_HOLD_FRAMES : OWN_VIEW_RISE_FRAMES)) {
+        s_up = !s_up;
+        s_count = 0;
+    }
+    return s_up;
+}
+
 GpuDisplay own_view_area(GpuDisplay d, uint32_t split, int player) {
     if (d.depth24 || !d.enabled || (split != 1 && split != 2) || (player != 1 && player != 2)) return d;
     if (split == 1) {

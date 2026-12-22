@@ -92,7 +92,7 @@ static GpuDisplay shown_display(void) {
    (the 3D maths chip change depends only on game memory), so they stay in step. */
 static void own_view_frame(void) {
     if (!s_own_view) return;
-    const int up = own_view_active(s_view);
+    const int up = own_view_hold(own_view_active(s_view));
     if (up && !s_view_up) {
         static int told;
         if (!told) printf("[nativetm] own view: controller %d\n", s_own_view);

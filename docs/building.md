@@ -344,8 +344,11 @@ split_when = "u8 0x8017BA58 == 17" # Twisted Metal: the split view is up
 
 While that value matches, the 3D maths chip squashes each view to half its
 height (both PCs, so they stay in step), and each PC shows only its own half,
-stretched back to the full picture. A game without `[online]` shows the whole
-picture online.
+stretched back to the full picture. The split view comes up once that value
+has matched for 10 frames in a row and goes away after it has stopped matching
+for 60, so a value that flickers (memory the game hasn't filled yet at boot, a
+car being replaced after it's destroyed) never flips the picture. A game
+without `[online]` shows the whole picture online.
 
 To find these for a game, save RAM with `--dump-ram` through a match that ends
 each way (`--input` scripts make the runs repeatable) and compare: look for a

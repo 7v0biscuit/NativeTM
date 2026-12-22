@@ -255,4 +255,21 @@ TEST(swc2_of_screen_xy_marks_the_word_as_projected_even_without_a_precise_value)
     CHECK(!rt_vertex_from_gte(0x3008, 0x00140010));  // never stored by the GTE
 }
 
+TEST(screen_xy_read_into_a_register_and_stored_counts_as_projected) {
+    // Hand-written renderers read SXY with MFC2 and store it with SW.
+    mem_reset();
+    rt_precise_reset();
+    CPUContext c{};
+    gte_write_data(&c.gte, 14, 0x00140010);
+    c.gte.precise_valid[2] = 0;
+    const uint32_t v = rt_mfc2(&c, 14);
+    mem_write32(0x80003004, v);
+    CHECK(rt_vertex_from_gte(0x3004, 0x00140010));
+    mem_write32(0x80003008, 0x00140011);       // a word the game made itself
+    CHECK(!rt_vertex_from_gte(0x3008, 0x00140011));
+    gte_write_data(&c.gte, 9, 0x00000123);     // not a screen position
+    mem_write32(0x8000300C, rt_mfc2(&c, 9));
+    CHECK(!rt_vertex_from_gte(0x300C, 0x00000123));
+}
+
 int main() { return run_all_tests(); }

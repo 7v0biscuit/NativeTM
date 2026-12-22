@@ -13,6 +13,15 @@ extern "C" {
 
 /* 1 when the game has a split view and it is up now (read from memory). */
 int own_view_active(const RecompOnlineView* v);
+/* Smooths own_view_active() over time: the split view comes up once its
+   condition has held OWN_VIEW_RISE_FRAMES frames in a row and goes back to
+   the whole picture only after it has been false for OWN_VIEW_HOLD_FRAMES,
+   so a gate that flickers (memory not yet filled at boot, a car being
+   replaced after it's destroyed) never flips the picture. Call once a
+   frame. */
+enum { OWN_VIEW_RISE_FRAMES = 10, OWN_VIEW_HOLD_FRAMES = 60 };
+int own_view_hold(int active);
+void own_view_hold_reset(void);
 /* The part of display d that player (1 or 2) sees: the top or left half for
    controller 1, bottom or right for 2. Movies (24-bit), a blank display and
    split 0 come back whole. */

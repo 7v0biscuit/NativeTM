@@ -49,4 +49,21 @@ TEST(active_follows_memory) {
     CHECK(!own_view_active(nullptr));
 }
 
+TEST(view_comes_up_once_its_condition_holds_and_stays_up_a_second) {
+    // Small Brawl's gate reads as "in the arena" for the first frames after
+    // boot, before the game fills memory; TM3's drops for a moment when
+    // controller 2's car is destroyed. Neither may flip the picture.
+    own_view_hold_reset();
+    for (int i = 0; i < OWN_VIEW_RISE_FRAMES - 1; ++i) CHECK(!own_view_hold(1));
+    CHECK(!own_view_hold(0));  // a short blip never shows
+    for (int i = 0; i < OWN_VIEW_RISE_FRAMES - 1; ++i) CHECK(!own_view_hold(1));
+    CHECK(own_view_hold(1));   // held long enough: up
+    for (int i = 0; i < OWN_VIEW_HOLD_FRAMES - 1; ++i) CHECK(own_view_hold(0));
+    CHECK(!own_view_hold(0));  // a second later: really over
+    for (int i = 0; i < OWN_VIEW_RISE_FRAMES; ++i) own_view_hold(1);
+    CHECK(own_view_hold(0));
+    CHECK(own_view_hold(1));   // back before the second is up: still on
+    CHECK(own_view_hold(0));
+}
+
 int main() { return run_all_tests(); }

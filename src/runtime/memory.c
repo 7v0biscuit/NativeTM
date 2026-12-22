@@ -67,7 +67,10 @@ uint16_t mem_read16(uint32_t addr) { return (uint16_t)read_n(addr, 2); }
 uint32_t mem_read32(uint32_t addr) { return read_n(addr, 4); }
 void mem_write8(uint32_t addr, uint8_t value) { write_n(addr, value, 1); }
 void mem_write16(uint32_t addr, uint16_t value) { write_n(addr, value, 2); }
-void mem_write32(uint32_t addr, uint32_t value) { write_n(addr, value, 4); }
+void mem_write32(uint32_t addr, uint32_t value) {
+    if (g_precise_pending) rt_precise_note_write(addr, value);
+    write_n(addr, value, 4);
+}
 
 static uint32_t le32(const uint8_t* p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
