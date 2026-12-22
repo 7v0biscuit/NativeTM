@@ -283,7 +283,7 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
                        const std::vector<uint32_t>& skip, const std::vector<CodeBlock>& captured,
                        const std::string& out_dir, RecompileResult& result, std::string& err,
                        const std::string& mods_dir, int cpu_speed, const ResultReader& result_reader,
-                       const OnlineView& online) {
+                       const OnlineView& online, const std::vector<StatDef>& stats) {
     result = RecompileResult{};
     std::vector<uint32_t> entries = config_entries;
     std::vector<CodeBlock> blocks = captured;
@@ -309,6 +309,8 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
     main_options.online[1] = online.when_bytes;
     main_options.online[2] = online.when_addr;
     main_options.online[3] = online.when_value;
+    main_options.stats = stats;
+    if (!resolve_stats(exe, main_options.stats, err)) return false;
     for (const CodeBlock& b : blocks) main_options.overlay_modules.push_back(module_name(b));
     std::vector<Function> functions = discover_functions(exe, entries);
 

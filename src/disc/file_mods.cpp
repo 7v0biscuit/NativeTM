@@ -92,14 +92,6 @@ int replace_files(DiscImage& disc, const std::string& dir, const std::function<v
         log("file mods: " + err);
         return 0;
     }
-    std::string boot;
-    for (const DiscFile& f : files) {
-        if (upper(f.path) != "SYSTEM.CNF") continue;
-        uint8_t sec[2048];
-        if (disc.read_sector(f.lba, sec))
-            boot = boot_exe_from_system_cnf(std::string(sec, sec + std::min<uint32_t>(f.size, 2048)));
-    }
-
     uint32_t next = disc.sector_count() + 150;  // free sectors after the disc
     int count = 0;
     for (const fs::path& p : found) {
@@ -108,10 +100,6 @@ int replace_files(DiscImage& disc, const std::string& dir, const std::function<v
         auto f = std::find_if(files.begin(), files.end(), [&](const DiscFile& d) { return upper(d.path) == want; });
         if (f == files.end()) {
             log("file mods: the disc has no " + name + ", so it was skipped");
-            continue;
-        }
-        if (want == "SYSTEM.CNF" || want == upper(boot)) {
-            log("file mods: " + name + " is the game's program and can't be replaced (use a code mod)");
             continue;
         }
         const uint64_t size = fs::file_size(p, ec);

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "analysis.h"
+#include "config.h"
 #include "exe.h"
 
 struct EmitOptions {
@@ -33,11 +34,18 @@ struct EmitOptions {
     uint32_t result[11] = {};
     // For the main program: the [online] split view, written as recomp_online.
     uint32_t online[4] = {};  // split, when_bytes, when_addr, when_value
+    // For the main program: what a stats mod can change, resolved, written as
+    // recomp_stats. The stores that set one go through rt_stat().
+    std::vector<StatDef> stats;
     // For an overlay: functions whose run-time code check covers more than
     // the usual first bytes (start address -> bytes to check), because
     // another block holds a copy that differs further in.
     std::map<uint32_t, uint32_t> check_len;
 };
+
+// Checks each stat against the program and fills in its original number: the
+// instruction must store a constant, or the address be in the program's data.
+bool resolve_stats(const PsxExe& exe, std::vector<StatDef>& stats, std::string& err);
 
 // Writes recomp.h, recomp_funcs.c, recomp_code_NNN.c and recomp_all.c into out_dir.
 bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std::string& out_dir,

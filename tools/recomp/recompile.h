@@ -45,4 +45,4 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& entries, 
                        const std::vector<CodeBlock>& blocks, const std::string& out_dir, RecompileResult& result,
                        std::string& err, const std::string& mods_dir = "", int cpu_speed = 0,
                        const ResultReader& result_reader = ResultReader{},
-                       const OnlineView& online = OnlineView{});
+                       const OnlineView& online = OnlineView{}, const std::vector<StatDef>& stats = {});

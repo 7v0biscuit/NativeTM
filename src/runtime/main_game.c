@@ -13,6 +13,8 @@
      --own-view 1|2      show only that controller's view, full screen, while
                          the game's split view is up (online: always on, for
                          your own controller)
+     --stats FILE        change vehicle and weapon numbers (written with the
+                         game's own numbers when FILE does not exist)
      --file-mods DIR     files in DIR replace the disc's files of the same path
      --dump-ram DIR      save main RAM (2 MB) as DIR/ram_0001.bin, ... (for
                          finding where a game keeps things, e.g. [result])
@@ -53,6 +55,7 @@
 #include "wav.h"
 #include "cli.h"
 #include "own_view.h"
+#include "stats.h"
 #include "predict.h"
 #include "result.h"
 #include "lockstep.h"
@@ -246,6 +249,34 @@ static void online_frame(void) {
     }
 }
 
+/* A fingerprint of the game's program as it was read. The two copies swap
+   theirs as they connect: online, both must play the original game's numbers. */
+static uint64_t s_program;
+
+static uint64_t program_hash(const uint8_t* d, size_t n) {
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < n; ++i) h = (h ^ d[i]) * 1099511628211ull;
+    return h;
+}
+
+/* "NTMH" (hello) or "NTMA" (answer), then the fingerprint. */
+static void send_greeting(const char* tag) {
+    uint8_t b[12];
+    memcpy(b, tag, 4);
+    for (int i = 0; i < 8; ++i) b[4 + i] = (uint8_t)(s_program >> (8 * i));
+    udp_send(s_sock, b, sizeof b);
+}
+
+static int same_game(const uint8_t* b, int n) {
+    uint64_t theirs = 0; /* older versions send none */
+    if (n >= 12)
+        for (int i = 0; i < 8; ++i) theirs |= (uint64_t)b[4 + i] << (8 * i);
+    if (theirs == s_program) return 1;
+    fprintf(stderr, "[nativetm] online: the two players have different games "
+                    "(another release, a changed program, or another version of NativeTM)\n");
+    return 0;
+}
+
 /* Before the game starts: the host waits for a hello, the joiner sends hellos
    until the host answers (or gives up after NET_TIMEOUT_MS). */
 static int online_connect(const char* host, uint16_t port, int delay) {
@@ -260,12 +291,14 @@ static int online_connect(const char* host, uint16_t port, int delay) {
     if (s_online == 1) {
         printf("[nativetm] online: waiting for the other player on UDP port %u\n", port);
         fflush(stdout);
+        int n;
         for (;;) {
-            int n = udp_recv(s_sock, buf, sizeof buf);
+            n = udp_recv(s_sock, buf, sizeof buf);
             if (n >= 4 && memcmp(buf, "NTMH", 4) == 0) break;
             if (n == 0) net_sleep_ms(5);
         }
-        for (int i = 0; i < 3; ++i) udp_send(s_sock, (const uint8_t*)"NTMA", 4);
+        for (int i = 0; i < 3; ++i) send_greeting("NTMA");
+        if (!same_game(buf, n)) return 1;
     } else {
         if (udp_set_peer(s_sock, host, port, err, sizeof err) != 0) {
             fprintf(stderr, "[nativetm] online: %s\n", err);
@@ -283,11 +316,14 @@ static int online_connect(const char* host, uint16_t port, int delay) {
                 return RT_EXIT_NET_LOST;
             }
             if (last == 0 || now - last >= 100) {
-                udp_send(s_sock, (const uint8_t*)"NTMH", 4);
+                send_greeting("NTMH");
                 last = now;
             }
             int n = udp_recv(s_sock, buf, sizeof buf);
-            if (n >= 4 && memcmp(buf, "NTMA", 4) == 0) answered = 1;
+            if (n >= 4 && memcmp(buf, "NTMA", 4) == 0) {
+                if (!same_game(buf, n)) return 1;
+                answered = 1;
+            }
             else if (n == 0) net_sleep_ms(5);
         }
     }
@@ -418,7 +454,7 @@ static void on_frame(void) {
 static int usage(const char* prog) {
     fprintf(stderr,
             "usage: %s [--headless] [--fullscreen] [--filter nearest|bilinear] [--screenshot FILE]\n"
-            "       [--frames N] [--dump DIR] [--dump-ram DIR] [--file-mods DIR] [--dump-every N] [--hash-every N]\n"
+            "       [--frames N] [--dump DIR] [--dump-ram DIR] [--file-mods DIR] [--stats FILE] [--dump-every N] [--hash-every N]\n"
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
@@ -559,6 +595,25 @@ static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
     return NULL;
 }
 
+static void log_stat(const char* line) { printf("[nativetm] stats: %s\n", line); }
+
+static void use_stats(const RecompStat* stats, uint32_t count, const char* path) {
+    if (count == 0) {
+        printf("[nativetm] stats: this game has none to change yet\n");
+        return;
+    }
+    if (stats_write_new(stats, count, path)) {
+        printf("[nativetm] stats: wrote %s with the game's own numbers\n", path);
+        return;
+    }
+    if (s_online) {
+        printf("[nativetm] online: stats mods are off; matches use the original numbers\n");
+        return;
+    }
+    stats_load(stats, count, path, log_stat);
+    stats_apply_memory();
+}
+
 #ifdef NATIVETM_PLAYER
 /* The player loads the game's code from a plugin (src/plugin) and calls this. */
 #include "plugin_host.h"
@@ -566,12 +621,18 @@ static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
 #define GAME_CPU_SPEED plugin_cpu_speed()
 #define GAME_RESULT_READER plugin_result_reader()
 #define GAME_ONLINE_VIEW plugin_online_view()
+#define GAME_STATS plugin_stats()
+#define GAME_CODE_MODS plugin_code_mods()
+#define GAME_STAT_COUNT plugin_stat_count()
 int nativetm_main(int argc, char** argv) {
 #else
 #define GAME_ENTRY_PC recomp_entry_pc
 #define GAME_CPU_SPEED recomp_cpu_speed
 #define GAME_RESULT_READER (&recomp_result)
 #define GAME_ONLINE_VIEW (&recomp_online)
+#define GAME_STATS recomp_stats
+#define GAME_CODE_MODS recomp_code_mods
+#define GAME_STAT_COUNT recomp_stat_count
 int main(int argc, char** argv) {
 #endif
     {
@@ -600,6 +661,7 @@ int main(int argc, char** argv) {
     int net_delay = 2;
     const char* audio_path = NULL;
     const char* file_mods = NULL;
+    const char* stats_file = NULL;
     int frame_limit = 1;
     int smoothing = 1; /* predicted in-between frames (window only) */
     int refresh_hz = 0; /* 0: ask the screen */
@@ -730,6 +792,8 @@ int main(int argc, char** argv) {
             net_delay = (int)n;
         } else if (strcmp(a, "--file-mods") == 0 && i + 1 < argc) {
             file_mods = argv[++i];
+        } else if (strcmp(a, "--stats") == 0 && i + 1 < argc) {
+            stats_file = argv[++i];
         } else if (strcmp(a, "--input") == 0 && i + 1 < argc) {
             char err[256];
             if (!input_script_load(argv[++i], &s_input, err, sizeof err)) {
@@ -818,7 +882,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         if (file_mods && s_online)
-            printf("[nativetm] online: file mods are off, so both players have the same game\n");
+            printf("[nativetm] online: file mods are off; matches use the original game\n");
         else if (file_mods)
             psx_disc_replace_files(disc, file_mods, log_file_mod);
         size_t cnf_size = 0;
@@ -844,6 +908,12 @@ int main(int argc, char** argv) {
         fprintf(stderr, "[nativetm] cannot read %s\n", exe_path);
         return 1;
     }
+    s_program = program_hash(exe, size);
+    if (s_online && GAME_CODE_MODS > 0) {
+        fprintf(stderr, "[nativetm] online: this copy of the game has code mods built in; "
+                        "matches use the original game, so build it without them\n");
+        return 1;
+    }
     CPUContext ctx;
     memset(&ctx, 0, sizeof(ctx));
     mem_reset();
@@ -852,6 +922,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     free(exe);
+    if (stats_file) use_stats(GAME_STATS, GAME_STAT_COUNT, stats_file);
     cdrom_insert(disc);
     if (s_online) {
         if (strcmp(memcards[0], "memcard1.mcd") != 0 || strcmp(memcards[1], "memcard2.mcd") != 0)

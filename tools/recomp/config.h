@@ -38,6 +38,17 @@ struct OnlineView {
 // "top-bottom" -> 1, "left-right" -> 2, else 0.
 uint32_t parse_split(const std::string& s);
 
+// [stats]: a number a stats mod can change (see RecompStat in psx_runtime.h):
+// group.stat = "set 0xADDRESS" for the instruction that stores it, or
+// "s32 0xADDRESS" (any size) for one in the program's data.
+struct StatDef {
+    std::string name;
+    uint32_t bytes = 0;  // 0: set by the instruction at addr
+    uint32_t addr = 0;
+    int32_t original = 0;  // filled in by resolve_stats()
+};
+bool parse_stat(const std::string& name, const std::string& text, StatDef& out);
+
 struct RecompConfig {
     std::string name;
     std::string extracted_dir;  // folder written by `nativetm-recomp extract`
@@ -49,6 +60,7 @@ struct RecompConfig {
     int cpu_speed = 0;  // [runtime] cpu_speed: this game's default --cpu-speed (1-8); 0 = runtime default
     ResultReader result;
     OnlineView online;
+    std::vector<StatDef> stats;
 };
 
 // Reads a config file. Supported syntax: [section], key = "string" | integer |

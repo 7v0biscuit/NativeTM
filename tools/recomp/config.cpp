@@ -129,6 +129,12 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
             ok = parse_int(value, v) && v >= 1 && v <= 8;
             if (ok) out.cpu_speed = static_cast<int>(v);
         }
+        else if (section == "stats") {
+            StatDef def;
+            ok = parse_string(value, s) && parse_stat(key.substr(6), s, def);
+            for (const StatDef& d : out.stats) ok = ok && d.name != def.name;
+            if (ok) out.stats.push_back(def);
+        }
         else {
             err = where() + "unknown setting '" + key + "'";
             return false;
@@ -147,6 +153,22 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
         return false;
     }
     if (!executable.empty()) out.exe_path = (fs::path(out.extracted_dir) / executable).lexically_normal().string();
+    return true;
+}
+
+bool parse_stat(const std::string& name, const std::string& text, StatDef& out) {
+    size_t dots = 0;
+    for (char c : name) {
+        if (c == '.') ++dots;
+        else if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
+    }
+    if (dots != 1 || name.front() == '.' || name.back() == '.') return false;
+    out = StatDef{};
+    out.name = name;
+    const bool store = text.compare(0, 4, "set ") == 0;
+    uint32_t value = 0;
+    if (!parse_result_field(store ? "u32 " + text.substr(4) : text, false, out.bytes, out.addr, value)) return false;
+    if (store) out.bytes = 0;
     return true;
 }
 

@@ -60,6 +60,43 @@ TEST(writes_the_game_default_cpu_speed) {
     CHECK(contains(d.table, "const uint32_t recomp_cpu_speed = 0u;"));  // runtime default
 }
 
+TEST(stats_wrap_the_store_that_sets_them) {
+    Asm a(kBase);
+    a.addiu(V0, ZERO, 115);
+    a.addiu(V1, ZERO, 7);
+    a.sw(V0, 68, A0);
+    a.sh(V1, 72, A0);
+    a.jr(RA);
+    a.nop();
+    a.word(12);  // a weapon's damage, in the program's data
+    ExeSpec s;
+    s.words = a.finish();
+    PsxExe exe;
+    std::string err;
+    parse_psx_exe(build_exe(s), exe, err);
+    std::vector<StatDef> stats = {{"truck.armor", 0, kBase + 8, 0}, {"truck.speed", 0, kBase + 12, 0},
+                                  {"weapons.missile", 4, kBase + 24, 0}};
+    CHECK(resolve_stats(exe, stats, err));
+    CHECK_EQ(stats[0].original, 115);
+    CHECK_EQ(stats[1].original, 7);
+    CHECK_EQ(stats[2].original, 12);
+    EmitOptions opt;
+    opt.stats = stats;
+    auto e = emit(a, opt, "stats");
+    CHECK(e.ok);
+    CHECK(contains(e.code, "mem_write32(ctx->a0 + 68, rt_stat(0u, ctx->v0));"));
+    CHECK(contains(e.code, "mem_write16(ctx->a0 + 72, (uint16_t)rt_stat(1u, ctx->v1));"));
+    CHECK(contains(e.table, "{\"truck.armor\", 0u, 0x80010008u, 115},"));
+    CHECK(contains(e.table, "{\"weapons.missile\", 4u, 0x80010018u, 12},"));
+    CHECK(contains(e.table, "const uint32_t recomp_stat_count = 3u;"));
+    // A different version of the game: nothing is set there.
+    std::vector<StatDef> wrong = {{"truck.armor", 0, kBase, 0}};
+    CHECK(!resolve_stats(exe, wrong, err));
+    CHECK(contains(err, "truck.armor"));
+    wrong = {{"weapons.missile", 4, 0x80100000, 0}};
+    CHECK(!resolve_stats(exe, wrong, err));
+}
+
 TEST(writes_function_table_and_entry) {
     Asm a(kBase);
     a.jal("f");

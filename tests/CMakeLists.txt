@@ -44,6 +44,9 @@ add_test(NAME cdrom COMMAND test_cdrom)
 add_executable(test_own_view runtime/test_own_view.cpp)
 target_link_libraries(test_own_view PRIVATE nativetm_runtime)
 add_test(NAME runtime_own_view COMMAND test_own_view)
+add_executable(test_stats runtime/test_stats.cpp)
+target_link_libraries(test_stats PRIVATE nativetm_runtime)
+add_test(NAME runtime_stats COMMAND test_stats)
 add_executable(test_result runtime/test_result.cpp)
 target_link_libraries(test_result PRIVATE nativetm_runtime)
 add_test(NAME runtime_result COMMAND test_result)
@@ -244,11 +247,21 @@ if(Python3_FOUND)
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/net/same_twice.py
                    $<TARGET_FILE:launcher_spin> ${spin_exe})
   # Two copies online over UDP on localhost.
-  foreach(mode in_sync desync peer_lost nobody_hosting)
+  foreach(mode in_sync desync peer_lost nobody_hosting other_game)
     add_test(NAME net_pair_${mode}
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/net/pair.py ${mode}
                      $<TARGET_FILE:launcher_spin> ${spin_exe})
   endforeach()
+  # Mods are off online: from a disc, since file mods need one.
+  set(spin_image ${CMAKE_CURRENT_BINARY_DIR}/spin_image)
+  add_custom_command(
+    OUTPUT ${spin_image}/test.cue ${spin_image}/test.bin
+    COMMAND make_test_disc ${spin_image} ${spin_exe}
+    DEPENDS make_test_disc ${spin_exe})
+  add_custom_target(spin_image_files ALL DEPENDS ${spin_image}/test.cue)
+  add_test(NAME net_pair_mods_off
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/net/pair.py mods_off
+                   $<TARGET_FILE:launcher_spin> ${spin_image}/test.cue)
 endif()
 set_tests_properties(launcher_runs_executable PROPERTIES PASS_REGULAR_EXPRESSION "game code returned")
 add_test(NAME launcher_reads_system_cnf COMMAND launcher_test --headless ${launcher_disc})
@@ -263,6 +276,16 @@ add_custom_command(
 add_custom_target(launcher_image_files ALL DEPENDS ${launcher_image}/test.cue)
 # File mods reach the disc the game reads; what can't be used is named.
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/file_mods/BIN/NOT_THERE.DAT "x")
+# A game with code mods built in refuses online matches.
+add_executable(launcher_mod ${PROJECT_SOURCE_DIR}/src/runtime/main_game.c ${mod_gen}/recomp_all.c)
+target_include_directories(launcher_mod PRIVATE ${mod_gen})
+target_link_libraries(launcher_mod PRIVATE nativetm_runtime)
+if(NOT MSVC)
+  target_compile_options(launcher_mod PRIVATE -Wno-unused-label)
+endif()
+add_test(NAME launcher_no_code_mods_online
+         COMMAND launcher_mod --headless --net-join 127.0.0.1:9 ${mod_exe})
+set_tests_properties(launcher_no_code_mods_online PROPERTIES PASS_REGULAR_EXPRESSION "online: this copy of the game has code mods built in")
 add_test(NAME launcher_reads_file_mods
          COMMAND launcher_test --headless --file-mods ${CMAKE_CURRENT_BINARY_DIR}/file_mods ${launcher_image}/test.cue)
 set_tests_properties(launcher_reads_file_mods PROPERTIES
@@ -538,6 +561,17 @@ if(NATIVETM_WINDOW AND NATIVETM_PLUGIN_CC)
   set_tests_properties(player_reuses_its_build PROPERTIES ENVIRONMENT "${player_env}"
                        FIXTURES_REQUIRED player_frames FAIL_REGULAR_EXPRESSION "Recompiling"
                        PASS_REGULAR_EXPRESSION "stopped after 1 frames")
+  # A file mod can replace the game's program: the player converts that one.
+  set(player_swap ${CMAKE_CURRENT_BINARY_DIR}/player_swap)
+  add_test(NAME player_swap_setup COMMAND ${CMAKE_COMMAND} -E copy ${launcher_exe} ${player_swap}/mods/test/files/BIN/TEST.EXE)
+  set_tests_properties(player_swap_setup PROPERTIES FIXTURES_SETUP player_swap)
+  add_custom_target(player_swap_folder ALL COMMAND ${CMAKE_COMMAND} -E make_directory ${player_swap}/mods/test/files/BIN)
+  add_test(NAME player_runs_a_replaced_program
+           COMMAND nativetm-player --headless --renderer software --frames 2 ${player_image}/test.cue)
+  set_tests_properties(player_runs_a_replaced_program PROPERTIES
+                       ENVIRONMENT "NATIVETM_CC=${NATIVETM_PLUGIN_CC};NATIVETM_DATA_DIR=${player_swap};NATIVETM_TEST_GAME=${CMAKE_CURRENT_SOURCE_DIR}/plugin/test_game.toml"
+                       FIXTURES_REQUIRED player_swap PASS_REGULAR_EXPRESSION "replaced BIN/TEST.EXE.*game code returned"
+                       TIMEOUT 900)
   # Ranked play started from the player: each match copy must load the game.
   set(player_duel ${CMAKE_CURRENT_BINARY_DIR}/player_duel)
   add_custom_command(

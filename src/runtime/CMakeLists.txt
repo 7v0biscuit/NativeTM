@@ -6,6 +6,7 @@ add_library(nativetm_runtime STATIC
   timing.c
   result.c
   own_view.c
+  stats.c
   bios.c
   bios_libc.c
   bios_card.c

@@ -330,6 +330,41 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
         err = "cannot read " + boot + " from the disc";
         return false;
     }
+    // Online matches are played unmodded, with the original game's numbers.
+    auto take = [&](const char* option, bool value) {
+        auto it = std::find(passthrough.begin(), passthrough.end(), option);
+        if (it == passthrough.end()) return false;
+        passthrough.erase(it, it + (value && it + 1 != passthrough.end() ? 2 : 1));
+        return true;
+    };
+    bool online = take("--unmodded", false);
+    for (const char* option : {"--ranked", "--net-host", "--net-join"})
+        online = online || std::find(passthrough.begin(), passthrough.end(), option) != passthrough.end();
+    const fs::path mods_dir = data_dir() / "mods" / s.game->id;
+    if (online) {
+        if (fs::exists(mods_dir)) std::printf("[nativetm] online: mods are off; matches use the original game\n");
+        take("--file-mods", true);
+        take("--stats", true);
+    } else if (std::error_code ec; std::find(passthrough.begin(), passthrough.end(), "--file-mods") == passthrough.end() &&
+                                   fs::is_directory(mods_dir / "files", ec)) {
+        // File mods for this game: files that replace the disc's own.
+        passthrough.push_back("--file-mods");
+        passthrough.push_back((mods_dir / "files").string());
+    }
+    // They may replace the program too, so convert the one the game will run.
+    const auto files_option = std::find(passthrough.begin(), passthrough.end(), "--file-mods");
+    if (files_option != passthrough.end() && files_option + 1 != passthrough.end() &&
+        replace_files(*disc, *(files_option + 1), [](const std::string&) {}) > 0) {
+        const std::vector<uint8_t> original = s.req.exe;
+        std::vector<uint8_t> cnf;
+        if (!list_files(*disc, files, err) || !read_disc_file(*disc, files, "SYSTEM.CNF", cnf)) return false;
+        boot = boot_exe_from_system_cnf(std::string(cnf.begin(), cnf.end()));
+        if (!read_disc_file(*disc, files, boot, s.req.exe)) {
+            err = "cannot read " + boot + " (named by SYSTEM.CNF) from the disc and its file mods";
+            return false;
+        }
+        s.req.own_program = s.req.exe != original;
+    }
     disc.reset();
     const char* test_config = SDL_getenv("NATIVETM_TEST_GAME");
     fs::path config_path = std::strcmp(s.game->id, "test") == 0 && test_config
@@ -342,6 +377,7 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
     s.req.cpu_speed = cfg.cpu_speed;
     s.req.result = cfg.result;
     s.req.online = cfg.online;
+    s.req.stats = cfg.stats;
     s.req.code_patches = cfg.code_patches;
     s.req.config_text = read_text(config_path);
     s.req.cache_dir = (data_dir() / s.game->id).string();
@@ -351,7 +387,7 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
     prepare_compiler_environment();
     s.req.captures_dir = (data_dir() / s.game->id / "captures").string();
     // Code mods for this game: *.c files that replace recompiled functions.
-    s.req.mods_dir = (data_dir() / "mods" / s.game->id).string();
+    if (!online) s.req.mods_dir = mods_dir.string();
     SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "NATIVETM_CAPTURE_DIR", s.req.captures_dir.c_str(), true);
 
     // Memory cards live with the player's other data, one pair per game.
@@ -364,13 +400,13 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
         passthrough.push_back(opt);
         passthrough.push_back((dir / (std::string(s.game->id) + "-card" + std::to_string(slot) + ".mcd")).string());
     }
-    // File mods for this game: files that replace the disc's own.
-    if (std::error_code ec; std::find(passthrough.begin(), passthrough.end(), "--file-mods") == passthrough.end()) {
-        const fs::path files = data_dir() / "mods" / s.game->id / "files";
-        if (fs::is_directory(files, ec)) {
-            passthrough.push_back("--file-mods");
-            passthrough.push_back(files.string());
-        }
+    // This game's stats mod; the game writes one with every original number
+    // the first time.
+    if (!online && !cfg.stats.empty() && std::find(passthrough.begin(), passthrough.end(), "--stats") == passthrough.end()) {
+        std::error_code ec;
+        fs::create_directories(mods_dir, ec);
+        passthrough.push_back("--stats");
+        passthrough.push_back((mods_dir / "stats.toml").string());
     }
     s.game_args = passthrough;
     s.game_args.push_back(disc_path);
@@ -550,7 +586,7 @@ int main(int argc, char** argv) {
                                                "--dump", "--dump-every", "--memcard1", "--memcard2",
                                                "--dump-audio", "--ranked", "--server", "--server-key",
                                                "--online-data", "--name", "--dump-ram", "--own-view",
-                                               "--net-host", "--net-join", "--file-mods"};
+                                               "--net-host", "--net-join", "--file-mods", "--stats"};
             for (const char* w : with_value)
                 if (a == w && i + 1 < argc) passthrough.push_back(argv[++i]);
         } else {
@@ -618,7 +654,9 @@ int main(int argc, char** argv) {
         host.run_ranked = [&](const std::string& disc, const std::vector<std::string>& args,
                               const std::function<void(const std::string&)>& status,
                               const std::function<void(const std::string&)>& line, std::string& err) {
-            if (!host.prepare(disc, false, args, status, err)) return -1;
+            std::vector<std::string> unmodded = args;
+            unmodded.push_back("--unmodded");
+            if (!host.prepare(disc, false, unmodded, status, err)) return -1;
             const Session& s = *session;
             // The ranked client takes the game's options and ends with the disc.
             std::vector<std::string> all{self, "--play-plugin", s.plugin};

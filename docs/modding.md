@@ -1,12 +1,57 @@
 # Mods
 
-There are two kinds of mod, and a game can use both at once:
+There are three kinds of mod, and a game can use all of them at once:
 
+- **Stats mods** change vehicles and weapons with a text file. Twisted Metal
+  for now; the other games follow.
 - **File mods** swap files on the disc: images, sounds, music, movies and
   level data. No programming or rebuilding.
 - **Code mods** replace functions in the game's program.
 
 The game ids are `tm1`, `tm2`, `tm3`, `tm4` and `smallbrawl`.
+
+**Online matches use the original game.** Every kind of mod is off in them,
+direct matches and ranked alike, and a match doesn't start when the two
+players' programs differ.
+
+# Stats mods
+
+The first time you start a game that has stats, NativeTM writes
+`mods/<game>/stats.toml` in the player's data folder. It lists every number
+you can change, with the game's own values:
+
+```toml
+[sweet_tooth]
+#armor = 115
+#top_speed = 90
+```
+
+Remove the `#` in front of a line, change the number and start the game again.
+Nothing is rebuilt. Lines that still start with `#` leave the game as it is.
+
+| Vehicle stat | What it does |
+|---|---|
+| `armor` | Health the vehicle starts with |
+| `top_speed` | How fast it can go |
+| `acceleration` | How quickly it gets there |
+| `braking` | How quickly it stops |
+| `steering` | How sharply it turns |
+| `special_damage` | Damage one hit of its special weapon does |
+| `special_cost` | Energy one special uses, out of 20: lower means more shots |
+
+| Under `[weapons]` | What it does |
+|---|---|
+| `machine_gun`, `fire_missile`, `homing_missile`, `power_missile`, `tag_missile`, `rear_missile`, `mine`, `tacks` | Damage of one hit |
+| `fire_wall` | Damage of one lick of flame. Thumper's special uses it too |
+| `special_recharge` | Time until special energy goes up by one: lower is faster |
+
+- A change applies to every vehicle of that kind, computer drivers included.
+- Any whole number the game can hold is allowed. The game wasn't made for
+  extreme ones, so a very fast car may drive through walls.
+- What changed, and any line that couldn't be used, is printed when the game
+  starts.
+- Delete the file to get a fresh one.
+- A build from source takes the file as `--stats <file>`.
 
 # File mods
 
@@ -36,9 +81,9 @@ A build from source takes the folder as `--file-mods <dir>`.
   to be in that form too.
 - **What was used** is printed when the game starts: each file replaced, and why
   any was skipped (no such file on the disc, for example).
-- `SYSTEM.CNF` and the game's program can't be replaced. Change the program with
-  a code mod.
-- File mods are off in online matches, so both players have the same game.
+- **The game's program** (and `SYSTEM.CNF`) can be replaced too. The player then
+  converts yours, which takes as long as the first launch. For small changes a
+  code mod is easier.
 
 Files from your disc are the game's own, so don't share or commit them, edited
 or not. Share files you made yourself.

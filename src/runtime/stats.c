@@ -1,0 +1,124 @@
+#include "stats.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_STATS 1024u
+
+static const RecompStat* s_stats;
+static uint32_t s_count;
+static uint8_t s_set[MAX_STATS];
+static int32_t s_value[MAX_STATS];
+
+uint32_t rt_stat(uint32_t index, uint32_t value) {
+    return index < MAX_STATS && s_set[index] ? (uint32_t)s_value[index] : value;
+}
+
+static char* trim(char* s) {
+    while (isspace((unsigned char)*s)) ++s;
+    char* e = s + strlen(s);
+    while (e > s && isspace((unsigned char)e[-1])) --e;
+    *e = 0;
+    return s;
+}
+
+int stats_load(const RecompStat* stats, uint32_t count, const char* path, void (*log)(const char*)) {
+    char line[256], group[64] = "", msg[512], name[192];
+    memset(s_set, 0, sizeof s_set);
+    s_stats = stats;
+    s_count = count < MAX_STATS ? count : MAX_STATS;
+    FILE* f = fopen(path, "rb");
+    if (!f) {
+        snprintf(msg, sizeof msg, "cannot read %s", path);
+        log(msg);
+        return -1;
+    }
+    for (int n = 1; fgets(line, sizeof line, f); ++n) {
+        char* hash = strchr(line, '#');
+        if (hash) *hash = 0;
+        char* s = trim(line);
+        if (!*s) continue;
+        const size_t len = strlen(s);
+        if (s[0] == '[' && s[len - 1] == ']') {
+            s[len - 1] = 0;
+            snprintf(group, sizeof group, "%s", trim(s + 1));
+            continue;
+        }
+        char* eq = strchr(s, '=');
+        if (!eq) {
+            snprintf(msg, sizeof msg, "line %d: expected name = number", n);
+            log(msg);
+            continue;
+        }
+        *eq = 0;
+        snprintf(name, sizeof name, "%s.%.120s", group, trim(s));
+        uint32_t i = 0;
+        while (i < s_count && strcmp(stats[i].name, name) != 0) ++i;
+        if (i == s_count) {
+            snprintf(msg, sizeof msg, "line %d: this game has no %s", n, name);
+            log(msg);
+            continue;
+        }
+        const char* text = trim(eq + 1);
+        char* end = NULL;
+        const long long v = strtoll(text, &end, 10);
+        const uint32_t size = stats[i].bytes & 0xFFu;
+        const long long low = size == 1 ? -128 : size == 2 ? -32768 : INT32_MIN;
+        const long long high = size == 1 ? 255 : size == 2 ? 65535 : INT32_MAX;
+        if (end == text || *end || v < low || v > high) {
+            snprintf(msg, sizeof msg, "line %d: %s needs a whole number from %lld to %lld", n, name, low, high);
+            log(msg);
+            continue;
+        }
+        s_set[i] = 1;
+        s_value[i] = (int32_t)v;
+    }
+    fclose(f);
+    int changed = 0;
+    for (uint32_t i = 0; i < s_count; ++i) {
+        if (!s_set[i]) continue;
+        ++changed;
+        snprintf(msg, sizeof msg, "%s = %d (was %d)", stats[i].name, (int)s_value[i], (int)stats[i].original);
+        log(msg);
+    }
+    return changed;
+}
+
+void stats_apply_memory(void) {
+    for (uint32_t i = 0; i < s_count; ++i) {
+        if (!s_set[i]) continue;
+        switch (s_stats[i].bytes & 0xFFu) {
+            case 1: mem_write8(s_stats[i].addr, (uint8_t)s_value[i]); break;
+            case 2: mem_write16(s_stats[i].addr, (uint16_t)s_value[i]); break;
+            case 4: mem_write32(s_stats[i].addr, (uint32_t)s_value[i]); break;
+            default: break; /* set by an instruction: rt_stat() */
+        }
+    }
+}
+
+int stats_write_new(const RecompStat* stats, uint32_t count, const char* path) {
+    FILE* f = fopen(path, "rb");
+    if (f) {
+        fclose(f);
+        return 0;
+    }
+    f = fopen(path, "wb");
+    if (!f) return 0;
+    fputs("# Vehicle and weapon stats for this game, with their original numbers.\n"
+          "# To change one, remove the # in front of it and edit the number, then\n"
+          "# start the game again. What each one does: docs/modding.md\n",
+          f);
+    size_t group = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const char* name = stats[i].name;
+        const char* dot = strchr(name, '.');
+        const size_t len = dot ? (size_t)(dot - name) : 0;
+        if (i == 0 || len != group || strncmp(name, stats[i - 1].name, len + 1) != 0)
+            fprintf(f, "\n[%.*s]\n", (int)len, name);
+        group = len;
+        fprintf(f, "#%s = %d\n", name + (dot ? len + 1 : 0), (int)stats[i].original);
+    }
+    return fclose(f) == 0;
+}

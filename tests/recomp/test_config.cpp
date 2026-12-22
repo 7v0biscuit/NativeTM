@@ -100,6 +100,27 @@ TEST(parses_code_patches) {
     CHECK_EQ(c.code_patches[1], 0x24030000u);
 }
 
+TEST(parses_stats) {
+    auto p = write_config("stats",
+        "[stats]\n"
+        "truck.armor = \"set 0x80010020\"   # where the game sets it\n"
+        "weapons.missile = \"s32 0x80012000\"\n");
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(p.string(), c, err));
+    CHECK_EQ(c.stats.size(), size_t(2));
+    CHECK_EQ(c.stats[0].name, std::string("truck.armor"));
+    CHECK_EQ(c.stats[0].bytes, 0u);  // an instruction that sets it
+    CHECK_EQ(c.stats[0].addr, 0x80010020u);
+    CHECK_EQ(c.stats[1].name, std::string("weapons.missile"));
+    CHECK_EQ(c.stats[1].bytes, 4u | uint32_t(RECOMP_COND_SIGNED));
+    CHECK_EQ(c.stats[1].addr, 0x80012000u);
+    CHECK(!load_config(write_config("st1", "[stats]\narmor = \"set 0x80010020\"\n").string(), c, err));       // no group
+    CHECK(!load_config(write_config("st2", "[stats]\na.b = \"set 0x80010022\"\n").string(), c, err));         // not aligned
+    CHECK(!load_config(write_config("st3", "[stats]\na.B-c = \"set 0x80010020\"\n").string(), c, err));       // bad name
+    CHECK(!load_config(write_config("st4", "[stats]\na.b = \"set 0x80010020\"\na.b = \"set 0x80010024\"\n").string(), c, err));
+}
+
 TEST(parses_the_runtime_cpu_speed) {
     auto p = write_config("speed", "[runtime]\ncpu_speed = 8\n");
     RecompConfig c;

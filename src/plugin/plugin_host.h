@@ -23,6 +23,11 @@ uint32_t plugin_cpu_speed(void);
 const RecompResultReader* plugin_result_reader(void);
 /* How the game splits the screen between two players (all zero for none). */
 const RecompOnlineView* plugin_online_view(void);
+/* What a stats mod can change in the game. */
+const RecompStat* plugin_stats(void);
+uint32_t plugin_stat_count(void);
+/* How many code mods were built into it. */
+uint32_t plugin_code_mods(void);
 
 #ifdef __cplusplus
 }

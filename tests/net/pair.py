@@ -2,7 +2,7 @@
 
     pair.py MODE LAUNCHER PROGRAM.exe
 
-MODE is in_sync, desync, peer_lost or nobody_hosting.
+MODE is in_sync, desync, peer_lost, nobody_hosting, mods_off or other_game.
 """
 import os
 import socket
@@ -152,11 +152,55 @@ def nobody_hosting(launcher, program, folder):
     return 0
 
 
+def mods(folder, name, text):
+    path = os.path.join(folder, name)
+    os.makedirs(path)
+    with open(os.path.join(path, "SYSTEM.CNF"), "w", newline="") as f:
+        f.write("BOOT = cdrom:\\BIN\\TEST.EXE;1\r\n" + text)
+    return path
+
+
+def mods_off(launcher, disc, folder):
+    """One player has a mod: it is ignored, so the match runs in step."""
+    port = free_udp_port()
+    host = Copy(launcher, disc, ["--net-host", str(port)], folder, "host")
+    join = Copy(launcher, disc, ["--net-join", f"127.0.0.1:{port}", "--file-mods", mods(folder, "b", "VMODE = NTSC\r\n")],
+                folder, "join")
+    code_j, out_j = join.wait(120)
+    code_h, out_h = host.wait(120)
+    if (code_h != 0 or code_j != 0 or "file mods are off" not in out_j or "replaced" in out_j
+            or len(net_lines(out_h)) != 600 or net_lines(out_h) != net_lines(out_j)):
+        print(f"exit codes {code_h} and {code_j}\n--- host\n{out_h[-2000:]}\n--- join\n{out_j[-2000:]}")
+        return 1
+    return 0
+
+
+def other_game(launcher, program, folder):
+    """One player's program was changed: both are told, and nothing starts."""
+    changed = os.path.join(folder, "CHANGED.EXE")
+    with open(program, "rb") as f:
+        data = bytearray(f.read())
+    data[-1] ^= 1
+    with open(changed, "wb") as f:
+        f.write(data)
+    port = free_udp_port()
+    host = Copy(launcher, program, ["--net-host", str(port)], folder, "host")
+    join = Copy(launcher, changed, ["--net-join", f"127.0.0.1:{port}"], folder, "join")
+    code_j, out_j = join.wait(30)
+    code_h, out_h = host.wait(30)
+    want = "different games"
+    if code_h == 0 or code_j == 0 or want not in out_h or want not in out_j or net_lines(out_h) or net_lines(out_j):
+        print(f"exit codes {code_h} and {code_j}\n--- host\n{out_h[-2000:]}\n--- join\n{out_j[-2000:]}")
+        return 1
+    return 0
+
+
 def main():
     mode, launcher, program = sys.argv[1:4]
     with tempfile.TemporaryDirectory() as folder:
         return {"in_sync": in_sync, "desync": desync, "peer_lost": peer_lost,
-                "nobody_hosting": nobody_hosting}[mode](launcher, program, folder)
+                "nobody_hosting": nobody_hosting, "mods_off": mods_off,
+                "other_game": other_game}[mode](launcher, program, folder)
 
 
 if __name__ == "__main__":

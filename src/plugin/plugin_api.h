@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever the table below changes. */
-#define NATIVETM_PLUGIN_API_VERSION 6u
+#define NATIVETM_PLUGIN_API_VERSION 7u
 
 /* Runtime functions recompiled code calls that return a value:
    R(return type, name, parameters, arguments). */
@@ -22,6 +22,7 @@ extern "C" {
     R(uint8_t, mem_read8, (uint32_t addr), (addr))                         \
     R(uint16_t, mem_read16, (uint32_t addr), (addr))                       \
     R(uint32_t, mem_read32, (uint32_t addr), (addr))                       \
+    R(uint32_t, rt_stat, (uint32_t index, uint32_t value), (index, value)) \
     R(uint32_t, rt_mfc0, (CPUContext * ctx, int reg), (ctx, reg))          \
     R(uint32_t, rt_mfc2, (CPUContext * ctx, int reg), (ctx, reg))          \
     R(uint32_t, rt_cfc2, (CPUContext * ctx, int reg), (ctx, reg))
@@ -68,6 +69,9 @@ typedef struct NativeTMGame {
     uint32_t cpu_speed; /* the game's default --cpu-speed, 0 = runtime default */
     RecompResultReader result; /* where the game keeps a match's result; all zero for none */
     RecompOnlineView online;   /* how the game splits the screen; all zero for none */
+    const RecompStat* stats;   /* what a stats mod can change */
+    uint32_t stat_count;
+    uint32_t code_mods; /* how many were built in */
 } NativeTMGame;
 
 /* Every plugin exports this. Returns 0 on success, nonzero when the plugin

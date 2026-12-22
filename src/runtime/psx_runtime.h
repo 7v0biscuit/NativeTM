@@ -60,6 +60,20 @@ typedef struct RecompOnlineView {
     uint32_t split, when_bytes, when_addr, when_value;
 } RecompOnlineView;
 extern const RecompOnlineView recomp_online;
+/* A number of the game's a stats mod can change (stats.h), from the [stats]
+   section of its config: kept in the program's data (bytes as in
+   recomp_cond.h), or set by the instruction at addr (bytes 0). */
+typedef struct RecompStat {
+    const char* name; /* group.stat */
+    uint32_t bytes, addr;
+    int32_t original;
+} RecompStat;
+extern const RecompStat recomp_stats[];
+extern const uint32_t recomp_stat_count;
+/* How many code mods were built in. Online matches need none. */
+extern const uint32_t recomp_code_mods;
+/* What such an instruction stores: value, unless a mod changes this stat. */
+uint32_t rt_stat(uint32_t index, uint32_t value);
 
 /* ---- Memory ---- */
 #define PSX_RAM_SIZE        0x200000u

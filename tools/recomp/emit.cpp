@@ -46,6 +46,8 @@ std::string offset(const std::string& base, int32_t v) {
 
 // Function name prefix: "func_" for the main program, "<module>_func_" for an overlay.
 std::string g_prefix = "func_";
+// Store instructions that set a stat, and the stat's index.
+std::map<uint32_t, size_t> g_stat_at;
 std::string fn_name(uint32_t a) { return g_prefix + addr8(a); }
 
 // Checksum of the first bytes of a function, compared against RAM before an
@@ -628,6 +630,8 @@ private:
     void emit_plain(const Insn& i, const std::string& ind) {
         const std::string s = reg(i.rs), t = reg(i.rt), d = reg(i.rd);
         const std::string addr = i.rs == 0 ? hex(static_cast<uint32_t>(i.simm)) : offset(s, i.simm);
+        const auto stat = g_stat_at.find(i.pc);
+        const std::string stored = stat == g_stat_at.end() ? t : "rt_stat(" + std::to_string(stat->second) + "u, " + t + ")";
         auto set = [&](int r, const std::string& expr) {
             if (r != 0) out_ << ind << reg(r) << " = " << expr << ";\n";
         };
@@ -686,9 +690,9 @@ private:
             case Op::LHU: load("mem_read16(" + addr + ")"); break;
             case Op::LWL: load("rt_lwl(" + t + ", " + addr + ")"); break;
             case Op::LWR: load("rt_lwr(" + t + ", " + addr + ")"); break;
-            case Op::SB: out_ << ind << "mem_write8(" << addr << ", (uint8_t)" << t << ");\n"; break;
-            case Op::SH: out_ << ind << "mem_write16(" << addr << ", (uint16_t)" << t << ");\n"; break;
-            case Op::SW: out_ << ind << "mem_write32(" << addr << ", " << t << ");\n"; break;
+            case Op::SB: out_ << ind << "mem_write8(" << addr << ", (uint8_t)" << stored << ");\n"; break;
+            case Op::SH: out_ << ind << "mem_write16(" << addr << ", (uint16_t)" << stored << ");\n"; break;
+            case Op::SW: out_ << ind << "mem_write32(" << addr << ", " << stored << ");\n"; break;
             case Op::SWL: out_ << ind << "rt_swl(" << t << ", " << addr << ");\n"; break;
             case Op::SWR: out_ << ind << "rt_swr(" << t << ", " << addr << ");\n"; break;
             case Op::MFC0: set(i.rt, "rt_mfc0(ctx, " + std::to_string(i.rd) + ")"); break;
@@ -746,6 +750,45 @@ std::string code_file_name(size_t n) {
 
 }  // namespace
 
+bool resolve_stats(const PsxExe& exe, std::vector<StatDef>& stats, std::string& err) {
+    for (StatDef& d : stats) {
+        const uint32_t size = d.bytes & 0xFFu;
+        auto fail = [&](const char* why) {
+            err = "stat " + d.name + " at " + hex(d.addr) + ": " + why + " (is this another version of the game?)";
+            return false;
+        };
+        if (!exe.contains(d.addr) || !exe.contains(d.addr + (size ? size : 4) - 1))
+            return fail("not in the program");
+        if (size) {
+            const uint32_t word = exe.word_at(d.addr & ~3u) >> (8 * (d.addr & 3u));
+            const bool sign = (d.bytes & RECOMP_COND_SIGNED) != 0;
+            d.original = size == 1 ? (sign ? int32_t(int8_t(word)) : int32_t(uint8_t(word)))
+                       : size == 2 ? (sign ? int32_t(int16_t(word)) : int32_t(uint16_t(word)))
+                                   : int32_t(word);
+            continue;
+        }
+        const Insn store = decode(exe.word_at(d.addr), d.addr);
+        if (store.op != Op::SB && store.op != Op::SH && store.op != Op::SW) return fail("no store instruction");
+        // The constant it stores: loaded by an earlier instruction close by.
+        bool found = store.rt == 0;
+        d.original = 0;
+        for (uint32_t back = 4; !found && back <= 400 && exe.contains(d.addr - back); back += 4) {
+            const Insn i = decode(exe.word_at(d.addr - back), d.addr - back);
+            if (i.op == Op::JR) break;
+            const bool constant = (i.op == Op::ADDIU || i.op == Op::ORI) && i.rs == 0 && i.rt == store.rt;
+            if (constant) {
+                d.original = i.op == Op::ORI ? int32_t(i.uimm) : i.simm;
+                found = true;
+            } else if ((i.raw >> 26) == 0 ? i.rd == store.rt
+                                          : i.rt == store.rt && (i.raw >> 29) != 5 && i.op != Op::BEQ && i.op != Op::BNE) {
+                break;  // computed, not a constant
+            }
+        }
+        if (!found) return fail("it does not store a constant");
+    }
+    return true;
+}
+
 bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std::string& out_dir,
             const EmitOptions& options, std::string& err) {
     std::error_code ec;
@@ -756,6 +799,9 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
     }
     fs::path dir(out_dir);
     g_prefix = options.module.empty() ? "func_" : options.module + "_func_";
+    g_stat_at.clear();
+    for (size_t i = 0; i < options.stats.size(); ++i)
+        if (options.stats[i].bytes == 0) g_stat_at[options.stats[i].addr] = i;
     // Functions called by name. One whose copy in another block differs is
     // called through the lookup instead, which runs the copy that matches RAM.
     std::set<uint32_t> starts;
@@ -789,7 +835,13 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
         }
         table << "};\n";
         table << "const RecompOnlineView recomp_online = {" << options.online[0] << "u, " << options.online[1] << "u, "
-              << hex(options.online[2]) << ", " << options.online[3] << "u};\n\n";
+              << hex(options.online[2]) << ", " << options.online[3] << "u};\n";
+        table << "const RecompStat recomp_stats[] = {\n";
+        for (const StatDef& d : options.stats)
+            table << "    {\"" << d.name << "\", " << d.bytes << "u, " << hex(d.addr) << ", " << d.original << "},\n";
+        if (options.stats.empty()) table << "    {0, 0u, 0u, 0},\n";
+        table << "};\nconst uint32_t recomp_stat_count = " << options.stats.size() << "u;\n";
+        table << "const uint32_t recomp_code_mods = " << options.extra_sources.size() << "u;\n\n";
         for (const std::string& m : options.overlay_modules) table << "RecompFunc " << m << "_lookup(uint32_t addr);\n";
         table << "static const struct { uint32_t addr; RecompFunc fn; } recomp_table[] = {\n";
         for (auto& f : functions) table << "    {" << hex(f.start) << ", " << fn_name(f.start) << "},\n";

@@ -158,17 +158,22 @@ TEST(plain_data_cannot_replace_a_streamed_file) {
     CHECK(logged("raw"));
 }
 
-TEST(unknown_names_and_the_program_are_left_alone) {
+TEST(the_program_can_be_replaced) {
+    Fixture f("program");
+    f.mod("GAME.EXE", Bytes(5000, 9));
+    f.mod("SYSTEM.CNF", text("BOOT = cdrom:\\OTHER.EXE;1\r\n"));
+    CHECK_EQ(f.apply(), 2);
+    CHECK(f.read("GAME.EXE") == Bytes(5000, 9));
+    CHECK(f.read("SYSTEM.CNF") == text("BOOT = cdrom:\\OTHER.EXE;1\r\n"));
+}
+
+TEST(unknown_names_are_left_alone) {
     Fixture f("skip");
     f.mod("LVL/THREE.DAT", Bytes(10, 9));
-    f.mod("GAME.EXE", Bytes(10, 9));
-    f.mod("SYSTEM.CNF", Bytes(10, 9));
     f.mod("LVL/.DS_Store", Bytes(10, 9));
     CHECK_EQ(f.apply(), 0);
     CHECK(logged("LVL/THREE.DAT"));
-    CHECK(logged("GAME.EXE"));
     CHECK(!logged("DS_Store"));
-    CHECK(f.read("GAME.EXE") == Bytes(100, 0xEE));
 }
 
 TEST(a_file_table_built_into_the_program_follows) {
