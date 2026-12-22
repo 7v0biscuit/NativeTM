@@ -1,8 +1,8 @@
 <p align="center"><img src="docs/images/nativetm-banner.svg" width="900" alt="NativeTM: Twisted Metal, recompiled"></p>
 
-**NativeTM turns the PlayStation Twisted Metal games into native Windows, Linux and macOS programs.** There is no emulator in between: the game's own code is read from your disc, translated to C and compiled on your PC, so it runs like any other program, with sharper graphics, true widescreen and a faster game loop.
+**NativeTM turns the PlayStation Twisted Metal games into native Windows, Linux and macOS programs.** There is no emulator in between: the game's own code is read from your disc, translated to C and compiled on your PC, so it runs like any other program, with sharper graphics, true widescreen and smooth motion at your screen's refresh rate.
 
-**[Download Pre-release v0.1.5](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.1.5)** &nbsp;·&nbsp; [What's new in v0.1.5](docs/releases/v0.1.5.md) &nbsp;·&nbsp; [Build it yourself](docs/building.md) &nbsp;·&nbsp; [Report a problem](https://github.com/7v0biscuit/NativeTM/issues/new)
+**[Download Pre-release v0.3](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.3)** &nbsp;·&nbsp; [What's new in v0.3](docs/releases/v0.3.md) &nbsp;·&nbsp; [Coming next](#coming-in-the-next-release) &nbsp;·&nbsp; [Build it yourself](docs/building.md) &nbsp;·&nbsp; [Report a problem](https://github.com/7v0biscuit/NativeTM/issues/new)
 
 [![Current prerelease](https://img.shields.io/github/v/release/7v0biscuit/NativeTM?include_prereleases&label=prerelease&color=d8432b)](https://github.com/7v0biscuit/NativeTM/releases)
 [![Build and test status](https://github.com/7v0biscuit/NativeTM/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/7v0biscuit/NativeTM/actions/workflows/ci.yml)
@@ -16,13 +16,25 @@
 
 Five games, one shared runtime. Every improvement to the runtime reaches all five.
 
-| | Game | Disc (USA) | Where it stands in v0.1.5 |
+| | Game | Disc (USA) | Where it stands |
 | :---: | --- | --- | --- |
 | **1** | Twisted Metal (1995) | SCUS-94304 | **Playable.** Menus, full matches, sound, controllers and memory cards, at the original game speed, upscaled and in 16:9. |
 | **2** | Twisted Metal 2 (1996) | SCUS-94306 | **Reaches matches.** Intro movie, menus, car selection, Tournament and two-player Challenge matches with driving, the radar and the HUD. Ranked online play (own view, result reader). Early testing. |
 | **III** | Twisted Metal III (1998) | SCUS-94249 | **Reaches matches.** Boots through its menus and car select into Tournament and two-player Deathmatch matches; can be ranked (two-player Deathmatch). Runs its code at 8× by default (see its config). |
 | **4** | Twisted Metal 4 (1999) | SCUS-94560 | **Reaches matches.** Boots through its menus into Tournament and two-player Deathmatch matches; can be ranked (two-player Deathmatch). Early testing. |
 | **SB** | Twisted Metal: Small Brawl (2001) | SCUS-94642 | **Reaches matches.** Boots past its memory card check through the menus and car select into one-player and two-player Head to Head matches, with driving, enemies, the radar and the HUD; can be ranked (Head to Head). Early testing. |
+
+## Coming in the next release
+
+Finished on `main` since v0.3. [Build it yourself](docs/building.md) to try it now.
+
+- **Twisted Metal at its original speed.** In v0.3 it plays too fast.
+- **Smoother and quicker to respond:** in-between frames up to 240 Hz, and the controller is read just before the game needs it.
+- **A new menu,** with tabs and a card about whatever you pick.
+- **Mods for all five games:** replace files, change vehicle and weapon numbers, or replace code.
+- **A Mods page** with every vehicle turning in 3D, drawn from your own disc in its own game's colours. Change its numbers right there, read its driver's bio, play its own sounds (Twisted Metal III, 4 and Small Brawl), and save its model and textures for other programs.
+- **Ranked play for all five games,** each player with their own full-screen view.
+- **Sound fixes** in every game.
 
 ## Get in
 
@@ -46,29 +58,24 @@ Prefer the command line? Give NativeTM a disc image and it skips the menu: `Nati
 
 ## The menu
 
-<img src="docs/images/menu-motion.webp" width="520" align="right" alt="The NativeTM menu in motion: the games list, a game's options, the settings and the keyboard test page">
-
-NativeTM opens on its own XMB-style menu, made for a keyboard, a mouse or a controller.
-
-- **Games** lists all five, each in its own colour. Games you haven't added, ready games and games whose disc has gone missing each look different.
-- **It remembers you.** It opens on the game you played last, greets you for the time of day, and shows a welcome back card with your play time when a game closes.
-- **Surprise me** picks one of your ready games for you.
-- **Settings** for graphics and gameplay, with a line that says what each change did.
-- **Controls** pages light up each key and button as you press it, so you can test them.
-- **Saves** shows each game's two memory cards.
-
-<br clear="right">
+NativeTM opens on its own menu, made for a keyboard, a mouse or a controller. This is the new one, from the next release.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/menu-welcome-back.webp" alt="The games list with a welcome back card after playing Twisted Metal 2"><br><sub>Welcome back, with this session's and total play time.</sub></td>
-    <td width="50%"><img src="docs/images/menu-game-options.webp" alt="A game's options: play, choose another disc image, show its disc in the folder, memory cards, remove"><br><sub>Each game's options: Tab, Triangle or right-click.</sub></td>
+    <td width="50%"><img src="docs/images/menu-games.webp" alt="The games list, with a card showing Twisted Metal's disc, play time and saves"><br><sub><b>Games:</b> all five, with your play time and saves.</sub></td>
+    <td width="50%"><img src="docs/images/menu-options.webp" alt="A game's options: play, choose another disc image, show its disc in the folder, memory cards, remove"><br><sub><b>Options</b> for each game: Tab, Triangle or right-click.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/menu-try-your-keys.webp" alt="The keyboard page with keys ticked once they have been pressed"><br><sub>Try your controls: a row gets a tick once all its keys work.</sub></td>
-    <td width="50%"><img src="docs/images/menu-drop-a-disc.webp" alt="A disc image being dropped onto the menu"><br><sub>Drop a disc image straight onto the menu to add it.</sub></td>
+    <td width="50%"><img src="docs/images/menu-settings.webp" alt="The Picture settings, with the choices for Widescreen on a card"><br><sub><b>Settings</b> in four tabs, each explained beside the list.</sub></td>
+    <td width="50%"><img src="docs/images/menu-online.webp" alt="A ranked lobby of four players with made-up names, seeded by rating"><br><sub><b>Online:</b> ranked lobbies, your profile and leaderboards.</sub></td>
   </tr>
 </table>
+
+- **Mods** has a tab per game, with every vehicle, its numbers and your mods.
+- **Surprise me** picks one of your ready games for you.
+- **Controls** pages light up each key and button as you press it, so you can test them.
+- **Saves** shows each game's two memory cards.
+- **Drop a disc image** straight onto the menu to add it.
 
 ## The PlayStation, then and now
 
@@ -78,6 +85,7 @@ NativeTM opens on its own XMB-style menu, made for a keyboard, a mouse or a cont
 | **Colour** | 5 bits per channel | Full 8-bit colour |
 | **3D models** | Polygons wobble, because positions are rounded | Drawn at their exact positions, so they hold still |
 | **Screen shape** | 4:3 | True 16:9 with more of the arena on both sides; the HUD keeps its proportions |
+| **Motion** | The game's own 20 to 60 pictures a second | In-between frames up to 240 Hz, at the original game speed *(next release)* |
 | **Busy scenes** | Limited by the console's CPU | `--cpu-speed` (4× by default) lets them keep up, while the game's own waits keep their timing |
 | **Controllers** | Two pads | Any gamepad SDL recognises, for two players, plus the keyboard |
 | **Memory cards** | Two card slots | Two card files per game, made on first use |
@@ -95,20 +103,21 @@ flowchart LR
 
 `nativetm-recomp` finds every function in the game's PlayStation executable and translates its MIPS machine code to C. The NativeTM runtime stands in for the console's hardware: the graphics chip, the 3D maths chip, the CD drive, sound, movies, controllers and memory cards. Each game has a small config that adds entry points, skips functions or patches single instructions. Twisted Metal III and 4 unpack some of their code while they run, so NativeTM captures that code on your machine and recompiles it automatically. [How a game is configured](docs/building.md#adding-another-game)
 
-More than 120 automated tests check the recompiler, the hardware and every renderer against each other on Windows, Linux and macOS, using small test programs written for this project, so no game data is ever needed. Headless mode, frame dumps and scripted controller input (`--input`) let the real games be tested unattended.
+140 automated tests check the recompiler, the hardware and every renderer against each other on Windows, Linux and macOS, using small test programs written for this project, so no game data is ever needed. Headless mode, frame dumps and scripted controller input (`--input`) let the real games be tested unattended.
 
 ## Road ahead
 
 1. **Every game running:** all five reach matches; next is longer play-testing of each.
 2. **Smooth, low-latency play at high frame rates** for every game, without changing game speed: each game keeps its original pace while the picture is shown at your screen's refresh rate, with input read as late as possible. *In: frame smoothing (predicted in-between frames, up to 240 Hz) and low-latency input (controller read just before the game needs it).*
-3. **Mods:** three kinds work now ([guide](docs/modding.md)). File mods swap images, sounds, music, movies and level data on the disc with your own files, in all five games. Code mods replace any recompiled function with your own C. Stats mods change vehicle and weapon numbers in a text file, in all five games. Still to come: vehicles ported from one Twisted Metal to another. Mods are off online, where matches use the original game; ported vehicles will be the exception.
-4. **Online play:** matches stay in step frame by frame, each player sees only their own view, and ranked 8-player lobbies with ratings, progression and leaderboards work from the menu's Online section. All five games can be ranked.
+3. **Mods:** three kinds work now ([guide](docs/modding.md)). File mods swap images, sounds, music, movies and level data on the disc with your own files, in all five games. Code mods replace any recompiled function with your own C. Stats mods change vehicle and weapon numbers in a text file, in all five games. The menu's Mods page shows every vehicle and edits its numbers. *Next: driving a vehicle from one Twisted Metal in another, in extra slots, with its look, stats and special.* Mods are off online, where matches use the original game; ported vehicles will be the exception.
+4. **Online play:** matches stay in step frame by frame, each player sees only their own view, and ranked 8-player lobbies with ratings, progression and leaderboards work from the menu's Online section. All five games can be ranked. *Next: a ranked queue that picks a random game and level, so players choose only their car.*
 5. **Graphics:** anti-aliasing, texture filtering and texture replacement on Direct3D 12 and Vulkan.
 
 The full plan is in the [roadmap notes](docs/design/roadmap.md).
 
 ## Rough edges
 
+- **Twisted Metal plays too fast in v0.3.** It's fixed for the next release.
 - **Twisted Metal accelerates with Up on the D-pad, not Cross.** That's the original game's layout; Cross confirms in menus.
 - **Direct3D 12 has only been tested on Microsoft's software device so far.** Vulkan is the tested hardware renderer.
 - **On macOS,** Vulkan needs MoltenVK installed; without it NativeTM uses the software renderer. The download isn't signed, so run `xattr -dr com.apple.quarantine` on the unzipped folder once if macOS refuses to open it.

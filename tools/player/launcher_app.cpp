@@ -379,7 +379,7 @@ int run_launcher(const LauncherHost& host) {
         for (const fs::path& p : watch) {
             std::error_code ec;
             const auto t = fs::last_write_time(p, ec);
-            s += "|" + (ec ? std::string("-") : std::to_string(t.time_since_epoch().count()));
+            s += "|" + (ec ? std::string("-") : std::to_string(static_cast<long long>(t.time_since_epoch().count())));
         }
         for (const std::string& f : mods_in(g, true)) s += "|" + f;
         for (const std::string& f : mods_in(g, false)) s += "|" + f;
