@@ -216,4 +216,23 @@ TEST(no_folder_changes_nothing) {
     CHECK(f.read("LVL/ONE.DAT") == Bytes(3000, 0x11));
 }
 
+TEST(bytes_inside_a_file_can_be_read_and_changed) {
+    Fixture f("bytes");
+    f.open();
+    CHECK(f.disc != nullptr);
+    uint8_t b[4] = {};
+    CHECK_EQ(psx_disc_file_bytes(f.disc, "LVL/ONE.DAT", 2046, b, 4, 0), 1);  // across two sectors
+    CHECK_EQ(int(b[0]), 0x11);
+    const uint8_t want[4] = {1, 2, 3, 4};
+    std::memcpy(b, want, 4);
+    CHECK_EQ(psx_disc_file_bytes(f.disc, "lvl/one.dat", 2046, b, 4, 1), 1);
+    Bytes d = f.read("LVL/ONE.DAT");
+    CHECK_EQ(int(d[2045]), 0x11);
+    CHECK(std::memcmp(d.data() + 2046, want, 4) == 0);
+    CHECK_EQ(int(d[2050]), 0x11);
+    CHECK_EQ(int(d.size()), 3000);
+    CHECK_EQ(psx_disc_file_bytes(f.disc, "LVL/ONE.DAT", 2997, b, 4, 1), 0);  // past the end
+    CHECK_EQ(psx_disc_file_bytes(f.disc, "LVL/NONE.DAT", 0, b, 4, 0), 0);
+}
+
 int main() { return run_all_tests(); }

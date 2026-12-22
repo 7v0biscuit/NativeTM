@@ -2,8 +2,8 @@
 
 There are three kinds of mod, and a game can use all of them at once:
 
-- **Stats mods** change vehicles and weapons with a text file. Twisted Metal
-  and Twisted Metal 2 for now; the other games follow.
+- **Stats mods** change vehicles and weapons with a text file, in all five
+  games.
 - **File mods** swap files on the disc: images, sounds, music, movies and
   level data. No programming or rebuilding.
 - **Code mods** replace functions in the game's program.
@@ -16,7 +16,7 @@ players' programs differ.
 
 # Stats mods
 
-The first time you start a game that has stats, NativeTM writes
+The first time you start a game, NativeTM writes
 `mods/<game>/stats.toml` in the player's data folder. It lists every number
 you can change, with the game's own values:
 
@@ -29,29 +29,62 @@ you can change, with the game's own values:
 Remove the `#` in front of a line, change the number and start the game again.
 Nothing is rebuilt. Lines that still start with `#` leave the game as it is.
 
+Each game keeps different numbers, so each file lists only what that game has.
+The most common ones:
+
 | Vehicle stat | What it does |
 |---|---|
 | `armor` | Health the vehicle starts with |
-| `top_speed` | How fast it can go |
-| `acceleration` | How quickly it gets there |
-| `braking` | How quickly it stops |
-| `steering` | How sharply it turns |
-| `grip` | How well it holds the road in turns (Twisted Metal 2) |
-| `special_damage` | Damage one hit of its special weapon does |
-| `special_cost` | Energy one special uses, out of 20: lower means more shots (Twisted Metal) |
+| `top_speed`, `acceleration`, `braking`, `steering` | How it drives |
+| `grip`, `grip_front`, `grip_back` | How well it holds the road in turns |
+| `engine_power`, `engine_drag` | Power pushes it forward, drag holds it back. The two together set its top speed (Twisted Metal III and 4) |
+| `weight` | How hard it is to push around (Small Brawl) |
+| `ram_damage` | Damage it does by ramming. The game caps it, so raising it does little (Small Brawl) |
+| `ram_damage_given`, `ram_damage_taken` | Damage it does, and takes, when cars ram each other (Twisted Metal III and 4) |
+| `special_damage`, `special_speed` | Damage and speed of one shot of its special weapon |
 
 | Under `[weapons]` | What it does |
 |---|---|
-| `machine_gun`, `fire_missile`, `homing_missile`, `power_missile`, `tag_missile`, `rear_missile`, `mine`, `tacks` | Damage of one hit |
-| `fire_wall` | Damage of one lick of flame. Thumper's special uses it too |
-| `napalm` | Damage when it lands; the burning after it is separate (Twisted Metal 2) |
-| `special_recharge` | Time until special energy goes up by one: lower is faster (Twisted Metal) |
+| A weapon's name, or its name with `_damage` | Damage of one hit |
+| `_speed` | How fast the shot flies |
+| `_blast` | Damage of the explosion around it (Twisted Metal III) |
 
-- Each game's file lists only what that game has. In Twisted Metal 2,
-  `special_damage` covers Sweet Tooth, Warthog, Mr. Grimm, Spectre, Roadkill,
-  Axel and Minion (for each missile, where it fires several). The other
-  specials, the ricochet bomb and the remote bomb work their damage out as they
-  go and can't be changed here yet.
+## What differs between games
+
+**Twisted Metal**
+- `special_cost` is the energy one special uses, out of 20: lower means more
+  shots. `special_recharge` is the time until energy goes up by one: lower is
+  faster.
+- `fire_wall` is the damage of one lick of flame. Thumper's special uses it too.
+
+**Twisted Metal 2**
+- `special_damage` covers Sweet Tooth, Warthog, Mr. Grimm, Spectre, Roadkill,
+  Axel and Minion (for each missile, where it fires several).
+- `napalm` is the damage when it lands; the burning after it is separate.
+- The other specials, the ricochet bomb and the remote bomb work their damage
+  out as they go, so they have no number here.
+
+**Twisted Metal III**
+- Axel's armor is different when the computer drives it: `armor_computer`.
+- Auger's, Hammerhead's and Darkside's specials have no number here.
+- `burning` is the damage of being on fire, a few times a second.
+
+**Twisted Metal 4**
+- `special_start` and `special_max` are how many specials a vehicle starts with
+  and can hold, `special_recharge` is the time until it gets another, and
+  `special_delay` the time between shots.
+- `gravity` changes how every vehicle falls and jumps.
+
+**Twisted Metal: Small Brawl**
+- Head to Head gives every vehicle half as much armor again.
+- Darkside's, Outlaw's, Mime's, Slam's and Piecemeal's specials do more damage
+  the longer they last, so they have no number here. Hammerhead's number is for
+  an uncharged hit.
+- A ricochet bomb set above 100 drops to 100 after its first bounce.
+- `[boss_trapper]` and `[boss_piecemeal]` are the bosses.
+
+## Good to know
+
 - A change applies to every vehicle of that kind, computer drivers included.
 - Any whole number the game can hold is allowed. The game wasn't made for
   extreme ones, so a very fast car may drive through walls.

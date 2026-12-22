@@ -100,6 +100,22 @@ TEST(parses_code_patches) {
     CHECK_EQ(c.code_patches[1], 0x24030000u);
 }
 
+TEST(parses_a_stat_kept_in_several_places) {
+    auto p = write_config("statplaces",
+        "[stats]\n"
+        "van.armor = \"s32 0x100 DATA/VANA.MR, s32 0x104 DATA/VANB.MR\"\n"
+        "van.speed = \"s32 0x80012000\"\n");
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(p, c, err));
+    CHECK_EQ(c.stats.size(), size_t(3));
+    CHECK_EQ(c.stats[0].name, std::string("van.armor"));
+    CHECK_EQ(c.stats[1].name, std::string("van.armor"));
+    CHECK_EQ(c.stats[1].file, std::string("DATA/VANB.MR"));
+    CHECK_EQ(c.stats[1].addr, 0x104u);
+    CHECK_EQ(c.stats[2].name, std::string("van.speed"));
+}
+
 TEST(parses_stats) {
     auto p = write_config("stats",
         "[stats]\n"

@@ -62,11 +62,16 @@ typedef struct RecompOnlineView {
 extern const RecompOnlineView recomp_online;
 /* A number of the game's a stats mod can change (stats.h), from the [stats]
    section of its config: kept in the program's data (bytes as in
-   recomp_cond.h), or set by the instruction at addr (bytes 0). */
+   recomp_cond.h), set by the instruction at addr (bytes 0), or kept in a file
+   on the disc, addr bytes in (original is then read from the disc). With both
+   bytes 0 and a file, the instruction at addr is in code the game loads from
+   that file, and the one that loads the number is offset bytes in. */
 typedef struct RecompStat {
     const char* name; /* group.stat */
     uint32_t bytes, addr;
     int32_t original;
+    const char* file; /* 0 when it is in the program */
+    uint32_t offset;
 } RecompStat;
 extern const RecompStat recomp_stats[];
 extern const uint32_t recomp_stat_count;

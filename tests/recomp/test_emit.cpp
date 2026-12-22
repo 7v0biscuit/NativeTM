@@ -86,8 +86,8 @@ TEST(stats_wrap_the_store_that_sets_them) {
     CHECK(e.ok);
     CHECK(contains(e.code, "mem_write32(ctx->a0 + 68, rt_stat(0u, ctx->v0));"));
     CHECK(contains(e.code, "mem_write16(ctx->a0 + 72, (uint16_t)rt_stat(1u, ctx->v1));"));
-    CHECK(contains(e.table, "{\"truck.armor\", 0u, 0x80010008u, 115},"));
-    CHECK(contains(e.table, "{\"weapons.missile\", 4u, 0x80010018u, 12},"));
+    CHECK(contains(e.table, "{\"truck.armor\", 0u, 0x80010008u, 115, 0, 0u},"));
+    CHECK(contains(e.table, "{\"weapons.missile\", 4u, 0x80010018u, 12, 0, 0u},"));
     CHECK(contains(e.table, "const uint32_t recomp_stat_count = 3u;"));
     // A different version of the game: nothing is set there.
     std::vector<StatDef> wrong = {{"truck.armor", 0, kBase + 16, 0}};
@@ -95,6 +95,66 @@ TEST(stats_wrap_the_store_that_sets_them) {
     CHECK(contains(err, "truck.armor"));
     wrong = {{"weapons.missile", 4, 0x80100000, 0}};
     CHECK(!resolve_stats(exe, wrong, err));
+}
+
+TEST(stats_can_be_in_a_disc_file) {
+    StatDef d;
+    CHECK(parse_stat("axel.damage", "s32 0x91DC DATA/AXEL.MR", d));
+    CHECK_EQ(d.file, std::string("DATA/AXEL.MR"));
+    CHECK_EQ(d.addr, 0x91DCu);
+    CHECK(!parse_stat("axel.damage", "set 0x91DC DATA/AXEL.MR", d));  // instructions are in the program
+    CHECK(!parse_stat("axel.damage", "s32 0x91DC DATA/AXEL.MR x", d));
+    CHECK(!parse_stat("axel.damage", "s32 0x91DC DATA/A\"B", d));
+    CHECK(parse_stat("axel.damage", "s32 0x91DC DATA/AXEL.MR", d));
+    PsxExe exe;
+    exe.t_addr = kBase;
+    exe.text.assign(16, 0);
+    std::vector<StatDef> stats = {d};
+    std::string err;
+    CHECK(resolve_stats(exe, stats, err));  // not looked for in the program
+    Asm a(kBase);
+    a.jr(RA);
+    a.nop();
+    EmitOptions opt;
+    opt.stats = stats;
+    auto e = emit(a, opt, "statfile");
+    CHECK(contains(e.table, "{\"axel.damage\", " + std::to_string(d.bytes) + "u, 0x000091DCu, 0, \"DATA/AXEL.MR\", 0u},"));
+}
+
+TEST(stats_can_be_set_by_code_loaded_from_the_disc) {
+    StatDef d;
+    CHECK(parse_stat("axel.armor", "set 0x80010004 0x40 BIN/GAME.BIN", d));
+    CHECK_EQ(d.bytes, 0u);
+    CHECK_EQ(d.addr, kBase + 4);
+    CHECK_EQ(d.offset, 0x40u);
+    CHECK_EQ(d.file, std::string("BIN/GAME.BIN"));
+    StatDef bad;
+    CHECK(!parse_stat("axel.armor", "set 0x80010004 0x40", bad));
+    CHECK(!parse_stat("axel.armor", "set 0x80010002 0x40 BIN/GAME.BIN", bad));
+    CHECK(!parse_stat("axel.armor", "set 0x80010004 0x42 BIN/GAME.BIN", bad));
+    CHECK(!parse_stat("axel.armor", "set 0x80010004 0x40 BIN/GAME.BIN x", bad));
+    StatDef store = d, sum = d;
+    store.addr = kBase + 8;
+    sum.addr = kBase + 12;
+    Asm a(kBase);
+    a.nop();
+    a.addiu(V0, ZERO, 750);
+    a.sw(V0, 68, A0);
+    a.addiu(V1, V0, 750);  // not a number on its own: another program's code
+    a.jr(RA);
+    a.nop();
+    EmitOptions opt;
+    opt.stats = {d, store, sum};
+    opt.module = "ovl_1";
+    auto block = emit(a, opt, "statblock");
+    CHECK(contains(block.code, "ctx->v0 = rt_stat(0u, 0x000002EEu);"));
+    CHECK(contains(block.code, "mem_write32(ctx->a0 + 68, rt_stat(1u, ctx->v0));"));
+    CHECK(contains(block.code, "ctx->v1 = ctx->v0 + 750;"));
+    // The program itself has something else at that address.
+    opt.module.clear();
+    auto main = emit(a, opt, "statblockmain");
+    CHECK(!contains(main.code, "rt_stat("));
+    CHECK(contains(main.table, "{\"axel.armor\", 0u, 0x80010004u, 0, \"BIN/GAME.BIN\", 64u},"));
 }
 
 TEST(stats_wrap_the_load_of_a_number) {

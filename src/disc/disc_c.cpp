@@ -78,3 +78,22 @@ int psx_disc_find_file(PsxDisc* disc, const char* path, uint32_t* lba, uint32_t*
     }
     return 0;
 }
+
+int psx_disc_file_bytes(PsxDisc* disc, const char* path, uint32_t offset, uint8_t* bytes, uint32_t n, int write) {
+    uint32_t lba = 0, size = 0;
+    if (!psx_disc_find_file(disc, path, &lba, &size) || offset > size || n > size - offset) return 0;
+    uint8_t raw[2352];
+    for (uint32_t i = 0; i < n;) {
+        const uint32_t sector = lba + (offset + i) / 2048, at = (offset + i) % 2048;
+        const uint32_t part = std::min(n - i, 2048 - at);
+        if (!disc->image->read_raw(sector, raw)) return 0;
+        if (write) {
+            std::copy(bytes + i, bytes + i + part, raw + 24 + at);
+            disc->image->patch_sector(sector, raw);
+        } else {
+            std::copy(raw + 24 + at, raw + 24 + at + part, bytes + i);
+        }
+        i += part;
+    }
+    return 1;
+}

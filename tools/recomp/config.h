@@ -39,13 +39,19 @@ struct OnlineView {
 uint32_t parse_split(const std::string& s);
 
 // [stats]: a number a stats mod can change (see RecompStat in psx_runtime.h):
-// group.stat = "set 0xADDRESS" for the instruction that stores it, or
-// "s32 0xADDRESS" (any size) for one in the program's data.
+// group.stat = "s32 0xOFFSET PATH" for one in a disc file,
+// "set 0xADDRESS" for the instruction that stores it, or
+// "s32 0xADDRESS" (any size) for one in the program's data. A file name after
+// it means the number is on the disc: "s32 0xOFFSET CARS/A.CAR", or, set by
+// code the game loads from there, "set 0xADDRESS 0xOFFSET BIN/GAME.BIN". Several places for
+// one stat are separated by commas; each becomes a StatDef with that name.
 struct StatDef {
     std::string name;
     uint32_t bytes = 0;  // 0: set by the instruction at addr
     uint32_t addr = 0;
-    int32_t original = 0;  // filled in by resolve_stats()
+    int32_t original = 0;  // filled in by resolve_stats(), or at launch for one in a file
+    std::string file;      // the disc file it is in, addr bytes in; empty: the program
+    uint32_t offset = 0;   // bytes 0 and a file: where in it the number is loaded
 };
 bool parse_stat(const std::string& name, const std::string& text, StatDef& out);
 

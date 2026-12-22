@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever the table below changes. */
-#define NATIVETM_PLUGIN_API_VERSION 7u
+#define NATIVETM_PLUGIN_API_VERSION 8u
 
 /* Runtime functions recompiled code calls that return a value:
    R(return type, name, parameters, arguments). */

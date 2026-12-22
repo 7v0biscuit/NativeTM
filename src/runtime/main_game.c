@@ -597,11 +597,12 @@ static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
 
 static void log_stat(const char* line) { printf("[nativetm] stats: %s\n", line); }
 
-static void use_stats(const RecompStat* stats, uint32_t count, const char* path) {
+static void use_stats(const RecompStat* stats, uint32_t count, const char* path, PsxDisc* disc) {
     if (count == 0) {
         printf("[nativetm] stats: this game has none to change yet\n");
         return;
     }
+    stats = stats_read_originals(stats, count, disc, log_stat);
     if (stats_write_new(stats, count, path)) {
         printf("[nativetm] stats: wrote %s with the game's own numbers\n", path);
         return;
@@ -612,6 +613,7 @@ static void use_stats(const RecompStat* stats, uint32_t count, const char* path)
     }
     stats_load(stats, count, path, log_stat);
     stats_apply_memory();
+    stats_apply_disc(disc);
 }
 
 #ifdef NATIVETM_PLAYER
@@ -922,7 +924,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     free(exe);
-    if (stats_file) use_stats(GAME_STATS, GAME_STAT_COUNT, stats_file);
+    if (stats_file) use_stats(GAME_STATS, GAME_STAT_COUNT, stats_file, disc);
     cdrom_insert(disc);
     if (s_online) {
         if (strcmp(memcards[0], "memcard1.mcd") != 0 || strcmp(memcards[1], "memcard2.mcd") != 0)

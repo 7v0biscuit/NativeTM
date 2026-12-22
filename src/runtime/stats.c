@@ -12,8 +12,46 @@ static uint32_t s_count;
 static uint8_t s_set[MAX_STATS];
 static int32_t s_value[MAX_STATS];
 
+#define STAT_MISSING 0xFFu /* bytes: this disc doesn't have it */
+
 uint32_t rt_stat(uint32_t index, uint32_t value) {
-    return index < MAX_STATS && s_set[index] ? (uint32_t)s_value[index] : value;
+    if (index >= MAX_STATS || !s_set[index]) return value;
+    /* Code from the disc: other code can be loaded at the same address. */
+    if (s_stats[index].file && value != (uint32_t)s_stats[index].original) return value;
+    return (uint32_t)s_value[index];
+}
+
+static RecompStat s_own[MAX_STATS];
+
+const RecompStat* stats_read_originals(const RecompStat* stats, uint32_t count, PsxDisc* disc,
+                                       void (*log)(const char*)) {
+    char msg[512];
+    if (count > MAX_STATS) count = MAX_STATS;
+    for (uint32_t i = 0; i < count; ++i) {
+        RecompStat* s = &s_own[i];
+        *s = stats[i];
+        if (!s->file) continue;
+        const int code = s->bytes == 0;
+        const uint32_t size = code ? 4 : s->bytes & 0xFFu;
+        uint8_t b[4] = {0};
+        int ok = disc && size <= 4 && psx_disc_file_bytes(disc, s->file, code ? s->offset : s->addr, b, size, 0);
+        const uint32_t v = b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+        const int unsigned_load = (v >> 21) == (0x0Du << 5); /* ori rt, zero, number */
+        if (code && !unsigned_load && (v >> 21) != (0x09u << 5)) ok = 0; /* addiu rt, zero, number */
+        if (!ok) {
+            snprintf(msg, sizeof msg, "%s: this disc has no such number in %s", s->name, s->file);
+            log(msg);
+            s->bytes = STAT_MISSING;
+            continue;
+        }
+        if (code) {
+            s->original = unsigned_load ? (int32_t)(v & 0xFFFFu) : (int16_t)v;
+            continue;
+        }
+        const int sign = (s->bytes & RECOMP_COND_SIGNED) != 0;
+        s->original = size == 1 && sign ? (int8_t)v : size == 2 && sign ? (int16_t)v : (int32_t)v;
+    }
+    return s_own;
 }
 
 static char* trim(char* s) {
@@ -65,6 +103,7 @@ int stats_load(const RecompStat* stats, uint32_t count, const char* path, void (
         char* end = NULL;
         const long long v = strtoll(text, &end, 10);
         const uint32_t size = stats[i].bytes & 0xFFu;
+        if (size == STAT_MISSING) continue; /* already reported */
         const long long low = size == 1 ? -128 : size == 2 ? -32768 : INT32_MIN;
         const long long high = size == 1 ? 255 : size == 2 ? 65535 : INT32_MAX;
         if (end == text || *end || v < low || v > high) {
@@ -72,13 +111,16 @@ int stats_load(const RecompStat* stats, uint32_t count, const char* path, void (
             log(msg);
             continue;
         }
-        s_set[i] = 1;
-        s_value[i] = (int32_t)v;
+        /* Every place this stat is kept; they are next to each other. */
+        for (; i < s_count && strcmp(stats[i].name, name) == 0; ++i) {
+            s_set[i] = 1;
+            s_value[i] = (int32_t)v;
+        }
     }
     fclose(f);
     int changed = 0;
     for (uint32_t i = 0; i < s_count; ++i) {
-        if (!s_set[i]) continue;
+        if (!s_set[i] || (i > 0 && strcmp(stats[i].name, stats[i - 1].name) == 0)) continue;
         ++changed;
         snprintf(msg, sizeof msg, "%s = %d (was %d)", stats[i].name, (int)s_value[i], (int)stats[i].original);
         log(msg);
@@ -88,13 +130,22 @@ int stats_load(const RecompStat* stats, uint32_t count, const char* path, void (
 
 void stats_apply_memory(void) {
     for (uint32_t i = 0; i < s_count; ++i) {
-        if (!s_set[i]) continue;
+        if (!s_set[i] || s_stats[i].file) continue;
         switch (s_stats[i].bytes & 0xFFu) {
             case 1: mem_write8(s_stats[i].addr, (uint8_t)s_value[i]); break;
             case 2: mem_write16(s_stats[i].addr, (uint16_t)s_value[i]); break;
             case 4: mem_write32(s_stats[i].addr, (uint32_t)s_value[i]); break;
             default: break; /* set by an instruction: rt_stat() */
         }
+    }
+}
+
+void stats_apply_disc(PsxDisc* disc) {
+    for (uint32_t i = 0; disc && i < s_count; ++i) {
+        if (!s_set[i] || !s_stats[i].file) continue;
+        const uint32_t v = (uint32_t)s_value[i], size = s_stats[i].bytes & 0xFFu;
+        uint8_t b[4] = {(uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24)};
+        if (size && size <= 4) psx_disc_file_bytes(disc, s_stats[i].file, s_stats[i].addr, b, size, 1);
     }
 }
 
@@ -113,6 +164,7 @@ int stats_write_new(const RecompStat* stats, uint32_t count, const char* path) {
     size_t group = 0;
     for (uint32_t i = 0; i < count; ++i) {
         const char* name = stats[i].name;
+        if (i > 0 && strcmp(name, stats[i - 1].name) == 0) continue; /* another place for the same one */
         const char* dot = strchr(name, '.');
         const size_t len = dot ? (size_t)(dot - name) : 0;
         if (i == 0 || len != group || strncmp(name, stats[i - 1].name, len + 1) != 0)

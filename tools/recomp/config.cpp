@@ -1,5 +1,6 @@
 #include "config.h"
 
+#include <cstring>
 #include <cctype>
 #include <cstdlib>
 #include <filesystem>
@@ -130,10 +131,16 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
             if (ok) out.cpu_speed = static_cast<int>(v);
         }
         else if (section == "stats") {
-            StatDef def;
-            ok = parse_string(value, s) && parse_stat(key.substr(6), s, def);
-            for (const StatDef& d : out.stats) ok = ok && d.name != def.name;
-            if (ok) out.stats.push_back(def);
+            const std::string name = key.substr(6);
+            ok = parse_string(value, s);
+            for (const StatDef& d : out.stats) ok = ok && d.name != name;
+            // One stat can be kept in several places, listed with commas.
+            std::istringstream places(s + ",");
+            for (std::string place; ok && std::getline(places, place, ',');) {
+                StatDef def;
+                ok = parse_stat(name, place, def);
+                if (ok) out.stats.push_back(def);
+            }
         }
         else {
             err = where() + "unknown setting '" + key + "'";
@@ -167,9 +174,36 @@ bool parse_stat(const std::string& name, const std::string& text, StatDef& out) 
     out.name = name;
     const bool store = text.compare(0, 4, "set ") == 0;
     uint32_t value = 0;
-    if (!parse_result_field(store ? "u32 " + text.substr(4) : text, false, out.bytes, out.addr, value)) return false;
-    if (store) out.bytes = 0;
-    return true;
+    // A third word names a file on the disc: "s32 0x91DC DATA/AXEL.MR".
+    std::istringstream in(text);
+    std::string width, where, file, rest;
+    in >> width >> where >> file;
+    std::string number;  // where a file's code loads the number
+    if (store && !file.empty()) {
+        number = file;
+        file.clear();
+        if (!(in >> file)) return false;
+    }
+    if (in >> rest) return false;
+    for (char c : file)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && !std::strchr("/._-", c)) return false;
+    out.file = file;
+    if (!file.empty() && !store) {  // an offset, not an address
+        char* end = nullptr;
+        const unsigned long offset = std::strtoul(where.c_str(), &end, 0);
+        if (*end || offset > 0x7FFFFFFFul || !parse_result_field(width + " 0x80010000", false, out.bytes, out.addr, value))
+            return false;
+        out.addr = static_cast<uint32_t>(offset);
+        return true;
+    }
+    if (!parse_result_field((store ? "u32" : width) + " " + where, false, out.bytes, out.addr, value)) return false;
+    if (!store) return true;
+    out.bytes = 0;
+    if (file.empty()) return true;
+    char* end = nullptr;
+    const unsigned long offset = std::strtoul(number.c_str(), &end, 0);
+    out.offset = static_cast<uint32_t>(offset);
+    return !*end && offset <= 0x7FFFFFFFul && offset % 4 == 0;
 }
 
 uint32_t parse_split(const std::string& s) { return s == "top-bottom" ? 1 : s == "left-right" ? 2 : 0; }

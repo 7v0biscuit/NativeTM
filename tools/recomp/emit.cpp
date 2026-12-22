@@ -677,7 +677,7 @@ private:
             case Op::SLT: set(i.rd, "(int32_t)" + s + " < (int32_t)" + t); break;
             case Op::SLTU: set(i.rd, s + " < " + t); break;
             case Op::ADDI: case Op::ADDIU:
-                if (stat != g_stat_at.end())
+                if (i.rs == 0 && stat != g_stat_at.end())
                     set(i.rt, "rt_stat(" + std::to_string(stat->second) + "u, " + hex(static_cast<uint32_t>(i.simm)) + ")");
                 else
                     set(i.rt, offset(s, i.simm));
@@ -686,7 +686,7 @@ private:
             case Op::SLTIU: set(i.rt, s + " < " + hex(static_cast<uint32_t>(i.simm))); break;
             case Op::ANDI: set(i.rt, s + " & " + hex(i.uimm)); break;
             case Op::ORI:
-                if (stat != g_stat_at.end())
+                if (i.rs == 0 && stat != g_stat_at.end())
                     set(i.rt, "rt_stat(" + std::to_string(stat->second) + "u, " + hex(i.uimm) + ")");
                 else
                     set(i.rt, i.rs == 0 ? hex(i.uimm) : s + " | " + hex(i.uimm));
@@ -762,6 +762,7 @@ std::string code_file_name(size_t n) {
 
 bool resolve_stats(const PsxExe& exe, std::vector<StatDef>& stats, std::string& err) {
     for (StatDef& d : stats) {
+        if (!d.file.empty()) continue;  // the runtime reads it from the disc
         const uint32_t size = d.bytes & 0xFFu;
         auto fail = [&](const char* why) {
             err = "stat " + d.name + " at " + hex(d.addr) + ": " + why + " (is this another version of the game?)";
@@ -816,7 +817,7 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
     g_prefix = options.module.empty() ? "func_" : options.module + "_func_";
     g_stat_at.clear();
     for (size_t i = 0; i < options.stats.size(); ++i)
-        if (options.stats[i].bytes == 0) g_stat_at[options.stats[i].addr] = i;
+        if (options.stats[i].bytes == 0 && options.stats[i].file.empty() == options.module.empty()) g_stat_at[options.stats[i].addr] = i;
     // Functions called by name. One whose copy in another block differs is
     // called through the lookup instead, which runs the copy that matches RAM.
     std::set<uint32_t> starts;
@@ -853,8 +854,9 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
               << hex(options.online[2]) << ", " << options.online[3] << "u};\n";
         table << "const RecompStat recomp_stats[] = {\n";
         for (const StatDef& d : options.stats)
-            table << "    {\"" << d.name << "\", " << d.bytes << "u, " << hex(d.addr) << ", " << d.original << "},\n";
-        if (options.stats.empty()) table << "    {0, 0u, 0u, 0},\n";
+            table << "    {\"" << d.name << "\", " << d.bytes << "u, " << hex(d.addr) << ", " << d.original << ", "
+                  << (d.file.empty() ? std::string("0") : "\"" + d.file + "\"") << ", " << d.offset << "u},\n";
+        if (options.stats.empty()) table << "    {0, 0u, 0u, 0, 0, 0u},\n";
         table << "};\nconst uint32_t recomp_stat_count = " << options.stats.size() << "u;\n";
         table << "const uint32_t recomp_code_mods = " << options.extra_sources.size() << "u;\n\n";
         for (const std::string& m : options.overlay_modules) table << "RecompFunc " << m << "_lookup(uint32_t addr);\n";

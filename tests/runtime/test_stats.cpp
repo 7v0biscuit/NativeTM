@@ -4,7 +4,9 @@
 #include <sstream>
 #include <string>
 
+#include "../recomp/iso_builder.h"
 #include "../testing.h"
+#include "disc_c.h"
 #include "psx_runtime.h"
 #include "stats.h"
 
@@ -13,10 +15,10 @@ extern "C" RecompFunc recomp_lookup(uint32_t) { return nullptr; }
 extern "C" const uint32_t recomp_entry_pc = 0x80010000;
 
 namespace {
-const RecompStat kStats[] = {{"truck.armor", 0, 0x80010008u, 115},
-                             {"truck.top_speed", 0, 0x8001000Cu, 90},
-                             {"weapons.missile", 4u, 0x80012000u, 12},
-                             {"weapons.mine", 2u, 0x80012004u, 15}};
+const RecompStat kStats[] = {{"truck.armor", 0, 0x80010008u, 115, nullptr, 0u},
+                             {"truck.top_speed", 0, 0x8001000Cu, 90, nullptr, 0u},
+                             {"weapons.missile", 4u, 0x80012000u, 12, nullptr, 0u},
+                             {"weapons.mine", 2u, 0x80012004u, 15, nullptr, 0u}};
 std::string g_log;
 void log_line(const char* s) { g_log += std::string(s) + "\n"; }
 
@@ -53,6 +55,109 @@ TEST(mistakes_are_named_and_skipped) {
     CHECK(logged("line 6: expected name = number"));
     CHECK(logged("line 9: weapons.mine needs a whole number from -32768 to 65535"));
     CHECK_EQ(rt_stat(0, 115), 115u);  // nothing left over from an earlier file
+}
+
+// Some games keep a vehicle's numbers in its own file on the disc.
+TEST(stats_in_a_disc_file_change_what_the_game_reads) {
+    IsoBuilder b;
+    b.add("SYSTEM.CNF", {'B'});
+    std::vector<uint8_t> car(100, 0);
+    car[8] = 0x2C, car[9] = 0x01;     // 300
+    car[12] = 0xFE, car[13] = 0xFF;   // -2 as 16 bits
+    b.add("CARS/A.CAR", car);
+    const fs::path img = file("disc.bin");
+    const auto raw = b.build_raw_mode2();
+    std::ofstream(img, std::ios::binary).write(reinterpret_cast<const char*>(raw.data()), std::streamsize(raw.size()));
+    char err[256] = {};
+    PsxDisc* disc = psx_disc_open(img.string().c_str(), err, sizeof err);
+    CHECK(disc != nullptr);
+    const RecompStat stats[] = {{"a.armor", 4u, 8, 0, "CARS/A.CAR", 0u},
+                                {"a.grip", 2u | RECOMP_COND_SIGNED, 12, 0, "CARS/A.CAR", 0u},
+                                {"b.armor", 4u, 8, 0, "CARS/B.CAR", 0u}};
+    g_log.clear();
+    const RecompStat* own = stats_read_originals(stats, 3, disc, log_line);
+    CHECK_EQ(own[0].original, 300);
+    CHECK_EQ(own[1].original, -2);
+    CHECK(logged("b.armor: this disc has no such number in CARS/B.CAR"));
+    const fs::path in = file("disc.toml");
+    std::ofstream(in, std::ios::binary) << "[a]\narmor = 900\n[b]\narmor = 1\n";
+    mem_reset();
+    stats_load(own, 3, in.string().c_str(), log_line);
+    CHECK(logged("a.armor = 900 (was 300)"));
+    stats_apply_memory();
+    stats_apply_disc(disc);
+    uint8_t got[8];
+    CHECK_EQ(psx_disc_file_bytes(disc, "CARS/A.CAR", 6, got, 8, 0), 1);
+    CHECK_EQ(int(got[2] | got[3] << 8), 900);
+    CHECK_EQ(int(got[6]), 0xFE);
+    psx_disc_close(disc);
+}
+
+// Some games load the code that sets the numbers from the disc.
+TEST(stats_set_by_code_loaded_from_the_disc) {
+    IsoBuilder b;
+    b.add("SYSTEM.CNF", {'B'});
+    std::vector<uint8_t> code(64, 0);
+    auto word = [&](size_t at, uint32_t w) { for (int i = 0; i < 4; ++i) code[at + size_t(i)] = uint8_t(w >> (8 * i)); };
+    word(8, 0x240202EEu);   // li v0, 750
+    word(12, 0x2402FFE0u);  // li v0, -32
+    word(16, 0x3402FFE0u);  // li v0, 65504
+    word(20, 0x244202EEu);  // v0 += 750: not a number on its own
+    b.add("BIN/GAME.BIN", code);
+    const fs::path img = file("code.bin");
+    const auto raw = b.build_raw_mode2();
+    std::ofstream(img, std::ios::binary).write(reinterpret_cast<const char*>(raw.data()), std::streamsize(raw.size()));
+    char err[256] = {};
+    PsxDisc* disc = psx_disc_open(img.string().c_str(), err, sizeof err);
+    CHECK(disc != nullptr);
+    const RecompStat stats[] = {{"a.armor", 0u, 0x80160008u, 0, "BIN/GAME.BIN", 8u},
+                                {"a.low", 0u, 0x8016000Cu, 0, "BIN/GAME.BIN", 12u},
+                                {"a.high", 0u, 0x80160010u, 0, "BIN/GAME.BIN", 16u},
+                                {"a.sum", 0u, 0x80160014u, 0, "BIN/GAME.BIN", 20u}};
+    g_log.clear();
+    const RecompStat* own = stats_read_originals(stats, 4, disc, log_line);
+    CHECK_EQ(own[0].original, 750);
+    CHECK_EQ(own[1].original, -32);
+    CHECK_EQ(own[2].original, 65504);
+    CHECK(logged("a.sum: this disc has no such number in BIN/GAME.BIN"));
+    const fs::path in = file("code.toml");
+    std::ofstream(in, std::ios::binary) << "[a]\narmor = 90000\nlow = 5\nsum = 1\n";
+    CHECK_EQ(stats_load(own, 4, in.string().c_str(), log_line), 2);
+    CHECK_EQ(rt_stat(0, 750), 90000u);
+    CHECK_EQ(rt_stat(0, 12), 12u);  // other code, loaded at the same address
+    CHECK_EQ(rt_stat(1, 0xFFFFFFE0u), 5u);
+    CHECK_EQ(rt_stat(3, 750), 750u);
+    stats_apply_memory();
+    stats_apply_disc(disc);
+    uint8_t got[4];
+    CHECK_EQ(psx_disc_file_bytes(disc, "BIN/GAME.BIN", 8, got, 4, 0), 1);
+    CHECK_EQ(int(got[0] | got[1] << 8), 750);  // the disc's code is left alone
+    psx_disc_close(disc);
+}
+
+// One stat can be kept in several places, for a vehicle with several models.
+TEST(a_stat_in_several_places_changes_in_all_of_them) {
+    const RecompStat twice[] = {{"van.armor", 4u, 0x80012000u, 50, nullptr, 0u},
+                                {"van.armor", 4u, 0x80012010u, 50, nullptr, 0u},
+                                {"van.speed", 4u, 0x80012020u, 9, nullptr, 0u}};
+    mem_reset();
+    const fs::path in = file("twice.toml");
+    std::ofstream(in, std::ios::binary) << "[van]\narmor = 80\n";
+    g_log.clear();
+    CHECK_EQ(stats_load(twice, 3, in.string().c_str(), log_line), 1);
+    CHECK_EQ(g_log, std::string("van.armor = 80 (was 50)\n"));
+    stats_apply_memory();
+    CHECK_EQ(mem_read32(0x80012000u), 80u);
+    CHECK_EQ(mem_read32(0x80012010u), 80u);
+    CHECK_EQ(mem_read32(0x80012020u), 0u);
+    const fs::path out = file("twice_new.toml");
+    fs::remove(out);
+    CHECK_EQ(stats_write_new(twice, 3, out.string().c_str()), 1);
+    std::stringstream text;
+    text << std::ifstream(out, std::ios::binary).rdbuf();
+    const std::string t = text.str();
+    CHECK(t.find("#armor = 50") != std::string::npos);
+    CHECK(t.find("#armor = 50") == t.rfind("#armor = 50"));
 }
 
 TEST(a_new_file_lists_the_originals_and_changes_nothing) {
