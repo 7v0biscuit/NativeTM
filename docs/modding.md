@@ -73,7 +73,9 @@ The most common ones:
 - `special_start` and `special_max` are how many specials a vehicle starts with
   and can hold, `special_recharge` is the time until it gets another, and
   `special_delay` the time between shots.
-- `gravity` changes how every vehicle falls and jumps.
+- `[custom_weapons]` are the ones on a custom car, `[blasts]` the damage of
+  explosions and `[ammo_limits]` how many of each weapon a vehicle can carry.
+- `gravity`, under `[driving]`, changes how every vehicle falls and jumps.
 
 **Twisted Metal: Small Brawl**
 - Head to Head gives every vehicle half as much armor again.

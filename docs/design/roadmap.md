@@ -23,7 +23,7 @@ and the frame-rate work also need changes per game.
 9. Mod support: replacement assets (textures, sounds, music, movies),
    gameplay data changes (vehicles, weapons, levels) and code mods
    - Stats mods: vehicle and weapon numbers in a text file (done for
-     TM1 and TM2)
+     all five games)
    - Vehicles ported from one Twisted Metal to another
    - Online matches use the original game: no mods and no changed numbers.
      Ported vehicles are the one planned exception
