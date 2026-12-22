@@ -27,6 +27,9 @@ struct NamedNumber {
     long long low = -2147483648LL, high = 2147483647LL;  // what fits where the game keeps it
 };
 
+// "top_speed" as people read it: "Top speed".
+std::string stat_label(std::string key);
+
 struct GarageStat {
     std::string name, label;
     long long original = 0, value = 0, low = 0, high = 0;

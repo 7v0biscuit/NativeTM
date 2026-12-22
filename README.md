@@ -33,7 +33,7 @@ Finished on `main` since v0.3. [Build it yourself](docs/building.md) to try it n
 - **A new menu,** with tabs and a card about whatever you pick.
 - **Mods for all five games:** replace files, change vehicle and weapon numbers, or replace code.
 - **A Mods page** with every vehicle turning in 3D, drawn from your own disc in its own game's colours. Change its numbers right there, read its driver's bio, play its own sounds (Twisted Metal III, 4 and Small Brawl), and save its model and textures for other programs.
-- **Vehicles from the other games in Twisted Metal 2:** bring in as many as you like and choose who drives each. They bring their look; their own handling and specials come later.
+- **Vehicles from the other games in Twisted Metal 2:** bring in as many as you like and choose who drives each. They bring their look, armor, speed and handling; their specials come later.
 - **Ranked play for all five games,** each player with their own full-screen view.
 - **Sound fixes** in every game.
 
@@ -110,7 +110,7 @@ flowchart LR
 
 1. **Every game running:** all five reach matches; next is longer play-testing of each.
 2. **Smooth, low-latency play at high frame rates** for every game, without changing game speed: each game keeps its original pace while the picture is shown at your screen's refresh rate, with input read as late as possible. *In: frame smoothing (predicted in-between frames, up to 240 Hz) and low-latency input (controller read just before the game needs it).*
-3. **Mods:** three kinds work now ([guide](docs/modding.md)). File mods swap images, sounds, music, movies and level data on the disc with your own files, in all five games. Code mods replace any recompiled function with your own C. Stats mods change vehicle and weapon numbers in a text file, in all five games. The menu's Mods page shows every vehicle and edits its numbers. Any vehicle from the other games can drive in Twisted Metal 2, with its look. *Next: its own numbers, special and sounds, then the other four games.* Mods are off online, where matches use the original game; ported vehicles will be the exception.
+3. **Mods:** three kinds work now ([guide](docs/modding.md)). File mods swap images, sounds, music, movies and level data on the disc with your own files, in all five games. Code mods replace any recompiled function with your own C. Stats mods change vehicle and weapon numbers in a text file, in all five games. The menu's Mods page shows every vehicle and edits its numbers. Any vehicle from the other games can drive in Twisted Metal 2, with its look and numbers. *Next: its special and sounds, then the other four games.* Mods are off online, where matches use the original game; ported vehicles will be the exception.
 4. **Online play:** matches stay in step frame by frame, each player sees only their own view, and ranked 8-player lobbies with ratings, progression and leaderboards work from the menu's Online section. All five games can be ranked. *Next: a ranked queue that picks a random game and level, so players choose only their car.*
 5. **Graphics:** anti-aliasing, texture filtering and texture replacement on Direct3D 12 and Vulkan.
 

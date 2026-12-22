@@ -69,6 +69,42 @@ TEST(a_drivers_files_are_replaced) {
     mem_use_extra(0);
 }
 
+TEST(an_imported_car_gets_its_own_numbers) {
+    mem_reset();
+    imports_clear();
+    const std::string two = made("two", "MODEL", "PAINT!"), three = made("three", "OTHER", "SKIN");
+    std::ofstream(two + "/numbers.txt") << "armor = 120\nnonsense\ntop_speed = 90\n";
+    std::ofstream(three + "/numbers.txt") << "armor = 55\n";
+    char err[1200];
+    CHECK(imports_add(("2=" + two).c_str(), err, sizeof(err)) == 0);
+    CHECK(imports_add(("c2=" + three).c_str(), err, sizeof(err)) == 0);
+    static const RecompStat stats[] = {{"axel.armor", 0, 0, 100, nullptr, 0}, {"axel.grip", 0, 0, 7, nullptr, 0}, {"axel.top_speed", 0, 0, 80, nullptr, 0}};
+    imports_use_stats(stats, 3);
+    CPUContext c{};
+    c.s1 = 0x80040000u;
+    mem_write16(c.s1 + 6, 1);
+    c.ra = 1;
+    rt_import_setup(&c, 1, 2, 0x80050000u);
+    CHECK_EQ(rt_stat(0, 100), 120u);
+    CHECK_EQ(rt_stat(1, 7), 7u);  // not one of its own
+    CHECK_EQ(rt_stat(2, 80), 90u);
+    mem_write16(c.s1 + 6, 0);  // player 1 drives the game's own
+    rt_import_setup(&c, 1, 2, 0x80050000u);
+    CHECK_EQ(rt_stat(0, 100), 100u);
+    mem_write8(0x80050005u, 2);  // two kinds: cars 4 and 9
+    mem_write8(0x8005000Au, 4);
+    mem_write8(0x8005000Bu, 9);
+    c.ra = 2;
+    c.a1 = (9 + 2) << 4;
+    rt_import_setup(&c, 1, 2, 0x80050000u);
+    CHECK_EQ(rt_stat(0, 100), 55u);
+    c.a1 = (4 + 2) << 4;
+    rt_import_setup(&c, 1, 2, 0x80050000u);
+    CHECK_EQ(rt_stat(0, 100), 100u);
+    imports_clear();
+    mem_use_extra(0);
+}
+
 TEST(a_bad_vehicle_is_refused) {
     char err[1200];
     const std::string good = made("two", "MODEL", "PAINT!");

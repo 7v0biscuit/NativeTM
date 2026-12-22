@@ -61,6 +61,9 @@ bool parse_stat(const std::string& name, const std::string& text, StatDef& out);
 struct ImportCalls {
     uint32_t load = 0;
     uint32_t textures = 0, computer_textures = 0, models = 0, computer_models = 0;
+    // Its function that gives a driver's car its numbers, where a player's and
+    // a computer driver's call to it return to, and its list of who drives what.
+    uint32_t setup = 0, setup_player = 0, setup_computer = 0, drivers = 0;
 };
 
 struct RecompConfig {

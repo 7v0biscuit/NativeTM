@@ -2,6 +2,8 @@
 // up; no game's data is in the tests.
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 
 #include "car.h"
 #include "dmd.h"
@@ -575,6 +577,29 @@ TEST(any_number_of_vehicles_can_be_imported) {
     CHECK(parse_imports("nonsense\n../x/y = 1\ntm1/nobody = 1\ntm9/axel = 2\n").empty());
 }
 
+TEST(an_imported_vehicle_keeps_its_standing) {
+    const std::vector<NamedNumber> later = {{"a.armor", 7000}, {"b.armor", 8400}, {"c.armor", 5000}, {"minion.armor", 90000},
+                                            {"a.engine_power", 40}, {"b.engine_power", 50}, {"c.engine_power", 30}};
+    const std::vector<NamedNumber> target = {{"x.armor", 100, -128, 127}, {"y.armor", 80, -128, 127}, {"z.armor", 120, -128, 127},
+                                             {"x.top_speed", 120}, {"y.top_speed", 110}, {"z.top_speed", 130},
+                                             {"x.grip", 7}, {"y.grip", 6}, {"z.grip", 9}, {"dark_tooth.grip", 900}};
+    Import b{"tm3", "b", Driver::player1, {}};
+    std::vector<GarageStat> s = imported_stats(b, later, target);
+    CHECK_EQ(int(s.size()), 3);
+    if (s.size() != 3) return;
+    CHECK(s[0].name == "armor" && s[0].original == 120);     // a fifth above the middle, there and here
+    CHECK(s[1].name == "top_speed" && s[1].original == 150);  // the nearest thing it has
+    CHECK(s[2].name == "grip" && s[2].original == 7);         // the middle one
+    b.numbers = {{"armor", 100000}, {"grip", 8}};
+    s = imported_stats(b, later, target);
+    CHECK_EQ(int(s[0].value), 127);  // as much as the game can hold
+    CHECK(s[2].changed() && s[2].value == 8);
+    const std::vector<Import> again = parse_imports("tm3/axel = 2\ntm3/axel.armor = 77\ntm3/axel.grip = lots\ntm3/auger.armor = 5\n");
+    CHECK_EQ(int(again.size()), 1);
+    if (again.size() == 1) CHECK(again[0].numbers.size() == 1 && again[0].numbers[0].second == 77);
+    CHECK(parse_imports(imports_text(again)).at(0).numbers == again[0].numbers);
+}
+
 TEST(imported_vehicles_are_made_for_every_car) {
     const auto dir = std::filesystem::temp_directory_path() / "nativetm-imported-test";
     std::filesystem::remove_all(dir);
@@ -584,22 +609,28 @@ TEST(imported_vehicles_are_made_for_every_car) {
         else out = model();
         return true;
     };
+    const ReadGameNumbers numbers = [](const std::string&) {
+        return std::vector<NamedNumber>{{"axel.armor", 90}, {"thumper.armor", 110}, {"outlaw_2.armor", 100}};
+    };
     int said = 0;
     const auto log = [&](const std::string&) { ++said; };
     std::vector<Import> list{{"tm2", "thumper", Driver::player2}, {"tm2", "outlaw_2", Driver::nobody},
                              {"tm3", "axel", Driver::player1}, {"tm2", "axel", Driver::computer}};
-    const std::vector<std::string> made = make_imports(list, "tm2", read, dir, log);
+    const std::vector<std::string> made = make_imports(list, "tm2", read, numbers, dir, log);
     CHECK_EQ(said, 1);  // the disc it can't read
     CHECK_EQ(int(made.size()), 9);  // player 2, and all eight kinds the computer drives
     if (made.size() == 9) {
         CHECK(made[0].rfind("2=", 0) == 0);
+        std::ifstream own(std::filesystem::path(made[0].substr(2)) / "numbers.txt");
+        std::string line;
+        CHECK(bool(std::getline(own, line)) && line == "armor = 110");
         CHECK(made[1].rfind("c1=", 0) == 0 && made[8].rfind("c8=", 0) == 0);
         for (const GarageVehicle& v : garage_vehicles("tm2")) {
             CHECK(std::filesystem::exists(std::filesystem::path(made[0].substr(2)) / std::filesystem::path(v.model).filename()));
             CHECK(std::filesystem::exists(std::filesystem::path(made[0].substr(2)) / std::filesystem::path(v.textures).filename()));
         }
     }
-    CHECK(make_imports(list, "tm4", read, dir, log).empty());
+    CHECK(make_imports(list, "tm4", read, numbers, dir, log).empty());
     std::filesystem::remove_all(dir);
 }
 

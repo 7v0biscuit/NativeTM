@@ -130,6 +130,10 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
         else if (key == "imports.computer_textures") ok = parse_int(value, out.imports.computer_textures);
         else if (key == "imports.models") ok = parse_int(value, out.imports.models);
         else if (key == "imports.computer_models") ok = parse_int(value, out.imports.computer_models);
+        else if (key == "imports.setup") ok = parse_int(value, out.imports.setup);
+        else if (key == "imports.setup_player") ok = parse_int(value, out.imports.setup_player);
+        else if (key == "imports.setup_computer") ok = parse_int(value, out.imports.setup_computer);
+        else if (key == "imports.drivers") ok = parse_int(value, out.imports.drivers);
         else if (key == "runtime.cpu_speed") {
             uint32_t v = 0;
             ok = parse_int(value, v) && v >= 1 && v <= 8;

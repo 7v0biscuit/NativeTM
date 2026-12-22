@@ -17,6 +17,12 @@ extern "C" {
    one the driver picked is the one loaded. Turns the extra memory on.
    Returns 0, or -1 and fills err. */
 int imports_add(const char* text, char* err, int err_len);
+/* The game's stats, so that numbers.txt in a driver's folder ("armor = 120")
+   can set those of the car they are in. */
+void imports_use_stats(const RecompStat* stats, uint32_t count);
+/* While an imported vehicle is being set up: whether it has its own number for
+   this stat, and the number. */
+int imports_number(uint32_t index, uint32_t* value);
 /* Forgets them all. */
 void imports_clear(void);
 

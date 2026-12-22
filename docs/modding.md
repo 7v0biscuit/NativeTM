@@ -135,9 +135,15 @@ one at a time. Those given to the computer are shared out over its cars. **Take
 it out of the game** removes it. None of this changes your discs or the cars
 Twisted Metal 2 came with.
 
-For now an imported vehicle brings its look. It handles, fires and sounds like
-the car you picked, and car select still shows that car. Its own numbers and
-special come next, then the other four games.
+An imported vehicle brings its look and its numbers: armor, top speed,
+acceleration, braking, steering and grip. The games count these differently, so
+it keeps its standing: one with a fifth more armor than the middle car of its
+own game gets a fifth more than the middle car here. A number its own game
+doesn't have is the middle one. **Change its numbers** works as it does for the
+game's own cars.
+
+For now it fires and sounds like the car you picked, and car select still shows
+that car. Its special comes next, then the other four games.
 
 The list is `mods/tm2/imports.txt` in NativeTM's data folder. NativeTM builds
 the vehicles from your discs each time the game starts.

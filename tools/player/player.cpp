@@ -332,6 +332,34 @@ bool vehicle_file(const std::string& id, const std::string& disc_path, const std
     return disc && list_files(*disc, files, err) && read_disc_file(*disc, files, path, out);
 }
 
+// Every number of the game a stats mod can change, as its disc has it.
+std::vector<nativetm::vehicles::NamedNumber> stat_numbers(const std::string& id, const std::string& disc_path) {
+    std::vector<nativetm::vehicles::NamedNumber> out;
+    std::string err, boot;
+    RecompConfig cfg;
+    std::unique_ptr<DiscImage> disc = DiscImage::open(disc_path, err);
+    std::vector<DiscFile> files;
+    std::vector<uint8_t> cnf, program;
+    PsxExe exe;
+    if (!disc || !list_files(*disc, files, err) || !read_disc_file(*disc, files, "SYSTEM.CNF", cnf) ||
+        !load_config((base_dir() / "games" / id / "config.toml").string(), cfg, err) ||
+        !read_disc_file(*disc, files, boot_exe_from_system_cnf(std::string(cnf.begin(), cnf.end())), program) ||
+        !parse_psx_exe(program, exe, err))
+        return out;
+    std::map<std::string, std::vector<uint8_t>> read;  // the disc's other files with numbers in them
+    for (const StatDef& d : cfg.stats) {
+        std::vector<StatDef> one{d};
+        if (!d.file.empty() && !read.count(d.file)) read_disc_file(*disc, files, d.file, read[d.file]);
+        if (d.file.empty() ? resolve_stats(exe, one, err) : resolve_file_stat(read[d.file], one[0])) {
+            const uint32_t size = d.bytes & 0xFFu;
+            const bool sign = d.bytes & RECOMP_COND_SIGNED;
+            const long long top = size == 1 ? (sign ? 127 : 255) : size == 4 ? 2147483647LL : size == 2 && !sign ? 65535 : 32767;
+            out.push_back({d.name, one[0].original, -top - 1, std::max<long long>(top, one[0].original)});
+        }
+    }
+    return out;
+}
+
 // Reads the game from the disc and works out its build and options.
 bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std::string> passthrough, Session& s,
                      std::string& err) {
@@ -431,8 +459,13 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
         const auto read = [&](const std::string& game, const std::string& path, std::vector<uint8_t>& out) {
             return discs.count(game) && vehicle_file(game, discs[game], path, out);
         };
+        std::map<std::string, std::vector<veh::NamedNumber>> known;
+        const auto numbers = [&](const std::string& game) {
+            if (!known.count(game)) known[game] = stat_numbers(game, discs[game]);
+            return known[game];
+        };
         for (const std::string& v : veh::make_imports(veh::parse_imports(read_text(mods_dir / "imports.txt")), s.game->id, read,
-                                                      data_dir() / s.game->id / "imported",
+                                                      numbers, data_dir() / s.game->id / "imported",
                                                       [](const std::string& t) { std::printf("[nativetm] %s\n", t.c_str()); })) {
             passthrough.push_back("--vehicle");
             passthrough.push_back(v);
@@ -653,33 +686,7 @@ int main(int argc, char** argv) {
             return boot;
         };
         const bool rebuild_flag = rebuild;
-        host.stat_numbers = [](const std::string& id, const std::string& disc_path) {
-            std::vector<nativetm::vehicles::NamedNumber> out;
-            std::string err, boot;
-            RecompConfig cfg;
-            std::unique_ptr<DiscImage> disc = DiscImage::open(disc_path, err);
-            std::vector<DiscFile> files;
-            std::vector<uint8_t> cnf, program;
-            PsxExe exe;
-            if (!disc || !list_files(*disc, files, err) || !read_disc_file(*disc, files, "SYSTEM.CNF", cnf) ||
-                !load_config((base_dir() / "games" / id / "config.toml").string(), cfg, err) ||
-                !read_disc_file(*disc, files, boot_exe_from_system_cnf(std::string(cnf.begin(), cnf.end())), program) ||
-                !parse_psx_exe(program, exe, err))
-                return out;
-            std::map<std::string, std::vector<uint8_t>> read;  // the disc's other files with numbers in them
-            for (const StatDef& d : cfg.stats) {
-                std::vector<StatDef> one{d};
-                if (!d.file.empty() && !read.count(d.file)) read_disc_file(*disc, files, d.file, read[d.file]);
-                if (d.file.empty() ? resolve_stats(exe, one, err) : resolve_file_stat(read[d.file], one[0]))
-                    {
-                    const uint32_t size = d.bytes & 0xFFu;
-                    const bool sign = d.bytes & RECOMP_COND_SIGNED;
-                    const long long top = size == 1 ? (sign ? 127 : 255) : size == 4 ? 2147483647LL : size == 2 && !sign ? 65535 : 32767;
-                    out.push_back({d.name, one[0].original, -top - 1, std::max<long long>(top, one[0].original)});
-                }
-            }
-            return out;
-        };
+        host.stat_numbers = stat_numbers;
         host.vehicle_file = vehicle_file;
         host.prepare = [&](const std::string& disc, bool rebuild, const std::vector<std::string>& args,
                            const std::function<void(const std::string&)>& status, std::string& err) {

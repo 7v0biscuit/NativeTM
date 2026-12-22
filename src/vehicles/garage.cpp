@@ -129,12 +129,13 @@ std::map<std::string, long long> changes(const std::string& text) {
     return out;
 }
 
-std::string label_of(std::string key) {
+}  // namespace
+
+std::string stat_label(std::string key) {
     std::replace(key.begin(), key.end(), '_', ' ');
     if (!key.empty() && key[0] >= 'a' && key[0] <= 'z') key[0] = char(key[0] - 'a' + 'A');
     return key;
 }
-}  // namespace
 
 std::vector<GarageStat> garage_stats(const std::string& vehicle, const std::vector<NamedNumber>& originals,
                                      const std::string& stats_file) {
@@ -157,7 +158,7 @@ std::vector<GarageStat> garage_stats(const std::string& vehicle, const std::vect
         if (!out.empty() && out.back().name == n.name) continue;  // kept in several places
         GarageStat s;
         s.name = n.name;
-        s.label = label_of(n.name.substr(dot + 1));
+        s.label = stat_label(n.name.substr(dot + 1));
         s.original = n.value;
         s.low = n.value >= 0 ? std::max(0LL, n.low) : n.low;
         s.high = n.high;

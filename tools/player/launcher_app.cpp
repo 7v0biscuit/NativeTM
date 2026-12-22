@@ -451,12 +451,17 @@ int run_launcher(const LauncherHost& host) {
                         next->list.game = next->game;
                         next->list.numbers_changed = veh::changed_numbers(*known, text);
                         const int brought = int(next->imports.size());
+                        std::map<std::string, std::vector<veh::NamedNumber>> others;  // the games they came from
                         for (int i = 0; i < brought; ++i) {
                             const veh::Import& from = next->imports[size_t(i)];
                             for (const veh::GarageVehicle& c : veh::garage_vehicles(from.game)) {
                                 if (c.id != from.vehicle) continue;
                                 GarageRow row{c.name, 0, !c.bios.empty(), 0, !c.sounds.empty(), sources[size_t(i)].title, int(from.driver)};
                                 next->list.rows.push_back(row);
+                                if (!others.count(from.game)) others[from.game] = host.stat_numbers(from.game, sources[size_t(i)].disc);
+                                const std::vector<veh::GarageStat> stats = veh::imported_stats(from, others[from.game], *known);
+                                for (const veh::GarageStat& s : stats) next->list.rows.back().changed += s.changed(), ++next->list.rows.back().numbers;
+                                if (next->vehicle == i) next->stats = stats;
                                 if (next->vehicle == i) next->which = c, next->from = from.game;
                             }
                         }
@@ -507,7 +512,6 @@ int run_launcher(const LauncherHost& host) {
         card.game = std::max(0, game_named(garage->from.empty() ? model.games()[size_t(g)].id : garage->from));
         card.name = garage->list.rows[size_t(v)].name;
         card.note = garage->error.empty() ? "" : "No picture: " + garage->error;
-        if (v < int(garage->imports.size())) card.no_stats = "Drives and fires like the car it takes the place of";
         for (const veh::GarageStat& s : garage->stats)
             card.stats.push_back({s.label, s.changed() ? std::to_string(s.original) + " \xE2\x86\x92 " + std::to_string(s.value)
                                                        : std::to_string(s.value),
@@ -681,6 +685,16 @@ int run_launcher(const LauncherHost& host) {
             const long long value =
                 r.action == Action::reset_number ? s.original : std::clamp(s.value + r.arg * step, s.low, s.high);
             if (value == s.value) break;
+            if (garage->vehicle < int(garage->imports.size())) {  // kept with the list of them
+                auto& own = garage->imports[size_t(garage->vehicle)].numbers;
+                own.erase(std::remove_if(own.begin(), own.end(), [&](const auto& n) { return n.first == s.name; }), own.end());
+                if (value != s.original) own.push_back({s.name, value});
+                if (!save_imports(garage->game, garage->imports)) break;
+                ++number_edits;
+                garage->stamp.clear();
+                s.value = value;
+                break;
+            }
             const fs::path file = stats_path(garage->game);
             std::error_code ec;
             fs::create_directories(file.parent_path(), ec);

@@ -1,6 +1,7 @@
 #include "imported.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -53,9 +54,17 @@ std::vector<Import> parse_imports(const std::string& text) {
         const std::string t = trim(line.substr(0, line.find('#')));
         const size_t eq = t.find('=');
         const std::string name = trim(t.substr(0, eq)), who = eq == std::string::npos ? "" : trim(t.substr(eq + 1));
-        const size_t slash = name.find('/');
+        const size_t slash = name.find('/'), dot = name.find('.');
         if (slash == std::string::npos) continue;
-        Import i{name.substr(0, slash), name.substr(slash + 1), Driver::nobody};
+        if (dot != std::string::npos) {
+            char* end = nullptr;
+            const long long value = std::strtoll(who.c_str(), &end, 10);
+            for (Import& i : out)
+                if (!who.empty() && !*end && dot + 1 < name.size() && i.game + "/" + i.vehicle == name.substr(0, dot))
+                    i.numbers.push_back({name.substr(dot + 1), value});
+            continue;
+        }
+        Import i{name.substr(0, slash), name.substr(slash + 1), Driver::nobody, {}};
         GarageVehicle v;
         if (!find(i.game, i.vehicle, v)) continue;
         out.push_back(i);
@@ -68,7 +77,11 @@ std::vector<Import> parse_imports(const std::string& text) {
 std::string imports_text(const std::vector<Import>& list) {
     static const char* const who[] = {"", "1", "2", "computer"};
     std::string out = "# Vehicles from the other games, and who drives each: 1, 2, computer or nobody.\n";
-    for (const Import& i : list) out += i.game + "/" + i.vehicle + " = " + who[int(i.driver)] + "\n";
+    for (const Import& i : list) {
+        const std::string name = i.game + "/" + i.vehicle;
+        out += name + " = " + who[int(i.driver)] + "\n";
+        for (const auto& n : i.numbers) out += name + "." + n.first + " = " + std::to_string(n.second) + "\n";
+    }
     return out;
 }
 
@@ -79,7 +92,7 @@ bool add_import(std::vector<Import>& list, const std::string& game, const std::s
         if (i.driver == Driver::player1) taken[0] = true;
         if (i.driver == Driver::player2) taken[1] = true;
     }
-    list.push_back({game, vehicle, !taken[0] ? Driver::player1 : !taken[1] ? Driver::player2 : Driver::computer});
+    list.push_back({game, vehicle, !taken[0] ? Driver::player1 : !taken[1] ? Driver::player2 : Driver::computer, {}});
     return true;
 }
 
@@ -91,8 +104,69 @@ void set_driver(std::vector<Import>& list, size_t which, Driver driver) {
     list[which].driver = driver;
 }
 
+namespace {
+
+struct Kind {
+    long long middle = 0, low = 0, high = 0, top = 0;
+    int count = 0;
+};
+// One kind of number over a game's vehicles. The bosses don't count.
+Kind kind_of(const std::vector<NamedNumber>& all, const std::string& stat) {
+    std::vector<long long> v;
+    Kind k;
+    std::string last;
+    for (const NamedNumber& n : all) {
+        const size_t dot = n.name.find('.');
+        if (dot == std::string::npos || n.name.substr(dot + 1) != stat || n.name == last) continue;
+        last = n.name;
+        k.low = n.low, k.high = n.high;
+        const std::string who = n.name.substr(0, dot);
+        if (who == "minion" || who == "dark_tooth" || who.rfind("boss_", 0) == 0) continue;
+        v.push_back(n.value);
+    }
+    if (v.empty()) return k;
+    std::sort(v.begin(), v.end());
+    k.count = int(v.size());
+    k.middle = v[v.size() / 2];
+    k.top = v.back();
+    return k;
+}
+
+}  // namespace
+
+std::vector<GarageStat> imported_stats(const Import& which, const std::vector<NamedNumber>& own_game,
+                                       const std::vector<NamedNumber>& new_game) {
+    // What to go by for each, first found first.
+    static const std::vector<std::pair<std::string, std::vector<std::string>>> from = {
+        {"armor", {"armor"}},       {"top_speed", {"top_speed", "engine_power"}}, {"acceleration", {"acceleration", "engine_power"}},
+        {"braking", {"braking"}},   {"steering", {"steering"}},                   {"grip", {"grip", "grip_back"}}};
+    std::vector<GarageStat> out;
+    for (const auto& [stat, sources] : from) {
+        const Kind to = kind_of(new_game, stat);
+        if (!to.count) continue;
+        long long value = to.middle;
+        for (const std::string& s : sources) {
+            const auto own = std::find_if(own_game.begin(), own_game.end(), [&](const NamedNumber& n) { return n.name == which.vehicle + "." + s; });
+            const Kind k = kind_of(own_game, s);
+            if (own == own_game.end() || k.middle <= 0) continue;
+            value = (2 * own->value * to.middle + k.middle) / (2 * k.middle);
+            break;
+        }
+        GarageStat g;
+        g.name = stat;
+        g.label = stat_label(stat);
+        g.low = std::max(0LL, to.low), g.high = to.high;
+        g.original = g.value = std::clamp(value, g.low, g.high);
+        for (const auto& n : which.numbers)
+            if (n.first == stat) g.value = std::clamp(n.second, g.low, g.high);
+        g.share = std::clamp(float(double(g.value) / double(std::max({1LL, to.top, g.original, g.value}))), 0.f, 1.f);
+        out.push_back(g);
+    }
+    return out;
+}
+
 std::vector<std::string> make_imports(const std::vector<Import>& list, const std::string& game, const ReadGameFile& read,
-                                      const std::filesystem::path& dir, const std::function<void(const std::string&)>& log) {
+                                      const ReadGameNumbers& numbers, const std::filesystem::path& dir, const std::function<void(const std::string&)>& log) {
     std::vector<std::string> out, computer;
     if (!takes_imports(game)) return out;
     struct Host {
@@ -133,6 +207,9 @@ std::vector<std::string> make_imports(const std::vector<Import>& list, const std
             log(which.name + " can't be imported: " + (err.empty() ? "its files can't be written" : err));
             continue;
         }
+        std::string own;
+        for (const GarageStat& s : imported_stats(i, numbers(i.game), numbers(game))) own += s.name + " = " + std::to_string(s.value) + "\n";
+        write(folder / "numbers.txt", std::vector<uint8_t>(own.begin(), own.end()));
         if (i.driver == Driver::computer) computer.push_back(folder.string());
         else out.push_back((i.driver == Driver::player1 ? "1=" : "2=") + folder.string());
     }

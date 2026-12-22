@@ -88,6 +88,11 @@ uint32_t rt_stat(uint32_t index, uint32_t value);
    the caller keeps its place, is moved there and the size returned is 0. */
 int rt_import(CPUContext* ctx, uint32_t textures, uint32_t computer_textures, uint32_t models,
               uint32_t computer_models);
+/* Called first thing in the function that gives a driver's car its numbers:
+   works out whose it is, so an imported vehicle gets its own. A player's call
+   returns to player with the driver in s1, a computer's to computer with the
+   kind of car in a1. drivers is the game's list of who drives what. */
+void rt_import_setup(CPUContext* ctx, uint32_t player, uint32_t computer, uint32_t drivers);
 
 /* ---- Memory ---- */
 #define PSX_RAM_SIZE        0x200000u

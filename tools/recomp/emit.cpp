@@ -48,7 +48,7 @@ std::string offset(const std::string& base, int32_t v) {
 std::string g_prefix = "func_";
 // Store instructions that set a stat, and the stat's index.
 std::map<uint32_t, size_t> g_stat_at;
-uint32_t g_imports[5] = {};
+uint32_t g_imports[9] = {};
 std::string fn_name(uint32_t a) { return g_prefix + addr8(a); }
 
 // Checksum of the first bytes of a function, compared against RAM before an
@@ -122,6 +122,8 @@ public:
         if (g_imports[0] && f_.start == g_imports[0])  // a file of an imported vehicle comes from NativeTM
             out_ << "    if (rt_import(ctx, " << hex(g_imports[1]) << ", " << hex(g_imports[2]) << ", " << hex(g_imports[3])
                  << ", " << hex(g_imports[4]) << ")) {\n        rt_return(ctx->ra);\n        return;\n    }\n";
+        if (g_imports[5] && f_.start == g_imports[5])
+            out_ << "    rt_import_setup(ctx, " << hex(g_imports[6]) << ", " << hex(g_imports[7]) << ", " << hex(g_imports[8]) << ");\n";
         std::vector<const Construct*> open;
         for (size_t k = 0; k < items_.size(); ++k) {
             // Close blocks that end before this item, innermost first.
@@ -836,7 +838,7 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
     fs::path dir(out_dir);
     g_prefix = options.module.empty() ? "func_" : options.module + "_func_";
     g_stat_at.clear();
-    for (int k = 0; k < 5; ++k) g_imports[k] = options.module.empty() ? options.imports[k] : 0;
+    for (int k = 0; k < 9; ++k) g_imports[k] = options.module.empty() ? options.imports[k] : 0;
     for (size_t i = 0; i < options.stats.size(); ++i)
         if (options.stats[i].bytes == 0 && options.stats[i].file.empty() == options.module.empty()) g_stat_at[options.stats[i].addr] = i;
     // Functions called by name. One whose copy in another block differs is

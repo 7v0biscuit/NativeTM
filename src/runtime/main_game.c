@@ -940,6 +940,7 @@ int main(int argc, char** argv) {
         imports_clear();
         mem_use_extra(0);
     }
+    imports_use_stats(GAME_STATS, GAME_STAT_COUNT);
     if (stats_file) use_stats(GAME_STATS, GAME_STAT_COUNT, stats_file, disc);
     cdrom_insert(disc);
     if (s_online) {

@@ -66,11 +66,12 @@ TEST(the_games_loader_asks_for_imported_vehicles_first) {
     a.jr(RA);
     a.nop();
     EmitOptions opt;
-    const uint32_t calls[5] = {kBase, 0x80012340, 0x80012350, 0x80012360, 0x80012370};
-    std::copy(calls, calls + 5, opt.imports);
+    const uint32_t calls[9] = {kBase, 0x80012340, 0x80012350, 0x80012360, 0x80012370, kBase, 0x80012380, 0x80012390, 0x800123A0};
+    std::copy(calls, calls + 9, opt.imports);
     auto e = emit(a, opt, "imports");
     CHECK(e.ok);
     CHECK(contains(e.code, "if (rt_import(ctx, 0x80012340u, 0x80012350u, 0x80012360u, 0x80012370u)) {"));
+    CHECK(contains(e.code, "rt_import_setup(ctx, 0x80012380u, 0x80012390u, 0x800123A0u);"));
     auto plain = emit(a, EmitOptions{}, "noimports");
     CHECK(!contains(plain.code, "rt_import"));
 }

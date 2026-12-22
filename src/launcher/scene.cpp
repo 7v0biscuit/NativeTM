@@ -1985,13 +1985,7 @@ void Scene::draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float e
     const float sx = card.x + card.w - pad - statW, room = card.h - 72 * u_;
     const float line_h = std::min(38 * u_, room / float(std::max<size_t>(1, v.stats.size())));
     float y = card.y + 62 * u_;
-    if (v.stats.empty()) {
-        float at = y + 12 * u_;
-        for (const std::string& l : wrap(fonts_.body, v.no_stats, 13.5f * u_, statW)) {
-            fonts_.body.draw(c, l, 13.5f * u_, sx, at, kInk, alpha * 0.7f);
-            at += 20 * u_;
-        }
-    }
+    if (v.stats.empty()) fonts_.body.draw(c, "No numbers for this one", 13.5f * u_, sx, y + 12 * u_, kInk, alpha * 0.7f);
     const int tuning = m.tune_row();
     if (tuning >= 0) {
         Hit whole{card, -1, -1, -1, true};

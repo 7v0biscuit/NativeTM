@@ -38,6 +38,11 @@ textures = 0x8012BBC0
 computer_textures = 0x8012BC20
 models = 0x8012BCD0
 computer_models = 0x8012BD38
+# Where a car gets its numbers, so an imported one gets its own.
+setup = 0x800FE15C
+setup_player = 0x800FDB2C
+setup_computer = 0x80100268
+drivers = 0x8016475C
 
 # Numbers a stats mod can change (docs/modding.md): "set" is the instruction
 # that stores or loads one.

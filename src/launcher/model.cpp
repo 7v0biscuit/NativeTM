@@ -230,7 +230,9 @@ std::vector<Item> Model::items(int category) const {
         static const char* const drives[] = {"nobody drives it", "player 1 drives it", "player 2 drives it", "the computer drives it"};
         for (const GarageRow& r : garage_.rows)
             if (!r.from.empty())
-                out.push_back({Icon::wheel, r.name, "From " + r.from + " \xC2\xB7 " + drives[r.driver & 3], Action::vehicle, g});
+                out.push_back({Icon::wheel, r.name, "From " + r.from + " \xC2\xB7 " + drives[r.driver & 3] +
+                                                (r.changed ? " \xC2\xB7 " + std::to_string(r.changed) + (r.changed == 1 ? " number changed" : " numbers changed") : std::string()),
+                               Action::vehicle, g});
             else
             out.push_back({Icon::wheel, r.name,
                            std::string(slot.title) + (r.changed == 0   ? std::string(" \xC2\xB7 as on the disc")

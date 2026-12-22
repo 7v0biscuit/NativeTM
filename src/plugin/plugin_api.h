@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever the table below changes. */
-#define NATIVETM_PLUGIN_API_VERSION 10u
+#define NATIVETM_PLUGIN_API_VERSION 11u
 
 /* Runtime functions recompiled code calls that return a value:
    R(return type, name, parameters, arguments). */
@@ -34,6 +34,7 @@ extern "C" {
     V(mem_write16, (uint32_t addr, uint16_t value), (addr, value))                     \
     V(mem_write32, (uint32_t addr, uint32_t value), (addr, value))                     \
     V(mem_use_extra, (int on), (on))                                                   \
+    V(rt_import_setup, (CPUContext * ctx, uint32_t p, uint32_t c, uint32_t d), (ctx, p, c, d)) \
     V(rt_call_indirect, (CPUContext * ctx, uint32_t target), (ctx, target))            \
     V(rt_jr_external, (CPUContext * ctx, uint32_t target), (ctx, target))              \
     V(rt_syscall, (CPUContext * ctx, uint32_t pc), (ctx, pc))                          \

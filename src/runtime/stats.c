@@ -1,4 +1,5 @@
 #include "stats.h"
+#include "imports.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -13,6 +14,8 @@ static int32_t* s_value;
 #define STAT_MISSING 0xFFu /* bytes: this disc doesn't have it */
 
 uint32_t rt_stat(uint32_t index, uint32_t value) {
+    uint32_t own;
+    if (imports_number(index, &own)) return own;
     if (index >= s_count || !s_set[index]) return value;
     /* Code from the disc: other code can be loaded at the same address. */
     if (s_stats[index].file && value != (uint32_t)s_stats[index].original) return value;
