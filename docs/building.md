@@ -305,7 +305,19 @@ winner_1 = "u8 0x8019CB70 == 1"   # controller 2's car was destroyed
 winner_2 = "u8 0x8019CB30 == 1"   # controller 1's car was destroyed
 ```
 
-Values can be `u8`, `u16` or `u32`, at an address in main RAM. The launcher
+Values can be `u8`, `u16` or `u32`, or signed as `s8`, `s16` or `s32`, at an
+address in main RAM. A condition compares with `==`, `!=`, `<`, `<=`, `>` or
+`>=`; only signed sizes take negative values. Twisted Metal 2, for example,
+ends a match when a car's health drops to zero or below:
+
+```toml
+[result]
+over = "u8 0x8017EBF8 == 3"        # in a match
+winner_1 = "s16 0x80188514 <= 0"   # controller 2's car health
+winner_2 = "s16 0x80187D00 <= 0"   # controller 1's car health
+```
+
+The launcher
 prints `[nativetm] result: controller N won` the first time it sees a result.
 A game without a `[result]` section has no ranked play.
 

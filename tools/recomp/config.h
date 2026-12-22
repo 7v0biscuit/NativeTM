@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "../../src/runtime/recomp_cond.h"
+
 // [result]: where the game keeps a match's result (see RecompResultReader in
 // psx_runtime.h). All zero when the config has no [result] section.
 struct ResultReader {
@@ -23,7 +25,8 @@ bool result_reader_empty(const ResultReader& r);
 // Sets one field by its [result] name: over, winner, winner_1 or winner_2.
 void set_result_field(ResultReader& r, const std::string& name, uint32_t bytes, uint32_t addr, uint32_t v);
 
-// Parses "u8|u16|u32 0xADDRESS" (and, with want_value, " == VALUE").
+// Parses "u8|u16|u32|s8|s16|s32 0xADDRESS" (and, with want_value, " OP VALUE",
+// OP one of == != < <= > >=; a negative VALUE needs a signed size).
 bool parse_result_field(const std::string& text, bool want_value, uint32_t& bytes, uint32_t& addr, uint32_t& value);
 
 // [online]: how the game splits the screen (see RecompOnlineView in

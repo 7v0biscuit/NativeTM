@@ -40,6 +40,38 @@ TEST(reads_each_width) {
     }
 }
 
+TEST(signed_comparisons) {
+    // TM2: a car is destroyed when its health drops below zero.
+    mem_reset();
+    RecompResultReader r{};
+    r.over_bytes = 1 | (RECOMP_COND_NE << RECOMP_COND_OP_SHIFT);
+    r.over_addr = 0x801F0000;
+    r.over_value = 0;
+    r.p1_bytes = 2 | RECOMP_COND_SIGNED | (RECOMP_COND_LT << RECOMP_COND_OP_SHIFT);
+    r.p1_addr = 0x801F0012;  // controller 2's health: controller 1 wins below 0
+    r.p1_value = 0;
+    r.p2_bytes = 2 | RECOMP_COND_SIGNED | (RECOMP_COND_LT << RECOMP_COND_OP_SHIFT);
+    r.p2_addr = 0x801F0010;
+    r.p2_value = 0;
+    rt_result_set_reader(&r);
+    mem_write8(0x801F0000, 1);  // in a match
+    mem_write16(0x801F0010, 120);
+    mem_write16(0x801F0012, 95);
+    CHECK_EQ(rt_result_poll(), RT_RESULT_NONE);
+    mem_write16(0x801F0012, 0);  // zero is not below zero
+    CHECK_EQ(rt_result_poll(), RT_RESULT_NONE);
+    mem_write16(0x801F0012, (uint16_t)-6);
+    CHECK_EQ(rt_result_poll(), RT_RESULT_P1);
+    mem_write8(0x801F0000, 0);  // not in a match: nothing counts
+    CHECK_EQ(rt_result_poll(), RT_RESULT_NONE);
+    // Unsigned comparisons treat the same bits as a large number.
+    r.p1_bytes = 2 | (RECOMP_COND_GT << RECOMP_COND_OP_SHIFT);
+    r.p1_value = 1000;
+    rt_result_set_reader(&r);
+    mem_write8(0x801F0000, 1);
+    CHECK_EQ(rt_result_poll(), RT_RESULT_P1);
+}
+
 TEST(wide_reads_use_the_whole_value) {
     mem_reset();
     RecompResultReader r = reader(4);

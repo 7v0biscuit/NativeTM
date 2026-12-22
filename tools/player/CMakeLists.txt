@@ -33,6 +33,7 @@ target_link_libraries(nativetm-player PRIVATE nativetm_recomp_lib nativetm_plugi
 set(sdk_headers
   ${PROJECT_SOURCE_DIR}/src/runtime/psx_runtime.h
   ${PROJECT_SOURCE_DIR}/src/runtime/psx_cpu_ops.h
+  ${PROJECT_SOURCE_DIR}/src/runtime/recomp_cond.h
   ${PROJECT_SOURCE_DIR}/src/gte/gte.h
   ${PROJECT_SOURCE_DIR}/src/plugin/plugin_api.h)
 add_custom_command(TARGET nativetm-player POST_BUILD

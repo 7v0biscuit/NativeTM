@@ -113,6 +113,27 @@ TEST(parses_the_runtime_cpu_speed) {
     CHECK(!load_config(write_config("slow", "[runtime]\ncpu_speed = 0\n").string(), d, err));
 }
 
+TEST(result_conditions_take_signed_sizes_and_comparisons) {
+    auto p = write_config("result_cmp",
+        "[result]\n"
+        "over = \"u8 0x801F0010 != 3\"\n"
+        "winner_1 = \"s16 0x801F0020 < 0\"\n"
+        "winner_2 = \"s32 0x801F0024 >= -2\"\n");
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(p.string(), c, err));
+    CHECK_EQ(c.result.over_bytes, 1u | (uint32_t(RECOMP_COND_NE) << RECOMP_COND_OP_SHIFT));
+    CHECK_EQ(c.result.over_value, 3u);
+    CHECK_EQ(c.result.p1_bytes, 2u | RECOMP_COND_SIGNED | (uint32_t(RECOMP_COND_LT) << RECOMP_COND_OP_SHIFT));
+    CHECK_EQ(c.result.p1_value, 0u);
+    CHECK_EQ(c.result.p2_bytes, 4u | RECOMP_COND_SIGNED | (uint32_t(RECOMP_COND_GE) << RECOMP_COND_OP_SHIFT));
+    CHECK_EQ(c.result.p2_value, uint32_t(-2));
+    // A comparison needs a value, and an unsigned size takes no minus sign.
+    CHECK(!load_config(write_config("result_bad1", "[result]\nover = \"u8 0x801F0010 <\"\nwinner = \"u8 0x801F0011\"\n").string(), c, err));
+    CHECK(!load_config(write_config("result_bad2", "[result]\nover = \"u8 0x801F0010 == -1\"\nwinner = \"u8 0x801F0011\"\n").string(), c, err));
+    CHECK(!load_config(write_config("result_bad3", "[result]\nover = \"u8 0x801F0010 =< 1\"\nwinner = \"u8 0x801F0011\"\n").string(), c, err));
+}
+
 TEST(parses_the_result_reader) {
     auto p = write_config("result",
         "[result]\n"

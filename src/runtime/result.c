@@ -1,5 +1,6 @@
 #include "result.h"
 
+#include <stdint.h>
 #include <string.h>
 
 static RecompResultReader s_reader;
@@ -15,17 +16,40 @@ int rt_result_has_reader(void) {
 }
 
 static uint32_t read(uint32_t bytes, uint32_t addr) {
+    bytes &= 0xFF;
     if (bytes == 1) return mem_read8(addr);
     if (bytes == 2) return mem_read16(addr);
     return mem_read32(addr);
 }
 
+int rt_cond_holds(uint32_t bytes, uint32_t addr, uint32_t value) {
+    const uint32_t size = bytes & 0xFF;
+    const uint32_t raw = read(size, addr);
+    int64_t a, b;
+    if (bytes & RECOMP_COND_SIGNED) {
+        const int shift = 32 - 8 * (int)size;
+        a = (int32_t)(raw << shift) >> shift;
+        b = (int32_t)(value << shift) >> shift;
+    } else {
+        a = raw;
+        b = size == 4 ? value : value & ((1u << (8 * size)) - 1);
+    }
+    switch ((bytes >> RECOMP_COND_OP_SHIFT) & 0xF) {
+    case RECOMP_COND_NE: return a != b;
+    case RECOMP_COND_LT: return a < b;
+    case RECOMP_COND_LE: return a <= b;
+    case RECOMP_COND_GT: return a > b;
+    case RECOMP_COND_GE: return a >= b;
+    default: return a == b;
+    }
+}
+
 int rt_result_poll(void) {
     if (!rt_result_has_reader()) return RT_RESULT_NONE;
-    if (read(s_reader.over_bytes, s_reader.over_addr) != s_reader.over_value) return RT_RESULT_NONE;
+    if (!rt_cond_holds(s_reader.over_bytes, s_reader.over_addr, s_reader.over_value)) return RT_RESULT_NONE;
     if (s_reader.winner_bytes == 0) {
-        const int p1 = read(s_reader.p1_bytes, s_reader.p1_addr) == s_reader.p1_value;
-        const int p2 = read(s_reader.p2_bytes, s_reader.p2_addr) == s_reader.p2_value;
+        const int p1 = rt_cond_holds(s_reader.p1_bytes, s_reader.p1_addr, s_reader.p1_value);
+        const int p2 = rt_cond_holds(s_reader.p2_bytes, s_reader.p2_addr, s_reader.p2_value);
         return p1 && !p2 ? RT_RESULT_P1 : p2 && !p1 ? RT_RESULT_P2 : RT_RESULT_NONE;
     }
     const uint32_t w = read(s_reader.winner_bytes, s_reader.winner_addr);

@@ -174,10 +174,13 @@ bool parse_result_field(const std::string& text, bool want_value, uint32_t& byte
     std::istringstream in(text);
     std::string width, where, eq, rest;
     if (!(in >> width >> where)) return false;
-    if (width == "u8") bytes = 1;
-    else if (width == "u16") bytes = 2;
-    else if (width == "u32") bytes = 4;
+    uint32_t size = 0, sign = 0;
+    if (width == "u8" || width == "s8") size = 1;
+    else if (width == "u16" || width == "s16") size = 2;
+    else if (width == "u32" || width == "s32") size = 4;
     else return false;
+    if (width[0] == 's') sign = RECOMP_COND_SIGNED;
+    bytes = size | sign;
     char* end = nullptr;
     const unsigned long a = std::strtoul(where.c_str(), &end, 0);
     if (!end || *end || a > 0xFFFFFFFFul) return false;
@@ -186,12 +189,20 @@ bool parse_result_field(const std::string& text, bool want_value, uint32_t& byte
     const uint32_t phys = addr & 0x1FFFFFFFu;
     const uint32_t segment = addr >> 29;
     if (phys >= 0x200000u || (segment != 0 && segment != 4 && segment != 5)) return false;
-    if (phys < 0x10000u || addr % bytes) return false;
+    if (phys < 0x10000u || addr % size) return false;
     if (want_value) {
-        if (!(in >> eq >> rest) || eq != "==") return false;
-        const unsigned long v = std::strtoul(rest.c_str(), &end, 0);
-        if (!end || *end || v > 0xFFFFFFFFul) return false;
-        value = static_cast<uint32_t>(v);
+        static const char* const ops[] = {"==", "!=", "<", "<=", ">", ">="};
+        if (!(in >> eq >> rest)) return false;
+        uint32_t op = 6;
+        for (uint32_t i = 0; i < 6; ++i)
+            if (eq == ops[i]) op = i;
+        if (op == 6) return false;
+        bytes |= op << RECOMP_COND_OP_SHIFT;
+        const bool negative = !rest.empty() && rest[0] == '-';
+        if (negative && !sign) return false;  // an unsigned size has no negative values
+        const unsigned long v = std::strtoul(rest.c_str() + (negative ? 1 : 0), &end, 0);
+        if (!end || *end || v > 0xFFFFFFFFul || (negative && v > 0x80000000ul)) return false;
+        value = negative ? static_cast<uint32_t>(0u - static_cast<uint32_t>(v)) : static_cast<uint32_t>(v);
     }
     return !(in >> rest);
 }

@@ -19,13 +19,14 @@ entries = [0x801454F0, 0x80145550]
 # Functions replaced by a logging stub.
 skip = []
 
-# Where this game keeps a match's result, for ranked play. Not found yet, so
-# ranked play stays closed for this game. When it is known:
-# [result]
-# over = "u8 0x80000000 == 1"   # the match has ended when this value matches
-# winner = "u8 0x80000000"      # 1 = controller 1 won, 2 = controller 2
+# Where this game keeps a match's result, for ranked play.
+[result]
+# A two-player Challenge Match: a car is destroyed when its health drops
+# below zero; a ranked match ends with the first car destroyed.
+over = "u8 0x8017EBF8 == 3"        # game state: 1 = menus, 3 = in a match
+winner_1 = "s16 0x80188514 <= 0"   # controller 2's car health
+winner_2 = "s16 0x80187D00 <= 0"   # controller 1's car health
 
-# How the two-player mode splits the screen, for online play (not found yet):
-# [online]
-# split = "top-bottom"                 # or "left-right"
-# split_when = "u8 0x80000000 == 1"    # while the split view is up
+[online]
+split = "top-bottom"               # controller 1 top, controller 2 bottom
+split_when = "u8 0x8017EBF8 == 3"  # in a match

@@ -42,6 +42,9 @@ extern const uint32_t recomp_cpu_speed;
    then the value at winner_addr (1 = controller 1, 2 = controller 2). A game
    with no such value gives one condition per controller instead (winner_bytes
    0): controller N won when its pN condition holds and the other's doesn't. */
+#include "recomp_cond.h"
+/* Whether the condition holds: the value at addr compared with value. */
+int rt_cond_holds(uint32_t bytes, uint32_t addr, uint32_t value);
 typedef struct RecompResultReader {
     uint32_t over_bytes, over_addr, over_value;
     uint32_t winner_bytes, winner_addr;
