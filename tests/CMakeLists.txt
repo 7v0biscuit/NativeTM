@@ -652,7 +652,7 @@ add_executable(nativetm-launcher-snapshot launcher/snapshot.cpp)
 target_link_libraries(nativetm-launcher-snapshot PRIVATE nativetm_launcher)
 add_test(NAME xmb_menu_draws_frames
          COMMAND nativetm-launcher-snapshot ${CMAKE_CURRENT_BINARY_DIR}/launcher_frames)
-set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 10 frames")
+set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 11 frames")
 
 add_executable(test_lockstep net/test_lockstep.cpp)
 target_link_libraries(test_lockstep PRIVATE nativetm_net)
@@ -710,3 +710,8 @@ endif()
 add_executable(test_online_proc online/test_proc.cpp)
 target_link_libraries(test_online_proc PRIVATE nativetm_online)
 add_test(NAME online_proc COMMAND test_online_proc)
+
+# Vehicle models and their preview, on a made-up car.
+add_executable(test_vehicles vehicles/test_vehicles.cpp)
+target_link_libraries(test_vehicles PRIVATE nativetm_vehicles)
+add_test(NAME vehicles COMMAND test_vehicles)

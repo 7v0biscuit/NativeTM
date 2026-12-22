@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "garage.h"
 #include "update.h"
 
 struct LauncherHost {
@@ -25,6 +26,15 @@ struct LauncherHost {
     // Starts the game prepared last and waits for it to close. Returns its exit
     // code, or -1 with err set.
     std::function<int(std::string& err)> play;
+    // The numbers a stats mod can change in the game on this disc, as the disc
+    // has them. Runs on a worker thread.
+    std::function<std::vector<nativetm::vehicles::NamedNumber>(const std::string& game_id, const std::string& disc)>
+        stat_numbers;
+    // A file from the disc, or the player's replacement for it.
+    std::function<bool(const std::string& game_id, const std::string& disc, const std::string& path,
+                       std::vector<uint8_t>& out)>
+        vehicle_file;
+
     // Checks the compiler works. Runs on a worker thread.
     std::function<bool(std::string& err)> self_test;
 

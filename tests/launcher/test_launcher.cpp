@@ -145,7 +145,7 @@ TEST(starts_on_the_first_game) {
     Model m(false);
     CHECK_EQ(m.category(), 0);
     CHECK_EQ(m.item(0), 0);
-    CHECK_EQ(int(m.categories().size()), 6);
+    CHECK_EQ(int(m.categories().size()), 7);
     const std::vector<Item> games = m.items(0);
     CHECK_EQ(int(games.size()), 6);  // five games and "Add a disc image"
     CHECK(games[0].action == Action::play);
@@ -157,9 +157,9 @@ TEST(moves_along_the_bar_and_stops_at_the_ends) {
     m.input(Input::left);
     CHECK_EQ(m.category(), 0);
     for (int i = 0; i < 10; ++i) m.input(Input::right);
-    CHECK_EQ(m.category(), 5);
+    CHECK_EQ(m.category(), 6);
     m.input(Input::left);
-    CHECK_EQ(m.category(), 4);
+    CHECK_EQ(m.category(), 5);
 }
 
 TEST(each_category_remembers_its_item) {
@@ -914,6 +914,42 @@ TEST(about_shows_the_version) {
     for (const InfoLine& l : m.info(InfoKind::about))
         if (l.label == "Version" && l.value.find("v0.2") != std::string::npos) found = true;
     CHECK(found);
+}
+
+TEST(vehicles_page_lists_the_picked_games_vehicles) {
+    Model m(false);
+    const int c = Model::kVehicles;
+    CHECK_EQ(m.garage_game(), -1);
+    CHECK_EQ(int(m.items(c).size()), 1);  // asks for a disc
+    for (int g : {0, 1}) {
+        m.games()[size_t(g)].disc = "a.cue";
+        m.games()[size_t(g)].disc_found = true;
+    }
+    CHECK_EQ(m.garage_game(), 0);
+    Garage g;
+    g.game = 0;
+    g.rows = {{"One", 0}, {"Two", 3}};
+    m.set_garage(g);
+    CHECK_EQ(int(m.items(c).size()), 3);
+    CHECK(m.items(c)[2].detail == "3 numbers changed");
+    m.point(c, 2);
+    CHECK_EQ(m.garage_vehicle(), 1);
+    CHECK(m.press(c, 2).action == Action::edit_stats);
+    m.hover_vehicle(1);
+    CHECK_EQ(m.garage_vehicle(), 0);  // pointed at, not picked
+    CHECK_EQ(m.item(c), 2);
+    m.input(Input::up);
+    m.input(Input::down);
+    CHECK_EQ(m.garage_vehicle(), 1);
+    g.rows[1].bio = true;
+    m.set_garage(g);
+    CHECK(m.press(c, 2).action == Action::vehicle_bio);
+    CHECK(m.has_menu());
+    m.point(c, 0);
+    CHECK_EQ(m.garage_vehicle(), -1);
+    m.press(c, 0);  // the next game with a disc
+    CHECK_EQ(m.garage_game(), 1);
+    CHECK_EQ(int(m.items(c).size()), 1);  // until its vehicles are read
 }
 
 int main() { return run_all_tests(); }

@@ -180,3 +180,20 @@ Each step is usable on its own and is pushed when it's done.
   one frame. Several very detailed vehicles at once could fill it, so that
   buffer may have to move to the extra memory too.
 - The three later formats are only partly understood today.
+
+## Seeing vehicles, bios and voices (added on request)
+
+- **Vehicles page:** in the menu, each vehicle turns on the spot with its
+  numbers beside it. It follows the player's mods while they edit them. An
+  imported vehicle shows here the same way, with its converted numbers.
+- **Bios:** an imported vehicle brings its driver's bio pages. This replaces
+  the earlier call that the game's text stays the host vehicle's. The pages are
+  pictures on the disc: `UABIOS/SCNDBnn` (Twisted Metal, two each),
+  `BIOS/xxINFO.TIM` (2), `MENU/I<NAME>.TIM` (III), `DATA/MENU/CHAR.MR` (4),
+  `SHL/CARI/xxINFO.TIM` (Small Brawl). A game that shows a picture of the same
+  size gets it as it is; otherwise it is scaled.
+- **Voice lines:** brought along where the source game has any, replacing the
+  host's. Where it has none, the vehicle stays silent and does not borrow the
+  host's voice.
+- As with everything else, these come from the player's own discs and are never
+  shared.

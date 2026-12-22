@@ -32,6 +32,9 @@ enum class Action {
     online_leaderboard,  // arg -1: Level, else the ranked board of game arg
     online_sign_out,
     online_leave,        // Back on the lobby: leave the queue or lobby
+    garage_game,         // the Vehicles page's next game (handled in the model)
+    edit_stats,          // open the stats file of game arg
+    vehicle_bio,         // turn to the next page about the vehicle, then back to it
 };
 
 // The PlayStation buttons, as bits, for showing which ones are held down on
@@ -59,6 +62,16 @@ struct OnlineState {
     bool signed_in = false;
     std::string summary;           // the Profile row's detail: name, level
     std::vector<bool> ranked_open;  // per game: its settings can read who won
+};
+// The Vehicles page: one game's vehicles, kept up to date by the app.
+struct GarageRow {
+    std::string name;
+    int changed = 0;  // how many of its numbers a mod changes
+    bool bio = false;
+};
+struct Garage {
+    int game = -1;  // -1: no game with a disc yet
+    std::vector<GarageRow> rows;  // empty: this game's models can't be shown yet
 };
 enum class Folder { memcards, data };
 
@@ -206,6 +219,16 @@ public:
     const OnlineState& online() const { return online_; }
     void set_online_page(InfoKind kind, const std::string& title, std::vector<InfoLine> lines);
 
+    // The Vehicles page. The app fills it in for garage_game().
+    static constexpr int kVehicles = 6;  // its category
+    void set_garage(const Garage& g);
+    const Garage& garage() const { return garage_; }
+    int garage_game() const;    // the game it shows, or -1
+    int garage_vehicle() const;  // the vehicle pointed at or picked, or -1
+    // The mouse is over this item of the Vehicles page (-1: over none). It
+    // shows that vehicle without moving the list.
+    void hover_vehicle(int item) { garage_hover_ = item; }
+
     // The clock, for "played 2 days ago". The app sets it once a second.
     void set_now(long long unix_secs) { now_ = unix_secs; }
     long long now() const { return now_; }
@@ -295,6 +318,9 @@ private:
     int sessions_ = 0, session_game_ = -1;
     long long session_secs_ = 0;
     std::string version_ = "dev", update_tag_;
+    Garage garage_;
+    int garage_hover_ = -1;
+    int garage_pick_ = -1;  // the game chosen on the Vehicles page
     OnlineState online_;
     std::string page_title_[3];
     std::vector<InfoLine> page_lines_[3];

@@ -84,7 +84,8 @@ void spring(float& at, float& vel, float& aim, float target, double dt, bool sna
 
 Model::Model(bool windows) {
     categories_ = {{Icon::wheel, "Games"}, {Icon::sliders, "Settings"}, {Icon::gamepad, "Controls"},
-                   {Icon::memcard, "Saves"}, {Icon::globe, "Online"}, {Icon::gear, "System"}};
+                   {Icon::memcard, "Saves"}, {Icon::globe, "Online"}, {Icon::gear, "System"},
+                   {Icon::gauge, "Vehicles"}};
     games_ = {
         {"SCUS_943.04", "tm1", "Twisted Metal", "1", "", false},
         {"SCUS_943.06", "tm2", "Twisted Metal 2", "2", "", false},
@@ -211,6 +212,27 @@ std::vector<Item> Model::items(int category) const {
                        Action::open_folder, int(Folder::data)});
         break;
     }
+    case kVehicles: {
+        const int g = garage_game();
+        if (g < 0) {
+            out.push_back({Icon::disc, "Add a disc image first", "Vehicles are read from your own discs", Action::add_disc, 0});
+            break;
+        }
+        const GameSlot& s = games_[size_t(g)];
+        out.push_back({Icon::disc, s.title, ready_count() > 1 ? "Press to see another game's vehicles" : "The vehicles on your disc",
+                       Action::garage_game, g});
+        if (garage_.game != g) break;  // still being read
+        if (garage_.rows.empty())
+            out.push_back({Icon::info, "Previews aren't ready for this game yet",
+                           "Its vehicles can still be changed: press to open their numbers", Action::edit_stats, g});
+        for (const GarageRow& r : garage_.rows)
+            out.push_back({Icon::wheel, r.name,
+                           r.changed == 0   ? std::string("As on the disc")
+                           : r.changed == 1 ? std::string("1 number changed")
+                                            : std::to_string(r.changed) + " numbers changed",
+                           r.bio ? Action::vehicle_bio : Action::edit_stats, g});
+        break;
+    }
     case 4: {
         if (!online_.available) {
             out.push_back({Icon::globe, "Online isn't available in this build",
@@ -305,6 +327,16 @@ Request Model::activate(const Item& it) {
         if (g < 0) return {};
         return {Action::surprise, g};
     }
+    case Action::garage_game: {
+        const int n = int(games_.size());
+        for (int k = 1; k < n; ++k) {
+            const int g = (it.arg + k) % n;
+            if (games_[size_t(g)].disc.empty() || !games_[size_t(g)].disc_found) continue;
+            garage_pick_ = g;
+            break;
+        }
+        return {};
+    }
     case Action::info:
         open_info(InfoKind(it.arg));
         return {};
@@ -318,7 +350,8 @@ bool Model::has_menu() const {
     const std::vector<Item> list = items(category_);
     const int it = item_[size_t(category_)];
     if (it < 0 || it >= int(list.size())) return false;
-    return list[size_t(it)].action == Action::play || list[size_t(it)].action == Action::option;
+    return list[size_t(it)].action == Action::play || list[size_t(it)].action == Action::option ||
+           list[size_t(it)].action == Action::vehicle_bio;
 }
 
 void Model::open_menu(const Item& it) {
@@ -340,6 +373,10 @@ void Model::open_menu(const Item& it) {
         if (changed(o))
             menu_.push_back({Icon::reset, "Back to " + o.choices[size_t(o.def)].first, {Action::reset_option, it.arg},
                              true});
+    } else if (it.action == Action::vehicle_bio) {
+        menu_title_ = it.title;
+        menu_.push_back({Icon::person, "Read about the driver", {Action::vehicle_bio, it.arg}});
+        menu_.push_back({Icon::sliders, "Change its numbers", {Action::edit_stats, it.arg}});
     } else {
         return;
     }
@@ -425,6 +462,7 @@ bool is_list_key(Input in) {
 }  // namespace
 
 Request Model::input(Input in) {
+    garage_hover_ = -1;  // keys take over from the mouse
     if (in == Input::confirm) ++presses_;
     if (panel_ == Panel::menu) {
         if (is_list_key(in)) menu_choice_ = step_index(menu_choice_, int(menu_.size()), in);
@@ -895,6 +933,32 @@ int Model::game_for_boot(const std::string& boot_file) const {
     for (size_t g = 0; g < games_.size(); ++g)
         if (same_text(boot_file, games_[g].boot)) return int(g);
     return -1;
+}
+
+}  // namespace nativetm::launcher
+
+namespace nativetm::launcher {
+
+int Model::garage_game() const {
+    const auto ready = [&](int g) {
+        return g >= 0 && g < int(games_.size()) && !games_[size_t(g)].disc.empty() && games_[size_t(g)].disc_found;
+    };
+    if (ready(garage_pick_)) return garage_pick_;
+    for (int g = 0; g < int(games_.size()); ++g)
+        if (ready(g)) return g;
+    return -1;
+}
+
+int Model::garage_vehicle() const {
+    if (category_ != kVehicles || garage_.game < 0 || garage_.game != garage_game()) return -1;
+    const int row = (garage_hover_ > 0 ? garage_hover_ : item(kVehicles)) - 1;
+    return row >= 0 && row < int(garage_.rows.size()) ? row : -1;
+}
+
+void Model::set_garage(const Garage& g) {
+    garage_ = g;
+    int& at = item_[kVehicles];
+    at = std::min(at, std::max(0, int(items(kVehicles).size()) - 1));
 }
 
 }  // namespace nativetm::launcher

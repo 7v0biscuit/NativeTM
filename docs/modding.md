@@ -85,6 +85,23 @@ The most common ones:
 - A ricochet bomb set above 100 drops to 100 after its first bounce.
 - `[boss_trapper]` and `[boss_piecemeal]` are the bosses.
 
+## Seeing your changes: the Vehicles page
+
+**Vehicles** in the NativeTM menu shows each vehicle of a game turning on the
+spot, with its numbers down the right side. Point at one with the mouse or pick
+it with the arrow keys.
+
+- Everything comes from your own disc, with your mods on top: models and
+  textures from `mods/<game>/files`, numbers from `mods/<game>/stats.toml`.
+- Leave the page open while you edit. When you save a stats file, a texture or
+  a model, the page shows it within a second. A changed number is yellow and
+  shows the original next to it.
+- Press a vehicle to read about its driver. *Options* (Tab, or a right click)
+  opens its numbers for editing.
+
+Twisted Metal and Twisted Metal 2 have pictures and bios so far. For the other
+three games the page opens the stats file only.
+
 ## Good to know
 
 - A change applies to every vehicle of that kind, computer drivers included.

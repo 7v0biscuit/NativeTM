@@ -187,6 +187,40 @@ int main(int argc, char** argv) {
     st.status = "Compiling the game for this computer (312 of 540)";
     settle(0.8);
     if (!shot("getting-ready")) return 1;
+    // The Vehicles page, with a made-up vehicle.
+    {
+        Model garage(true);
+        garage.games()[1].disc = "Twisted Metal 2 (USA).cue";
+        garage.games()[1].disc_found = true;
+        Garage g;
+        g.game = 1;
+        g.rows = {{"First car", 0}, {"Second car", 2}, {"Third car", 0}};
+        garage.set_garage(g);
+        garage.point(Model::kVehicles, 2);
+        for (int i = 0; i < 240; ++i) garage.update(1.0 / 60, false);
+        VehicleCard card;
+        card.name = "Second car";
+        card.width = 160;
+        card.height = 100;
+        card.pixels.assign(160 * 100, 0);
+        for (int y = 25; y < 75; ++y)
+            for (int x = 20; x < 140; ++x) card.pixels[size_t(y * 160 + x)] = 0xFF3060C0u;
+        card.stats = {{"Armor", "120 \xE2\x86\x92 150", 0.9f, true}, {"Top speed", "80", 0.6f, false},
+                      {"Special damage", "35", 0.4f, false}};
+        SceneState gs;
+        gs.time = 6;
+        gs.vehicle = &card;
+        Canvas gc;
+        gc.resize(w, h);
+        std::vector<uint32_t> gp(size_t(w) * size_t(h));
+        Scene gscene(fonts);
+        gs.time = 5;
+        gscene.draw(gc, garage, gs, gp.data(), w);
+        gs.time = 8;
+        gscene.draw(gc, garage, gs, gp.data(), w);
+        if (!write_bmp(dir + "/vehicles.bmp", gp, w, h)) return 1;
+        ++shots;
+    }
     std::printf("wrote %d frames to %s\n", shots, dir.c_str());
     return 0;
 }

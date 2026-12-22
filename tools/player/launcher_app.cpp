@@ -2,6 +2,7 @@
 // the clock, the file dialog, and the slow work (building a game, checking
 // the compiler) done on a worker thread so the menu keeps moving.
 #include "launcher_app.h"
+#include "preview.h"
 
 #include <SDL3/SDL.h>
 
@@ -16,6 +17,8 @@
 #include <cstring>
 #include <fstream>
 #include <memory>
+#include <iterator>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <sstream>
@@ -315,6 +318,125 @@ int run_launcher(const LauncherHost& host) {
     };
     refresh_online();
 
+    // The Vehicles page. Everything is read on its own thread; a change to the
+    // stats file or a replaced model or texture is picked up while it shows.
+    namespace veh = nativetm::vehicles;
+    struct GarageLoad {
+        int game = -1, vehicle = -1;
+        std::string stamp, error;
+        veh::Vehicle model;
+        std::vector<veh::GarageStat> stats;
+        std::vector<veh::Page> bios;
+        Garage list;
+    };
+    Worker garage_worker;
+    std::shared_ptr<GarageLoad> garage;
+    VehicleCard card;
+    veh::Image picture;
+    std::map<int, std::vector<veh::NamedNumber>> numbers;  // per game, read once
+    double garage_checked = -10, garage_since = 0, garage_drawn = 0;
+    int bio_page = 0;  // 0: the vehicle, then its pages
+    auto stats_path = [&](int g) { return host.data_dir / "mods" / model.games()[size_t(g)].id / "stats.toml"; };
+    auto stamp_of = [&](int g, int vehicle) {
+        const std::vector<veh::GarageVehicle> all = veh::garage_vehicles(model.games()[size_t(g)].id);
+        std::string s = model.games()[size_t(g)].disc;
+        std::vector<fs::path> watch{stats_path(g)};
+        if (vehicle >= 0 && vehicle < int(all.size())) {
+            const fs::path files = host.data_dir / "mods" / model.games()[size_t(g)].id / "files";
+            watch.push_back(files / all[size_t(vehicle)].model);
+            watch.push_back(files / all[size_t(vehicle)].textures);
+            for (const std::string& bio : all[size_t(vehicle)].bios) watch.push_back(files / bio);
+        }
+        for (const fs::path& p : watch) {
+            std::error_code ec;
+            const auto t = fs::last_write_time(p, ec);
+            s += "|" + (ec ? std::string("-") : std::to_string(t.time_since_epoch().count()));
+        }
+        return s;
+    };
+    auto update_garage = [&](double dt) {
+        garage_worker.poll();
+        st.vehicle = nullptr;
+        if (model.category() != Model::kVehicles) return;
+        const int g = model.garage_game(), v = model.garage_vehicle();
+        if (g < 0 || !host.stat_numbers || !host.vehicle_file) return;
+        const bool other = !garage || garage->game != g || (v >= 0 && garage->vehicle != v);
+        if (!garage_worker.busy() && (other || st.time - garage_checked > 0.5)) {
+            garage_checked = st.time;
+            const std::string stamp = stamp_of(g, v);
+            if (other || (garage && stamp != garage->stamp)) {
+                auto next = std::make_shared<GarageLoad>();
+                next->game = g;
+                next->vehicle = v;
+                next->stamp = stamp;
+                const std::string id = model.games()[size_t(g)].id, disc = model.games()[size_t(g)].disc;
+                const fs::path stats_file = stats_path(g);
+                auto known = std::make_shared<std::vector<veh::NamedNumber>>();
+                if (numbers.count(g)) *known = numbers[g];
+                garage_worker.start(
+                    [&host, next, known, id, disc, stats_file](std::string&) {
+                        if (known->empty()) *known = host.stat_numbers(id, disc);
+                        std::ifstream in(stats_file, std::ios::binary);
+                        const std::string text{std::istreambuf_iterator<char>(in), {}};
+                        const std::vector<veh::GarageVehicle> all = veh::garage_vehicles(id);
+                        next->list.game = next->game;
+                        for (const veh::GarageVehicle& c : all) {
+                            GarageRow row{c.name, 0, !c.bios.empty()};
+                            for (const veh::GarageStat& s : veh::garage_stats(c.id, *known, text)) row.changed += s.changed();
+                            next->list.rows.push_back(row);
+                        }
+                        if (next->vehicle < 0 || next->vehicle >= int(all.size())) return true;
+                        const veh::GarageVehicle& c = all[size_t(next->vehicle)];
+                        next->stats = veh::garage_stats(c.id, *known, text);
+                        veh::load_garage_car(
+                            c, [&](const std::string& path, std::vector<uint8_t>& out) { return host.vehicle_file(id, disc, path, out); },
+                            next->model, next->error);
+                        for (const std::string& path : c.bios) {
+                            std::vector<uint8_t> bytes;
+                            veh::Page page;
+                            if (host.vehicle_file(id, disc, path, bytes) && veh::read_page(bytes, page)) next->bios.push_back(std::move(page));
+                        }
+                        return true;
+                    },
+                    [&, next, known, g](bool, const std::string&) {
+                        numbers[g] = *known;
+                        if (!garage || garage->vehicle != next->vehicle || garage->game != next->game) {
+                            garage_since = 0;
+                            bio_page = 0;
+                        }
+                        garage = next;
+                        model.set_garage(next->list);
+                    });
+            }
+        }
+        if (!garage || garage->game != g || v < 0 || garage->vehicle != v) return;
+        garage_since += dt;
+        card = VehicleCard{};
+        card.name = garage->list.rows[size_t(v)].name;
+        card.note = garage->error.empty() ? "" : "No picture: " + garage->error;
+        for (const veh::GarageStat& s : garage->stats)
+            card.stats.push_back({s.label, s.changed() ? std::to_string(s.original) + " \xE2\x86\x92 " + std::to_string(s.value)
+                                                       : std::to_string(s.value),
+                                  s.share, s.changed()});
+        if (bio_page > 0 && bio_page <= int(garage->bios.size())) {
+            const veh::Page& page = garage->bios[size_t(bio_page - 1)];
+            card.page = true;
+            card.width = page.width;
+            card.height = page.height;
+            card.pixels = page.pixels;
+        } else if (garage->error.empty()) {
+            veh::PreviewView view;
+            const float t = model.reduce_motion() ? 0.f : float(garage_since);
+            view.turn = 2.4f + t * 0.7f;
+            view.wheels = t * 4.f;
+            veh::draw_preview(garage->model, view, std::max(160, tex_w / 4), std::max(120, tex_w / 5), picture);
+            card.width = picture.width;
+            card.height = picture.height;
+            card.pixels = picture.pixels;
+        }
+        st.vehicle = &card;
+    };
+
     auto set_status = [&](const std::string& text, bool error, double secs) {
         st.status = text;
         st.error = error;
@@ -439,6 +561,24 @@ int run_launcher(const LauncherHost& host) {
             std::error_code ec;
             fs::create_directories(dir, ec);
             if (!SDL_OpenURL(file_url(dir).c_str())) set_status("Could not open " + dir.string(), true, 8);
+            break;
+        }
+        case Action::vehicle_bio:
+            if (garage && !garage->bios.empty()) bio_page = (bio_page + 1) % (int(garage->bios.size()) + 1);
+            break;
+        case Action::edit_stats: {
+            const fs::path file = stats_path(r.arg);
+            std::error_code ec;
+            if (!fs::exists(file, ec)) {
+                if (!numbers.count(r.arg) || numbers[r.arg].empty()) {
+                    set_status("This game's numbers are still being read", false, 3);
+                    break;
+                }
+                fs::create_directories(file.parent_path(), ec);
+                write_file(file, veh::stats_template(numbers[r.arg]));
+            }
+            if (!SDL_OpenURL(file_url(file).c_str())) set_status("Could not open " + file.string(), true, 8);
+            else set_status("Save the file and the numbers here change with it", false, 6);
             break;
         }
         case Action::self_test:
@@ -811,6 +951,15 @@ int run_launcher(const LauncherHost& host) {
                 // Moving the mouse only switches the hints back to keys; it
                 // never moves the selection (see pointer.h).
                 if (std::fabs(e.motion.xrel) + std::fabs(e.motion.yrel) >= 2.f) st.pad_hints = false;
+                // On the Vehicles page it shows the vehicle it is over.
+                if (model.category() == Model::kVehicles) {
+                    SDL_ConvertEventToRenderCoordinates(renderer, &e);
+                    int ow = 1, oh = 1;
+                    SDL_GetCurrentRenderOutputSize(renderer, &ow, &oh);
+                    const Hit* over = hit_at(scene.hits(), e.motion.x * float(tex_w) / float(std::max(1, ow)),
+                                             e.motion.y * float(tex_h) / float(std::max(1, oh)));
+                    model.hover_vehicle(over && over->category == Model::kVehicles ? over->item : -1);
+                }
                 break;
             case SDL_EVENT_MOUSE_WHEEL:
                 st.pad_hints = false;
@@ -993,6 +1142,8 @@ int run_launcher(const LauncherHost& host) {
             tex_h = h;
             canvas.resize(w, h);
         }
+        update_garage(std::clamp(st.time - garage_drawn, 0.0, 0.1));
+        garage_drawn = st.time;
         // Each slice of rows goes straight into the texture once drawn.
         void* pixels = nullptr;
         int pitch = 0;

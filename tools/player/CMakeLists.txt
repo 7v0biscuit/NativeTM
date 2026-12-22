@@ -26,7 +26,7 @@ else()
 endif()
 target_compile_definitions(nativetm-player PRIVATE NATIVETM_VERSION="${NATIVETM_VERSION}"
                            NATIVETM_PLATFORM="${nativetm_platform}")
-target_link_libraries(nativetm-player PRIVATE nativetm_recomp_lib nativetm_plugin_host nativetm_launcher SDL3::SDL3-static)
+target_link_libraries(nativetm-player PRIVATE nativetm_recomp_lib nativetm_plugin_host nativetm_launcher nativetm_vehicles SDL3::SDL3-static)
 
 # What the player reads next to itself: the files a game plugin is compiled
 # with, and each game's recompiler settings.

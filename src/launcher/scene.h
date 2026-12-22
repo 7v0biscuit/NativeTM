@@ -20,6 +20,20 @@ struct Hit {
     bool panel = false; // inside the open panel
 };
 
+// The picked vehicle: its turning picture and its numbers.
+struct VehicleCard {
+    std::string name, note;  // note: shown instead of a picture that isn't there
+    int width = 0, height = 0;
+    std::vector<uint32_t> pixels;  // 0xAABBGGRR
+    struct Stat {
+        std::string label, value;
+        float share = 0;
+        bool changed = false;
+    };
+    std::vector<Stat> stats;
+    bool page = false;  // the picture is a bio page and takes the whole card
+};
+
 struct SceneState {
     double time = 0;          // seconds since the launcher opened
     std::string clock, date;  // already formatted for the user's locale
@@ -38,6 +52,8 @@ struct SceneState {
     // PlayStation buttons held right now, from the keyboard and from pads
     // (bits from launcher::button), lit on the Keyboard and Gamepad pages.
     unsigned held = 0;
+    // Beside the Vehicles list while one is picked; null: nothing to show.
+    const VehicleCard* vehicle = nullptr;
     // A file is being dragged over the window: the edges light up to show
     // that letting go here adds it.
     bool drop_hover = false;
@@ -63,6 +79,7 @@ private:
     void draw_header(Canvas& c, const SceneState& s, float enter);
     void draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_panel(Canvas& c, const Model& m, const SceneState& s, float rowY, float enter);
+    void draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_footer(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_busy_card(Canvas& c, const SceneState& s);
     void draw_launch(Canvas& c, const SceneState& s);

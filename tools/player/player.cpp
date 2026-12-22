@@ -26,6 +26,8 @@
 #include <vector>
 
 #include "build_game.h"
+#include "emit.h"
+#include "exe.h"
 #include "launcher_app.h"
 #include "updater.h"
 #include "config.h"
@@ -615,6 +617,38 @@ int main(int argc, char** argv) {
             return boot;
         };
         const bool rebuild_flag = rebuild;
+        host.stat_numbers = [](const std::string& id, const std::string& disc_path) {
+            std::vector<nativetm::vehicles::NamedNumber> out;
+            std::string err, boot;
+            RecompConfig cfg;
+            std::unique_ptr<DiscImage> disc = DiscImage::open(disc_path, err);
+            std::vector<DiscFile> files;
+            std::vector<uint8_t> cnf, program;
+            PsxExe exe;
+            if (!disc || !list_files(*disc, files, err) || !read_disc_file(*disc, files, "SYSTEM.CNF", cnf) ||
+                !load_config((base_dir() / "games" / id / "config.toml").string(), cfg, err) ||
+                !read_disc_file(*disc, files, boot_exe_from_system_cnf(std::string(cnf.begin(), cnf.end())), program) ||
+                !parse_psx_exe(program, exe, err))
+                return out;
+            for (const StatDef& d : cfg.stats) {
+                std::vector<StatDef> one{d};
+                // Those kept in the disc's other files are read by the game itself.
+                if (d.file.empty() && resolve_stats(exe, one, err)) out.push_back({d.name, one[0].original});
+            }
+            return out;
+        };
+        host.vehicle_file = [](const std::string& id, const std::string& disc_path, const std::string& path,
+                               std::vector<uint8_t>& out) {
+            std::ifstream mod(data_dir() / "mods" / id / "files" / path, std::ios::binary);
+            if (mod) {
+                out.assign(std::istreambuf_iterator<char>(mod), {});
+                return true;
+            }
+            std::string err;
+            std::unique_ptr<DiscImage> disc = DiscImage::open(disc_path, err);
+            std::vector<DiscFile> files;
+            return disc && list_files(*disc, files, err) && read_disc_file(*disc, files, path, out);
+        };
         host.prepare = [&](const std::string& disc, bool rebuild, const std::vector<std::string>& args,
                            const std::function<void(const std::string&)>& status, std::string& err) {
             auto s = std::make_shared<Session>();

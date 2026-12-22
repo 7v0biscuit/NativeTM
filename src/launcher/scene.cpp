@@ -1285,6 +1285,9 @@ void Scene::draw_sparks(Canvas& c, float x, float y, float age, uint32_t seed, i
 // ---------------------------------------------------------------------------
 // The XMB itself.
 
+// The part of the width the Vehicles list has before the picked one's card.
+static constexpr float kVehicleLeft = 0.5f;
+
 void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter) {
     const float W = float(c.width()), H = float(c.height());
     const bool still = m.reduce_motion();
@@ -1370,7 +1373,8 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
     bool any_disc = false;
     for (const GameSlot& g : m.games()) any_disc = any_disc || !g.disc.empty();
     const float columnX = baseX + (float(shown) - catAt) * spacing + slide * 0.6f;
-    const float panelLeft = W - (400.f * u_ + 40.f * u_) * m.panel_open();
+    float panelLeft = W - (400.f * u_ + 40.f * u_) * m.panel_open();
+    if (shown == Model::kVehicles) panelLeft = std::min(panelLeft, W * kVehicleLeft);
     auto item_y = [&](float off) {
         if (off >= 0) return rowY + 96 * u_ + off * 48 * u_ + 20 * u_ * std::min(off, 1.f);
         if (off >= -1) return rowY - 72 * u_ + (off + 1) * (168 * u_);
@@ -1676,6 +1680,7 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
             }
         }
     }
+    draw_vehicle(c, m, s, enter);
     draw_panel(c, m, s, rowY, enter);
 }
 
@@ -1762,6 +1767,59 @@ static void glass_panel(Canvas& c, Rect panel, float radius, float u_, float alp
 }
 
 // The panel that opens on the right for a setting's choices or an info page.
+void Scene::draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float enter) {
+    if (!s.vehicle || m.category() != Model::kVehicles) return;
+    const VehicleCard& v = *s.vehicle;
+    const float W = float(c.width()), H = float(c.height());
+    const float near = clamp01(1.f - 2.f * std::fabs(m.category_at() - float(Model::kVehicles)));
+    const float alpha = enter * near * (1.f - clamp01(m.panel_open()));
+    if (alpha <= 0.01f) return;
+    const Rect card{W * kVehicleLeft, H * 0.40f, W * (0.97f - kVehicleLeft), H * 0.47f};
+    glass_panel(c, card, 14 * u_, u_, alpha * 0.9f);
+    const float pad = 18 * u_, statW = std::min(232 * u_, card.w * 0.44f);
+    if (!v.page)
+        fonts_.display.draw(c, ellipsize(fonts_.display, v.name, 28 * u_, card.w - 2 * pad), 28 * u_, card.x + pad,
+                        card.y + 36 * u_, kInk, alpha, 1.f * u_);
+    // The picture, in what is left of the stats.
+    const Rect pic = v.page ? Rect{card.x + 8 * u_, card.y + 8 * u_, card.w - 16 * u_, card.h - 16 * u_}
+                            : Rect{card.x + pad, card.y + 48 * u_, card.w - statW - 3 * pad, card.h - 62 * u_};
+    if (v.pixels.empty() || v.width <= 0 || v.height <= 0) {
+        float y = pic.y + pic.h * 0.45f;
+        for (const std::string& l : wrap(fonts_.body, v.note, 14 * u_, pic.w)) {
+            fonts_.body.draw(c, l, 14 * u_, pic.x, y, kInk, alpha * 0.7f);
+            y += 20 * u_;
+        }
+    } else {
+        const float k = std::min(pic.w / float(v.width), pic.h / float(v.height));
+        const float w = float(v.width) * k, h = float(v.height) * k, x0 = pic.x + (pic.w - w) / 2, y0 = pic.y + (pic.h - h) / 2;
+        if (!v.page) glow(c, x0 + w / 2, y0 + h * 0.78f, w * 0.5f, accent_, 0.16f * alpha);
+        for (int y = std::max(c.clip_y0(), int(y0)); y < std::min(c.clip_y1(), int(y0 + h)); ++y)
+            for (int x = std::max(c.clip_x0(), int(x0)); x < std::min(c.clip_x1(), int(x0 + w)); ++x) {
+                const int sx = std::clamp(int((float(x) + 0.5f - x0) / k), 0, v.width - 1),
+                          sy = std::clamp(int((float(y) + 0.5f - y0) / k), 0, v.height - 1);
+                const uint32_t p = v.pixels[size_t(sy) * size_t(v.width) + size_t(sx)];
+                c.put(x, y, rgb(int(p & 255), int(p >> 8 & 255), int(p >> 16 & 255)), alpha * float(p >> 24) / 255.f);
+            }
+    }
+    if (v.page) return;
+    // Its numbers, down the right side.
+    const float sx = card.x + card.w - pad - statW, room = card.h - 62 * u_;
+    const float line_h = std::min(38 * u_, room / float(std::max<size_t>(1, v.stats.size())));
+    float y = card.y + 54 * u_;
+    if (v.stats.empty()) fonts_.body.draw(c, "No numbers for this one", 13.5f * u_, sx, y + 12 * u_, kInk, alpha * 0.7f);
+    for (const VehicleCard::Stat& t : v.stats) {
+        const float px = std::min(13.5f * u_, line_h * 0.44f);
+        const Color ink = t.changed ? rgb(255, 196, 84) : kInk;
+        const float vw = fonts_.ui.width(t.value, px);
+        fonts_.body.draw(c, ellipsize(fonts_.body, t.label, px, statW - vw - 10 * u_), px, sx, y + px, kInk, alpha * 0.8f);
+        fonts_.ui.draw(c, t.value, px, sx + statW - vw, y + px, ink, alpha);
+        const Rect bar{sx, y + px + line_h * 0.17f, statW, std::max(2.f, line_h * 0.11f)};
+        fill_round_rect(c, bar, bar.h / 2, kInk, alpha * 0.13f);
+        fill_round_rect(c, {bar.x, bar.y, std::max(bar.h, bar.w * t.share), bar.h}, bar.h / 2, t.changed ? ink : accent_, alpha * 0.95f);
+        y += line_h;
+    }
+}
+
 void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float rowY, float enter) {
     const float open = m.panel_open();
     if (open <= 0.01f) return;
