@@ -110,6 +110,12 @@ public:
 
         out_ << "void " << name_ << "(CPUContext* ctx) {\n";
         if (needs_c_) out_ << "    int c;\n";
+        {
+            // Every call takes time, as on the console: code that recurses
+            // without looping still lets interrupts and the CD drive move on.
+            const uint32_t n = static_cast<uint32_t>(items_.size());
+            out_ << "    rt_loop_tick(" << (n < 64 ? n : 64) << "u);\n";
+        }
         std::vector<const Construct*> open;
         for (size_t k = 0; k < items_.size(); ++k) {
             // Close blocks that end before this item, innermost first.

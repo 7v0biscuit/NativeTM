@@ -171,6 +171,19 @@ static void bios_b0(CPUContext* ctx, uint32_t fn) {
             ctx->r[V0] = len;
             break;
         }
+        /* Files: NativeTM has no BIOS devices (games read the disc through the
+           CD-ROM library), so installing a driver fails and file calls on any
+           device fail cleanly instead of handing back a handle. */
+        case 0x47: /* AddDrv */
+        case 0x48: /* DelDrv */
+            ctx->r[V0] = 0;
+            break;
+        case 0x32: /* open */
+        case 0x33: /* lseek */
+        case 0x34: /* read */
+        case 0x36: /* close */
+            ctx->r[V0] = 0xFFFFFFFFu;
+            break;
         case 0x56: /* GetC0Table: where the kernel's C0 table lives */
             ctx->r[V0] = 0x674;
             break;

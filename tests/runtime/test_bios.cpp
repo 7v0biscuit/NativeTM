@@ -144,6 +144,20 @@ TEST(outdated_pad_start_writes_inverted_buttons_each_frame) {
     CHECK_EQ(call(0xB0, 0x16), mem_read32(dest));  // OutdatedPadGetButtons
 }
 
+TEST(files_on_devices_that_are_not_there_fail_cleanly) {
+    // TM3 installs a serial debug console ("sio") and opens it. NativeTM has
+    // no such device: installing reports failure, and opening it, or any
+    // other file, returns -1 rather than a handle the game would then use.
+    start();
+    put(0x80100000, "sio:");
+    CHECK_EQ(call(0xB0, 0x47, 0x80100100), 0u);           // AddDrv
+    CHECK_EQ(call(0xB0, 0x32, 0x80100000, 2), 0xFFFFFFFFu);  // open
+    CHECK_EQ(call(0xB0, 0x36, 5), 0xFFFFFFFFu);              // close, unknown handle
+    CHECK_EQ(call(0xB0, 0x34, 5, 0x80100200, 16), 0xFFFFFFFFu);  // read
+    CHECK_EQ(call(0xB0, 0x33, 5, 0, 0), 0xFFFFFFFFu);            // lseek
+    CHECK_EQ(call(0xB0, 0x48, 0x80100000), 0u);           // DelDrv
+}
+
 TEST(setjmp_saves_the_callee_saved_registers_and_returns_zero) {
     start();
     ctx.r[31] = 0x80012345;
