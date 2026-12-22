@@ -22,7 +22,7 @@ Five games, one shared runtime. Every improvement to the runtime reaches all fiv
 | **2** | Twisted Metal 2 (1996) | SCUS-94306 | **Reaches matches.** Intro movie, menus, car selection, Tournament and two-player Challenge matches with driving, the radar and the HUD. Ranked online play (own view, result reader). Early testing. |
 | **III** | Twisted Metal III (1998) | SCUS-94249 | **Reaches matches.** Boots through its menus and car select into Tournament and two-player Deathmatch matches; can be ranked (two-player Deathmatch). Runs its code at 8× by default (see its config). |
 | **4** | Twisted Metal 4 (1999) | SCUS-94560 | **Reaches matches.** Boots through its menus into Tournament and two-player Deathmatch matches; can be ranked (two-player Deathmatch). Some ground areas show bright green patches. Early testing. |
-| **SB** | Twisted Metal: Small Brawl (2001) | SCUS-94642 | **Reaches matches.** Boots past its memory card check through the menus and car select into a level, with driving, enemies, the radar and the HUD. Early testing. |
+| **SB** | Twisted Metal: Small Brawl (2001) | SCUS-94642 | **Reaches matches.** Boots past its memory card check through the menus and car select into one-player and two-player Head to Head matches, with driving, enemies, the radar and the HUD; can be ranked (Head to Head). Early testing. |
 
 ## Get in
 
@@ -102,7 +102,7 @@ More than 120 automated tests check the recompiler, the hardware and every rende
 1. **Every game running:** all five reach matches; next is longer play-testing of each.
 2. **Smooth, low-latency play at high frame rates** for every game, without changing game speed: each game keeps its original pace while the picture is shown at your screen's refresh rate, with input read as late as possible. *In: frame smoothing (predicted in-between frames, up to 240 Hz) and low-latency input (controller read just before the game needs it).*
 3. **Mods:** code mods work now: drop a C file that replaces any recompiled function into the game's mods folder ([guide](docs/modding.md)). Still to come: replacement textures, sounds, music and movies, and changes to vehicles, weapons and levels as data files.
-4. **Online play:** matches stay in step frame by frame, each player sees only their own view, and ranked 8-player lobbies with ratings, progression and leaderboards work from the menu's Online section. TM1, TM2, III and 4 can be ranked; next is the result reader for Small Brawl.
+4. **Online play:** matches stay in step frame by frame, each player sees only their own view, and ranked 8-player lobbies with ratings, progression and leaderboards work from the menu's Online section. All five games can be ranked.
 5. **Graphics:** anti-aliasing, texture filtering and texture replacement on Direct3D 12 and Vulkan.
 
 The full plan is in the [roadmap notes](docs/design/roadmap.md).
