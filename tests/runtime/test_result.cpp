@@ -134,4 +134,21 @@ TEST(no_reader_never_reports) {
     CHECK_EQ(rt_result_poll(), RT_RESULT_NONE);
 }
 
+TEST(a_result_counts_once_it_holds_for_three_frames) {
+    // TM3's two car pointers can be set a frame apart, which looks for that
+    // one frame like a destroyed car; a real result holds for many frames.
+    RecompResultReader r{};
+    rt_result_set_reader(&r);  // also starts the count afresh
+    CHECK_EQ(rt_result_settle(RT_RESULT_P1), RT_RESULT_NONE);
+    CHECK_EQ(rt_result_settle(RT_RESULT_NONE), RT_RESULT_NONE);  // a glitch
+    CHECK_EQ(rt_result_settle(RT_RESULT_P1), RT_RESULT_NONE);
+    CHECK_EQ(rt_result_settle(RT_RESULT_P1), RT_RESULT_NONE);
+    CHECK_EQ(rt_result_settle(RT_RESULT_P1), RT_RESULT_P1);
+    CHECK_EQ(rt_result_settle(RT_RESULT_P1), RT_RESULT_P1);
+    // A change of winner starts the count again.
+    CHECK_EQ(rt_result_settle(RT_RESULT_P2), RT_RESULT_NONE);
+    CHECK_EQ(rt_result_settle(RT_RESULT_P2), RT_RESULT_NONE);
+    CHECK_EQ(rt_result_settle(RT_RESULT_P2), RT_RESULT_P2);
+}
+
 int main() { return run_all_tests(); }

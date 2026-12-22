@@ -317,8 +317,20 @@ winner_1 = "s16 0x80188514 <= 0"   # controller 2's car health
 winner_2 = "s16 0x80187D00 <= 0"   # controller 1's car health
 ```
 
-The launcher
-prints `[nativetm] result: controller N won` the first time it sees a result.
+Twisted Metal III keeps a pointer to each controller's car that is null
+until the cars exist and goes null again the frame a car is destroyed:
+
+```toml
+[result]
+over = "u8 0x8008683D == 12"       # in a Deathmatch
+winner_1 = "u32 0x800D1CBC == 0"   # controller 2's car destroyed
+winner_2 = "u32 0x800D1C50 == 0"   # controller 1's car destroyed
+```
+
+A result counts once the same winner has been read three frames in a row, so
+a value the game sets a frame later than another doesn't read as a result.
+The launcher prints `[nativetm] result: controller N won` the first time it
+sees one.
 A game without a `[result]` section has no ranked play.
 
 Online, each player sees only their own view, full screen. A game's config

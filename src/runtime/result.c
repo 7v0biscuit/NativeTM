@@ -5,9 +5,23 @@
 
 static RecompResultReader s_reader;
 
+static int s_last, s_held;
+
 void rt_result_set_reader(const RecompResultReader* r) {
     if (r) s_reader = *r;
     else memset(&s_reader, 0, sizeof s_reader);
+    s_last = RT_RESULT_NONE;
+    s_held = 0;
+}
+
+int rt_result_settle(int verdict) {
+    if (verdict != s_last) {
+        s_last = verdict;
+        s_held = 0;
+    }
+    if (verdict == RT_RESULT_NONE) return RT_RESULT_NONE;
+    if (s_held < RT_RESULT_HOLD) ++s_held;
+    return s_held >= RT_RESULT_HOLD ? verdict : RT_RESULT_NONE;
 }
 
 int rt_result_has_reader(void) {

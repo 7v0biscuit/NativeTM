@@ -362,7 +362,8 @@ static void on_frame(void) {
     }
     if (s_online) online_frame();
     own_view_frame();
-    if (!s_result && (s_result = rt_result_poll()) != RT_RESULT_NONE) {
+    const int verdict = rt_result_settle(rt_result_poll());
+    if (!s_result && (s_result = verdict) != RT_RESULT_NONE) {
         /* Tests: a copy whose reader disagrees with the other's. */
         const char* flip = getenv("NATIVETM_TEST_FLIP_RESULT");
         if (flip && *flip && strcmp(flip, "0") != 0) s_result = 3 - s_result;
