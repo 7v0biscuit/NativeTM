@@ -127,8 +127,10 @@ button presses, messages and profile pictures. Expect up to
 100 MB an hour for each match being played, and pictures on top: some free
 cloud servers only include about 1 GB a month.
 
-1. Copy the folder your server runs in now to the machine, so accounts and
-   the key come along. On your PC, with the machine's address for `ADDRESS`:
+1. Stop the server on your PC, so nothing changes while you copy it. Then copy
+   its folder to the machine, so accounts and the key come along. On your PC,
+   with the machine's address for `ADDRESS` (some hosts have you sign in as
+   `root` instead of `ubuntu`):
 
    ```bash
    scp -r C:\NativeTM-server ubuntu@ADDRESS:server
@@ -153,8 +155,11 @@ cloud servers only include about 1 GB a month.
    [playit.gg's guide for Linux](https://playit.gg/support/run-on-linux), and
    assign your existing tunnel to it on the playit.gg website. The address
    stays the same, so players notice nothing and no new release is needed.
-4. Stop the server and the playit.gg agent on your PC. Only one of the two
-   servers may run: accounts made on the other would be missing.
+   Move the tunnel you have rather than making a new one: a new one has
+   another address, and every download already out would look for the old one.
+4. Stop the playit.gg agent on your PC and leave the server there off for good.
+   Only one of the two servers may run: accounts made on the other would be
+   missing.
 
 To see what it says:
 
