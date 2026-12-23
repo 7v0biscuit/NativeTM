@@ -1,0 +1,14 @@
+name: macOS
+
+# The checks of ci.yml on a Mac, and that a Mac and Linux leave a game in the
+# same state. A run that says "cancelled" never got a machine: run it again.
+on:
+  push:
+  pull_request:
+
+jobs:
+  mac:
+    uses: ./.github/workflows/ci.yml
+    with:
+      systems: '["macos-latest"]'
+      compare: '["ubuntu-latest", "macos-latest"]'

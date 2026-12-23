@@ -1,15 +1,26 @@
 name: CI
 
+# Windows and Linux on every push. macos.yml runs the same jobs on a Mac: GitHub
+# drops a job that waits too long for one of its few Mac machines, and that
+# shouldn't mark the other systems as failed.
 on:
   push:
   pull_request:
+  workflow_call:
+    inputs:
+      systems:
+        description: Where to build and test, as a JSON list
+        type: string
+      compare:
+        description: Which systems must give the same state hashes (Linux and others)
+        type: string
 
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.systems || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       # This repository uses SHA-256 object IDs, which actions/checkout cannot
@@ -113,7 +124,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.compare || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Check out
@@ -154,6 +165,6 @@ jobs:
       - name: Compare
         run: |
           ls hashes-*.txt
-          diff hashes-Linux.txt hashes-Windows.txt
-          diff hashes-Linux.txt hashes-macOS.txt
-          echo "Windows, macOS and Linux give the same state hashes"
+          [ "$(ls hashes-*.txt | wc -l)" -ge 2 ]
+          for h in hashes-*.txt; do diff hashes-Linux.txt "$h"; done
+          echo "They all give the same state hashes"
