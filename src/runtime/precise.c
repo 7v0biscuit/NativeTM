@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "psx_runtime.h"
+#include "show.h"
 
 #define PRECISE_SLOTS 8192 /* power of two */
 
@@ -41,6 +42,7 @@ void rt_precise_reset(void) {
 }
 
 int rt_precise_lookup(uint32_t addr, uint32_t word, int32_t* x16, int32_t* y16) {
+    if (show_exact(addr, x16, y16)) return 1;
     uint32_t phys = addr & (mem_ram_size() - 4);
     const PreciseSlot* s = &s_slots[slot_of(phys)];
     if (s->addr != phys + 1 || s->word != word || !s->precise) return 0;

@@ -429,6 +429,7 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
         options.movable = main_options.units[i];
         options.module = "unit_" + options.movable->name;
         options.names = options.movable->names;
+        if (options.movable->name == imports.show.module) options.imports.show = imports.show;
         options.overrides = overrides;
         if (!emit_c(options.movable->code, unit_functions[i], (fs::path(out_dir) / options.module).string(), options, err)) return false;
         units.insert(options.module);

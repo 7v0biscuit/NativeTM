@@ -67,6 +67,26 @@ bool parse_list(const std::string& text, std::vector<uint32_t>& out) {
 
 }  // namespace
 
+static bool parse_signed(const std::string& s, int32_t& out) {
+    uint32_t n = 0;
+    const bool below = !s.empty() && s[0] == '-';
+    if (!parse_int(below ? s.substr(1) : s, n)) return false;
+    out = below ? -int32_t(n) : int32_t(n);
+    return true;
+}
+
+std::string packets_place(const std::string& s) {
+    const bool reg = s.size() >= 2 && s[0] == 'a' && s[1] >= '0' && s[1] <= '3';
+    if (!reg) {
+        uint32_t at = 0;
+        return parse_int(s, at) && at >= 0x80000000u ? s + "u" : std::string();
+    }
+    const std::string base = "ctx->" + s.substr(0, 2);
+    if (s.size() == 2) return base;
+    uint32_t by = 0;
+    return s[2] == '+' && parse_int(s.substr(3), by) ? base + " + " + std::to_string(by) + "u" : std::string();
+}
+
 void forget_addresses(RecompConfig& cfg) {
     RecompConfig kept;
     kept.name = cfg.name;
@@ -146,6 +166,27 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
             ok = parse_string(value, s) &&
                  parse_result_field(s, true, out.online.other_bytes, out.online.other_addr, out.online.other_value);
         }
+        else if (key == "show.car") ok = parse_int(value, out.imports.show.car);
+        else if (key == "show.from") ok = parse_list(value, out.imports.show.from);
+        else if (key == "show.module") ok = parse_string(value, out.imports.show.module);
+        else if (key == "show.only") ok = parse_int(value, out.imports.show.only);
+        else if (key == "show.list") ok = parse_string(value, out.imports.show.list) && !packets_place(out.imports.show.list).empty();
+        else if (key == "show.kind") ok = parse_int(value, out.imports.show.kind);
+        else if (key == "show.when") ok = parse_int(value, out.imports.show.when);
+        else if (key == "show.when_value") ok = parse_int(value, out.imports.show.when_value);
+        else if (key == "show.packets") ok = parse_string(value, out.imports.show.packets) && !packets_place(out.imports.show.packets).empty();
+        else if (key == "show.player") ok = parse_int(value, out.imports.show.player);
+        else if (key == "show.second") ok = parse_int(value, out.imports.show.second);
+        else if (key == "show.size") ok = parse_signed(value, out.imports.show.size);
+        else if (key == "show.up") ok = parse_signed(value, out.imports.show.up);
+        else if (key == "show.z_up") ok = parse_int(value, out.imports.show.z_up);
+        else if (key == "show.name_at") ok = parse_int(value, out.imports.show.name_at);
+        else if (key == "show.name_in")
+            ok = parse_string(value, s) && (s == "v0" || s == "v1" || s == "a0" || s == "a1" || s == "a2" || s == "a3") && (out.imports.show.name_in = s, true);
+        else if (key == "show.flat_name_page") ok = parse_int(value, out.imports.show.flat_name_page);
+        else if (key == "show.flat_name_corner") ok = parse_int(value, out.imports.show.flat_name_corner);
+        else if (key == "show.flat_page") ok = parse_int(value, out.imports.show.flat_page);
+        else if (key == "show.flat_corner") ok = parse_int(value, out.imports.show.flat_corner);
         else if (key == "ranked.menu") ok = parse_string(value, out.ranked.menu);
         else if (key == "ranked.unpacks") ok = parse_string(value, s) && (s == "yes" || s == "no") && (out.ranked.unpacks = s == "yes", true);
         else if (key == "ranked.levels") {

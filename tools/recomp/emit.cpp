@@ -159,6 +159,8 @@ public:
             }
             const Item& it = items_[k];
             if (used_labels_.count(it.a)) out_ << label(it.a) << ":;\n";
+            if (g_imports.show.name_at && it.a == g_imports.show.name_at)
+                line("ctx->" + g_imports.show.name_in + " = rt_import_shown_name(ctx->" + g_imports.show.name_in + ");");
             const Construct* role = role_[k];
             if (role && role->head == k && (role->kind == Kind::If || role->kind == Kind::IfElse)) {
                 line(test_then(it.i, true) + " {");
@@ -357,6 +359,17 @@ private:
         if (g.engine && at == g.engine) {
             if (g.engine_from) out_ << "    rt_import_engine(ctx->ra == " << hex(g.engine_from) << " ? ctx->s3 : 0);\n";
             else out_ << "    rt_import_engine(ctx->a0 - 1u < " << hex(g.engine_kinds) << " ? mem_read32(ctx->s1 + 4) : 0);\n";
+        }
+        if (g.show.car && at == g.show.car) {  // draws itself again, and what it drew is replaced
+            out_ << "    if (";
+            for (size_t k = 0; k < g.show.from.size(); ++k)
+                out_ << (k ? " || " : "(") << "ctx->ra == " << hex(g.show.from[k]) << (k + 1 == g.show.from.size() ? ") && " : "");
+            if (g.show.kind) out_ << "mem_read16(ctx->a0) == " << hex(g.show.kind) << " && ";
+            if (g.show.only) out_ << "mem_read32(" << hex(g.show.only) << ") == ctx->a0 && ";
+            if (g.show.when) out_ << "mem_read32(" << hex(g.show.when) << ") == " << hex(g.show.when_value) << " && ";
+            out_ << "rt_import_show(" << packets_place(g.show.packets) << ", " << (g.show.list.empty() ? "0" : packets_place(g.show.list)) << ")) {\n";
+            if (movable_) out_ << "        " << unit_ << "_at = at;\n";
+            out_ << "        " << name_ << "(ctx);\n        rt_import_shown();\n        return;\n    }\n";
         }
         if (g.driver && at == g.driver) out_ << "    rt_import_driver(ctx);\n";
         if (g.lookup && at == g.lookup) out_ << "    rt_import_lookup(ctx);\n";
@@ -977,6 +990,10 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
         table << "const RecompOnlineView recomp_online = {" << options.online[0] << "u, " << options.online[1] << "u, "
               << hex(options.online[2]) << ", " << options.online[3] << "u, " << options.online[4] << "u, "
               << hex(options.online[5]) << ", " << options.online[6] << "u};\n";
+        const ShownCar& show = options.imports.show;
+        table << "const RecompShow recomp_show = {" << hex(show.player) << ", " << show.second << "u, " << show.size << ", " << show.up << ", "
+              << show.z_up << "u, " << hex(show.flat_page) << ", " << hex(show.flat_corner)
+              << ", " << hex(show.flat_name_page) << ", " << hex(show.flat_name_corner) << "};\n";
         table << "const RecompStat recomp_stats[] = {\n";
         for (const StatDef& d : options.stats)
             table << "    {\"" << d.name << "\", " << d.bytes << "u, " << hex(d.addr) << ", " << d.original << ", "

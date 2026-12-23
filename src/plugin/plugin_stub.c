@@ -34,6 +34,7 @@ NATIVETM_EXPORT int nativetm_plugin_init(const NativeTMApi* api, NativeTMGame* o
     out->cpu_speed = recomp_cpu_speed;
     out->result = recomp_result;
     out->online = recomp_online;
+    out->show = recomp_show;
     out->stats = recomp_stats;
     out->stat_count = recomp_stat_count;
     out->code_mods = recomp_code_mods;

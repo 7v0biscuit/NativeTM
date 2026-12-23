@@ -294,6 +294,21 @@ TEST(parses_modules_and_named_cars) {
         "[imports]\nbody = 0x80010080\nbody_player = 0x80010090\nbody_computer = 0x800100A0\nlevel = 0x80018000\ncomputers = 0x80050050\ncomputer_size = 0x560\n").string(), c, err));
     CHECK(c.imports.body == 0x80010080u && c.imports.body_player == 0x80010090u && c.imports.body_computer == 0x800100A0u);
     CHECK(c.imports.level == 0x80018000u && c.imports.computer_size == 0x560u);
+    CHECK(load_config(write_config("show",
+        "[show]\nmodule = \"menu\"\ncar = 0x80010090\nfrom = [0x80010094, 0x80010098]\nkind = 0x232D\nonly = 0x80050010\nwhen = 0x80050020\nwhen_value = 2\n"
+        "packets = \"a2\"\nlist = \"a1\"\nplayer = 0x80050030\nsecond = 3\nsize = 300\nup = -60\nz_up = 1\nname_at = 0x8001009C\nname_in = \"a1\"\n"
+        "flat_page = 0x1A\nflat_corner = 0x0020001D\nflat_name_page = 0x14\nflat_name_corner = 0x00410096\n").string(), c, err));
+    const ShownCar& show = c.imports.show;
+    CHECK(show.module == "menu" && show.car == 0x80010090u && show.from.size() == 2 && show.kind == 0x232Du && show.only == 0x80050010u);
+    CHECK(show.when == 0x80050020u && show.when_value == 2u && show.packets == "a2" && show.list == "a1" && show.player == 0x80050030u && show.second == 3u);
+    CHECK(show.size == 300 && show.up == -60 && show.z_up == 1u && show.name_at == 0x8001009Cu && show.name_in == "a1");
+    CHECK(show.flat_page == 0x1Au && show.flat_corner == 0x0020001Du && show.flat_name_page == 0x14u && show.flat_name_corner == 0x00410096u);
+    CHECK_EQ(packets_place("a0+8"), std::string("ctx->a0 + 8u"));
+    CHECK_EQ(packets_place("a3"), std::string("ctx->a3"));
+    CHECK_EQ(packets_place("0x80050000"), std::string("0x80050000u"));
+    for (const char* wrong : {"", "s0", "a4", "a0-8", "a0+", "12"}) CHECK(packets_place(wrong).empty());
+    CHECK(!load_config(write_config("showwrong", "[show]\npackets = \"s0\"\n").string(), c, err));
+    CHECK(!load_config(write_config("shownowhere", "[show]\nname_in = \"sp\"\n").string(), c, err));
     CHECK(!load_config(write_config("nostar", "[modules]\nfiles = \"DATA\"\n").string(), c, err));
     CHECK(!load_config(write_config("nogroup", "[modules]\nnames = \"DATA/MAIN.MR\"\n").string(), c, err));
 }

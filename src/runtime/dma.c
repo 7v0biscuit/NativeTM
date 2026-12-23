@@ -5,6 +5,7 @@
 #include "gpu.h"
 #include "psx_io.h"
 #include "psx_runtime.h"
+#include "show.h"
 
 #define DMA_BASE 0x1F801080u
 #define LIST_GUARD 0x40000
@@ -59,6 +60,11 @@ static void run_gpu(void) {
     uint32_t mode = (chcr >> 9) & 3;
     if (mode == 2) {
         uint32_t addr = s_madr[2] & RAM_WORDS;
+        if (show_waiting()) {
+            show_list(addr, RAM_WORDS, LIST_GUARD);
+            s_madr[2] = 0x00FFFFFF;
+            return;
+        }
         for (int guard = 0; guard < LIST_GUARD; ++guard) {
             uint32_t header = ram_rd(addr);
             uint32_t count = header >> 24;

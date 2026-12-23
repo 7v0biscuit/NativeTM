@@ -2,9 +2,35 @@
 // driver one from another game (see "Imported vehicles" in psx_runtime.h).
 #pragma once
 #include <cstdint>
+#include <string>
 #include <vector>
 
+// [show]: how car select shows the car a player is picking (see RecompShow in
+// psx_runtime.h). car is the function that draws it; packets says where the
+// next shape goes: "a0+8" for the word 8 after what a0 points to, "a3" for the
+// word at a3 itself, or an address. With `list`, packets is the place itself,
+// and list is what the newest shape is linked to.
+struct ShownCar {
+    uint32_t car = 0, player = 0, second = 1, z_up = 0, flat_page = 0, flat_corner = 0;
+    // When the function draws other things too: only when called from there
+    // (return addresses), for that kind of object (the 16 bits a0 points to),
+    // for the one whose address is at `only`, or while the word at `when` is
+    // `when_value`.
+    std::vector<uint32_t> from;
+    uint32_t kind = 0, only = 0, when = 0, when_value = 0;
+    int32_t size = 0, up = 0;
+    std::string packets, list;
+    // Before the instruction at name_at, name_in ("v0") holds the name shown.
+    uint32_t name_at = 0;
+    std::string name_in;
+    uint32_t flat_name_page = 0, flat_name_corner = 0;  // the name is a picture too
+    std::string module;  // the module of the game that car is in
+};
+// The C for such a place, or nothing when it isn't one.
+std::string packets_place(const std::string& s);
+
 struct ImportCalls {
+    ShownCar show;
     // Games that load a model and its textures for each driver. load is the
     // function for reading a file; the others are the addresses its calls
     // return to.

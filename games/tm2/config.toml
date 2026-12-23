@@ -42,6 +42,19 @@ levels = "Los Angeles, Moscow, Paris, Amazonia, New York, Antarctica, Holland, H
 menu = "wait 600, start, wait 260, cross, wait 260, cross, wait 210, right, cross, wait 260, cross, wait 200, right xlevel, cross, wait 60, players left right cross until u8 0x8017EBF8 == 3"
 
 # Where a match loads its vehicles, for giving a driver one from another game.
+# How car select draws the car a player is picking, for showing an imported
+# one instead: the function, where its next shape goes, whose pick it is, how
+# big a car is, and which instruction has its name where.
+[show]
+car = 0x80122124
+kind = 0x232D
+packets = "a1+8"
+player = 0x8019B604
+name_at = 0x8012DD28
+name_in = "v0"
+size = 125
+z_up = 1
+
 [imports]
 load = 0x8014DA30
 textures = 0x8012BBC0

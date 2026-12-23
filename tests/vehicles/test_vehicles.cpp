@@ -9,6 +9,7 @@
 #include "car.h"
 #include "dmd.h"
 #include "engine.h"
+#include "shown.h"
 #include "imported.h"
 #include "mr.h"
 #include "painted.h"
@@ -954,6 +955,35 @@ TEST(a_cars_size_is_that_of_its_body) {
     v.body(a, b);
     CHECK(v.low.y < -89 && a.y == -50 && b.y == 50);
     CHECK(v.high.z == 120 && b.z == 40);
+}
+
+TEST(a_vehicle_is_ready_for_car_select) {
+    std::string err;
+    for (const char* game : {"tm1", "tm2", "tm3", "tm4", "smallbrawl"}) {
+        Bytes f;
+        CHECK(shown_file(boxy(), game, kShownLength, f, err));
+        const auto u16 = [&](size_t at) { return f[at] | f[at + 1] << 8; };
+        const auto u32 = [&](size_t at) { return size_t(u16(at) | u16(at + 2) << 16); };
+        CHECK_EQ(u32(0), size_t(0x534D544E));
+        const size_t points = u32(12), faces = u32(16);
+        CHECK(points > 8 && faces > 6);
+        CHECK_EQ(f.size(), 20 + points * 8 + faces * 24 + size_t(u16(8)) * size_t(u16(10)) * 2);
+        CHECK(u16(4) + u16(8) <= 1024 && u16(6) + u16(10) <= 512);
+        int low = 1 << 20, front = 0, back = 0;
+        for (size_t i = 0; i < points; ++i) {
+            const int up = int16_t(u16(20 + i * 8 + 2)), forward = int16_t(u16(20 + i * 8 + 4));
+            low = std::min(low, up), front = std::max(front, forward), back = std::min(back, forward);
+        }
+        CHECK_EQ(low, 0);  // it stands on the ground
+        CHECK(front - back > kShownLength * 0.9 && front - back < kShownLength * 1.5);
+        for (size_t i = 0; i < faces; ++i)
+            for (size_t c = 0; c < 4; ++c) {
+                const size_t v = size_t(u16(20 + points * 8 + i * 24 + c * 2));
+                CHECK(v < points || (c == 3 && v == 0xFFFF));
+            }
+    }
+    Bytes none;
+    CHECK(!shown_file(Vehicle{}, "tm1", kShownLength, none, err));
 }
 
 TEST(a_vehicle_becomes_a_painted_car) {

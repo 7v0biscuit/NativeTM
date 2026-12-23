@@ -268,7 +268,11 @@ In Twisted Metal III, 4 and Small Brawl it also brings its own engine sound, if 
 comes from one of those three. The first two games play no engine sounds during a
 match, so their vehicles have none to bring. The special it fires keeps the sound
 it has in the game it drives in, and so do the engines of imported bosses in
-Twisted Metal III and Small Brawl. Car select still shows the car you picked.
+Twisted Metal III and Small Brawl.
+
+On car select you see your imported vehicle and its name, whichever car you
+move to. The driver's portrait in the first three games, the car info pages and the
+bars in Small Brawl are still those of the car you picked.
 
 The lists are `mods/tm1/imports.txt`, `mods/tm2/imports.txt`, `mods/tm3/imports.txt`,
 `mods/tm4/imports.txt` and `mods/smallbrawl/imports.txt` in NativeTM's data folder. The line

@@ -31,8 +31,8 @@ and the frame-rate work also need changes per game.
    - Vehicles from the other games: any number of them, with their
      look, numbers and the nearest special (done for all five games).
      The computer can pick from every vehicle of every game, and bosses from
-     every boss's. They bring their engine sounds (done). Next their
-     car select pictures
+     every boss's. They bring their engine sounds, and car select
+     shows them (done). Next in online matches
    - Vehicles people make themselves
    - Online matches use the original game: no mods and no changed numbers.
      Ported vehicles are the one planned exception

@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever the table below changes. */
-#define NATIVETM_PLUGIN_API_VERSION 17u
+#define NATIVETM_PLUGIN_API_VERSION 18u
 
 /* Runtime functions recompiled code calls that return a value:
    R(return type, name, parameters, arguments). */
@@ -29,6 +29,8 @@ extern "C" {
     R(uint32_t, rt_import_file, (uint32_t addr), (addr))                   \
     R(uint32_t, rt_import_record, (uint32_t addr), (addr))                 \
     R(uint32_t, rt_import_name, (uint32_t addr, uint32_t names), (addr, names)) \
+    R(int, rt_import_show, (uint32_t packets, uint32_t list), (packets, list)) \
+    R(uint32_t, rt_import_shown_name, (uint32_t name), (name))             \
     R(int, rt_import_find, (CPUContext * ctx, uint32_t name, uint32_t to), (ctx, name, to)) \
     R(uint32_t, rt_mfc0, (CPUContext * ctx, int reg), (ctx, reg))          \
     R(uint32_t, rt_mfc2, (CPUContext * ctx, int reg), (ctx, reg))          \
@@ -44,6 +46,7 @@ extern "C" {
     V(rt_import_list, (uint32_t r, uint32_t p, uint32_t k, uint32_t m, uint32_t v), (r, p, k, m, v)) \
     V(rt_import_loaded, (CPUContext * ctx, uint32_t table, uint32_t count), (ctx, table, count)) \
     V(rt_import_driver, (CPUContext * ctx), (ctx))                                     \
+    V(rt_import_shown, (void), ())                                                    \
     V(rt_import_engine, (uint32_t car), (car))                                        \
     V(rt_import_lookup, (CPUContext * ctx), (ctx))                                     \
     V(rt_import_cars, (uint32_t names, uint32_t players, uint32_t count), (names, players, count)) \
@@ -88,6 +91,7 @@ typedef struct NativeTMGame {
     uint32_t cpu_speed; /* the game's default --cpu-speed, 0 = runtime default */
     RecompResultReader result; /* where the game keeps a match's result; all zero for none */
     RecompOnlineView online;   /* how the game splits the screen; all zero for none */
+    RecompShow show;           /* how its car select shows a car; all zero when an import can't be shown */
     const RecompStat* stats;   /* what a stats mod can change */
     uint32_t stat_count;
     uint32_t code_mods; /* how many were built in */

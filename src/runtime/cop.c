@@ -1,4 +1,5 @@
 #include "psx_runtime.h"
+#include "show.h"
 
 uint32_t rt_mfc0(CPUContext* ctx, int reg) { return ctx->cop0[reg & 31]; }
 void rt_mtc0(CPUContext* ctx, int reg, uint32_t value) { ctx->cop0[reg & 31] = value; }
@@ -17,4 +18,7 @@ uint32_t rt_mfc2(CPUContext* ctx, int reg) {
 void rt_mtc2(CPUContext* ctx, int reg, uint32_t value) { gte_write_data(&ctx->gte, reg, value); }
 uint32_t rt_cfc2(CPUContext* ctx, int reg) { return gte_read_ctrl(&ctx->gte, reg); }
 void rt_ctc2(CPUContext* ctx, int reg, uint32_t value) { gte_write_ctrl(&ctx->gte, reg, value); }
-void rt_gte_command(CPUContext* ctx, uint32_t raw) { gte_command(&ctx->gte, raw); }
+void rt_gte_command(CPUContext* ctx, uint32_t raw) {
+    if (g_show_watch) show_note(&ctx->gte, raw);
+    gte_command(&ctx->gte, raw);
+}

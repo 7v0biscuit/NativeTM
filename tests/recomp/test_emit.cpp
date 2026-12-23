@@ -143,6 +143,17 @@ TEST(the_games_loader_asks_for_imported_vehicles_first) {
     body.imports.body = kBase, body.imports.body_player = 0x80012340, body.imports.body_computer = 0x80012350;
     body.imports.level = 0x80018000, body.imports.computers = 0x80012360, body.imports.computer_size = 0x560;
     CHECK(contains(emit(a, body, "bodies").code, "rt_import_body(ctx, 0x80012340u, 0x80012350u, 0x80018000u, 0x80012360u, 0x00000560u);"));
+    EmitOptions show;
+    show.imports.show.car = kBase, show.imports.show.packets = "a0+8";
+    show.imports.show.name_at = kBase, show.imports.show.name_in = "v0";
+    e = emit(a, show, "show");
+    CHECK(contains(e.code, "if (rt_import_show(ctx->a0 + 8u, 0)) {\n        func_80010000(ctx);\n        rt_import_shown();\n        return;"));
+    CHECK(contains(e.code, "ctx->v0 = rt_import_shown_name(ctx->v0);"));
+    show.imports.show.from = {0x80012344, 0x80012348}, show.imports.show.kind = 0x232D, show.imports.show.only = 0x80012350;
+    show.imports.show.when = 0x80012360, show.imports.show.when_value = 2, show.imports.show.packets = "a2", show.imports.show.list = "a1";
+    CHECK(contains(emit(a, show, "showwhen").code,
+                   "if ((ctx->ra == 0x80012344u || ctx->ra == 0x80012348u) && mem_read16(ctx->a0) == 0x0000232Du && mem_read32(0x80012350u) == ctx->a0 && "
+                   "mem_read32(0x80012360u) == 0x00000002u && rt_import_show(ctx->a2, ctx->a1)) {"));
     auto plain = emit(a, EmitOptions{}, "noimports");
     CHECK(!contains(plain.code, "rt_import"));
 }

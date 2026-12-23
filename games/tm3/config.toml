@@ -53,6 +53,21 @@ unpacks = "yes"   # levels bring code of their own: each PC runs through all of 
 # Where it lists the cars of a match, loads a file for each kind, makes the
 # drivers and looks up their names, for giving a driver a vehicle from another
 # game (src/runtime/psx_runtime.h).
+# How car select draws the car a player is picking, for showing an imported
+# one instead: the function, where its next shape goes, whose pick it is, how
+# big a car is, and which instruction has its name where.
+[show]
+car = 0x800255BC
+only = 0x800D1C50  # the camera follows it
+when = 0x800D2D48  # in the menus
+when_value = 2
+packets = "a2"
+player = 0x80089A14
+name_at = 0x80053DA8
+name_in = "a0"
+size = 300
+up = -60
+
 [imports]
 list = 0x80048CA4
 roster = 0x800D2CC8

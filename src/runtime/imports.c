@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "gpu.h"
+#include "show.h"
 #include "spu_internal.h"
 
 /* Half a megabyte of the imports' memory for each driver, names before it. */
@@ -482,6 +483,16 @@ uint32_t rt_import_name(uint32_t addr, uint32_t names) {
     return (slot - names) / 4;
 }
 
+uint32_t rt_import_shown_name(uint32_t name) {
+    const int who = show_who();
+    if (who < 0 || !s_name[who][0]) return name;
+    const uint32_t to = NAMES_AT + (uint32_t)who * NAME_ROOM + 4;
+    uint32_t n = 0;
+    do mem_write8(to + n, (uint8_t)s_name[who][n]);
+    while (s_name[who][n++]);
+    return to;
+}
+
 void rt_import_cars(uint32_t names, uint32_t players, uint32_t count) {
     const uint32_t people = mem_read32(players);
     uint32_t cars = mem_read32(count);
@@ -674,11 +685,18 @@ int imports_add(const char* text, char* err, int err_len) {
     snprintf(s_folder[who], sizeof(s_folder[0]), "%s", eq + 1);
     read_numbers(who);
     read_engine(who, s_folder[who]);
+    if (who < IMPORT_PLAYERS) {
+        char shown[1100];
+        snprintf(shown, sizeof(shown), "%.1000s/shown.bin", s_folder[who]);
+        show_read(who, shown);
+        show_called(who, s_name[who]);
+    }
     mem_use_imports(1);
     return 0;
 }
 
 void imports_clear(void) {
+    show_clear();
     spu_forget_own();
     for (int k = 0; k < DRIVERS + IMPORT_BOSSES; ++k) free(s_engine[k]), s_engine[k] = NULL;
     memset(s_folder, 0, sizeof(s_folder));

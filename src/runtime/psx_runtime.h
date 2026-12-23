@@ -62,6 +62,17 @@ typedef struct RecompOnlineView {
     uint32_t other_bytes, other_addr, other_value;
 } RecompOnlineView;
 extern const RecompOnlineView recomp_online;
+
+/* How the game's car select shows the car a player is picking, so that an
+   imported vehicle can be shown in its place; all zero when it can't. */
+typedef struct RecompShow {
+    uint32_t player, second;         /* where it keeps who is picking, and what is there for player 2 */
+    int32_t size, up;                /* a usual car's length in the game's units; how far the ground is over a car's middle */
+    uint32_t z_up;                   /* its axes: 1: right, forward, up; 0: right, down, forward */
+    uint32_t flat_page, flat_corner; /* a flat picture instead: its texture page, and where it begins */
+    uint32_t flat_name_page, flat_name_corner; /* the same for its name */
+} RecompShow;
+extern const RecompShow recomp_show;
 /* A number of the game's a stats mod can change (stats.h), from the [stats]
    section of its config: kept in the program's data (bytes as in
    recomp_cond.h), set by the instruction at addr (bytes 0), or kept in a file
@@ -157,6 +168,15 @@ void rt_import_take(CPUContext* ctx, uint32_t first, uint32_t size, uint32_t cop
 /* Before a sound starts: car is the address of the car whose engine it is, or 0
    for any other sound. An imported vehicle has an engine of its own. */
 void rt_import_engine(uint32_t car);
+
+/* Before car select draws the car a player is picking, and after. packets is
+   the address of where its next shape goes; or, when it is linked to list, the
+   next shape's place itself. 1 from the first when an imported vehicle is shown
+   instead: the function then calls itself to draw. */
+int rt_import_show(uint32_t packets, uint32_t list);
+void rt_import_shown(void);
+/* The name to show there instead of the one at that address. */
+uint32_t rt_import_shown_name(uint32_t name);
 
 /* The first game has its cars in the level's own file. First thing in the
    function that gives a car (a0) its numbers by its number in the level (a1):

@@ -52,6 +52,20 @@ menu = "wait 1500, down, cross, wait 130, p2 cross, wait 100, players left right
 
 # Numbers a stats mod can change (docs/modding.md): "set" is the instruction
 # that stores one when a car is set up, "s32" one in the program's data.
+# How car select draws the car a player is picking, for showing an imported
+# one instead: the function, where its next shape goes, whose pick it is, how
+# big a car is, and which instruction has its name where.
+[show]
+car = 0x800FEBE8
+from = [0x8013D1E0, 0x8013D2E8]
+packets = "a0+8"
+player = 0x801FFF78
+second = 2
+name_at = 0x8013C500
+name_in = "v0"
+size = 4000
+z_up = 1
+
 [imports]
 # Where a car of the match gets its numbers: an imported one gets its own, and
 # its body goes over the car's in the level.

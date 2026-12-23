@@ -62,6 +62,7 @@
 #include "wav.h"
 #include "cli.h"
 #include "own_view.h"
+#include "show.h"
 #include "stats.h"
 #include "imports.h"
 #include "predict.h"
@@ -407,6 +408,7 @@ static void print_updates(void) {
 }
 
 static void on_frame(void) {
+    show_vblank();
     ++s_frame;
     if (s_hardware) replace_lost_renderer();
     count_update();
@@ -745,6 +747,7 @@ static void use_stats(const RecompStat* stats, uint32_t count, const char* path,
 #define GAME_CPU_SPEED plugin_cpu_speed()
 #define GAME_RESULT_READER plugin_result_reader()
 #define GAME_ONLINE_VIEW plugin_online_view()
+#define GAME_SHOW plugin_show()
 #define GAME_STATS plugin_stats()
 #define GAME_CODE_MODS plugin_code_mods()
 #define GAME_STAT_COUNT plugin_stat_count()
@@ -754,6 +757,7 @@ int nativetm_main(int argc, char** argv) {
 #define GAME_CPU_SPEED recomp_cpu_speed
 #define GAME_RESULT_READER (&recomp_result)
 #define GAME_ONLINE_VIEW (&recomp_online)
+#define GAME_SHOW (&recomp_show)
 #define GAME_STATS recomp_stats
 #define GAME_CODE_MODS recomp_code_mods
 #define GAME_STAT_COUNT recomp_stat_count
@@ -1086,6 +1090,7 @@ int main(int argc, char** argv) {
         mem_use_imports(0);
     }
     imports_use_stats(GAME_STATS, GAME_STAT_COUNT);
+    show_place(GAME_SHOW);
     if (stats_file) use_stats(GAME_STATS, GAME_STAT_COUNT, stats_file, disc);
     cdrom_insert(disc);
     if (s_online) {

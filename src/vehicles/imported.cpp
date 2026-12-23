@@ -1,6 +1,7 @@
 #include "imported.h"
 
 #include "engine.h"
+#include "shown.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -688,6 +689,11 @@ std::vector<std::string> make_imports(const std::vector<Import>& list, const std
             write(folder / "numbers.txt", std::vector<uint8_t>(own.begin(), own.end()));
             return folder.string();
         }
+        std::vector<uint8_t> shown;
+        std::filesystem::remove(folder / "shown.bin", ec);
+        if (i.driver != Driver::computer &&
+            shown_file(car, game, length_of(car) * scale_for(i.game, game, car) / usual_length(game) * kShownLength, shown, err))
+            write(folder / "shown.bin", shown);
         const Special* special = special_of(i, game);
         own += "name = " + shown_name(which.name) + "\n";
         if (game == "tm4") {

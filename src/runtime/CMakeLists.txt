@@ -8,6 +8,7 @@ add_library(nativetm_runtime STATIC
   own_view.c
   stats.c
   imports.c
+  show.c
   bios.c
   bios_libc.c
   bios_card.c

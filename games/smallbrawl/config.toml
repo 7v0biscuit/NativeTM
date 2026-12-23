@@ -42,6 +42,17 @@ levels = "Gridiron Gore, Carn-O-Maul, Minigolf Mayhem, Easy Death Oven, -, Meat 
 menu = "wait 4300, triangle, wait 360, triangle, wait 860, start, wait 560, start, wait 260, start, wait 1260, start, wait 1140, right, wait 20, cross, wait 180, cross, wait 60, right xlevel, cross, wait 60, players left right cross until u8 0x8011692F == 0"
 unpacks = "yes"
 
+# Car select shows a flat picture of each car: the page of video memory it is
+# in and where it begins on the screen, for showing an imported one instead,
+# and whose pick it is.
+[show]
+player = 0x8018B8B8
+second = 3
+flat_page = 0x1A
+flat_corner = 0x0020001D
+flat_name_page = 0x14
+flat_name_corner = 0x00410096
+
 [imports]
 match = 0x801692C8           # loads a match's files; a0 = the list of their names
 first_player = 0x80189BA4    # the two players' cars, the second -1 without one

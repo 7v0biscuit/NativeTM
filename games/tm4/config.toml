@@ -55,6 +55,20 @@ names = "DATA/MAIN.MR:os"
 # Vehicles imported from the other games. Each driver's car is a file on the
 # disc, found through the driver's name; imported ones have names and files of
 # their own, so any number of the drivers can have one.
+# How car select draws the car a player is picking, for showing an imported
+# one instead: the function, where its next shape goes, whose pick it is, how
+# big a car is, and which instruction has its name where.
+[show]
+module = "menu"
+car = 0x90015F50
+packets = "a2"
+list = "a1"
+player = 0x801FFE78
+name_at = 0x9000AAAC
+name_in = "a1"
+size = 300
+up = -60
+
 [imports]
 cars = 0x80032B20       # loads the match's cars
 car_names = 0x8005A2AC  # the drivers' names, players first
