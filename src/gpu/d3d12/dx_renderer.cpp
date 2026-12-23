@@ -16,17 +16,17 @@ void dx_transition(DxRenderer* r, DxTex* t, D3D12_RESOURCE_STATES to) {
 }
 
 static void destroy(DxRenderer* r) {
-    if (r->ctx.device) dxr_flush(r);
+    if (r->ctx.device) dxr_finish(r);
     dxd_destroy(r);
     dxr_vram_destroy(r);
     dxctx_destroy(&r->ctx);
     delete r;
 }
 
-extern "C" GpuBackend* dx_renderer_create(uint16_t* vram, int scale, int true_colour) {
+static GpuBackend* create(ID3D12Device* device, ID3D12CommandQueue* queue, uint16_t* vram, int scale, int true_colour) {
     if (scale < 1 || scale > 8 || !vram) return nullptr;
     DxRenderer* r = new DxRenderer();
-    if (dxctx_create(&r->ctx) != 0) {
+    if ((device ? dxctx_create_on(&r->ctx, device, queue) : dxctx_create(&r->ctx)) != 0) {
         destroy(r);
         return nullptr;
     }
@@ -51,6 +51,16 @@ extern "C" GpuBackend* dx_renderer_create(uint16_t* vram, int scale, int true_co
     r->base.sync_read = dxr_sync_read;
     return &r->base;
 }
+
+extern "C" GpuBackend* dx_renderer_create(uint16_t* vram, int scale, int true_colour) {
+    return create(nullptr, nullptr, vram, scale, true_colour);
+}
+
+extern "C" GpuBackend* dx_renderer_create_on(void* device, void* queue, uint16_t* vram, int scale, int true_colour) {
+    return device && queue ? create((ID3D12Device*)device, (ID3D12CommandQueue*)queue, vram, scale, true_colour) : nullptr;
+}
+
+extern "C" int dx_renderer_waits(GpuBackend* backend) { return ((DxRenderer*)backend->self)->ctx.waits; }
 
 extern "C" void dx_renderer_destroy(GpuBackend* backend) {
     if (!backend) return;

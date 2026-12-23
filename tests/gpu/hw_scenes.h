@@ -15,6 +15,10 @@
 #define HW_CREATE(vram, scale, tc) vk_renderer_create(vram, scale, tc)
 #define HW_DESTROY(b) vk_renderer_destroy(b)
 #define HW_READ_SCALED(b, x, y, w, h, out) vk_renderer_read_scaled(b, x, y, w, h, out)
+#define HW_READ_PICTURE(b, x, y, w, h, out) vk_renderer_read_picture(b, x, y, w, h, out)
+#define HW_SHOW(b, x, y, w, h, out) vk_renderer_show(b, x, y, w, h, out)
+#define HW_READ_SHOWN(b, out) vk_renderer_read_shown(b, out)
+#define HW_WAITS(b) vk_renderer_waits(b)
 #define HW_REQUIRE_ENV "NATIVETM_REQUIRE_VULKAN"
 #define HW_NAME "Vulkan"
 #elif defined(NATIVETM_TEST_D3D12)
@@ -22,6 +26,10 @@
 #define HW_CREATE(vram, scale, tc) dx_renderer_create(vram, scale, tc)
 #define HW_DESTROY(b) dx_renderer_destroy(b)
 #define HW_READ_SCALED(b, x, y, w, h, out) dx_renderer_read_scaled(b, x, y, w, h, out)
+#define HW_READ_PICTURE(b, x, y, w, h, out) dx_renderer_read_picture(b, x, y, w, h, out)
+#define HW_SHOW(b, x, y, w, h, out) dx_renderer_show(b, x, y, w, h, out)
+#define HW_READ_SHOWN(b, out) dx_renderer_read_shown(b, out)
+#define HW_WAITS(b) dx_renderer_waits(b)
 #define HW_REQUIRE_ENV "NATIVETM_REQUIRE_D3D12"
 #define HW_NAME "Direct3D 12"
 #else

@@ -57,6 +57,16 @@ struct GpuBackend {
     void (*restore_region)(void* self, int x, int y, int w, int h);
 };
 
+/* A picture that stays on the graphics card, ready for the window to draw.
+   `image` is a VkImage or an ID3D12Resource*, 8-bit BGRA. It is the same one
+   from picture to picture until `serial` changes; the one before it stays
+   valid until the change after that. */
+typedef struct {
+    uint64_t image;
+    int w, h;
+    uint32_t serial;
+} GpuShown;
+
 /* Software renderer drawing straight into the front end's 1x VRAM. */
 GpuBackend* soft_renderer_create(uint16_t* vram);
 

@@ -11,6 +11,7 @@ set(shaders "")
 nativetm_embed_dxbc(shaders ${NATIVETM_HW_SHADERS}/fullscreen.hlsl vs_5_1 vs_main dx_fullscreen_vs)
 nativetm_embed_dxbc(shaders ${NATIVETM_HW_SHADERS}/upload.hlsl ps_5_1 ps_main dx_upload_ps)
 nativetm_embed_dxbc(shaders ${NATIVETM_HW_SHADERS}/downscale.hlsl ps_5_1 ps_main dx_downscale_ps)
+nativetm_embed_dxbc(shaders ${NATIVETM_HW_SHADERS}/show.hlsl ps_5_1 ps_main dx_show_ps)
 nativetm_embed_dxbc(shaders ${NATIVETM_HW_SHADERS}/draw.hlsl vs_5_1 vs_main dx_draw_vs)
 nativetm_embed_dxbc(shaders ${NATIVETM_HW_SHADERS}/draw.hlsl ps_5_1 ps_main dx_draw_ps)
 

@@ -22,6 +22,17 @@ const char* dx_renderer_device_name(GpuBackend* backend);
 /* The graphics card stopped answering (a driver reset or update, an unplugged
    card): make a new renderer. */
 int dx_renderer_lost(GpuBackend* backend);
+/* The same on the window's device (an ID3D12Device* and its direct
+   ID3D12CommandQueue*), so that it can draw what dx_renderer_show makes. */
+GpuBackend* dx_renderer_create_on(void* device, void* queue, uint16_t* vram, int scale, int true_colour);
+/* Copies a rectangle of the scaled image (scaled pixels) into a picture for
+   the window and sends off everything drawn so far, waiting for none of it.
+   Say so with dx_renderer_window_drew once the window has drawn it. */
+int dx_renderer_show(GpuBackend* backend, int x, int y, int w, int h, GpuShown* out);
+void dx_renderer_window_drew(GpuBackend* backend);
+/* Tests: the picture last shown, and how often the game waited for the card. */
+int dx_renderer_read_shown(GpuBackend* backend, uint8_t* bgra);
+int dx_renderer_waits(GpuBackend* backend);
 /* Tests: be lost after this many more submits. */
 void dx_renderer_lose_after(GpuBackend* backend, int submits);
 /* Copies a rectangle of the scaled VRAM texture (scaled pixels) into `rgba`,

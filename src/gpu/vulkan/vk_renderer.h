@@ -20,6 +20,18 @@ const char* vk_renderer_device_name(GpuBackend* backend);
 /* The graphics card stopped answering (a driver reset or update, an unplugged
    card): make a new renderer. */
 int vk_renderer_lost(GpuBackend* backend);
+/* Copies a rectangle of the scaled image (scaled pixels) into a picture for
+   the window and sends off everything drawn so far, waiting for none of it. */
+int vk_renderer_show(GpuBackend* backend, int x, int y, int w, int h, GpuShown* out);
+/* The device a window needs to draw such a picture. -1 when it can't show any. */
+typedef struct {
+    void *instance, *physical, *device;
+    uint32_t queue_family;
+} VkSharedDevice;
+int vk_renderer_shared_device(GpuBackend* backend, VkSharedDevice* out);
+/* Tests: the picture last shown, and how often the game waited for the card. */
+int vk_renderer_read_shown(GpuBackend* backend, uint8_t* bgra);
+int vk_renderer_waits(GpuBackend* backend);
 /* Tests: be lost after this many more submits. */
 void vk_renderer_lose_after(GpuBackend* backend, int submits);
 /* Copies a rectangle of the scaled VRAM image (scaled pixels) into `rgba`,

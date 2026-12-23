@@ -45,7 +45,7 @@ GpuBackend* vk_renderer_create(uint16_t* vram, int scale, int true_colour) {
 void vk_renderer_destroy(GpuBackend* backend) {
     if (!backend) return;
     VkRenderer* r = (VkRenderer*)backend->self;
-    vkr_flush(r);
+    vkr_finish(r);
     vkd_destroy(r);
     vkr_vram_destroy(r);
     vkctx_destroy(&r->ctx);
@@ -60,4 +60,16 @@ int vk_renderer_lost(GpuBackend* backend) { return ((VkRenderer*)backend->self)-
 
 void vk_renderer_lose_after(GpuBackend* backend, int submits) {
     ((VkRenderer*)backend->self)->ctx.lose_after = submits;
+}
+
+int vk_renderer_waits(GpuBackend* backend) { return ((VkRenderer*)backend->self)->ctx.waits; }
+
+int vk_renderer_shared_device(GpuBackend* backend, VkSharedDevice* out) {
+    const VkCtx* c = &((VkRenderer*)backend->self)->ctx;
+    if (!c->can_present) return -1;
+    out->instance = c->instance;
+    out->physical = c->physical;
+    out->device = c->device;
+    out->queue_family = c->queue_family;
+    return 0;
 }

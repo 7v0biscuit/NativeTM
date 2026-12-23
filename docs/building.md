@@ -112,7 +112,11 @@ its own functions are put above them as comments.
   and builds it into the game). On Linux, install the X11 and/or Wayland
   development packages first (for example `libx11-dev libxext-dev
   libxcursor-dev libxi-dev libxrandr-dev libxfixes-dev libxss-dev`), or the
-  window cannot open. Turn it off with `-DNATIVETM_WINDOW=OFF`; games then
+  window cannot open. With Vulkan and Direct3D 12 the window draws on the
+  renderer's own graphics device, so pictures never leave the card; set
+  `NATIVETM_NO_SHARING=1` to send them through memory instead, which helps to
+  tell where a wrong picture comes from.
+  Turn it off with `-DNATIVETM_WINDOW=OFF`; games then
   need `--headless`.
 - For the Direct3D 12 renderer (Windows only): nothing beyond Visual Studio's
   Windows SDK, which provides `fxc.exe` for the shaders. Turn it off with

@@ -22,12 +22,18 @@ static SDL_Texture* s_texture;
 static int s_tex_w, s_tex_h, s_linear;
 static int s_tex_bytes;
 static SDL_Gamepad* s_gamepads[2];
+static SDL_Texture* s_shared; /* wraps a picture on the shared device */
+static uint32_t s_shared_serial;
+static int s_shares, s_vsync_on;
 static SDL_AudioStream* s_audio;
 static FramePacer s_pacer;
 static uint64_t s_opened_ns;
 
 #define AUDIO_RATE 44100
-#define AUDIO_TARGET_FRAMES (AUDIO_RATE / 20) /* 50 ms queued */
+static AudioReserve s_reserve;
+/* Shared with the sound thread, under the stream's lock. */
+static int s_dry;           /* it ran out and nothing new has come yet */
+static int s_end_l, s_end_r; /* the last sample queued */
 
 static void add_gamepad(SDL_JoystickID id) {
     for (int i = 0; i < 2; ++i)
@@ -53,24 +59,84 @@ static int s_pictures_skipped; /* left out to keep the game's speed */
 /* Sound: how often the queue ran dry or was too full, and pushes in all. */
 static int s_audio_gaps, s_audio_drops, s_audio_pushes;
 
+/* On the sound thread, when the sound card wants more. Nothing here waits,
+   allocates or prints. */
+static void SDLCALL sound_wanted(void* userdata, SDL_AudioStream* stream, int additional, int total) {
+    (void)userdata;
+    (void)total;
+    if (additional <= 0 || s_dry) return;
+    int16_t tail[AUDIO_FADE_FRAMES * 2];
+    audio_fade_out(tail, s_end_l, s_end_r);
+    SDL_PutAudioStreamData(stream, tail, (int)sizeof tail);
+    s_dry = 1;
+}
+
 static void open_audio(void) {
     SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, AUDIO_RATE};
     s_audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
-    if (s_audio) SDL_ResumeAudioStreamDevice(s_audio);
     s_audio_pushes = 0;
+    audio_reserve_start(&s_reserve, AUDIO_RATE);
+    s_dry = 1; /* nothing yet: the first sound is preceded by the reserve */
+    s_end_l = s_end_r = 0;
+    if (!s_audio) return;
+    SDL_SetAudioStreamGetCallback(s_audio, sound_wanted, NULL);
+    SDL_ResumeAudioStreamDevice(s_audio);
 }
 
-int window_open(int fullscreen, int filter_linear) {
+/* A renderer for the window on the same device as the game's. NULL when that
+   is not possible here. */
+static SDL_Renderer* shared_renderer(WindowDevice* share) {
+    const int kind = share->kind;
+    share->kind = WINDOW_SHARES_NOTHING;
+    /* Someone chose how the window is drawn: leave it at that. */
+    const char* chosen = SDL_GetHint(SDL_HINT_RENDER_DRIVER);
+    if (kind == WINDOW_SHARES_NOTHING || (chosen && *chosen)) return NULL;
+    SDL_PropertiesID p = SDL_CreateProperties();
+    SDL_SetPointerProperty(p, SDL_PROP_RENDERER_CREATE_WINDOW_POINTER, s_window);
+    if (kind == WINDOW_SHARES_VULKAN) {
+        SDL_SetStringProperty(p, SDL_PROP_RENDERER_CREATE_NAME_STRING, "vulkan");
+        SDL_SetPointerProperty(p, SDL_PROP_RENDERER_CREATE_VULKAN_INSTANCE_POINTER, share->instance);
+        SDL_SetPointerProperty(p, SDL_PROP_RENDERER_CREATE_VULKAN_PHYSICAL_DEVICE_POINTER, share->physical);
+        SDL_SetPointerProperty(p, SDL_PROP_RENDERER_CREATE_VULKAN_DEVICE_POINTER, share->device);
+        SDL_SetNumberProperty(p, SDL_PROP_RENDERER_CREATE_VULKAN_GRAPHICS_QUEUE_FAMILY_INDEX_NUMBER, share->queue_family);
+        SDL_SetNumberProperty(p, SDL_PROP_RENDERER_CREATE_VULKAN_PRESENT_QUEUE_FAMILY_INDEX_NUMBER, share->queue_family);
+    } else {
+        SDL_SetStringProperty(p, SDL_PROP_RENDERER_CREATE_NAME_STRING, "direct3d12");
+    }
+    SDL_Renderer* r = SDL_CreateRendererWithProperties(p);
+    SDL_DestroyProperties(p);
+    if (!r) return NULL;
+    if (kind == WINDOW_SHARES_D3D12) {
+        SDL_PropertiesID has = SDL_GetRendererProperties(r);
+        share->device = SDL_GetPointerProperty(has, SDL_PROP_RENDERER_D3D12_DEVICE_POINTER, NULL);
+        share->queue = SDL_GetPointerProperty(has, SDL_PROP_RENDERER_D3D12_COMMAND_QUEUE_POINTER, NULL);
+        if (!share->device || !share->queue) {
+            SDL_DestroyRenderer(r);
+            return NULL;
+        }
+    }
+    share->kind = kind;
+    return r;
+}
+
+/* The ordinary way: pictures come from memory. */
+static void plain_renderer(void) {
+    if (s_window) s_renderer = SDL_CreateRenderer(s_window, NULL);
+    /* No usable GPU drawing API (e.g. a machine without OpenGL behind SDL's
+       offscreen driver): SDL's own software drawing still shows the picture. */
+    if (s_window && !s_renderer) s_renderer = SDL_CreateRenderer(s_window, SDL_SOFTWARE_RENDERER);
+}
+
+int window_open(int fullscreen, int filter_linear, WindowDevice* share) {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         printf("[nativetm] cannot open a window: %s (use --headless)\n", SDL_GetError());
         return -1;
     }
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
     s_window = SDL_CreateWindow("NativeTM", s_widescreen ? 1280 : WINDOW_DEFAULT_W, WINDOW_DEFAULT_H, flags);
-    if (s_window) s_renderer = SDL_CreateRenderer(s_window, NULL);
-    /* No usable GPU drawing API (e.g. a machine without OpenGL behind SDL's
-       offscreen driver): SDL's own software drawing still shows the picture. */
-    if (s_window && !s_renderer) s_renderer = SDL_CreateRenderer(s_window, SDL_SOFTWARE_RENDERER);
+    if (s_window && share) s_renderer = shared_renderer(share);
+    s_shares = s_renderer != NULL;
+    if (!s_renderer) plain_renderer();
     if (!s_window || !s_renderer) {
         printf("[nativetm] cannot open a window: %s (use --headless)\n", SDL_GetError());
         window_close();
@@ -78,23 +144,34 @@ int window_open(int fullscreen, int filter_linear) {
     }
     s_linear = filter_linear;
     s_opened_ns = SDL_GetTicksNS();
+    /* The game, its pictures and its sound all come from this thread. */
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
     /* Sound is optional: a machine with no audio device still plays. */
     if (SDL_InitSubSystem(SDL_INIT_AUDIO)) open_audio();
     if (!s_audio) printf("[nativetm] no sound output: %s\n", SDL_GetError());
     return 0;
 }
 
-/* Draws the last frame into the back buffer. */
-static void draw(void) {
+static SDL_Texture* s_last; /* the picture on screen */
+
+/* Draws a picture into the back buffer. */
+static void draw(SDL_Texture* picture) {
     int ww = 0, wh = 0;
     SDL_GetCurrentRenderOutputSize(s_renderer, &ww, &wh);
     SDL_SetRenderDrawColor(s_renderer, 0, 0, 0, 255);
     SDL_RenderClear(s_renderer);
-    if (s_texture) {
+    if (picture) {
         WindowRect r = s_widescreen ? window_fit_aspect(ww, wh, 16, 9) : window_fit(ww, wh);
         SDL_FRect dst = {(float)r.x, (float)r.y, (float)r.w, (float)r.h};
-        SDL_RenderTexture(s_renderer, s_texture, NULL, &dst);
+        SDL_RenderTexture(s_renderer, picture, NULL, &dst);
     }
+}
+
+static void present(SDL_Texture* picture) {
+    s_last = picture;
+    draw(picture);
+    SDL_RenderPresent(s_renderer);
+    frame_stats_shown(&s_frame_stats, SDL_GetTicksNS());
 }
 
 void window_present(const uint8_t* pixels, int w, int h, int bytes) {
@@ -110,9 +187,42 @@ void window_present(const uint8_t* pixels, int w, int h, int bytes) {
         SDL_SetTextureBlendMode(s_texture, SDL_BLENDMODE_NONE);
     }
     SDL_UpdateTexture(s_texture, NULL, pixels, w * bytes);
-    draw();
-    SDL_RenderPresent(s_renderer);
-    frame_stats_shown(&s_frame_stats, SDL_GetTicksNS());
+    present(s_texture);
+}
+
+int window_present_shared(uint64_t image, int w, int h, uint32_t serial) {
+    if (!s_renderer || !s_shares || !image) return -1;
+    if (!s_shared || serial != s_shared_serial) {
+        if (s_shared) SDL_DestroyTexture(s_shared);
+        SDL_PropertiesID p = SDL_CreateProperties();
+        SDL_SetNumberProperty(p, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_ARGB8888);
+        SDL_SetNumberProperty(p, SDL_PROP_TEXTURE_CREATE_ACCESS_NUMBER, SDL_TEXTUREACCESS_STATIC);
+        SDL_SetNumberProperty(p, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, w);
+        SDL_SetNumberProperty(p, SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER, h);
+        /* Each driver looks only at its own. */
+        SDL_SetNumberProperty(p, SDL_PROP_TEXTURE_CREATE_VULKAN_TEXTURE_NUMBER, (Sint64)image);
+        SDL_SetPointerProperty(p, SDL_PROP_TEXTURE_CREATE_D3D12_TEXTURE_POINTER, (void*)(uintptr_t)image);
+        s_shared = SDL_CreateTextureWithProperties(s_renderer, p);
+        SDL_DestroyProperties(p);
+        if (!s_shared) return -1;
+        SDL_SetTextureScaleMode(s_shared, s_linear ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+        SDL_SetTextureBlendMode(s_shared, SDL_BLENDMODE_NONE);
+        s_shared_serial = serial;
+    }
+    present(s_shared);
+    return 0;
+}
+
+void window_stop_sharing(void) {
+    if (!s_shares) return;
+    if (s_shared) SDL_DestroyTexture(s_shared);
+    if (s_texture) SDL_DestroyTexture(s_texture);
+    if (s_renderer) SDL_DestroyRenderer(s_renderer);
+    s_shared = s_texture = s_last = NULL;
+    s_renderer = NULL;
+    s_shares = 0;
+    plain_renderer();
+    if (s_vsync_on) window_set_vsync(1);
 }
 
 void window_print_stats(void) {
@@ -121,7 +231,7 @@ void window_print_stats(void) {
                frame_stats_average_fps(&s_frame_stats), frame_stats_low_fps(&s_frame_stats),
                frame_stats_ms(&s_frame_stats, 50), frame_stats_ms(&s_frame_stats, 95), frame_stats_ms(&s_frame_stats, 99));
     if (s_pictures_skipped) printf("[nativetm] left out %d pictures to keep the game's speed\n", s_pictures_skipped);
-    if (s_audio) printf("[nativetm] sound: ran dry %d times, skipped ahead %d times\n", s_audio_gaps, s_audio_drops);
+    if (s_audio) printf("[nativetm] sound: ran dry %d times, skipped ahead %d times, reserve %d ms\n", s_audio_gaps, s_audio_drops, s_reserve.target * 1000 / AUDIO_RATE);
 }
 
 int window_poll(void) {
@@ -140,7 +250,7 @@ int window_poll(void) {
 
 int window_screenshot(const char* bmp_path) {
     if (!s_renderer) return -1;
-    draw();
+    draw(s_last);
     SDL_Surface* shot = SDL_RenderReadPixels(s_renderer, NULL);
     if (!shot) return -1;
     SDL_Surface* rgb = SDL_ConvertSurface(shot, SDL_PIXELFORMAT_RGB24);
@@ -221,6 +331,7 @@ void window_wait_frame(uint64_t period_ns) {
 }
 
 void window_set_vsync(int on) {
+    s_vsync_on = on;
     if (s_renderer && !SDL_SetRenderVSync(s_renderer, on ? 1 : 0) && on)
         printf("[nativetm] vertical sync is not available: %s\n", SDL_GetError());
 }
@@ -234,20 +345,55 @@ int window_skip_picture(uint64_t period_ns) {
 double window_seconds(void) { return (double)(SDL_GetTicksNS() - s_opened_ns) / 1e9; }
 
 void window_audio_push(const int16_t* samples, int frames) {
+    static uint64_t last_ns;
+    static int fade = AUDIO_FADE_FRAMES;
     if (!s_audio || frames <= 0) return;
+    const uint64_t now = SDL_GetTicksNS();
     int queued = SDL_GetAudioStreamQueued(s_audio) / 4;
-    if (audio_sync_should_drop(queued, AUDIO_TARGET_FRAMES)) {
+    if (audio_sync_should_drop(queued, s_reserve.target)) {
+        /* Leave this out, with a soft end before it and a soft start after. */
+        if (fade >= AUDIO_FADE_FRAMES) {
+            int16_t tail[AUDIO_FADE_FRAMES * 2];
+            audio_fade_out(tail, s_end_l, s_end_r);
+            SDL_PutAudioStreamData(s_audio, tail, (int)sizeof tail);
+            fade = 0;
+        }
         ++s_audio_drops;
+        last_ns = now;
         return;
     }
-    static const int16_t silence[AUDIO_TARGET_FRAMES * 2];
-    const int fill = audio_sync_silence(queued, AUDIO_TARGET_FRAMES);
-    if (fill && s_audio_pushes) ++s_audio_gaps;
+    SDL_LockAudioStream(s_audio);
+    const int dry = s_dry;
+    s_dry = 0;
+    s_end_l = samples[frames * 2 - 2];
+    s_end_r = samples[frames * 2 - 1];
+    if (dry) {
+        if (s_audio_pushes) {
+            ++s_audio_gaps;
+            audio_reserve_ran_dry(&s_reserve, (int)((now - last_ns) / 1000000));
+        }
+        /* Build the reserve up again, then come back softly. */
+        static const int16_t silence[AUDIO_RATE / 5 * 2];
+        const int fill = s_reserve.target - queued;
+        if (fill > 0) SDL_PutAudioStreamData(s_audio, silence, fill * 4);
+        if (fill > 0) queued += fill;
+        fade = 0;
+    }
+    last_ns = now;
     ++s_audio_pushes;
-    if (fill) SDL_PutAudioStreamData(s_audio, silence, fill * 4);
-    queued += fill;
-    SDL_SetAudioStreamFrequencyRatio(s_audio, audio_sync_ratio(queued, AUDIO_TARGET_FRAMES));
-    SDL_PutAudioStreamData(s_audio, samples, frames * 4);
+    audio_reserve_played(&s_reserve, frames);
+    SDL_SetAudioStreamFrequencyRatio(s_audio, audio_sync_ratio(queued, s_reserve.target));
+    if (fade < AUDIO_FADE_FRAMES) {
+        int16_t head[AUDIO_FADE_FRAMES * 2];
+        const int n = frames < AUDIO_FADE_FRAMES ? frames : AUDIO_FADE_FRAMES;
+        memcpy(head, samples, (size_t)n * 4);
+        fade = audio_fade_in(head, n, fade);
+        SDL_PutAudioStreamData(s_audio, head, n * 4);
+        samples += n * 2;
+        frames -= n;
+    }
+    if (frames > 0) SDL_PutAudioStreamData(s_audio, samples, frames * 4);
+    SDL_UnlockAudioStream(s_audio);
 }
 
 void window_close(void) {
@@ -257,9 +403,12 @@ void window_close(void) {
         if (s_gamepads[i]) SDL_CloseGamepad(s_gamepads[i]);
         s_gamepads[i] = NULL;
     }
+    if (s_shared) SDL_DestroyTexture(s_shared);
     if (s_texture) SDL_DestroyTexture(s_texture);
     if (s_renderer) SDL_DestroyRenderer(s_renderer);
     if (s_window) SDL_DestroyWindow(s_window);
+    s_shared = s_last = NULL;
+    s_shares = 0;
     s_texture = NULL;
     s_renderer = NULL;
     s_window = NULL;

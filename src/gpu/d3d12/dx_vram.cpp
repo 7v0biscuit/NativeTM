@@ -5,6 +5,7 @@
 #include "dx_internal.h"
 #include "dx_downscale_ps.h"
 #include "dx_fullscreen_vs.h"
+#include "dx_show_ps.h"
 #include "dx_upload_ps.h"
 
 static const UINT64 STAGING_BYTES = 4ull * 1024 * 1024;
@@ -99,7 +100,7 @@ static int make_root(DxRenderer* r) {
 }
 
 ID3D12PipelineState* dxr_make_pso(DxRenderer* r, const void* vs, size_t vs_bytes, const void* ps, size_t ps_bytes,
-                                  const D3D12_INPUT_ELEMENT_DESC* layout, UINT layout_n) {
+                                  const D3D12_INPUT_ELEMENT_DESC* layout, UINT layout_n, DXGI_FORMAT fmt) {
     D3D12_GRAPHICS_PIPELINE_STATE_DESC d = {};
     d.pRootSignature = r->root;
     d.VS.pShaderBytecode = vs;
@@ -115,7 +116,7 @@ ID3D12PipelineState* dxr_make_pso(DxRenderer* r, const void* vs, size_t vs_bytes
     d.InputLayout.NumElements = layout_n;
     d.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     d.NumRenderTargets = 1;
-    d.RTVFormats[0] = r->fmt;
+    d.RTVFormats[0] = fmt == DXGI_FORMAT_UNKNOWN ? r->fmt : fmt;
     d.SampleDesc.Count = 1;
     ID3D12PipelineState* pso = nullptr;
     if (FAILED(r->ctx.device->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&pso)))) return nullptr;
@@ -178,10 +179,12 @@ int dxr_vram_create(DxRenderer* r) {
                                  nullptr, 0);
     r->downscale_pso = dxr_make_pso(r, dx_fullscreen_vs, sizeof(dx_fullscreen_vs), dx_downscale_ps,
                                     sizeof(dx_downscale_ps), nullptr, 0);
-    if (!r->upload_pso || !r->downscale_pso) return -1;
+    r->show_pso = dxr_make_pso(r, dx_fullscreen_vs, sizeof(dx_fullscreen_vs), dx_show_ps, sizeof(dx_show_ps), nullptr, 0,
+                               DXGI_FORMAT_B8G8R8A8_UNORM);
+    if (!r->upload_pso || !r->downscale_pso || !r->show_pso) return -1;
 
     r->staging_size = STAGING_BYTES;
-    r->staging = dxr_make_buffer(r, r->staging_size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+    r->staging = dxr_make_buffer(r, r->staging_size * DXCTX_TURNS, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
     /* A full 1x read-back, or a scaled one of up to 1024 x 512 pixels with
        its rows padded to the 256-byte pitch. */
     /* Room for all of VRAM at 1x, or the largest picture at this scale. */
@@ -198,7 +201,7 @@ int dxr_vram_create(DxRenderer* r) {
     r->ctx.list->ClearRenderTargetView(rtv(r, DX_RTV_VRAM), zero, 0, nullptr);
     dx_transition(r, &r->vram, D3D12_RESOURCE_STATE_COPY_SOURCE);
     r->ctx.list->CopyResource(r->sample.res, r->vram.res);
-    return dxr_flush(r);
+    return dxr_finish(r);
 }
 
 void dxr_vram_destroy(DxRenderer* r) {
@@ -208,6 +211,7 @@ void dxr_vram_destroy(DxRenderer* r) {
     dx_release(r->readback);
     dx_release(r->upload_pso);
     dx_release(r->downscale_pso);
+    dx_release(r->show_pso);
     dx_release(r->root);
     dx_release(r->srv_heap);
     dx_release(r->rtv_heap);
@@ -216,6 +220,8 @@ void dxr_vram_destroy(DxRenderer* r) {
     dx_release(r->native.res);
     dx_release(r->down.res);
     dx_release(r->keep.res);
+    dx_release(r->show.res);
+    dx_release(r->show_before.res);
 }
 
 /* ---- command helpers -------------------------------------------------- */
@@ -227,7 +233,13 @@ int dxr_flush(DxRenderer* r) {
     r->draw_bound = 0;
     r->staging_used = 0;
     hw_batch_reset(&r->batch);
+    dxd_next_turn(r);
     return rc;
+}
+
+int dxr_finish(DxRenderer* r) {
+    const int rc = dxr_flush(r);
+    return dxctx_finish(&r->ctx) != 0 ? -1 : rc;
 }
 
 void dxr_bind_target(DxRenderer* r, int slot) {
@@ -363,7 +375,8 @@ void dxr_write(void* self, int x, int y, int w, int h) {
     dx_transition(r, &r->native, D3D12_RESOURCE_STATE_COPY_DEST);
     for (int i = 0; i < n; ++i) {
         const HwRect* p = &pieces[i];
-        UINT64 off = align_up(r->staging_used, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+        const UINT64 used = align_up(r->staging_used, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+        const UINT64 off = (UINT64)r->ctx.turn * r->staging_size + used;
         UINT pitch = (UINT)align_up((UINT64)p->w * 2, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
         for (int row = 0; row < p->h; ++row)
             memcpy(r->staging_map + off + (UINT64)row * pitch, r->vram1x + (p->y + row) * 1024 + p->x,
@@ -380,7 +393,7 @@ void dxr_write(void* self, int x, int y, int w, int h) {
         dst.pResource = r->native.res;
         dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         r->ctx.list->CopyTextureRegion(&dst, (UINT)p->x, (UINT)p->y, 0, &src, nullptr);
-        r->staging_used = off + (UINT64)pitch * (UINT64)p->h;
+        r->staging_used = used + (UINT64)pitch * (UINT64)p->h;
     }
     hw_mark_dirty(&r->batch, x, y, w, h);
     dx_transition(r, &r->native, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -422,12 +435,12 @@ static void unpack(const DxRenderer* r, const uint8_t* p, uint32_t c5[3], int* m
 
 /* Copies a box of `src` (its own pixel units) into the read-back buffer as a
    footprint of fw x fh pixels with `pitch` bytes per row, at (dx, dy). */
-static void copy_to_readback(DxRenderer* r, DxTex* src, UINT fw, UINT fh, UINT pitch, UINT dx, UINT dy,
+static void copy_to_readback(DxRenderer* r, DxTex* src, DXGI_FORMAT fmt, UINT fw, UINT fh, UINT pitch, UINT dx, UINT dy,
                              const D3D12_BOX* box) {
     D3D12_TEXTURE_COPY_LOCATION d = {}, s = {};
     d.pResource = r->readback;
     d.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-    d.PlacedFootprint.Footprint.Format = r->fmt;
+    d.PlacedFootprint.Footprint.Format = fmt;
     d.PlacedFootprint.Footprint.Width = fw;
     d.PlacedFootprint.Footprint.Height = fh;
     d.PlacedFootprint.Footprint.Depth = 1;
@@ -447,8 +460,8 @@ static int read_scaled(GpuBackend* backend, int x, int y, int w, int h, uint8_t*
     end_target(r);
     dx_transition(r, &r->vram, D3D12_RESOURCE_STATE_COPY_SOURCE);
     D3D12_BOX box = {(UINT)x, (UINT)y, 0, (UINT)(x + w), (UINT)(y + h), 1};
-    copy_to_readback(r, &r->vram, (UINT)w, (UINT)h, pitch, 0, 0, &box);
-    if (dxr_flush(r) != 0) return -1;
+    copy_to_readback(r, &r->vram, r->fmt, (UINT)w, (UINT)h, pitch, 0, 0, &box);
+    if (dxr_finish(r) != 0) return -1;
     const uint8_t* map = nullptr;
     D3D12_RANGE range = {0, (SIZE_T)pitch * (SIZE_T)h};
     if (FAILED(r->readback->Map(0, &range, (void**)&map))) return -1;
@@ -480,6 +493,89 @@ extern "C" int dx_renderer_read_picture(GpuBackend* backend, int x, int y, int w
     return read_scaled(backend, x, y, w, h, bgra, true);
 }
 
+/* ---- pictures for the window ------------------------------------------ */
+
+/* The window's drawing keeps its own note of the state a picture is in: a new
+   one is COPY_DEST to it, and once drawn it stays PIXEL_SHADER_RESOURCE. */
+static D3D12_RESOURCE_STATES window_state(const DxRenderer* r) {
+    return r->show_used ? D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE : D3D12_RESOURCE_STATE_COPY_DEST;
+}
+
+extern "C" int dx_renderer_show(GpuBackend* backend, int x, int y, int w, int h, GpuShown* out) {
+    DxRenderer* r = (DxRenderer*)backend->self;
+    if (w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > (int)r->width || y + h > (int)r->height) return -1;
+    if (!r->show.res || w != r->show_w || h != r->show_h) {
+        /* The window still has the last one; the one before that is free. */
+        if (r->show_before.res) {
+            if (dxr_finish(r) != 0) return -1;
+            dx_release(r->show_before.res);
+        }
+        r->show_before = r->show;
+        r->show = DxTex();
+        if (make_texture(r, (UINT)w, (UINT)h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+                         D3D12_RESOURCE_STATE_COPY_DEST, &r->show))
+            return -1;
+        r->ctx.device->CreateRenderTargetView(r->show.res, nullptr, rtv(r, DX_RTV_SHOW));
+        r->show_w = w;
+        r->show_h = h;
+        r->show_used = false;
+        ++r->show_serial;
+    }
+    hw_emit(&r->batch);
+    dxctx_begin(&r->ctx);
+    ID3D12GraphicsCommandList* l = r->ctx.list;
+    dx_transition(r, &r->vram, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    dx_transition(r, &r->show, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    D3D12_CPU_DESCRIPTOR_HANDLE target = rtv(r, DX_RTV_SHOW);
+    l->OMSetRenderTargets(1, &target, FALSE, nullptr);
+    D3D12_VIEWPORT vp = {};
+    vp.Width = (float)w;
+    vp.Height = (float)h;
+    vp.MaxDepth = 1.0f;
+    l->RSSetViewports(1, &vp);
+    dxr_scissor(r, 0, 0, w, h);
+    l->SetPipelineState(r->show_pso);
+    dxr_bind_root(r, DX_SRV_VRAM);
+    const UINT corner[2] = {(UINT)x, (UINT)y};
+    l->SetGraphicsRoot32BitConstants(0, 2, corner, 0);
+    l->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    l->DrawInstanced(3, 1, 0, 0);
+    end_target(r);
+    dx_transition(r, &r->show, window_state(r));
+    if (dxr_flush(r) != 0) return -1;
+    out->image = (uint64_t)(uintptr_t)r->show.res;
+    out->w = w;
+    out->h = h;
+    out->serial = r->show_serial;
+    return 0;
+}
+
+extern "C" void dx_renderer_window_drew(GpuBackend* backend) {
+    DxRenderer* r = (DxRenderer*)backend->self;
+    r->show_used = true;
+    r->show.state = window_state(r);
+}
+
+extern "C" int dx_renderer_read_shown(GpuBackend* backend, uint8_t* bgra) {
+    DxRenderer* r = (DxRenderer*)backend->self;
+    if (!r->show.res) return -1;
+    const UINT pitch = (UINT)align_up((UINT64)r->show_w * 4, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+    dxctx_begin(&r->ctx);
+    dx_transition(r, &r->show, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    const D3D12_BOX box = {0, 0, 0, (UINT)r->show_w, (UINT)r->show_h, 1};
+    copy_to_readback(r, &r->show, DXGI_FORMAT_B8G8R8A8_UNORM, (UINT)r->show_w, (UINT)r->show_h, pitch, 0, 0, &box);
+    dx_transition(r, &r->show, window_state(r));
+    if (dxr_finish(r) != 0) return -1;
+    const uint8_t* map = nullptr;
+    D3D12_RANGE range = {0, (SIZE_T)pitch * (SIZE_T)r->show_h};
+    if (FAILED(r->readback->Map(0, &range, (void**)&map))) return -1;
+    for (int row = 0; row < r->show_h; ++row)
+        memcpy(bgra + (size_t)row * (size_t)r->show_w * 4, map + (size_t)row * pitch, (size_t)r->show_w * 4);
+    D3D12_RANGE written = {0, 0};
+    r->readback->Unmap(0, &written);
+    return 0;
+}
+
 void dxr_sync_read(void* self, int x, int y, int w, int h) {
     DxRenderer* r = (DxRenderer*)self;
     HwRect pieces[4];
@@ -501,9 +597,9 @@ void dxr_sync_read(void* self, int x, int y, int w, int h) {
     for (int i = 0; i < n; ++i) {
         const HwRect* p = &pieces[i];
         D3D12_BOX box = {(UINT)p->x, (UINT)p->y, 0, (UINT)(p->x + p->w), (UINT)(p->y + p->h), 1};
-        copy_to_readback(r, &r->down, 1024, 512, pitch, (UINT)p->x, (UINT)p->y, &box);
+        copy_to_readback(r, &r->down, r->fmt, 1024, 512, pitch, (UINT)p->x, (UINT)p->y, &box);
     }
-    if (dxr_flush(r) != 0) return;
+    if (dxr_finish(r) != 0) return;
     const uint8_t* map = nullptr;
     D3D12_RANGE range = {0, (SIZE_T)pitch * 512};
     if (FAILED(r->readback->Map(0, &range, (void**)&map))) return;

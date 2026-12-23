@@ -423,7 +423,8 @@ int gpu_predict_begin(float t) {
         P.keep = grown;
         P.keep_cap = need;
     }
-    gpu_sync_vram(d.x, d.y, d.width, d.height);
+    /* The 1x copy goes aside as it is. A hardware renderer brings it up to
+       date when something reads it, so there is nothing to wait for here. */
     for (int y = 0; y < d.height; ++y)
         memcpy(P.keep + (size_t)y * (size_t)d.width, &g_vram[(d.y + y) * GPU_VRAM_WIDTH + d.x],
                (size_t)d.width * sizeof *P.keep);

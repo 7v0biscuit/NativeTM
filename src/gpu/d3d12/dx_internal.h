@@ -15,7 +15,7 @@ struct DxTex {
 /* Descriptor slots in the shader-visible SRV heap. */
 enum { DX_SRV_SAMPLE = 0, DX_SRV_NATIVE = 1, DX_SRV_VRAM = 2, DX_SRV_COUNT = 3 };
 /* Slots in the RTV heap. */
-enum { DX_RTV_VRAM = 0, DX_RTV_DOWN = 1, DX_RTV_COUNT = 2 };
+enum { DX_RTV_VRAM = 0, DX_RTV_DOWN = 1, DX_RTV_SHOW = 2, DX_RTV_COUNT = 3 };
 
 struct DxRenderer {
     GpuBackend base = {};
@@ -37,15 +37,23 @@ struct DxRenderer {
     ID3D12RootSignature* root = nullptr; /* b0: 2 root constants; t0: one SRV table */
     ID3D12PipelineState* upload_pso = nullptr;
     ID3D12PipelineState* downscale_pso = nullptr;
+    ID3D12PipelineState* show_pso = nullptr;
     int target = -1; /* RTV slot bound in the current command list, or -1 */
 
     /* Drawing (dx_draw.cpp). */
     ID3D12PipelineState* draw_pso = nullptr;
     ID3D12Resource* vertices = nullptr; /* upload heap, persistently mapped */
-    HwBatch batch;
+    HwVertex* vertices_map = nullptr;
+    HwBatch batch = {};
     int draw_bound = 0; /* draw PSO, table and vertex buffer bound since the last target change */
 
-    ID3D12Resource* staging = nullptr; /* upload ring, reset at each submit */
+    DxTex show, show_before; /* the picture for the window, and the one of the last size */
+    int show_w = 0, show_h = 0;
+    uint32_t show_serial = 0;
+    bool show_used = false; /* the window has drawn this one before */
+
+    /* `vertices` and `staging` hold a part for each turn (DXCTX_TURNS). */
+    ID3D12Resource* staging = nullptr; /* uploads; starts again at each submit */
     uint8_t* staging_map = nullptr;
     UINT64 staging_size = 0, staging_used = 0;
     ID3D12Resource* readback = nullptr;
@@ -57,16 +65,20 @@ void dx_transition(DxRenderer* r, DxTex* t, D3D12_RESOURCE_STATES to);
 
 int dxr_vram_create(DxRenderer* r);
 void dxr_vram_destroy(DxRenderer* r);
-/* Draws pending vertices, submits and waits. 0, or -1 if the device was lost. */
+/* Sends everything drawn so far. 0, or -1 if the device was lost. */
 int dxr_flush(DxRenderer* r);
+/* And waits until the card has done it. */
+int dxr_finish(DxRenderer* r);
 /* Starts recording and binds `rtv` (a DX_RTV_* slot) with a full viewport. */
 void dxr_bind_target(DxRenderer* r, int rtv);
 /* Binds the root signature, the SRV heap and the table at SRV slot `srv`. */
 void dxr_bind_root(DxRenderer* r, int srv);
 void dxr_scissor(DxRenderer* r, int x, int y, int w, int h); /* target pixels */
-/* A graphics PSO (no blending) with an optional input layout. */
+/* A graphics PSO (no blending) with an optional input layout, drawing into
+   `fmt` (UNKNOWN for the format of VRAM). */
 ID3D12PipelineState* dxr_make_pso(DxRenderer* r, const void* vs, size_t vs_bytes, const void* ps, size_t ps_bytes,
-                                  const D3D12_INPUT_ELEMENT_DESC* layout, UINT layout_n);
+                                  const D3D12_INPUT_ELEMENT_DESC* layout, UINT layout_n,
+                                  DXGI_FORMAT fmt = DXGI_FORMAT_UNKNOWN);
 
 ID3D12Resource* dxr_make_buffer(DxRenderer* r, UINT64 size, D3D12_HEAP_TYPE type, D3D12_RESOURCE_STATES state);
 /* Copies w x h native pixels from (sx, sy) of src to (dx, dy) of dst, scaled;
@@ -75,6 +87,7 @@ void dxr_copy_region(DxRenderer* r, DxTex* dst, int dx, int dy, DxTex* src, int 
 
 /* Drawing: pipeline and vertex buffer; primitives go through r->batch. */
 int dxd_create(DxRenderer* r);
+void dxd_next_turn(DxRenderer* r);
 void dxd_destroy(DxRenderer* r);
 void dxd_triangle(void* self, const GpuDrawState* st, const GpuVertex v[3]);
 void dxd_rect(void* self, const GpuDrawState* st, int x, int y, int w, int h, const GpuVertex* tl);

@@ -20,7 +20,7 @@ static void op_draw(void* self, uint32_t first, uint32_t count, const HwRect* c)
         dxr_bind_root(r, DX_SRV_SAMPLE);
         l->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         D3D12_VERTEX_BUFFER_VIEW vb = {};
-        vb.BufferLocation = r->vertices->GetGPUVirtualAddress();
+        vb.BufferLocation = r->vertices->GetGPUVirtualAddress() + (UINT64)r->ctx.turn * MAX_VERTICES * sizeof(HwVertex);
         vb.SizeInBytes = MAX_VERTICES * (UINT)sizeof(HwVertex);
         vb.StrideInBytes = (UINT)sizeof(HwVertex);
         l->IASetVertexBuffers(0, 1, &vb);
@@ -61,7 +61,7 @@ int dxd_create(DxRenderer* r) {
     };
     r->draw_pso = dxr_make_pso(r, dx_draw_vs, sizeof(dx_draw_vs), dx_draw_ps, sizeof(dx_draw_ps), layout, 4);
     if (!r->draw_pso) return -1;
-    r->vertices = dxr_make_buffer(r, (UINT64)MAX_VERTICES * sizeof(HwVertex), D3D12_HEAP_TYPE_UPLOAD,
+    r->vertices = dxr_make_buffer(r, (UINT64)MAX_VERTICES * sizeof(HwVertex) * DXCTX_TURNS, D3D12_HEAP_TYPE_UPLOAD,
                                   D3D12_RESOURCE_STATE_GENERIC_READ);
     if (!r->vertices) return -1;
     void* map = nullptr;
@@ -69,7 +69,13 @@ int dxd_create(DxRenderer* r) {
     if (FAILED(r->vertices->Map(0, &none, &map))) return -1;
     HwBatchOps ops = {r, op_draw, op_copy_to_sample, op_flush};
     hw_batch_init(&r->batch, (HwVertex*)map, MAX_VERTICES, ops);
+    r->vertices_map = (HwVertex*)map;
+    dxd_next_turn(r);
     return 0;
+}
+
+void dxd_next_turn(DxRenderer* r) {
+    if (r->vertices_map) r->batch.storage = r->vertices_map + (size_t)r->ctx.turn * MAX_VERTICES;
 }
 
 void dxd_destroy(DxRenderer* r) {

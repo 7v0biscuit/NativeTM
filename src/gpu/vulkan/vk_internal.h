@@ -57,9 +57,14 @@ typedef struct VkRenderer {
     HwBatch batch;  /* vertices live in `vertices` */
     int draw_bound; /* pipeline, descriptor set and buffers bound in the current pass */
 
-    VkHostBuffer staging; /* upload ring, reset at each submit */
+    /* `vertices` and `staging` hold a part for each turn (VKCTX_TURNS). */
+    VkHostBuffer staging; /* uploads; starts again at each submit */
     VkDeviceSize staging_used;
     VkHostBuffer readback;
+
+    VkImg show, show_before; /* the picture for the window, and the one of the last size */
+    int show_w, show_h;
+    uint32_t show_serial;
 } VkRenderer;
 
 int vkr_vram_create(VkRenderer* r);
@@ -69,11 +74,13 @@ void vkr_vram_destroy(VkRenderer* r);
 void vkr_barrier(VkRenderer* r);
 void vkr_begin_pass(VkRenderer* r, VkFramebuffer fb);
 void vkr_end_pass(VkRenderer* r);
-int vkr_flush(VkRenderer* r);
+int vkr_flush(VkRenderer* r);  /* sends everything drawn so far */
+int vkr_finish(VkRenderer* r); /* and waits until the card has done it */
 void vkr_scissor(VkRenderer* r, int x, int y, int w, int h); /* scaled pixels */
 
 /* Drawing: pipeline and vertex buffer; primitives go through r->batch. */
 int vkd_create(VkRenderer* r);
+void vkd_next_turn(VkRenderer* r);
 void vkd_destroy(VkRenderer* r);
 void vkd_triangle(void* self, const GpuDrawState* st, const GpuVertex v[3]);
 void vkd_rect(void* self, const GpuDrawState* st, int x, int y, int w, int h, const GpuVertex* tl);

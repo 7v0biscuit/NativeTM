@@ -161,6 +161,18 @@ static uint8_t* s_big; /* the picture at the renderer's resolution, BGRA */
 /* The picture to show: the display area at the renderer's resolution (4 bytes
    a pixel), or at 1x (3 bytes, in s_rgb) for the software renderer and 24-bit
    (movie) displays. */
+/* Shows a picture straight from the graphics card, when the window and the
+   renderer share it. NULL when pictures go through memory. */
+static int (*s_show)(GpuBackend*, int, int, int, int, GpuShown*);
+
+static int picture_on_card(GpuShown* out) {
+    const GpuDisplay d = shown_display();
+    const int s = s_scale;
+    if (!s_show || !d.enabled || d.depth24 || d.width <= 0 || d.height <= 0 || d.x + d.width > 1024 || d.y + d.height > 512)
+        return 0;
+    return s_show(gpu_backend(), d.x * s, d.y * s, d.width * s, d.height * s, out) == 0;
+}
+
 static const uint8_t* window_frame(int* w, int* h, int* bytes) {
     GpuDisplay d = shown_display();
     if (s_read_scaled && d.enabled && !d.depth24 && d.x + d.width <= 1024 && d.y + d.height <= 512) {
@@ -443,10 +455,20 @@ static void on_frame(void) {
             int ahead = t > 0.0f && gpu_predict_begin(t) == 0;
             int w = 0, h = 0;
             int bytes = 3;
-            const uint8_t* picture = window_frame(&w, &h, &bytes);
+            GpuShown shown;
+            const int direct = picture_on_card(&shown);
+            const uint8_t* picture = direct ? NULL : window_frame(&w, &h, &bytes);
             if (ahead) gpu_predict_end();
             if (s_frame_limit_on && !skipping) window_wait_frame(1000000000ull / (uint64_t)s_picture_hz);
-            if (picture) window_present(picture, w, h, bytes);
+            if (direct) {
+                const int drew = window_present_shared(shown.image, shown.w, shown.h, shown.serial) == 0;
+#ifdef NATIVETM_HAVE_D3D12
+                if (drew && s_show == dx_renderer_show) dx_renderer_window_drew(gpu_backend());
+#endif
+                (void)drew;
+            } else if (picture) {
+                window_present(picture, w, h, bytes);
+            }
         }
         if (!pictures && s_frame_limit_on && !skipping) window_wait_until(pacer_early_ns((uint64_t)s_frame, s_picture_hz));
         /* Online play waits on the other player each frame, and an input
@@ -682,6 +704,52 @@ static void use_scaled_reads(int scale) {
 #endif
 }
 
+#ifdef NATIVETM_HAVE_WINDOW
+/* What the window could share with the renderer in use. */
+static void offer_device(WindowDevice* share) {
+#ifdef NATIVETM_HAVE_VULKAN
+#ifndef __APPLE__ /* Vulkan goes through MoltenVK there: not tried yet */
+    VkSharedDevice v;
+    if (strcmp(s_renderer_name, "vulkan") == 0 && vk_renderer_shared_device(gpu_backend(), &v) == 0) {
+        share->kind = WINDOW_SHARES_VULKAN;
+        share->instance = v.instance;
+        share->physical = v.physical;
+        share->device = v.device;
+        share->queue_family = v.queue_family;
+    }
+#endif
+#endif
+#ifdef NATIVETM_HAVE_D3D12
+    if (strcmp(s_renderer_name, "dx12") == 0) share->kind = WINDOW_SHARES_D3D12;
+#endif
+    (void)share;
+}
+
+static void use_shared_device(const WindowDevice* share, int scale, int true_colour) {
+#ifdef NATIVETM_HAVE_VULKAN
+    if (share->kind == WINDOW_SHARES_VULKAN) s_show = vk_renderer_show;
+#endif
+#ifdef NATIVETM_HAVE_D3D12
+    if (share->kind == WINDOW_SHARES_D3D12) {
+        /* Direct3D 12 works the other way round: the window made the device,
+           and the renderer moves over to it. */
+        GpuBackend* old = gpu_backend();
+        GpuBackend* moved = dx_renderer_create_on(share->device, share->queue, gpu_vram(), scale, true_colour);
+        if (moved) {
+            gpu_replace_backend(moved);
+            dx_renderer_destroy(old);
+            s_show = dx_renderer_show;
+        } else {
+            window_stop_sharing();
+        }
+    }
+#endif
+    (void)share;
+    (void)scale;
+    (void)true_colour;
+}
+#endif
+
 /* A driver reset or update takes the graphics card away for a moment: start
    the renderer again, or carry on with the software one if it stays away. */
 static int s_scale_asked = 1, s_true_colour_asked;
@@ -699,6 +767,11 @@ static void replace_lost_renderer(void) {
     if (!lost) return;
     printf("[nativetm] the graphics card stopped answering (frame %ld): starting the renderer again\n", s_frame);
     gpu_replace_backend(soft_renderer_create(gpu_vram()));
+#ifdef NATIVETM_HAVE_WINDOW
+    /* The window's own drawing went with it; from here on it uses its own. */
+    if (s_show) window_stop_sharing();
+    s_show = NULL;
+#endif
 #ifdef NATIVETM_HAVE_VULKAN
     if (strcmp(name, "vulkan") == 0) vk_renderer_destroy(old);
 #endif
@@ -1178,7 +1251,12 @@ int main(int argc, char** argv) {
 #ifdef NATIVETM_HAVE_WINDOW
     if (!headless) {
         window_set_widescreen(widescreen);
-        if (window_open(fullscreen, filter_linear) != 0) return 1;
+        WindowDevice share = {0};
+        const char* apart = getenv("NATIVETM_NO_SHARING"); /* to rule it out when pictures go wrong */
+        if (!(apart && *apart && strcmp(apart, "0") != 0)) offer_device(&share);
+        if (window_open(fullscreen, filter_linear, &share) != 0) return 1;
+        use_shared_device(&share, scale, true_colour);
+        printf("[nativetm] pictures go %s\n", s_show ? "straight from the graphics card to the window" : "to the window through memory");
         s_window_open = 1;
         window_set_vsync(vsync);
         s_frame_limit_on = frame_limit;

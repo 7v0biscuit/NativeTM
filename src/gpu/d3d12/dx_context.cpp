@@ -18,6 +18,8 @@ static bool try_adapter(DxCtx* c, IDXGIAdapter1* a) {
     return true;
 }
 
+static int create_rest(DxCtx* c);
+
 int dxctx_create(DxCtx* c) {
     if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&c->factory)))) return -1;
     IDXGIAdapter1* a = nullptr;
@@ -34,8 +36,27 @@ int dxctx_create(DxCtx* c) {
     D3D12_COMMAND_QUEUE_DESC qd = {};
     qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     if (FAILED(c->device->CreateCommandQueue(&qd, IID_PPV_ARGS(&c->queue)))) return -1;
-    if (FAILED(c->device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&c->alloc)))) return -1;
-    if (FAILED(c->device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, c->alloc, nullptr,
+    return create_rest(c);
+}
+
+int dxctx_create_on(DxCtx* c, ID3D12Device* device, ID3D12CommandQueue* queue) {
+    if (!device || !queue) return -1;
+    c->device = device;
+    c->queue = queue;
+    device->AddRef();
+    queue->AddRef();
+    DXGI_ADAPTER_DESC1 d;
+    if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&c->factory))) &&
+        SUCCEEDED(c->factory->EnumAdapterByLuid(device->GetAdapterLuid(), IID_PPV_ARGS(&c->adapter))) &&
+        SUCCEEDED(c->adapter->GetDesc1(&d)))
+        WideCharToMultiByte(CP_UTF8, 0, d.Description, -1, c->name, (int)sizeof(c->name) - 1, nullptr, nullptr);
+    return create_rest(c);
+}
+
+static int create_rest(DxCtx* c) {
+    for (int i = 0; i < DXCTX_TURNS; ++i)
+        if (FAILED(c->device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&c->alloc[i])))) return -1;
+    if (FAILED(c->device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, c->alloc[0], nullptr,
                                             IID_PPV_ARGS(&c->list))))
         return -1;
     c->list->Close();
@@ -46,9 +67,15 @@ int dxctx_create(DxCtx* c) {
 
 void dxctx_begin(DxCtx* c) {
     if (c->recording) return;
-    c->alloc->Reset();
-    c->list->Reset(c->alloc, nullptr);
+    c->alloc[c->turn]->Reset();
+    c->list->Reset(c->alloc[c->turn], nullptr);
     c->recording = true;
+}
+
+static void wait_for(DxCtx* c, UINT64 value) {
+    if (c->fence->GetCompletedValue() >= value) return;
+    c->fence->SetEventOnCompletion(value, c->event);
+    WaitForSingleObject(c->event, INFINITE);
 }
 
 int dxctx_submit(DxCtx* c) {
@@ -64,28 +91,31 @@ int dxctx_submit(DxCtx* c) {
         c->lost = true;
         return -1;
     }
-    if (c->fence->GetCompletedValue() < v) {
-        c->fence->SetEventOnCompletion(v, c->event);
-        WaitForSingleObject(c->event, INFINITE);
-    }
+    c->sent[c->turn] = v;
+    c->turn = (c->turn + 1) % DXCTX_TURNS;
+    wait_for(c, c->sent[c->turn]);
     c->lost = c->device->GetDeviceRemovedReason() != S_OK;
     return c->lost ? -1 : 0;
 }
 
+int dxctx_finish(DxCtx* c) {
+    ++c->waits;
+    if (!c->fence || !c->event) return -1;
+    wait_for(c, c->fence_value);
+    if (c->device->GetDeviceRemovedReason() != S_OK) c->lost = true;
+    return c->lost ? -1 : 0;
+}
+
 void dxctx_destroy(DxCtx* c) {
-    if (c->queue && c->fence) {
+    if (c->queue && c->fence && c->event) {
         UINT64 v = ++c->fence_value;
-        c->queue->Signal(c->fence, v);
-        if (c->fence->GetCompletedValue() < v) {
-            c->fence->SetEventOnCompletion(v, c->event);
-            WaitForSingleObject(c->event, INFINITE);
-        }
+        if (SUCCEEDED(c->queue->Signal(c->fence, v))) wait_for(c, v);
     }
     if (c->event) CloseHandle(c->event);
     c->event = nullptr;
     dx_release(c->fence);
     dx_release(c->list);
-    dx_release(c->alloc);
+    for (int i = 0; i < DXCTX_TURNS; ++i) dx_release(c->alloc[i]);
     dx_release(c->queue);
     dx_release(c->device);
     dx_release(c->adapter);

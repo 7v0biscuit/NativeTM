@@ -110,7 +110,7 @@ int vkd_create(VkRenderer* r) {
     if (make_pipeline(r, &r->draw_pipe)) return -1;
     VkHostBuffer* vb = &r->vertices;
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-    bi.size = (VkDeviceSize)MAX_VERTICES * sizeof(HwVertex);
+    bi.size = (VkDeviceSize)MAX_VERTICES * sizeof(HwVertex) * VKCTX_TURNS;
     bi.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
     if (vkCreateBuffer(d, &bi, NULL, &vb->buf) != VK_SUCCESS) return -1;
     VkMemoryRequirements req;
@@ -125,7 +125,12 @@ int vkd_create(VkRenderer* r) {
     vb->size = bi.size;
     HwBatchOps ops = {r, op_draw, op_copy_to_sample, op_flush};
     hw_batch_init(&r->batch, (HwVertex*)vb->map, MAX_VERTICES, ops);
+    vkd_next_turn(r);
     return 0;
+}
+
+void vkd_next_turn(VkRenderer* r) {
+    if (r->vertices.map) r->batch.storage = (HwVertex*)r->vertices.map + (size_t)r->ctx.turn * MAX_VERTICES;
 }
 
 void vkd_destroy(VkRenderer* r) {
@@ -149,7 +154,7 @@ static void op_draw(void* self, uint32_t first, uint32_t count, const HwRect* c)
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->draw_layout, 0, 1, &r->draw_set, 0, NULL);
         uint32_t pc[2] = {(uint32_t)r->scale, (uint32_t)r->true_colour};
         vkCmdPushConstants(cmd, r->draw_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 8, pc);
-        VkDeviceSize off = 0;
+        VkDeviceSize off = (VkDeviceSize)r->ctx.turn * MAX_VERTICES * sizeof(HwVertex);
         vkCmdBindVertexBuffers(cmd, 0, 1, &r->vertices.buf, &off);
         r->draw_bound = 1;
     }

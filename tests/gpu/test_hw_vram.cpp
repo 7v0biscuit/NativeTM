@@ -1,5 +1,6 @@
 // VRAM on the graphics card: uploads, fills, copies and read-back must give
 // exactly what the front end computed in its 1x copy, at 1x and 4x.
+#include <algorithm>
 #include <functional>
 
 #include "../testing.h"
@@ -131,6 +132,63 @@ static bool read_area(GpuBackend* b, int W, int H, std::vector<uint8_t>& out) {
         if (HW_READ_SCALED(b, 0, y, W, n, out.data() + size_t(y) * W * 4) != 0) return false;
     }
     return true;
+}
+
+TEST(a_shown_picture_is_the_one_read_back) {
+    for (int true_colour : {0, 1})
+        for (int scale : {1, 3}) {
+            GpuBackend* b = hw_or_skip(scale, true_colour);
+            gpu_init(b);
+            full_area();
+            for (int size : {320, 256, 320}) {  // the game changes resolution
+                gpu_gp0_write(0x30FF0000);
+                gpu_gp0_write(gp_xy(16, 8));
+                gpu_gp0_write(0x0000FF00);
+                gpu_gp0_write(gp_xy(16 + size, 8));
+                gpu_gp0_write(0x000000FF);
+                gpu_gp0_write(gp_xy(16, 248));
+                const int w = size * scale, h = 240 * scale;
+                GpuShown shown = {};
+                CHECK_EQ(HW_SHOW(b, 16 * scale, 8 * scale, w, h, &shown), 0);
+                CHECK(shown.image != 0 && shown.w == w && shown.h == h);
+                std::vector<uint8_t> got(size_t(w) * h * 4), want(got.size());
+                CHECK_EQ(HW_READ_SHOWN(b, got.data()), 0);
+                CHECK_EQ(HW_READ_PICTURE(b, 16 * scale, 8 * scale, w, h, want.data()), 0);
+                int worst = 0;
+                for (size_t i = 0; i < got.size(); ++i)
+                    if (i % 4 != 3) worst = std::max(worst, std::abs(int(got[i]) - int(want[i])));
+                CHECK(worst <= 1);
+                CHECK(want[0] > 200);  // blue in the top-left corner
+            }
+            GpuShown bad = {};
+            CHECK_EQ(HW_SHOW(b, 1000 * scale, 0, 100 * scale, 10, &bad), -1);
+            HW_DESTROY(b);
+        }
+}
+
+TEST(drawing_and_showing_do_not_wait_for_the_card) {
+    GpuBackend* b = hw_or_skip(2);
+    gpu_init(b);
+    full_area();
+    const int before = HW_WAITS(b);
+    for (int frame = 0; frame < 40; ++frame) {
+        gpu_gp0_write(0x02000000u | uint32_t(frame * 6));
+        gpu_gp0_write(gp_xy(0, 0));
+        gpu_gp0_write(gp_xy(320, 240));
+        // An upload each frame: its memory must not be used again too early.
+        gpu_gp0_write(0xA0000000u);
+        gpu_gp0_write(gp_xy(frame, 300));
+        gpu_gp0_write(gp_xy(2, 1));
+        gpu_gp0_write(0x12340000u + uint32_t(frame) * 0x10001u);
+        GpuShown shown = {};
+        CHECK_EQ(HW_SHOW(b, 0, 0, 640, 480, &shown), 0);
+    }
+    CHECK_EQ(HW_WAITS(b), before);
+    gpu_sync_vram(0, 0, 1024, 512);
+    CHECK_EQ(HW_WAITS(b), before + 1);
+    for (int frame = 0; frame < 39; ++frame)
+        CHECK_EQ(int(gpu_vram()[300 * 1024 + frame]), frame);
+    HW_DESTROY(b);
 }
 
 TEST(a_saved_area_comes_back_exactly) {

@@ -566,6 +566,21 @@ if(NATIVETM_WINDOW)
     endif()
     set_tests_properties(window_shows_rectangle_${r} PROPERTIES SKIP_REGULAR_EXPRESSION "${skip}")
   endforeach()
+  if(NATIVETM_VULKAN)
+    add_test(NAME window_shares_vulkan
+             COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:display_test> -DEXE=${display_exe}
+                     -DCHECK=$<TARGET_FILE:check_bmp> -DSHOT=${CMAKE_CURRENT_BINARY_DIR}/shared_vulkan.bmp
+                     -DRENDERER=vulkan -DDRIVER=offscreen -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/window_shared.cmake)
+    set_tests_properties(window_shares_vulkan PROPERTIES SKIP_REGULAR_EXPRESSION "no shared window here: skipped")
+  endif()
+  if(NATIVETM_D3D12)
+    add_test(NAME window_shares_dx12
+             COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:display_test> -DEXE=${display_exe}
+                     -DCHECK=$<TARGET_FILE:check_bmp> -DSHOT=${CMAKE_CURRENT_BINARY_DIR}/shared_dx12.bmp
+                     -DRENDERER=dx12 -DDRIVER= -DREQUIRE=NATIVETM_REQUIRE_D3D12
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/window_shared.cmake)
+    set_tests_properties(window_shares_dx12 PROPERTIES SKIP_REGULAR_EXPRESSION "no shared window here: skipped")
+  endif()
   add_test(NAME window_frame_limit
            COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:display_test> -DEXE=${display_exe}
                    -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/window_pacing.cmake)

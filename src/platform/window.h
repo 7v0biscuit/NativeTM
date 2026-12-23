@@ -21,12 +21,31 @@ WindowRect window_fit_aspect(int win_w, int win_h, int aw, int ah);
 
 /* The functions below exist when the build has window support (SDL3). */
 
-/* 0, or -1 after printing why the window cannot open. */
-int window_open(int fullscreen, int filter_linear);
+/* A graphics device the window and the game's renderer both use, so that a
+   picture can be shown without leaving the graphics card. */
+enum { WINDOW_SHARES_NOTHING = 0, WINDOW_SHARES_VULKAN = 1, WINDOW_SHARES_D3D12 = 2 };
+typedef struct {
+    int kind;                /* WINDOW_SHARES_* */
+    void *instance, *physical, *device; /* Vulkan: the renderer's; D3D12: only device, the window's */
+    void* queue;             /* D3D12 */
+    uint32_t queue_family;   /* Vulkan */
+} WindowDevice;
+
+/* 0, or -1 after printing why the window cannot open. `share` says which
+   device to use (Vulkan) or which kind to make (D3D12), and is filled in with
+   what the window ended up with: its kind is WINDOW_SHARES_NOTHING when it
+   draws some other way. NULL to share nothing. */
+int window_open(int fullscreen, int filter_linear, WindowDevice* share);
+/* The window goes on without the shared device, which may be gone. */
+void window_stop_sharing(void);
 /* Shows the picture at 16:9 instead of 4:3 (call before window_open). */
 void window_set_widescreen(int on);
 /* Shows one frame of 8-bit RGB pixels (any size) in the picture rectangle. */
 void window_present(const uint8_t* pixels, int w, int h, int bytes); /* 3: RGB, 4: BGRA (the fourth is ignored) */
+/* Shows a picture that is on the shared device: a VkImage or an
+   ID3D12Resource*. `serial` changes when it is another one or another size. 0 when the
+   window drew it. */
+int window_present_shared(uint64_t image, int w, int h, uint32_t serial);
 /* Handles pending window events; 1 when the user closed the window. */
 int window_poll(void);
 /* Saves what the window shows as a 24-bit BMP. 0 on success. */

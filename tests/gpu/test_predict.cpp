@@ -178,6 +178,21 @@ TEST(the_shown_frame_is_drawn_ahead_then_put_back) {
     gpu_predict_enable(0);
 }
 
+static int s_reads;
+static void count_read(void*, int, int, int, int) { ++s_reads; }
+
+TEST(drawing_ahead_never_waits_for_the_graphics_card) {
+    // A read-back makes the game wait until the card has drawn everything.
+    two_frames();
+    gpu_backend()->sync_read = count_read;
+    s_reads = 0;
+    CHECK_EQ(gpu_predict_begin(0.5f), 0);
+    gpu_predict_end();
+    CHECK_EQ(s_reads, 0);
+    CHECK_EQ(px(21, 12), kRed);
+    gpu_predict_enable(0);
+}
+
 TEST(timing_follows_the_game_step) {
     two_frames();
     CHECK_EQ(gpu_predict_step(), 3);
