@@ -28,6 +28,7 @@ public:
                 pending_.pop_back();
                 ends_[s] = trace(s);
             }
+            if (retrace()) continue;
             if (!scan_gaps() && !scan_resumes() && !fix_splits()) break;
         }
     }
@@ -47,6 +48,22 @@ public:
     }
 
 private:
+    // A jump ahead was followed as part of the function, but what it lands on
+    // turned out to be one itself: a call at the end. Everything in between
+    // looked like part of the first; look again.
+    bool retrace() {
+        bool again = false;
+        for (const auto& [start, targets] : followed_)
+            for (uint32_t t : targets) again |= starts_.count(t) != 0;
+        if (!again) return false;
+        std::fill(covered_.begin(), covered_.end(), false);
+        std::fill(reached_.begin(), reached_.end(), false);
+        followed_.clear();
+        for (uint32_t s : std::vector<uint32_t>(starts_.begin(), starts_.end())) ends_[s] = trace(s);
+        for (uint32_t r : resumes_) ends_[r] = trace(r);
+        return true;
+    }
+
     // Returns the end (exclusive) of the code reachable from start.
     uint32_t trace(uint32_t start) {
         std::set<uint32_t> seen;
@@ -77,6 +94,7 @@ private:
                 } else if (i.op == Op::J) {
                     if (i.target > start && !starts_.count(i.target) && exe_.contains(i.target)) {
                         work.push_back(i.target);
+                        followed_[start].insert(i.target);
                     } else {
                         add(i.target);  // tail call into another function
                     }
@@ -293,6 +311,7 @@ private:
     std::set<uint32_t> resumes_;  // setjmp resume points (see scan_resumes)
     std::vector<uint32_t> pending_;
     std::map<uint32_t, uint32_t> ends_;
+    std::map<uint32_t, std::set<uint32_t>> followed_;  // jumps ahead each trace went along with
     std::vector<bool> covered_;  // one flag per text word: inside a traced function
     std::vector<bool> reached_;  // one flag per text word: run over by a trace
     std::set<uint32_t> switches_;  // starts whose trace jumps through a register

@@ -63,6 +63,25 @@ uint32_t check_hash(const PsxExe& exe, uint32_t start, uint32_t len) {
     }
     return h;
 }
+// The same for a module, without the parts of a word that move with it: two
+// bits for each word say which.
+uint32_t moving_kind(const CodeModule& m, uint32_t a) {
+    const auto it = m.moved.find(a);
+    if (it == m.moved.end()) return 0;
+    return it->second.how == Moves::word ? 3 : it->second.how == Moves::jump ? 2 : 1;
+}
+uint32_t still_hash(const CodeModule& m, uint32_t start, uint32_t len, uint32_t& kinds) {
+    static constexpr uint32_t still[4] = {0xFFFFFFFFu, 0xFFFF0000u, 0xFC000000u, 0u};
+    uint32_t h = 2166136261u;
+    kinds = 0;
+    for (uint32_t a = 0; a < len; a += 4) {
+        const uint32_t kind = moving_kind(m, start + a);
+        kinds |= kind << (a / 2);
+        h ^= m.code.word_at(start + a) & still[kind];
+        h *= 16777619u;
+    }
+    return h;
+}
 std::string label(uint32_t a) { return "L_" + addr8(a); }
 
 // Whether instruction d may write general register r (r != 0). Unknown or
@@ -98,8 +117,8 @@ bool is_conditional(Op op) {
 class FunctionEmitter {
 public:
     FunctionEmitter(const PsxExe& exe, const std::set<uint32_t>& starts, Function f, std::ostream& out,
-                    std::string name)
-        : exe_(exe), starts_(starts), f_(f), out_(out), name_(std::move(name)) {}
+                    std::string name, const CodeModule* movable = nullptr, std::string unit = "", uint32_t placed = 0, uint32_t link = 0)
+        : exe_(exe), starts_(starts), f_(f), out_(out), name_(std::move(name)), movable_(movable), unit_(std::move(unit)), placed_(placed), link_(link) {}
 
     void emit() {
         plan_labels();
@@ -114,6 +133,7 @@ public:
 
         out_ << "void " << name_ << "(CPUContext* ctx) {\n";
         if (needs_c_) out_ << "    int c;\n";
+        if (movable_) out_ << "    const uint32_t at = " << unit_ << "_at;\n";
         {
             // Every call takes time, as on the console: code that recurses
             // without looping still lets interrupts and the CD drive move on.
@@ -121,6 +141,8 @@ public:
             out_ << "    rt_loop_tick(" << (n < 64 ? n : 64) << "u);\n";
         }
         import_hooks();
+        if (link_ && f_.start == link_) out_ << "    recomp_linking(ctx->a3);\n";
+        if (placed_ && f_.start == placed_) out_ << "    recomp_placed(ctx->a0);\n";
         std::vector<const Construct*> open;
         for (size_t k = 0; k < items_.size(); ++k) {
             // Close blocks that end before this item, innermost first.
@@ -166,7 +188,7 @@ public:
                 const Insn& lo = items_[k + 1].i;
                 uint32_t v = it.i.uimm << 16;
                 v = lo.op == Op::ORI ? (v | lo.uimm) : v + static_cast<uint32_t>(lo.simm);
-                line(reg(it.i.rt) + " = " + hex(v) + ";");
+                line(reg(it.i.rt) + " = " + (moved(it.a) ? place(v) : hex(v)) + ";");
                 ++k;
             } else {
                 emit_plain(it.i, ind());
@@ -219,11 +241,22 @@ private:
         const Item& lo = items_[k + 1];
         if (hi.ctrl || lo.ctrl || hi.i.op != Op::LUI || hi.i.rt == 0) return false;
         if ((lo.i.op != Op::ADDIU && lo.i.op != Op::ORI) || lo.i.rs != hi.i.rt || lo.i.rt != hi.i.rt) return false;
+        const CodeModule::Moved *a = moved(hi.a), *b = moved(lo.a);
+        if (!a != !b || (a && (a->outside || b->outside || lo.i.op != Op::ADDIU))) return false;
         if (used_labels_.count(lo.a) || role_[k + 1] || !loops_at(k + 1).empty()) return false;
         for (const Construct& c : constructs_)
             if (close_at(c) == k + 1) return false;
         return true;
     }
+
+    // How the word at a changes when the module moves, or null.
+    const CodeModule::Moved* moved(uint32_t a) const {
+        if (!movable_) return nullptr;
+        const auto it = movable_->moved.find(a);
+        return it == movable_->moved.end() ? nullptr : &it->second;
+    }
+    // An address in this code, wherever the code is.
+    std::string place(uint32_t a) const { return movable_ ? "(" + hex(a) + " + at)" : hex(a); }
 
     std::string ind() const { return std::string(4 * (depth_ + 1), ' '); }
     void line(const std::string& text) { out_ << ind() << text << "\n"; }
@@ -310,6 +343,10 @@ private:
             out_ << "    rt_import_list(" << hex(g.roster) << ", " << hex(g.players) << ", " << hex(g.kinds) << ", " << hex(g.in_menu) << ", "
                  << hex(g.menu_value) << ");\n";
         if (g.loaded && at == g.loaded) out_ << "    rt_import_loaded(ctx, " << hex(g.table) << ", " << hex(g.count) << ");\n";
+        if (g.cars && at == g.cars)
+            out_ << "    rt_import_cars(" << hex(g.car_names) << ", " << hex(g.players) << ", " << hex(g.car_count) << ");\n";
+        if (g.find && at == g.find)  // the disc has no such file, but NativeTM does
+            out_ << "    if (rt_import_find(ctx)) {\n        rt_return(ctx->ra);\n        return;\n    }\n";
         if (g.driver && at == g.driver) out_ << "    rt_import_driver(ctx);\n";
         if (g.lookup && at == g.lookup) out_ << "    rt_import_lookup(ctx);\n";
     }
@@ -491,15 +528,18 @@ private:
     }
 
     // A call to guest code at target, returning here afterwards.
-    std::string call(uint32_t target) const {
-        if (starts_.count(target)) return fn_name(target) + "(ctx);";
-        return "rt_call_indirect(ctx, " + hex(target) + ");";
+    std::string call(uint32_t target, uint32_t from = 0) const {
+        const CodeModule::Moved* m = from ? moved(from) : nullptr;
+        if (m && m->outside)  // where the game's linker made it go
+            return "rt_call_indirect(ctx, 0x80000000u | (mem_read32(" + place(from) + ") & 0x03FFFFFFu) << 2);";
+        if (starts_.count(target)) return (movable_ ? unit_ + "_at = at; " : "") + fn_name(target) + "(ctx);";
+        return "rt_call_indirect(ctx, " + place(target) + ");";
     }
 
     // Transfers control to target: a goto inside the function, otherwise a tail call.
-    std::string go(uint32_t target) const {
+    std::string go(uint32_t target, uint32_t from = 0) const {
         if (inside(target)) return "goto " + label(target) + ";";
-        return "{ " + call(target) + " return; }";
+        return "{ " + call(target, from) + " return; }";
     }
 
     // A jump back inside the function closes a loop: charge the loop's
@@ -508,7 +548,7 @@ private:
     // something, and keeps the console's timing whatever the CPU speed, so
     // waits that count their passes still last as long as on the console.
     std::string go_charged(const Insn& i) const {
-        if (!inside(i.target) || i.target > i.pc) return go(i.target);
+        if (!inside(i.target) || i.target > i.pc) return go(i.target, i.pc);
         uint32_t cycles = (i.pc - i.target) / 4 + 2;
         const char* tick = stores_between(i.target, i.pc + 4) ? "rt_loop_tick(" : "rt_wait_tick(";
         return std::string("{ ") + tick + std::to_string(cycles) + "u); " + go(i.target) + " }";
@@ -568,9 +608,9 @@ private:
                 line("{");
                 ++depth_;
                 line("int c = " + condition(i) + ";");
-                line(reg(31) + " = " + hex(link) + ";");
+                line(reg(31) + " = " + place(link) + ";");
                 emit_delay(i);
-                line("if (c) { rt_push(" + hex(link) + "); " + call(i.target) + " if (rt_pop(" + hex(link) + ")) return; }");
+                line("if (c) { rt_push(" + place(link) + "); " + call(i.target, i.pc) + " if (rt_pop(" + place(link) + ")) return; }");
                 --depth_;
                 line("}");
                 break;
@@ -579,11 +619,11 @@ private:
                 line(go_charged(i));
                 break;
             case Op::JAL:
-                line(reg(31) + " = " + hex(link) + ";");
+                line(reg(31) + " = " + place(link) + ";");
                 emit_delay(i);
-                line("rt_push(" + hex(link) + ");");
-                line(call(i.target));
-                line("if (rt_pop(" + hex(link) + ")) return;");
+                line("rt_push(" + place(link) + ");");
+                line(call(i.target, i.pc));
+                line("if (rt_pop(" + place(link) + ")) return;");
                 break;
             case Op::JR:
                 if (i.rs == 31) {
@@ -595,7 +635,7 @@ private:
                     ++depth_;
                     line("uint32_t t = " + reg(i.rs) + ";");
                     emit_delay(i);
-                    line("switch (t) {");
+                    line(movable_ ? "switch (t - at) {" : "switch (t) {");
                     for (uint32_t c : switch_cases_) line("case " + hex(c) + ": goto " + label(c) + ";");
                     line("default: break;");
                     line("}");
@@ -607,21 +647,21 @@ private:
                 break;
             case Op::JALR:
                 if (i.rd != i.rs && !writes_reg(insn_at(i.pc + 4), i.rs)) {
-                    if (i.rd != 0) line(reg(i.rd) + " = " + hex(link) + ";");
+                    if (i.rd != 0) line(reg(i.rd) + " = " + place(link) + ";");
                     emit_delay(i);
-                    if (i.rd == 31) line("rt_push(" + hex(link) + ");");
+                    if (i.rd == 31) line("rt_push(" + place(link) + ");");
                     line("rt_call_indirect(ctx, " + reg(i.rs) + ");");
-                    if (i.rd == 31) line("if (rt_pop(" + hex(link) + ")) return;");
+                    if (i.rd == 31) line("if (rt_pop(" + place(link) + ")) return;");
                     break;
                 }
                 line("{");
                 ++depth_;
                 line("uint32_t t = " + reg(i.rs) + ";");
-                if (i.rd != 0) line(reg(i.rd) + " = " + hex(link) + ";");
+                if (i.rd != 0) line(reg(i.rd) + " = " + place(link) + ";");
                 emit_delay(i);
-                if (i.rd == 31) line("rt_push(" + hex(link) + ");");
+                if (i.rd == 31) line("rt_push(" + place(link) + ");");
                 line("rt_call_indirect(ctx, t);");
-                if (i.rd == 31) line("if (rt_pop(" + hex(link) + ")) return;");
+                if (i.rd == 31) line("if (rt_pop(" + place(link) + ")) return;");
                 --depth_;
                 line("}");
                 break;
@@ -649,7 +689,23 @@ private:
 
     void emit_plain(const Insn& i, const std::string& ind) {
         const std::string s = reg(i.rs), t = reg(i.rt), d = reg(i.rd);
-        const std::string addr = i.rs == 0 ? hex(static_cast<uint32_t>(i.simm)) : offset(s, i.simm);
+        std::string addr = i.rs == 0 ? hex(static_cast<uint32_t>(i.simm)) : offset(s, i.simm);
+        if (const CodeModule::Moved* m = i.pc ? moved(i.pc) : nullptr) {
+            if (m->how == Moves::high && i.op == Op::LUI) {
+                const std::string v = m->outside ? "(uint32_t)mem_read16(" + place(i.pc) + ") << 16"
+                                                 : "(" + hex(m->value + 0x8000u) + " + at) & 0xFFFF0000u";
+                if (i.rt != 0) out_ << ind << t << " = " << v << ";\n";
+                return;
+            }
+            if (m->how == Moves::low) {
+                const std::string low = m->outside ? "mem_read16(" + place(i.pc) + ")" : "(" + hex(i.uimm) + " + at)";
+                addr = (i.rs == 0 ? "" : s + " + ") + "(uint32_t)(int32_t)(int16_t)" + low;
+                if (i.op == Op::ADDIU) {
+                    if (i.rt != 0) out_ << ind << t << " = " << addr << ";\n";
+                    return;
+                }
+            }
+        }
         const auto stat = g_stat_at.find(i.pc);
         const std::string stored = stat == g_stat_at.end() ? t : "rt_stat(" + std::to_string(stat->second) + "u, " + t + ")";
         auto set = [&](int r, const std::string& expr) {
@@ -668,9 +724,9 @@ private:
             case Op::SLLV: set(i.rd, t + " << (" + s + " & 31)"); break;
             case Op::SRLV: set(i.rd, t + " >> (" + s + " & 31)"); break;
             case Op::SRAV: set(i.rd, "(uint32_t)((int32_t)" + t + " >> (" + s + " & 31))"); break;
-            case Op::SYSCALL: out_ << ind << "rt_syscall(ctx, " << hex(i.pc) << ");\n"; break;
+            case Op::SYSCALL: out_ << ind << "rt_syscall(ctx, " << place(i.pc) << ");\n"; break;
             case Op::BREAK:
-                out_ << ind << "rt_break(ctx, " << hex(i.pc) << ", " << hex((i.raw >> 6) & 0xFFFFF) << ");\n";
+                out_ << ind << "rt_break(ctx, " << place(i.pc) << ", " << hex((i.raw >> 6) & 0xFFFFF) << ");\n";
                 break;
             case Op::MFHI: set(i.rd, "ctx->hi"); break;
             case Op::MTHI: out_ << ind << "ctx->hi = " << s << ";\n"; break;
@@ -751,11 +807,11 @@ private:
             case Op::LWC2: out_ << ind << "rt_mtc2(ctx, " << int(i.rt) << ", mem_read32(" << addr << "));\n"; break;
             case Op::SWC2: out_ << ind << "rt_swc2(ctx, " << int(i.rt) << ", " << addr << ");\n"; break;
             case Op::INVALID:
-                out_ << ind << "rt_invalid(ctx, " << hex(i.pc) << ", " << hex(i.raw) << ");\n";
+                out_ << ind << "rt_invalid(ctx, " << place(i.pc) << ", " << hex(i.raw) << ");\n";
                 break;
             default:
                 // A jump or branch inside a delay slot: not supported, reported at runtime.
-                out_ << ind << "rt_log_once(\"jump in delay slot at %08X ignored\", " << hex(i.pc) << ");\n";
+                out_ << ind << "rt_log_once(\"jump in delay slot at %08X ignored\", " << place(i.pc) << ");\n";
                 break;
         }
     }
@@ -775,6 +831,9 @@ private:
     std::set<uint32_t> used_labels_;
     bool needs_c_ = false;
     int depth_ = 0;
+    const CodeModule* movable_ = nullptr;
+    std::string unit_;
+    uint32_t placed_ = 0, link_ = 0;
 };
 
 bool write_text(const fs::path& p, const std::string& text, std::string& err) {
@@ -886,6 +945,8 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
         if (options.overrides.count(fn_name(f.start)))
             header << "void original_" << fn_name(f.start) << "(CPUContext* ctx);  /* replaced by a mod */\n";
     }
+    if (options.movable) header << "\n/* Where it is in memory, less where its addresses say. */\nextern uint32_t " << options.module << "_at;\n";
+    if (options.placed) header << "\nvoid recomp_placed(uint32_t base);\nvoid recomp_linking(uint32_t file);\n";
     header << "\n#endif\n";
     if (!write_text(dir / "recomp.h", header.str(), err)) return false;
 
@@ -913,8 +974,18 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
         table << "};\nconst uint32_t recomp_stat_count = " << options.stats.size() << "u;\n";
         table << "const uint32_t recomp_code_mods = " << options.extra_sources.size() << "u;\n\n";
         for (const std::string& m : options.overlay_modules) table << "RecompFunc " << m << "_lookup(uint32_t addr);\n";
+        for (const CodeModule* m : options.units) table << "RecompFunc unit_" << m->name << "_lookup(uint32_t addr, uint32_t at);\n";
         table << "static const struct { uint32_t addr; RecompFunc fn; } recomp_table[] = {\n";
         for (auto& f : functions) table << "    {" << hex(f.start) << ", " << fn_name(f.start) << "},\n";
+    } else if (options.movable) {
+        table << "uint32_t " << options.module << "_at;\n\n"
+              << "static const struct { uint32_t addr; RecompFunc fn; uint32_t len; uint32_t hash; uint32_t moves; } recomp_table[] = {\n";
+        for (auto& f : functions) {
+            const uint32_t len = std::min<uint32_t>(kCheckBytes, f.end - f.start);
+            uint32_t kinds = 0;
+            const uint32_t h = still_hash(*options.movable, f.start, len, kinds);
+            table << "    {" << hex(f.start) << ", " << fn_name(f.start) << ", " << len << "u, " << hex(h) << ", " << hex(kinds) << "},\n";
+        }
     } else {
         table << "static const struct { uint32_t addr; RecompFunc fn; uint32_t len; uint32_t hash; } recomp_table[] = {\n";
         for (auto& f : functions) {
@@ -925,9 +996,50 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
                   << hex(check_hash(exe, f.start, len)) << "},\n";
         }
     }
-    if (functions.empty()) table << (options.module.empty() ? "    {0u, 0},\n" : "    {0u, 0, 0u, 0u},\n");
+    if (functions.empty()) table << (options.movable ? "    {0u, 0, 0u, 0u, 0u},\n" : options.module.empty() ? "    {0u, 0},\n" : "    {0u, 0, 0u, 0u},\n");
     table << "};\n\n";
+    if (options.placed) {
+        // Modules the game has linked, the latest last. None is forgotten: each
+        // function is compared with memory before it runs.
+        table << "static const struct { RecompFunc (*lookup)(uint32_t addr, uint32_t at); uint32_t size, first, whole; } recomp_units[] = {\n";
+        for (const CodeModule* m : options.units)
+            table << "    {unit_" << m->name << "_lookup, " << m->code.t_size << "u, " << hex(m->first) << ", " << hex(m->whole) << "},\n";
+        if (options.units.empty()) table << "    {0, 0u, 0u, 0u},\n";
+        table << "};\nstatic struct { uint32_t base, unit, name; } recomp_places[256];\nstatic uint32_t recomp_place_count, recomp_name;\n\n"
+              << "static uint32_t recomp_sum(uint32_t base, uint32_t size) {\n    uint32_t h = 2166136261u;\n"
+              << "    for (uint32_t a = 0; a + 4 <= size; a += 4) h = (h ^ mem_read32(base + a)) * 16777619u;\n    return h;\n}\n\n"
+              << "void recomp_placed(uint32_t base) {\n"
+              << "    const uint32_t first = recomp_sum(base, " << kModuleFirst << "u);\n"
+              << "    for (uint32_t u = 0; u < sizeof(recomp_units) / sizeof(recomp_units[0]); ++u) {\n"
+              << "        if (!recomp_units[u].size || recomp_units[u].first != first || recomp_sum(base, recomp_units[u].size) != recomp_units[u].whole) continue;\n"
+              << "        uint32_t k = 0;\n"
+              << "        while (k < recomp_place_count && (recomp_places[k].base != base || recomp_places[k].unit != u)) ++k;\n"
+              << "        if (k == 256) k = 0;  /* the oldest goes */\n"
+              << "        if (k == recomp_place_count) ++recomp_place_count;\n"
+              << "        for (; k + 1 < recomp_place_count; ++k) recomp_places[k] = recomp_places[k + 1];\n"
+              << "        recomp_places[k].base = base;\n        recomp_places[k].unit = u;\n        recomp_places[k].name = recomp_name;\n        return;\n    }\n}\n\n";
+    }
+    if (options.placed) {
+        // A name ends at a star. Two modules can hold the same code under
+        // different names, and those live side by side.
+        table << "void recomp_linking(uint32_t file) {\n"
+              << "    const uint32_t name = file + mem_read32(file + 16u);\n    uint32_t n = 0;\n"
+              << "    recomp_name = 2166136261u;\n"
+              << "    for (; n < 64 && mem_read8(name + n) && mem_read8(name + n) != '*'; ++n) recomp_name = (recomp_name ^ mem_read8(name + n)) * 16777619u;\n";
+        if (options.waiting && options.waiting_count)
+            table << "    const uint32_t list = mem_read32(" << hex(options.waiting) << "), count = list ? mem_read32(" << hex(options.waiting_count) << ") : 0;\n"
+                  << "    uint32_t kept = 0;\n"
+                  << "    for (uint32_t i = 0; i < count && count <= 4096; ++i) {\n"
+                  << "        const uint32_t start = mem_read32(list + 4u * i);\n        int gone = 0;\n"
+                  << "        for (uint32_t k = 0; k < recomp_place_count && !gone; ++k)\n"
+                  << "            gone = recomp_places[k].name == recomp_name && start - recomp_places[k].base < recomp_units[recomp_places[k].unit].size &&\n"
+                  << "                   recomp_units[recomp_places[k].unit].lookup(start, recomp_places[k].base - " << hex(kModuleBase) << ") != 0;\n"
+                  << "        if (!gone) mem_write32(list + 4u * kept++, start);\n    }\n"
+                  << "    if (kept < count && count <= 4096) mem_write32(" << hex(options.waiting_count) << ", kept);\n";
+        table << "}\n\n";
+    }
     if (options.module.empty()) table << "RecompFunc recomp_lookup(uint32_t addr) {\n";
+    else if (options.movable) table << "RecompFunc " << options.module << "_lookup(uint32_t addr, uint32_t at) {\n    addr -= at;\n";
     else table << "RecompFunc " << options.module << "_lookup(uint32_t addr) {\n";
     table << "    size_t lo = 0, hi = sizeof(recomp_table) / sizeof(recomp_table[0]);\n"
           << "    while (lo < hi) {\n"
@@ -935,6 +1047,16 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
           << "        if (recomp_table[mid].addr == addr) {\n";
     if (options.module.empty()) {
         table << "            return recomp_table[mid].fn;\n";
+    } else if (options.movable) {
+        table << "            static const uint32_t still[4] = {0xFFFFFFFFu, 0xFFFF0000u, 0xFC000000u, 0u};\n"
+              << "            uint32_t h = 2166136261u;\n"
+              << "            for (uint32_t a = 0; a < recomp_table[mid].len; a += 4) {\n"
+              << "                h ^= mem_read32(addr + at + a) & still[recomp_table[mid].moves >> (a / 2) & 3];\n"
+              << "                h *= 16777619u;\n"
+              << "            }\n"
+              << "            if (h != recomp_table[mid].hash) return 0;\n"
+              << "            " << options.module << "_at = at;\n"
+              << "            return recomp_table[mid].fn;\n";
     } else {
         table << "            uint32_t h = 2166136261u;\n"
               << "            for (uint32_t a = addr; a < addr + recomp_table[mid].len; a += 4) {\n"
@@ -946,6 +1068,11 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
     table << "        }\n"
           << "        if (recomp_table[mid].addr < addr) lo = mid + 1; else hi = mid;\n"
           << "    }\n";
+    if (options.placed)
+        table << "    for (uint32_t k = recomp_place_count; k-- > 0;) {\n"
+              << "        if (addr - recomp_places[k].base >= recomp_units[recomp_places[k].unit].size) continue;\n"
+              << "        RecompFunc fn = recomp_units[recomp_places[k].unit].lookup(addr, recomp_places[k].base - " << hex(kModuleBase) << ");\n"
+              << "        if (fn) return fn;\n    }\n";
     if (options.module.empty()) {
         for (const std::string& m : options.overlay_modules) {
             table << "    {\n        RecompFunc fn = " << m << "_lookup(addr);\n"
@@ -971,7 +1098,9 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
                 code << "void " << name << "(CPUContext* ctx) {\n    (void)ctx;\n"
                      << "    rt_log_once(\"skipped function %08X called\", " << hex(f.start) << ");\n}\n\n";
             } else {
-                FunctionEmitter(exe, starts, f, code, name).emit();
+                const auto called = options.names.find(f.start);
+                if (called != options.names.end()) code << "/* " << called->second << " */\n";
+                FunctionEmitter(exe, starts, f, code, name, options.movable, options.module, options.placed, options.link).emit();
             }
         }
         std::string name = code_file_name(files++);

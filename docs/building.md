@@ -78,6 +78,26 @@ they stay on your machine and git ignores them.
 By hand, pass the folder to the recompiler:
 `nativetm-recomp recompile games/tm3/config.toml --captures captures/tm3`.
 
+### Code a game links itself
+
+Twisted Metal 4 keeps most of its code in modules inside its data files and
+puts each wherever there is room. A module lists the words that hold addresses,
+so it can be recompiled ahead of time for any place. A game's config says where
+to look:
+
+```toml
+[modules]
+files = "DATA/*.MR"             # data files with *.mod values
+names = "DATA/MAIN.MR:os"       # the main program's functions, by name
+placed = 0x800110F8             # called with a0 = where a module now is
+link = 0x80011554               # links one module file (a3)
+waiting = 0x80056F24            # the functions to start afterwards: a pointer
+waiting_count = 0x80056F28      # to the list, and its length
+```
+
+Each module becomes a `unit_<name>` folder of code. The names the game gives
+its own functions are put above them as comments.
+
 ## Requirements
 
 - CMake 3.16 or newer

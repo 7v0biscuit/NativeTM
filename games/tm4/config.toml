@@ -32,12 +32,32 @@ split = "top-bottom"
 split_when = "u32 0x8005A704 != 0"   # cars in the arena
 
 # Ranked play: how NativeTM gets to the level the server drew; the players
-# only pick their cars (steps: src/runtime/menu_script.h). The levels bring
-# code of their own, so each PC runs through all of them once first.
+# only pick their cars (steps: src/runtime/menu_script.h).
 [ranked]
 levels = "Construction Yard, Neon City, Road Rage, The Bedroom, Amazonia 3000 B.C., The Oil Rig, Minion's Maze, The Carnival"
 menu = "wait 1500, start, cross x12, wait 200, cross, wait 60, right, down, right, wait 20, cross, wait 80, right xlevel, cross, wait 80, players left right cross until u32 0x8005A704 != 0"
-unpacks = "yes"
+
+# Most of the game's code is in modules in its data files, which it links into
+# memory wherever there is room.
+[modules]
+files = "DATA/*.MR"
+placed = 0x800110F8
+# Two cars with the same special bring its code twice, and the second copy
+# replaces the first. What the first copy still had to start is dropped too.
+link = 0x80011554
+waiting = 0x80056F24
+waiting_count = 0x80056F28
+names = "DATA/MAIN.MR:os"
+
+# Vehicles imported from the other games. Each driver's car is a file on the
+# disc, found through the driver's name; imported ones have names and files of
+# their own, so any number of the drivers can have one.
+[imports]
+cars = 0x80032B20       # loads the match's cars
+car_names = 0x8005A2AC  # the drivers' names, players first
+players = 0x8005A290
+car_count = 0x8005A2A0
+find = 0x80022210       # looks a file up on the disc
 
 # Numbers a stats mod can change (docs/modding.md). They are kept in the
 # game's own files on the disc: an offset, then the file. A vehicle with

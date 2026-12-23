@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "vehicle.h"
@@ -40,11 +41,17 @@ struct PaintedCar {
     std::vector<uint16_t> picture;            // palettes included
     std::array<std::array<int, 3>, 3> guns{};  // where its shots leave from: left, right and middle
     float scale = 1;
+    // Its shadow, when it was asked for: where in the picture (corners
+    // included), and the palette and page it is drawn with.
+    struct Shadow {
+        uint8_t u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+        uint16_t clut = 0, page = 0;
+    } shadow;
 };
 
 // `length`: how long the car should be. The picture gets the place given,
 // which must start on a texture page (a multiple of 64 words).
-bool paint_car(const Vehicle& car, float length, int x, int y, int width, int height, PaintedCar& out, std::string& err);
+bool paint_car(const Vehicle& car, float length, int x, int y, int width, int height, PaintedCar& out, std::string& err, bool with_shadow = false);
 
 // Numbers of a Twisted Metal III car, as its stats call them; below 0: the host's.
 struct CarNumbers {
@@ -54,5 +61,11 @@ struct CarNumbers {
 // The car as a Twisted Metal III car file. How it handles and sounds comes
 // from `host`, a car file of that game.
 bool write_car(const PaintedCar& car, const CarNumbers& numbers, const std::vector<uint8_t>& host, std::vector<uint8_t>& out, std::string& err);
+
+// The car as a Twisted Metal 4 car file. Its special, sounds, exhausts and
+// how the computer drives it come from `host`, a car file of that game.
+// `numbers`: where each is in the file, such as "physics/maxAxleTorque".
+bool write_mr_car(const PaintedCar& car, const std::vector<std::pair<std::string, long long>>& numbers, const std::vector<uint8_t>& host,
+                  std::vector<uint8_t>& out, std::string& err);
 
 }  // namespace nativetm::vehicles

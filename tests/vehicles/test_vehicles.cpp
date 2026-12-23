@@ -906,6 +906,115 @@ TEST(imported_vehicles_are_made_for_twisted_metal_3) {
     std::filesystem::remove_all(dir);
 }
 
+// A car to put an import in: every part of the file it changes, and more.
+Bytes whole_mr_file() {
+    MrTree t;
+    t.name = "Root";
+    MrTree& display = t.add("display");
+    display.set("car.bit", 3, Bytes(24584, 1));
+    display.set("shadow", 3, Bytes(8, 9));
+    MrTree& model = display.add("resolution");
+    for (const char* name : {"r0", "r1", "r2"}) model.add(name).add("Groups").set("base", 3, Bytes(32, 5));
+    t.set("machineGuns", 3, Bytes(32, 0));
+    t.set_number("healthEnergyMax", 100);
+    t.set("other", 2, {'y', 'e', 's', 0});
+    MrTree& physics = t.add("physics");
+    physics.set_number("maxAxleTorque", 50);
+    t.add("weapon").set_number("damage", 3);
+    return write_mr_tree(t);
+}
+
+TEST(mr_files_are_written_as_they_were_read) {
+    for (const Bytes& file : {mr_file(), whole_mr_file()}) {
+        MrTree t;
+        CHECK(read_mr_tree(file, t));
+        const Bytes again = write_mr_tree(t);
+        CHECK(again.size() == file.size() && again[0] == file[0] && std::equal(again.begin() + 4, again.end(), file.begin() + 4));
+        for (size_t n = 0; n < file.size(); n += 7) {  // cut short anywhere, it's refused or read as far as it goes
+            MrTree cut;
+            read_mr_tree(Bytes(file.begin(), file.begin() + long(n)), cut);
+        }
+    }
+}
+
+TEST(a_painted_car_can_bring_its_shadow) {
+    PaintedCar plain, car;
+    std::string err;
+    CHECK(paint_car(boxy(), 300, 640, 0, 192, 64, plain, err) && plain.shadow.clut == 0);
+    CHECK(paint_car(boxy(), 300, 640, 0, 192, 64, car, err, true));
+    CHECK_EQ(int(car.shadow.u1 - car.shadow.u0), 31);
+    CHECK_EQ(int(car.shadow.v1 - car.shadow.v0), 31);
+    CHECK_EQ(int(car.shadow.page), 640 / 64);
+    const auto word = [&](int x, int y) { return car.picture[size_t(y * 192 + x)]; };
+    const auto dark = [&](int u, int v) { return word(u / 4, v) >> (u % 4 * 4) & 15; };
+    CHECK(dark(16, 16) == 15 && dark(0, 0) == 0 && dark(31, 31) == 0);
+    const int x = (car.shadow.clut & 63) * 16 - 640, y = car.shadow.clut >> 6;
+    CHECK(word(x, y) == 0 && word(x + 15, y) > word(x + 1, y));
+    // No face takes its texture from there.
+    for (const PaintedModel* m : {&car.near, &car.far, &car.box})
+        for (const PaintedPart& p : m->parts)
+            for (const PaintedFace& f : p.faces)
+                for (int c = 0; c < f.corners; ++c) CHECK(f.page != car.shadow.page || f.uv[size_t(c)][0] > 31 || f.uv[size_t(c)][1] > 31);
+}
+
+TEST(a_painted_car_goes_into_a_twisted_metal_4_file) {
+    PaintedCar car;
+    std::string err;
+    CHECK(paint_car(boxy(), 300, 640, 0, 192, 64, car, err, true));
+    Bytes file;
+    CHECK(write_mr_car(car, {{"healthEnergyMax", 7000}, {"physics/maxAxleTorque", 90}, {"special damage", 12}}, whole_mr_file(), file, err));
+    Vehicle back;
+    CHECK(read_mr_car(file, back, err));
+    CHECK_EQ(back.face_count(), car.near.faces());
+    CHECK(std::fabs((back.high.x - back.low.x) - 48 * 3) < 6);
+    MrTree t;
+    CHECK(read_mr_tree(file, t));
+    CHECK(t.contents("healthEnergyMax") == (Bytes{0x58, 0x1B, 0, 0}));
+    CHECK_EQ(int(t.child("physics")->contents("maxAxleTorque")[0]), 90);
+    CHECK_EQ(int(t.child("weapon")->contents("damage")[0]), 12);
+    CHECK(t.contents("other") == (Bytes{'y', 'e', 's', 0}));
+    const Bytes shadow = t.child("display")->contents("shadow");
+    CHECK(shadow.size() == 8 && shadow[0] == 0 && shadow[4] == 31 && (shadow[2] | shadow[3] << 8) == car.shadow.clut);
+    CHECK(!write_mr_car(car, {}, mr_file(), file, err));  // it has only one size of the car
+    CHECK(!write_mr_car(car, {}, Bytes(10, 0), file, err));
+}
+
+TEST(imported_vehicles_are_made_for_twisted_metal_4) {
+    const auto dir = std::filesystem::temp_directory_path() / "nativetm-imported-4-test";
+    std::filesystem::remove_all(dir);
+    MrTree drivers;
+    drivers.name = "Root";
+    MrTree& people = drivers.add("objects").add("car").add("characters");
+    MrTree& first = people.add("Axel");
+    first.set("filename", 2, {'a', 'x', 'e', 'l', 0, 0, 0, 0});
+    first.set_number("bioTrackNum", 3);
+    const Bytes list = write_mr_tree(drivers);
+    const ReadGameFile read = [&](const std::string& game, const std::string& path, Bytes& out) {
+        if (game == "tm4") out = path == "DATA/MAIN.MR" ? list : whole_mr_file();
+        else out = path.find("TMS") != std::string::npos ? textures() : model();
+        return true;
+    };
+    const ReadGameNumbers numbers = [](const std::string&) { return std::vector<NamedNumber>{}; };
+    const auto log = [](const std::string&) { CHECK(false); };
+    const std::vector<std::string> made =
+        make_imports({{"tm2", "axel", Driver::player1, {}}, {"tm2", "outlaw_2", Driver::computer, {}}}, "tm4", read, numbers, dir, log);
+    CHECK_EQ(int(made.size()), 10);  // player 1's, the list of drivers, and eight for the computer
+    if (made.size() != 10) return;
+    CHECK(made[1].rfind("files=", 0) == 0 && made[2].rfind("c1=", 0) == 0);
+    std::ifstream own(std::filesystem::path(made[0].substr(2)) / "numbers.txt");
+    const std::string text{std::istreambuf_iterator<char>(own), {}};
+    CHECK(text.find("driver = Axel \nfile = 1\n") != std::string::npos);  // not the game's own Axel
+    std::ifstream in(std::filesystem::path(made[1].substr(6)) / "DATA" / "MAIN.MR", std::ios::binary);
+    const Bytes changed{std::istreambuf_iterator<char>(in), {}};
+    MrTree t;
+    CHECK(read_mr_tree(changed, t));
+    MrTree& now = *t.child("objects")->child("car")->child("characters");
+    CHECK_EQ(int(now.children.size()), 3);
+    CHECK(now.children[1].contents("filename") == (Bytes{'n', 't', 'm', '1', 0, 0, 0, 0}));
+    CHECK_EQ(int(now.children[1].contents("bioTrackNum")[0]), 3);
+    std::filesystem::remove_all(dir);
+}
+
 TEST(every_game_has_its_vehicles) {
     for (const char* game : {"tm1", "tm2", "tm3", "tm4", "smallbrawl"}) CHECK(garage_vehicles(game).size() >= 12);
 }

@@ -19,6 +19,7 @@ function(nativetm_add_game id title)
   # docs/building.md), each in its own ovl_* folder.
   # And code mods (`nativetm-recomp recompile ... --mods <dir>`), copied in as mod_*.c.
   file(GLOB code CONFIGURE_DEPENDS "${gen}/recomp_code_*.c" "${gen}/ovl_*/recomp_funcs.c" "${gen}/ovl_*/recomp_code_*.c"
+       "${gen}/unit_*/recomp_funcs.c" "${gen}/unit_*/recomp_code_*.c"
        "${gen}/mod_*.c")
   add_executable(nativetm-${id}
     ${PROJECT_SOURCE_DIR}/src/runtime/main_game.c

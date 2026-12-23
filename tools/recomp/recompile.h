@@ -1,11 +1,13 @@
 // Recompiling a program, plus any code blocks captured while it ran.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
 #include "config.h"
 #include "exe.h"
+#include "modules.h"
 
 // A block of code the game unpacked into RAM at run time, saved by the runtime
 // (rt_capture_code) the first time the game jumped into it.
@@ -24,6 +26,7 @@ struct RecompileResult {
     size_t blocks = 0;
     size_t block_functions = 0;
     size_t mods = 0;       // mod files built in
+    size_t modules = 0, module_functions = 0;
 };
 
 // The recompiled functions a mod's C source defines (replaces), such as
@@ -46,4 +49,8 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& entries, 
                        std::string& err, const std::string& mods_dir = "", int cpu_speed = 0,
                        const ResultReader& result_reader = ResultReader{},
                        const OnlineView& online = OnlineView{}, const std::vector<StatDef>& stats = {},
-                       const ImportCalls& imports = ImportCalls{});
+                       const ImportCalls& imports = ImportCalls{}, const ModuleSet& modules = {});
+
+// Finds a game's modules, given every path on its disc and a way to read one.
+bool load_modules(const ModuleFiles& where, const PsxExe& exe, const std::vector<std::string>& paths,
+                  const std::function<bool(const std::string&, std::vector<uint8_t>&)>& read, ModuleSet& out, std::string& err);

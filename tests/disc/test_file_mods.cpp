@@ -235,4 +235,21 @@ TEST(bytes_inside_a_file_can_be_read_and_changed) {
     CHECK_EQ(psx_disc_file_bytes(f.disc, "LVL/NONE.DAT", 0, b, 4, 0), 0);
 }
 
+TEST(a_file_is_added_past_the_discs_end) {
+    Fixture f("added");
+    f.mod("LVL/TWO.DAT", Bytes(9000, 0x33));  // moved past the end as well
+    CHECK_EQ(f.apply(), 1);
+    write_file(f.dir / "own.bin", Bytes(5000, 0x44));
+    uint32_t lba = 0, size = 0, next = 0, empty = 0;
+    CHECK(psx_disc_add_file(f.disc, (f.dir / "own.bin").string().c_str(), &lba, &size) == 1);
+    CHECK_EQ(size, 5000u);
+    CHECK(psx_disc_add_file(f.disc, (f.dir / "own.bin").string().c_str(), &next, &size) == 1);
+    CHECK(next >= lba + 3);
+    uint8_t raw[2352];
+    CHECK(psx_disc_read_raw(f.disc, lba + 2, raw) && raw[24] == 0x44 && raw[24 + 5000 - 4096 - 1] == 0x44);
+    CHECK(f.read("LVL/TWO.DAT") == Bytes(9000, 0x33));  // neither lies over the other
+    CHECK(f.read("LVL/ONE.DAT") == Bytes(3000, 0x11));
+    CHECK(psx_disc_add_file(f.disc, (f.dir / "missing").string().c_str(), &empty, &size) == 0);
+}
+
 int main() { return run_all_tests(); }

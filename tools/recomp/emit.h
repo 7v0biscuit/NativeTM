@@ -10,6 +10,7 @@
 #include "analysis.h"
 #include "config.h"
 #include "exe.h"
+#include "modules.h"
 
 struct EmitOptions {
     std::vector<uint32_t> skip;        // functions replaced by a logging stub
@@ -21,6 +22,18 @@ struct EmitOptions {
     std::string module;
     // For the main program: overlay modules recomp_lookup() falls back to.
     std::vector<std::string> overlay_modules;
+    // Set for a module the game links at any address: `module` is its name with
+    // unit_ in front, and its functions add where it is to every address.
+    const CodeModule* movable = nullptr;
+    // For the main program: those modules, and the function (a0: where) the
+    // game calls to link one it has just put in memory.
+    std::vector<const CodeModule*> units;
+    uint32_t placed = 0;
+    // The function that links a module file (a3) and the list of functions it
+    // leaves to start later. A module linked again takes the first copy's
+    // place, and what the first copy left in the list goes with it.
+    uint32_t link = 0, waiting = 0, waiting_count = 0;
+    std::map<uint32_t, std::string> names;  // what the game calls a function, for a comment
     // Functions a mod replaces (by name, such as func_8005E3A0): the
     // recompiled version is written as original_<name> for the mod to call.
     std::set<std::string> overrides;

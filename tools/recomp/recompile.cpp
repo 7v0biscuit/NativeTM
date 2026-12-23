@@ -237,7 +237,7 @@ void sort_out_blocks(const PsxExe& exe, std::vector<CodeBlock>& blocks, std::vec
 
 std::vector<std::string> mod_function_names(const std::string& source) {
     static const std::regex def(
-        R"(\bvoid\s+((?:ovl_[0-9A-Fa-f]{8}_)?func_[0-9A-Fa-f]{8})\s*\(\s*CPUContext\s*\*\s*\w*\s*\)\s*\{)");
+        R"(\bvoid\s+((?:ovl_[0-9A-Fa-f]{8}_|unit_\w+?_)?func_[0-9A-Fa-f]{8})\s*\(\s*CPUContext\s*\*\s*\w*\s*\)\s*\{)");
     std::vector<std::string> names;
     std::string code = code_only(source);
     for (auto it = std::sregex_iterator(code.begin(), code.end(), def); it != std::sregex_iterator(); ++it)
@@ -297,7 +297,7 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
                        const std::vector<uint32_t>& skip, const std::vector<CodeBlock>& captured,
                        const std::string& out_dir, RecompileResult& result, std::string& err,
                        const std::string& mods_dir, int cpu_speed, const ResultReader& result_reader,
-                       const OnlineView& online, const std::vector<StatDef>& stats, const ImportCalls& imports) {
+                       const OnlineView& online, const std::vector<StatDef>& stats, const ImportCalls& imports, const ModuleSet& modules) {
     result = RecompileResult{};
     std::vector<uint32_t> entries = config_entries;
     std::vector<CodeBlock> blocks = captured;
@@ -329,6 +329,19 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
     main_options.stats = stats;
     main_options.imports = imports;
     if (!resolve_stats(exe, main_options.stats, err)) return false;
+    if (modules.placed) {
+        main_options.placed = modules.placed;
+        main_options.link = modules.link;
+        main_options.waiting = modules.waiting;
+        main_options.waiting_count = modules.waiting_count;
+        main_options.names = modules.names;
+        if (modules.link) entries.push_back(modules.link);
+        entries.push_back(modules.placed);
+        for (const auto& [at, name] : modules.names) entries.push_back(at);
+        for (const CodeModule& m : modules.modules) main_options.units.push_back(&m);
+    }
+    std::vector<std::vector<Function>> unit_functions;
+    for (const CodeModule* m : main_options.units) unit_functions.push_back(discover_functions(m->code, m->entries));
     for (const CodeBlock& b : blocks) main_options.overlay_modules.push_back(module_name(b));
     std::vector<Function> functions = discover_functions(exe, entries);
 
@@ -375,6 +388,8 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
     for (const Function& f : functions) known.insert("func_" + hex8(f.start));
     for (const Block& part : parts)
         for (const Function& f : part.functions) known.insert(part.module + "_func_" + hex8(f.start));
+    for (size_t i = 0; i < unit_functions.size(); ++i)
+        for (const Function& f : unit_functions[i]) known.insert("unit_" + main_options.units[i]->name + "_func_" + hex8(f.start));
     std::set<std::string> overrides;
     for (const ModFile& m : mods)
         for (const std::string& n : m.names) {
@@ -407,6 +422,19 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
         result.block_functions += part.functions.size();
     }
 
+    std::set<std::string> units;
+    for (size_t i = 0; i < unit_functions.size(); ++i) {
+        EmitOptions options;
+        options.movable = main_options.units[i];
+        options.module = "unit_" + options.movable->name;
+        options.names = options.movable->names;
+        options.overrides = overrides;
+        if (!emit_c(options.movable->code, unit_functions[i], (fs::path(out_dir) / options.module).string(), options, err)) return false;
+        units.insert(options.module);
+        result.modules++;
+        result.module_functions += unit_functions[i].size();
+    }
+
     std::error_code ec;
     // Mod copies: drop ones from earlier runs, then copy the current ones in.
     for (const auto& e : fs::directory_iterator(out_dir, ec)) {
@@ -433,10 +461,60 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
     // Remove overlay folders this run no longer writes.
     for (const auto& e : fs::directory_iterator(out_dir, ec)) {
         std::string n = e.path().filename().string();
+        if (e.is_directory() && n.rfind("unit_", 0) == 0 && !units.count(n)) fs::remove_all(e.path(), ec);
         if (!e.is_directory() || n.rfind("ovl_", 0) != 0) continue;
         if (std::find(main_options.overlay_modules.begin(), main_options.overlay_modules.end(), n) ==
             main_options.overlay_modules.end())
             fs::remove_all(e.path(), ec);
     }
+    return true;
+}
+
+static std::vector<std::string> module_files(const std::string& pattern, const std::vector<std::string>& paths) {
+    // FOLDER/*.EXT, in any case.
+    const auto upper = [](std::string t) {
+        for (char& c : t) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return t;
+    };
+    const size_t star = pattern.find('*');
+    std::vector<std::string> out;
+    if (star == std::string::npos) return out;
+    const std::string before = upper(pattern.substr(0, star)), after = upper(pattern.substr(star + 1));
+    for (const std::string& p : paths) {
+        const std::string u = upper(p);
+        if (u.size() < before.size() + after.size() || u.compare(0, before.size(), before) != 0 ||
+            u.compare(u.size() - after.size(), after.size(), after) != 0 ||
+            u.find('/', before.size()) != std::string::npos)
+            continue;
+        out.push_back(p);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+bool load_modules(const ModuleFiles& where, const PsxExe& exe, const std::vector<std::string>& paths,
+                  const std::function<bool(const std::string&, std::vector<uint8_t>&)>& read, ModuleSet& out, std::string& err) {
+    out = ModuleSet{};
+    if (!where.placed) return true;
+    std::vector<std::vector<uint8_t>> files;
+    for (const std::string& p : module_files(where.files, paths)) {
+        files.emplace_back();
+        if (read(p, files.back())) continue;
+        err = "cannot read " + p;
+        return false;
+    }
+    out.modules = find_modules(files);
+    out.placed = where.placed;
+    out.link = where.link;
+    out.waiting = where.waiting;
+    out.waiting_count = where.waiting_count;
+    const size_t colon = where.names.rfind(':');
+    if (colon == std::string::npos) return true;
+    std::vector<uint8_t> file;
+    if (!read(where.names.substr(0, colon), file)) {
+        err = "cannot read " + where.names.substr(0, colon);
+        return false;
+    }
+    out.names = listed_functions(file, where.names.substr(colon + 1), exe);
     return true;
 }

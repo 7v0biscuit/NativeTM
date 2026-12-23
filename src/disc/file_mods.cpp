@@ -92,7 +92,7 @@ int replace_files(DiscImage& disc, const std::string& dir, const std::function<v
         log("file mods: " + err);
         return 0;
     }
-    uint32_t next = disc.sector_count() + 150;  // free sectors after the disc
+    uint32_t next = disc.sector_count() + 150 + disc.used;  // free sectors after the disc
     int count = 0;
     for (const fs::path& p : found) {
         const std::string name = p.lexically_relative(dir).generic_string();
@@ -132,9 +132,20 @@ int replace_files(DiscImage& disc, const std::string& dir, const std::function<v
         put_both(r + 10, new_size);
         disc.patch_sector(f->record_lba, rec);
         disc.moved.push_back({f->lba, f->size, lba, new_size});
-        if (!fits) next += static_cast<uint32_t>(sectors) + 2;
+        if (!fits) next += static_cast<uint32_t>(sectors) + 2, disc.used += static_cast<uint32_t>(sectors) + 2;
         log("file mods: replaced " + name + (fits ? "" : " (bigger than the original, so it moved to the disc's end)"));
         ++count;
     }
     return count;
+}
+
+bool add_file(DiscImage& disc, const std::string& path, uint32_t& lba, uint32_t& size) {
+    std::error_code ec;
+    const uint64_t bytes = fs::file_size(path, ec);
+    const uint64_t sectors = (bytes + 2047) / 2048;
+    const uint32_t next = disc.sector_count() + 150 + disc.used;
+    if (ec || bytes == 0 || next + sectors > kMaxSector || !disc.overlay_file(path, next, static_cast<uint32_t>(sectors), false)) return false;
+    lba = next, size = static_cast<uint32_t>(bytes);
+    disc.used += static_cast<uint32_t>(sectors) + 2;
+    return true;
 }

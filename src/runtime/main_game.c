@@ -967,6 +967,7 @@ int main(int argc, char** argv) {
             printf("[nativetm] online: file mods are off; matches use the original game\n");
         else if (file_mods)
             psx_disc_replace_files(disc, file_mods, log_file_mod);
+        if (vehicles && !s_online) imports_use_disc(disc);
         size_t cnf_size = 0;
         char* cnf = (char*)read_disc_file(disc, "SYSTEM.CNF", &cnf_size);
         if (!cnf || !boot_path_from_cnf(cnf, "", exe_path, sizeof(exe_path))) {

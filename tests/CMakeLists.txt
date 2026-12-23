@@ -142,6 +142,26 @@ foreach(prog ${NATIVETM_E2E_PROGRAMS})
   add_test(NAME e2e_${prog} COMMAND e2e_${prog} ${exe})
 endforeach()
 
+# A program that links code modules into memory itself, at two addresses.
+add_executable(make_module_program recomp/make_module_program.cpp)
+set(modules ${CMAKE_CURRENT_BINARY_DIR}/e2e/modules)
+add_custom_command(
+  OUTPUT ${modules}/GAME.EXE
+  BYPRODUCTS ${modules}/config.toml ${modules}/DATA/MAIN.MR
+  COMMAND make_module_program ${modules}
+  DEPENDS make_module_program)
+set(modules_code ${modules}/gen/recomp_all.c ${modules}/gen/unit_part/recomp_funcs.c ${modules}/gen/unit_part/recomp_code_000.c)
+add_custom_command(
+  OUTPUT ${modules_code}
+  COMMAND nativetm-recomp recompile ${modules}/config.toml
+  DEPENDS nativetm-recomp ${modules}/GAME.EXE)
+add_executable(e2e_modules e2e/modules_main.c ${modules_code})
+target_link_libraries(e2e_modules PRIVATE nativetm_runtime)
+if(NOT MSVC)
+  target_compile_options(e2e_modules PRIVATE -Wno-unused-label)
+endif()
+add_test(NAME e2e_modules COMMAND e2e_modules ${modules}/GAME.EXE)
+
 # The game launcher (src/runtime/main_game.c), linked against a recompiled test
 # program: run it with the executable, and with a folder holding SYSTEM.CNF.
 set(launcher_exe ${CMAKE_CURRENT_BINARY_DIR}/e2e/calls.exe)
@@ -537,6 +557,7 @@ add_executable(test_plugin plugin/test_plugin.cpp)
 target_link_libraries(test_plugin PRIVATE nativetm_plugin_host)
 add_dependencies(test_plugin test_fake_game_plugin)
 add_test(NAME plugin COMMAND test_plugin $<TARGET_FILE:test_fake_game_plugin>)
+add_test(NAME plugin_api COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/plugin/check_api.py ${PROJECT_SOURCE_DIR})
 
 # The one-click player, end to end on a synthetic disc image: recognise the
 # disc, recompile its program, compile it into a plugin with a real C compiler,

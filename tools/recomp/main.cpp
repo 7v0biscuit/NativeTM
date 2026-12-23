@@ -44,7 +44,7 @@ int recompile(const std::string& exe_path, const std::string& out_dir, const std
               const std::vector<uint32_t>& skip, const std::vector<uint32_t>& patches,
               const std::string& captures_dir, const std::string& mods_dir, int cpu_speed = 0,
               const ResultReader& reader = ResultReader{}, const OnlineView& online = OnlineView{},
-              const std::vector<StatDef>& stats = {}, const ImportCalls& imports = ImportCalls{}) {
+              const std::vector<StatDef>& stats = {}, const ImportCalls& imports = ImportCalls{}, const ModuleFiles& modules = {}) {
     std::string err;
     std::vector<uint8_t> data;
     PsxExe exe;
@@ -59,14 +59,24 @@ int recompile(const std::string& exe_path, const std::string& out_dir, const std
     if (!patches.empty()) std::printf("Applied %zu code patches\n", patches.size() / 2);
     std::vector<CodeBlock> blocks;
     RecompileResult result;
-    if (!load_code_blocks(captures_dir, blocks, err) ||
+    ModuleSet units;
+    // Next to the program, as it was extracted.
+    const std::filesystem::path root = std::filesystem::path(exe_path).parent_path();
+    std::vector<std::string> paths;
+    std::error_code ec;
+    if (modules.placed)
+        for (const auto& e : std::filesystem::recursive_directory_iterator(root, ec))
+            if (e.is_regular_file()) paths.push_back(e.path().lexically_relative(root).generic_string());
+    const auto read = [&](const std::string& p, std::vector<uint8_t>& to) { return load_file((root / p).string(), to, err); };
+    if (!load_modules(modules, exe, paths, read, units, err) || !load_code_blocks(captures_dir, blocks, err) ||
         !recompile_program(exe, entries, skip, blocks, out_dir, result, err, mods_dir, cpu_speed, reader, online,
-                           stats, imports)) {
+                           stats, imports, units)) {
         std::fprintf(stderr, "recompile: %s\n", err.c_str());
         return 1;
     }
     std::printf("Recompiled %s: %zu functions, entry %08X -> %s\n", exe_path.c_str(), result.functions, exe.pc0,
                 out_dir.c_str());
+    if (result.modules) std::printf("Recompiled %zu code modules: %zu functions\n", result.modules, result.module_functions);
     if (result.blocks)
         std::printf("Recompiled %zu captured code blocks: %zu functions\n", result.blocks, result.block_functions);
     if (result.mods) std::printf("Built in %zu mods from %s\n", result.mods, mods_dir.c_str());
@@ -93,7 +103,7 @@ int cmd_recompile(int argc, char** argv) {
             return 1;
         }
         return recompile(cfg.exe_path, cfg.output_dir, cfg.entries, cfg.skip, cfg.code_patches, captures, mods, cfg.cpu_speed,
-                         cfg.result, cfg.online, cfg.stats, cfg.imports);
+                         cfg.result, cfg.online, cfg.stats, cfg.imports, cfg.modules);
     }
     std::string exe, out, mods;
     std::vector<uint32_t> entries;

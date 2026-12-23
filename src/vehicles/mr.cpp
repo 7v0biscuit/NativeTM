@@ -78,6 +78,114 @@ bool read_mr(const std::vector<uint8_t>& file, MrNode& out) {
     return TreeReader(file).node(o, out, name, 0);
 }
 
+namespace {
+
+bool same_name(const std::string& stored, const std::string& name) { return std::string(stored.c_str()) == name; }
+// Names end with a 0 and fill whole words.
+std::string stored_name(const std::string& name) { return name + std::string(4 - name.size() % 4, '\0'); }
+
+bool read_tree(const Bytes& b, size_t& o, MrTree& out, int depth, int& nodes) {
+    if (depth > 32 || !b.has(o, 4) || ++nodes > 20000) return false;
+    const size_t len = b.b[o], kids = b.b[o + 1], values = b.u16(o + 2);
+    if (!b.has(o + 4, len)) return false;
+    out.name.assign(b.b.begin() + long(o + 4), b.b.begin() + long(o + 4 + len));
+    o += 4 + len;
+    for (size_t i = 0; i < values; ++i) {
+        if (!b.has(o, 12)) return false;
+        MrValue v;
+        const size_t name_len = b.b[o], size = b.u32(o + 4);
+        v.type = b.b[o + 1], v.count = uint16_t(b.u16(o + 2)), v.unpacked = b.u32(o + 8);
+        o += 12;
+        if (!b.has(o, name_len) || !b.has(o + name_len, size)) return false;
+        v.name.assign(b.b.begin() + long(o), b.b.begin() + long(o + name_len));
+        o += name_len;
+        v.data.assign(b.b.begin() + long(o), b.b.begin() + long(o + size));
+        o += (size + 3) & ~size_t(3);
+        out.values.push_back(std::move(v));
+    }
+    for (size_t i = 0; i < kids; ++i) {
+        out.children.emplace_back();
+        if (!read_tree(b, o, out.children.back(), depth + 1, nodes)) return false;
+    }
+    return true;
+}
+
+void put(std::vector<uint8_t>& b, uint32_t v, int bytes) {
+    for (int i = 0; i < bytes; ++i) b.push_back(uint8_t(v >> (8 * i)));
+}
+
+void write_tree(const MrTree& t, std::vector<uint8_t>& b) {
+    put(b, uint32_t(t.name.size()), 1), put(b, uint32_t(t.children.size()), 1), put(b, uint32_t(t.values.size()), 2);
+    b.insert(b.end(), t.name.begin(), t.name.end());
+    for (const MrValue& v : t.values) {
+        put(b, uint32_t(v.name.size()), 1), put(b, v.type, 1), put(b, v.count, 2);
+        put(b, uint32_t(v.data.size()), 4), put(b, v.unpacked, 4);
+        b.insert(b.end(), v.name.begin(), v.name.end());
+        b.insert(b.end(), v.data.begin(), v.data.end());
+        while (b.size() % 4) b.push_back(0);
+    }
+    for (const MrTree& c : t.children) write_tree(c, b);
+}
+
+}  // namespace
+
+MrTree* MrTree::child(const std::string& want) {
+    for (MrTree& c : children)
+        if (same_name(c.name, want)) return &c;
+    return nullptr;
+}
+
+MrValue* MrTree::value(const std::string& want) {
+    for (MrValue& v : values)
+        if (same_name(v.name, want)) return &v;
+    return nullptr;
+}
+
+void MrTree::set(const std::string& want, uint8_t type, std::vector<uint8_t> data) {
+    MrValue* v = value(want);
+    if (!v) {
+        values.push_back({stored_name(want), type, 0xFFFF, 0, {}});
+        v = &values.back();
+    }
+    v->data = std::move(data);
+    v->unpacked = 0;
+}
+
+void MrTree::set_number(const std::string& want, long long number) {
+    std::vector<uint8_t> b;
+    put(b, uint32_t(number), 4);
+    set(want, 4, std::move(b));
+}
+
+std::vector<uint8_t> MrTree::contents(const std::string& want) {
+    const MrValue* v = value(want);
+    if (!v || !v->unpacked) return v ? v->data : std::vector<uint8_t>{};
+    std::vector<uint8_t> out;
+    if (v->unpacked > kMaxUnpacked || v->data.size() < 6 || !Inflater(&v->data[2], v->data.size() - 2, out).run()) out.clear();
+    return out;
+}
+
+MrTree& MrTree::add(const std::string& want) {
+    children.emplace_back();
+    children.back().name = stored_name(want);
+    return children.back();
+}
+
+bool read_mr_tree(const std::vector<uint8_t>& file, MrTree& out) {
+    out = MrTree{};
+    if (Bytes{file}.u16(0) != 0x67) return false;
+    size_t o = 4;
+    int nodes = 0;
+    return read_tree(Bytes{file}, o, out, 0, nodes);
+}
+
+std::vector<uint8_t> write_mr_tree(const MrTree& tree) {
+    std::vector<uint8_t> b;
+    put(b, 0x67, 4);
+    write_tree(tree, b);
+    return b;
+}
+
 bool read_mr_car(const std::vector<uint8_t>& file, Vehicle& out, std::string& err) {
     out = Vehicle{};
     MrNode root;

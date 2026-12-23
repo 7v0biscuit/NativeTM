@@ -57,6 +57,10 @@ int psx_disc_replace_files(PsxDisc* disc, const char* dir, void (*log)(const cha
     });
 }
 
+int psx_disc_add_file(PsxDisc* disc, const char* path, uint32_t* lba, uint32_t* size) {
+    return add_file(*disc->image, path, *lba, *size) ? 1 : 0;
+}
+
 int psx_disc_fix_file_table(PsxDisc* disc, uint8_t* program, size_t size) {
     return fix_file_table(*disc->image, program, size);
 }

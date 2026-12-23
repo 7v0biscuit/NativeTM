@@ -122,11 +122,11 @@ Press a vehicle for its menu:
 
 ## Vehicles from the other games
 
-Twisted Metal 2 and Twisted Metal III take any vehicle from any of the other
-games, as many as you like. You need both games' discs.
+Twisted Metal 2, III and 4 take any vehicle from any of the other games, as
+many as you like. You need both games' discs.
 
 1. On the Mods page, turn to the game it is from and press the vehicle.
-2. Choose **Drive it in Twisted Metal 2** or **Drive it in Twisted Metal III**.
+2. Choose **Drive it in Twisted Metal 2**, **III** or **4**.
 3. Start that game and pick any car: yours is the imported one.
 
 Imported vehicles are listed first on that game's own tab. Press one to
@@ -137,14 +137,15 @@ own cars. The bosses at the end of Twisted Metal III stay themselves.
 
 An imported vehicle brings its look, its size next to the other cars of its game
 and its numbers: armor, top speed, acceleration, braking, steering and grip in
-Twisted Metal 2, and armor, engine power and ramming in III. The games count
+Twisted Metal 2, armor, engine power and ramming in III, and those and grip in 4. The games count
 these differently, so it keeps its standing: one with a fifth more armor than the middle car of its
 own game gets a fifth more than the middle car here. A number its own game
 doesn't have is the middle one. **Change its numbers** works as it does for the
 game's own cars.
 
 In Twisted Metal III it handles like the same driver's car there, or like
-Roadkill if there is none, and its name shows on screen.
+Roadkill if there is none. In Twisted Metal 4 it handles like the car whose
+special it fires. Its name shows on screen in both.
 
 It also fires a special of its own, whichever car you picked. The game it drives
 in does the firing, so it is one of that game's specials: the driver's own if
@@ -182,6 +183,25 @@ In Twisted Metal III:
 | Thumper | Super Thumper |
 | Warthog | Minion, Calypso, Quatro, Gen. Warthog, Microblast, The Joneses |
 
+In Twisted Metal 4:
+
+| Fires | Vehicles |
+| --- | --- |
+| Calypso | Darkside, Primeval |
+| Drag Queen | Grasshopper, Firestarter |
+| Gen. Warthog | Warthog |
+| Goggle Eyes | Pit Viper, Flower Power |
+| Meter Maid | Crimson Fury |
+| Moon Buggy | Hammerhead, Auger |
+| Mr. Zombie | Mr. Grimm, Spectre, Shadow |
+| Pizza Boy | Road Kill, Roadkill |
+| Quatro | Club Kid, Mime |
+| RC Car | Outlaw, Outlaw 2 |
+| Super Axel | Axel, Mr. Slam, Slam |
+| Super Thumper | Thumper |
+| Sweet Tooth | Yellow Jacket, Dark Tooth, Piecemeal, Boss Piecemeal |
+| The Joneses | Twister, Trapper, Boss Trapper |
+
 To give it another, press the vehicle and choose **Special**. Some of these are
 only roughly like the original. How much a shot hurts keeps its standing among
 its own game's specials, within half to one and a half times what that special
@@ -191,9 +211,11 @@ damage with it. The specials of Hammerhead, Mr. Slam and Shadow in Twisted Metal
 work from their own cars.
 
 For now it doesn't bring its own sounds, and car select still shows the car you
-picked. The other three games come later.
+picked. The first Twisted Metal and Small Brawl can't take imported vehicles
+yet.
 
-The lists are `mods/tm2/imports.txt` and `mods/tm3/imports.txt` in NativeTM's data folder. NativeTM builds
+The lists are `mods/tm2/imports.txt`, `mods/tm3/imports.txt` and
+`mods/tm4/imports.txt` in NativeTM's data folder. NativeTM builds
 the vehicles from your discs each time the game starts.
 
 ## Good to know
@@ -315,8 +337,10 @@ void func_8005E3A0(CPUContext* ctx) {
 
      Then build the game as usual.
 
-Functions in code a game unpacks while running are named `ovl_<id>_func_<address>`. Their
-mods go in the same folder.
+Functions in code a game unpacks while running are named `ovl_<id>_func_<address>`,
+and those in Twisted Metal 4's modules `unit_<module>_func_<address>`. Their mods
+go in the same folder. Where a game kept the names of its functions, as
+Twisted Metal 4 did, they are in comments above them.
 
 ## Rules and tips
 

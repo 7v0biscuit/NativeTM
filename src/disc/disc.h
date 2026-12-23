@@ -37,6 +37,7 @@ public:
         uint32_t old_lba, old_size, lba, size;
     };
     std::vector<Moved> moved;
+    uint32_t used = 0;  // sectors taken past the end of the disc
     // The disc's own length; overlays past its end don't count.
     uint32_t sector_count() const { return sector_count_; }
     int track_count() const { return static_cast<int>(tracks_.size()); }
@@ -83,6 +84,10 @@ std::string boot_exe_from_system_cnf(const std::string& text);
 // folders. Says what it did, or why it skipped a file, through log. Returns
 // how many files were replaced.
 int replace_files(DiscImage& disc, const std::string& dir, const std::function<void(const std::string&)>& log);
+
+// Puts a file on the disc past its end, without a directory entry. Returns
+// false if it can't be read or there is no room left.
+bool add_file(DiscImage& disc, const std::string& path, uint32_t& lba, uint32_t& size);
 
 // Updates position-and-size entries of replaced files in a program image.
 int fix_file_table(const DiscImage& disc, uint8_t* program, size_t size);

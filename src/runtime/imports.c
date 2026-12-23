@@ -38,6 +38,10 @@ static void note_car(uint32_t at, int who) {
 
 /* What the driver's car is called ("name = CRIMSON FURY"). */
 static char s_name[IMPORT_PLAYERS + IMPORT_COMPUTERS][24];
+/* The name a game that finds cars by name knows it by ("driver = ..."). */
+static char s_driver[IMPORT_PLAYERS + IMPORT_COMPUTERS][32];
+static char s_files[900];
+static uint32_t s_lba[IMPORT_PLAYERS + IMPORT_COMPUTERS], s_size[IMPORT_PLAYERS + IMPORT_COMPUTERS];
 
 static const int32_t* number_of(int who, const char* name);
 static const RecompStat* s_stats;
@@ -51,10 +55,11 @@ static void read_numbers(int who) {
     if (!f) return;
     int n = 0;
     long value = 0;
-    s_name[who][0] = 0;
+    s_name[who][0] = s_driver[who][0] = 0;
     while (n < NUMBERS && fgets(line, sizeof(line), f)) {
         Number* own = &s_number[who][n];
         if (sscanf(line, " name = %23[A-Z0-9 .]", s_name[who]) == 1) continue;
+        if (sscanf(line, " driver = %31[^\r\n]", s_driver[who]) == 1) continue;
         if (sscanf(line, " %31[a-z0-9_] = %ld", own->name, &value) == 2) {
             own->value = (int32_t)value;
             ++n;
@@ -208,8 +213,71 @@ uint32_t rt_import_name(uint32_t addr, uint32_t names) {
     return (slot - names) / 4;
 }
 
+void rt_import_cars(uint32_t names, uint32_t players, uint32_t count) {
+    const uint32_t people = mem_read32(players);
+    uint32_t cars = mem_read32(count);
+    if (cars > 16) cars = 16;
+    for (uint32_t k = 0; k < cars; ++k) {
+        const uint32_t who = k < people ? k : IMPORT_PLAYERS + (k - people) % IMPORT_COMPUTERS;
+        if ((k < people && k >= IMPORT_PLAYERS) || !s_folder[who][0] || !s_driver[who][0] || !s_size[who]) continue;
+        const uint32_t to = NAMES_AT + who * NAME_ROOM;
+        uint32_t n = 0;
+        do mem_write8(to + n, (uint8_t)s_driver[who][n]);
+        while (s_driver[who][n++]);
+        mem_write32(names + k * 4, to);
+    }
+}
+
+static uint8_t bcd(uint32_t v) { return (uint8_t)(v / 10 << 4 | v % 10); }
+
+int rt_import_find(CPUContext* ctx) {
+    /* Its name is NTM and the number of the vehicle: \DATA\NTM3.MR;1. */
+    uint32_t at = ctx->a0;
+    for (uint32_t i = 0; i < 64; ++i) {
+        const uint8_t c = mem_read8(ctx->a0 + i);
+        if (!c) break;
+        if (c == '\\' || c == '/' || c == ':') at = ctx->a0 + i + 1;
+    }
+    if (mem_read8(at) != 'N' || mem_read8(at + 1) != 'T' || mem_read8(at + 2) != 'M') return 0;
+    int32_t number = 0;
+    for (at += 3; mem_read8(at) >= '0' && mem_read8(at) <= '9' && number < 10000; ++at) number = number * 10 + mem_read8(at) - '0';
+    for (int who = 0; who < IMPORT_PLAYERS + IMPORT_COMPUTERS; ++who) {
+        const int32_t* own = number_of(who, "file");
+        if (!s_size[who] || !own || *own != number) continue;
+        const uint32_t sector = s_lba[who] + 150; /* positions count from two seconds before the data */
+        mem_write8(ctx->a1, bcd(sector / 75 / 60));
+        mem_write8(ctx->a1 + 1, bcd(sector / 75 % 60));
+        mem_write8(ctx->a1 + 2, bcd(sector % 75));
+        mem_write8(ctx->a1 + 3, 0);
+        mem_write32(ctx->a1 + 4, s_size[who]);
+        ctx->v0 = 1;
+        return 1;
+    }
+    return 0;
+}
+
+void imports_use_disc(PsxDisc* disc) {
+    if (s_files[0]) psx_disc_replace_files(disc, s_files, NULL);
+    for (int who = 0; who < IMPORT_PLAYERS + IMPORT_COMPUTERS; ++who) {
+        s_size[who] = 0;
+        if (!s_folder[who][0] || !number_of(who, "file")) continue;
+        char path[1024];
+        snprintf(path, sizeof(path), "%s/car.bin", s_folder[who]);
+        for (int k = 0; k < who; ++k)
+            if (s_size[k] && strcmp(s_folder[k], s_folder[who]) == 0) s_lba[who] = s_lba[k], s_size[who] = s_size[k];
+        if (!s_size[who] && !psx_disc_add_file(disc, path, &s_lba[who], &s_size[who])) {
+            printf("[nativetm] imported vehicle: no %s, using the game's own\n", path);
+            s_size[who] = 0;
+        }
+    }
+}
+
 int imports_add(const char* text, char* err, int err_len) {
     const char* eq = strchr(text, '=');
+    if (strncmp(text, "files=", 6) == 0 && text[6] && strlen(text + 6) < sizeof(s_files)) {
+        snprintf(s_files, sizeof(s_files), "%s", text + 6);
+        return 0;
+    }
     const int computer = text[0] == 'c' || text[0] == 'C';
     char* end = NULL;
     const long n = strtol(text + computer, &end, 10);
@@ -231,6 +299,9 @@ void imports_clear(void) {
     s_setting_up = s_firing = -1;
     memset(s_car, 0, sizeof(s_car));
     memset(s_name, 0, sizeof(s_name));
+    memset(s_driver, 0, sizeof(s_driver));
+    memset(s_size, 0, sizeof(s_size));
+    s_files[0] = 0;
     memset(&s_list, 0, sizeof(s_list));
     s_making = -1;
 }

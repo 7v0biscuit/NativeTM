@@ -37,6 +37,7 @@
 #include "imported.h"
 #include "updater.h"
 #include "config.h"
+#include "recompile.h"
 #include "disc.h"
 #include "plugin_host.h"
 #include "psx_runtime.h"
@@ -410,10 +411,17 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
         }
         s.req.own_program = s.req.exe != original;
     }
-    disc.reset();
     const fs::path config_path = config_of(s.game->id);
     RecompConfig cfg;
     if (!load_config(config_path.string(), cfg, err)) return false;
+    if (cfg.modules.placed) {
+        PsxExe program;
+        std::vector<std::string> paths;
+        for (const DiscFile& f : files) paths.push_back(f.path);
+        const auto read = [&](const std::string& p, std::vector<uint8_t>& to) { return read_disc_file(*disc, files, p, to); };
+        if (!parse_psx_exe(s.req.exe, program, err) || !load_modules(cfg.modules, program, paths, read, s.req.modules, err)) return false;
+    }
+    disc.reset();
     s.req.entries = cfg.entries;
     s.req.skip = cfg.skip;
     s.req.cpu_speed = cfg.cpu_speed;

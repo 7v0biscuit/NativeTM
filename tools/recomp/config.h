@@ -32,6 +32,16 @@ bool parse_result_field(const std::string& text, bool want_value, uint32_t& byte
 
 // [online]: how the game splits the screen (see RecompOnlineView in
 // psx_runtime.h). All zero when the config has no [online] section.
+// [modules]: code the game links into memory itself.
+struct ModuleFiles {
+    std::string files;    // where on the disc, such as DATA/*.MR
+    uint32_t placed = 0;  // the function that links one; a0 is where it is
+    // The function that links a whole module file (a3), and where it keeps the
+    // functions to start once all are linked: a pointer to the list, its length.
+    uint32_t link = 0, waiting = 0, waiting_count = 0;
+    std::string names;    // where the main program's functions are listed: FILE:GROUP
+};
+
 struct OnlineView {
     uint32_t split = 0;  // 1 top-bottom, 2 left-right
     uint32_t when_bytes = 0, when_addr = 0, when_value = 0;
@@ -78,6 +88,7 @@ struct RecompConfig {
     OnlineView online;
     std::vector<StatDef> stats;
     ImportCalls imports;
+    ModuleFiles modules;
     RankedMenu ranked;
 };
 

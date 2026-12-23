@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "config.h"
+#include "modules.h"
 
 struct BuildRequest {
     std::vector<uint8_t> exe;            // the boot executable, as read from the disc
@@ -18,6 +19,7 @@ struct BuildRequest {
     ResultReader result;                 // the game's [result] reader (none when all zero)
     bool own_program = false;            // a file mod replaced the program
     std::vector<StatDef> stats;          // the game's [stats]: what a stats mod can change
+    ModuleSet modules;                   // code the game links itself, from its data files
     ImportCalls imports;                 // the game's [imports]: where it loads vehicles
     OnlineView online;                   // the game's [online] split view (none when all zero)
     std::string config_text;             // part of the cache key

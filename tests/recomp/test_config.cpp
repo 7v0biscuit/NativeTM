@@ -270,4 +270,20 @@ TEST(parses_the_other_split_and_the_ranked_menu) {
     CHECK(!load_config(write_config("otheronly", "[online]\nsplit_other_when = \"u8 0x80100000 == 3\"\n").string(), c, err));
 }
 
+TEST(parses_modules_and_named_cars) {
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(write_config("modules",
+        "[modules]\nfiles = \"DATA/*.MR\"\nplaced = 0x80010000\nlink = 0x80010010\nwaiting = 0x80050000\n"
+        "waiting_count = 0x80050004\nnames = \"DATA/MAIN.MR:os\"\n"
+        "[imports]\ncars = 0x80010020\ncar_names = 0x80050010\nplayers = 0x80050020\ncar_count = 0x80050030\nfind = 0x80010030\n").string(), c, err));
+    CHECK(c.modules.files == "DATA/*.MR" && c.modules.names == "DATA/MAIN.MR:os");
+    CHECK(c.modules.placed == 0x80010000u && c.modules.link == 0x80010010u);
+    CHECK(c.modules.waiting == 0x80050000u && c.modules.waiting_count == 0x80050004u);
+    CHECK(c.imports.cars == 0x80010020u && c.imports.car_names == 0x80050010u && c.imports.players == 0x80050020u);
+    CHECK(c.imports.car_count == 0x80050030u && c.imports.find == 0x80010030u);
+    CHECK(!load_config(write_config("nostar", "[modules]\nfiles = \"DATA\"\n").string(), c, err));
+    CHECK(!load_config(write_config("nogroup", "[modules]\nnames = \"DATA/MAIN.MR\"\n").string(), c, err));
+}
+
 int main() { return run_all_tests(); }

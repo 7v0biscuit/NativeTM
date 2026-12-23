@@ -25,6 +25,9 @@ int psx_disc_track_audio(const PsxDisc* disc, int track);
    disc's folders. log (may be NULL) gets a line for each file replaced or
    skipped. Returns how many were replaced; a missing dir is no mods. */
 int psx_disc_replace_files(PsxDisc* disc, const char* dir, void (*log)(const char* line));
+/* Puts a file on the disc past its end, where the directory doesn't say.
+   Returns 0 if it can't be read or there is no room left. */
+int psx_disc_add_file(PsxDisc* disc, const char* path, uint32_t* lba, uint32_t* size);
 /* Some games never read the directory: their program has a table of each
    file's position (BCD minute, second, frame, 0) and size. Updates the entries
    of replaced files in a program image; returns how many. */

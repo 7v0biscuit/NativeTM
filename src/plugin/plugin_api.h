@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever the table below changes. */
-#define NATIVETM_PLUGIN_API_VERSION 13u
+#define NATIVETM_PLUGIN_API_VERSION 14u
 
 /* Runtime functions recompiled code calls that return a value:
    R(return type, name, parameters, arguments). */
@@ -25,6 +25,11 @@ extern "C" {
     R(uint32_t, rt_stat, (uint32_t index, uint32_t value), (index, value)) \
     R(int, rt_import, (CPUContext * ctx, uint32_t t, uint32_t ct, uint32_t m, uint32_t cm), (ctx, t, ct, m, cm)) \
     R(uint32_t, rt_import_special, (uint32_t driver, uint32_t car), (driver, car)) \
+    R(uint32_t, rt_import_listed, (uint32_t addr), (addr))                 \
+    R(uint32_t, rt_import_file, (uint32_t addr), (addr))                   \
+    R(uint32_t, rt_import_record, (uint32_t addr), (addr))                 \
+    R(uint32_t, rt_import_name, (uint32_t addr, uint32_t names), (addr, names)) \
+    R(int, rt_import_find, (CPUContext * ctx), (ctx))                      \
     R(uint32_t, rt_mfc0, (CPUContext * ctx, int reg), (ctx, reg))          \
     R(uint32_t, rt_mfc2, (CPUContext * ctx, int reg), (ctx, reg))          \
     R(uint32_t, rt_cfc2, (CPUContext * ctx, int reg), (ctx, reg))
@@ -36,6 +41,11 @@ extern "C" {
     V(mem_write32, (uint32_t addr, uint32_t value), (addr, value))                     \
     V(mem_use_extra, (int on), (on))                                                   \
     V(rt_import_setup, (CPUContext * ctx, uint32_t p, uint32_t c, uint32_t d), (ctx, p, c, d)) \
+    V(rt_import_list, (uint32_t r, uint32_t p, uint32_t k, uint32_t m, uint32_t v), (r, p, k, m, v)) \
+    V(rt_import_loaded, (CPUContext * ctx, uint32_t table, uint32_t count), (ctx, table, count)) \
+    V(rt_import_driver, (CPUContext * ctx), (ctx))                                     \
+    V(rt_import_lookup, (CPUContext * ctx), (ctx))                                     \
+    V(rt_import_cars, (uint32_t names, uint32_t players, uint32_t count), (names, players, count)) \
     V(rt_call_indirect, (CPUContext * ctx, uint32_t target), (ctx, target))            \
     V(rt_jr_external, (CPUContext * ctx, uint32_t target), (ctx, target))              \
     V(rt_syscall, (CPUContext * ctx, uint32_t pc), (ctx, pc))                          \

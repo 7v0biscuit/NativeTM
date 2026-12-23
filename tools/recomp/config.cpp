@@ -118,6 +118,12 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
             ok = parse_string(value, s) && parse_result_field(s, !winner, bytes, addr, v);
             if (ok) set_result_field(out.result, key.substr(7), bytes, addr, v);
         }
+        else if (key == "modules.files") ok = parse_string(value, out.modules.files) && out.modules.files.find("*.") != std::string::npos;
+        else if (key == "modules.names") ok = parse_string(value, out.modules.names) && out.modules.names.find(':') != std::string::npos;
+        else if (key == "modules.link") ok = parse_int(value, out.modules.link);
+        else if (key == "modules.waiting") ok = parse_int(value, out.modules.waiting);
+        else if (key == "modules.waiting_count") ok = parse_int(value, out.modules.waiting_count);
+        else if (key == "modules.placed") ok = parse_int(value, out.modules.placed);
         else if (key == "online.split") {
             ok = parse_string(value, s) && (out.online.split = parse_split(s)) != 0;
         }
@@ -154,6 +160,10 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
         else if (key == "imports.drivers") ok = parse_int(value, out.imports.drivers);
         else if (key == "imports.list") ok = parse_int(value, out.imports.list);
         else if (key == "imports.roster") ok = parse_int(value, out.imports.roster);
+        else if (key == "imports.cars") ok = parse_int(value, out.imports.cars);
+        else if (key == "imports.car_names") ok = parse_int(value, out.imports.car_names);
+        else if (key == "imports.car_count") ok = parse_int(value, out.imports.car_count);
+        else if (key == "imports.find") ok = parse_int(value, out.imports.find);
         else if (key == "imports.players") ok = parse_int(value, out.imports.players);
         else if (key == "imports.kinds") ok = parse_int(value, out.imports.kinds);
         else if (key == "imports.in_menu") ok = parse_int(value, out.imports.in_menu);

@@ -5,6 +5,8 @@
 #include <fstream>
 #include <string>
 
+#include "../recomp/iso_builder.h"
+#include "disc_c.h"
 #include "imports.h"
 #include "../testing.h"
 
@@ -221,6 +223,65 @@ TEST(an_imported_car_is_a_kind_of_its_own) {
     CHECK(mem_read32(kArgs) == 4 && c.a0 == 4);
     put(kDriver, {0, 4});
     CHECK(rt_import_record(kDriver + 4) == 4 && rt_import_name(kDriver + 4, kNames) == 4);
+    mem_use_imports(0);
+}
+
+TEST(imported_cars_are_loaded_by_name) {
+    mem_reset();
+    imports_clear();
+    mem_use_imports(1);
+    const std::string two = made("two", "MODEL", "PAINT!"), three = made("three", "OTHER", "SKIN");
+    std::ofstream(two + "/numbers.txt") << "driver = Axel  \nfile = 7\n";
+    std::ofstream(three + "/numbers.txt") << "driver = Outlaw\nfile = 12\n";
+    std::ofstream(two + "/car.bin", std::ios::binary) << std::string(3000, 'a');
+    std::ofstream(three + "/car.bin", std::ios::binary) << std::string(10, 'b');
+    IsoBuilder iso;
+    iso.add("GAME.EXE", std::vector<uint8_t>(100, 1));
+    const std::string image = (fs::temp_directory_path() / "nativetm-imports-test" / "disc.bin").string();
+    const std::vector<uint8_t> bytes = iso.build_raw_mode2();
+    std::ofstream(image, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+    char err[1200] = "";
+    CHECK(imports_add(("2=" + two).c_str(), err, sizeof(err)) == 0);
+    CHECK(imports_add(("c1=" + three).c_str(), err, sizeof(err)) == 0);
+    PsxDisc* disc = psx_disc_open(image.c_str(), err, sizeof(err));
+    CHECK(disc != nullptr);
+    if (!disc) return;
+    imports_use_disc(disc);
+
+    // Two players and one car of the computer's, each with a name of the game's.
+    constexpr uint32_t kNames = 0x80050000u, kPlayers = 0x80050100u, kCount = 0x80050104u;
+    for (uint32_t i = 0; i < 3; ++i) mem_write32(kNames + i * 4, 0x80060000u + i);
+    mem_write32(kPlayers, 2);
+    mem_write32(kCount, 3);
+    rt_import_cars(kNames, kPlayers, kCount);
+    const auto text = [](uint32_t at) {
+        std::string s;
+        while (mem_read8(at) && s.size() < 40) s += char(mem_read8(at++));
+        return s;
+    };
+    CHECK_EQ(mem_read32(kNames), 0x80060000u);  // player 1 has none
+    CHECK(text(mem_read32(kNames + 4)) == "Axel  ");  // the spaces tell it from the game's Axel
+    CHECK(text(mem_read32(kNames + 8)) == "Outlaw");
+
+    const auto find = [&](const std::string& name, uint32_t& lba, uint32_t& size) {
+        for (size_t i = 0; i <= name.size(); ++i) mem_write8(0x80070000u + uint32_t(i), uint8_t(name.c_str()[i]));
+        CPUContext c{};
+        c.a0 = 0x80070000u, c.a1 = 0x80070100u;
+        if (!rt_import_find(&c)) return false;
+        const auto number = [&](uint32_t k) { return uint32_t(mem_read8(0x80070100u + k) >> 4) * 10 + (mem_read8(0x80070100u + k) & 15u); };
+        lba = (number(0) * 60 + number(1)) * 75 + number(2) - 150, size = mem_read32(0x80070104u);
+        return c.v0 == 1;
+    };
+    uint32_t lba = 0, size = 0;
+    uint8_t raw[2352];
+    CHECK(find("\\DATA\\NTM7.MR;1", lba, size) && size == 3000);
+    CHECK(psx_disc_read_raw(disc, lba, raw) && raw[24] == 'a');
+    CHECK(find("\\DATA\\NTM12.MR;1", lba, size) && size == 10);
+    CHECK(psx_disc_read_raw(disc, lba, raw) && raw[24] == 'b');
+    CHECK(!find("\\DATA\\NTM8.MR;1", lba, size));
+    CHECK(!find("\\DATA\\AXEL.MR;1", lba, size));
+    psx_disc_close(disc);
+    imports_clear();
     mem_use_imports(0);
 }
 

@@ -130,6 +130,14 @@ void rt_import_lookup(CPUContext* ctx);
 uint32_t rt_import_record(uint32_t addr);
 /* A read of a made driver's kind to find its name in the table names. */
 uint32_t rt_import_name(uint32_t addr, uint32_t names);
+/* Games that load a file for each car by its driver's name: first thing in the
+   function that does. names is the table of those names, players' first; the
+   words at players and count are how many of them and how many in all. */
+void rt_import_cars(uint32_t names, uint32_t players, uint32_t count);
+/* First thing in the function that looks a file up on the disc (a0: its name,
+   a1: where its position and size go). Returns 1 if it is an imported
+   vehicle's, which the disc's directory doesn't have. */
+int rt_import_find(CPUContext* ctx);
 
 /* ---- Memory ---- */
 #define PSX_RAM_SIZE        0x200000u

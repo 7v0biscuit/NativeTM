@@ -57,6 +57,37 @@ TEST(backward_jump_stays_in_function) {
     CHECK(has(fs, kBase, kBase + 32));
 }
 
+// A listed function whose last act is a jump to one far ahead was taken for
+// one long function, and those in between that only a table names were lost.
+TEST(a_jump_to_a_later_function_is_a_call) {
+    Asm a(kBase);
+    a.jal("far");
+    a.nop();
+    a.jr(RA);
+    a.nop();
+    a.label("ends_with_a_jump");
+    a.addiu(V0, ZERO, 1);
+    a.j("far");
+    a.nop();
+    a.label("named");
+    a.addiu(V0, V0, 5);
+    a.jr(RA);
+    a.addiu(V0, V0, 2);
+    a.label("in_a_table");
+    a.sll(V0, V0, 2);
+    a.jr(RA);
+    a.nop();
+    a.label("far");
+    a.jr(RA);
+    a.nop();
+    a.address_of("in_a_table");
+    const uint32_t jumps = a.addr_of("ends_with_a_jump"), table = a.addr_of("in_a_table"), far = a.addr_of("far");
+    auto fs = discover_functions(make_exe(a), {jumps});
+    CHECK(has(fs, jumps, jumps + 12));
+    CHECK(has(fs, table, table + 12));
+    CHECK(has(fs, far, far + 8));
+}
+
 TEST(forward_branch_extends_function) {
     Asm a(kBase);
     a.beq(A0, ZERO, "far");

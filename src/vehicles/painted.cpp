@@ -1,3 +1,4 @@
+#include "mr.h"
 #include "painted.h"
 
 #include <algorithm>
@@ -266,9 +267,44 @@ int nearest(const std::vector<uint16_t>& list, uint16_t c) {
     return at + 1;
 }
 
+constexpr int kShadow = 32;
+
+// The vehicle seen from above, soft at the edges, its front at the top.
+std::vector<uint8_t> shadow_of(const std::vector<Shape>& shapes, const Vec3& half) {
+    constexpr int kFine = 4, n = kShadow * kFine, edge = 2 * kFine;
+    std::vector<uint8_t> under(size_t(n * n));
+    const auto across = [&](const Vec3& p) { return std::array<float, 2>{float(edge) + (p.x / half.x + 1) / 2 * float(n - 2 * edge), float(edge) + (1 - p.y / half.y) / 2 * float(n - 2 * edge)}; };
+    for (const Shape& s : shapes)
+        for (size_t t = 2; t < s.at.size(); ++t) {
+            const auto a = across(s.at[0]), b = across(s.at[t - 1]), c = across(s.at[t]);
+            const float all = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            if (std::fabs(all) < 0.01f) continue;
+            const auto from = [&](size_t k) { return std::max(0, int(std::floor(std::min({a[k], b[k], c[k]})))); };
+            const auto to = [&](size_t k) { return std::min(n - 1, int(std::ceil(std::max({a[k], b[k], c[k]})))); };
+            for (int y = from(1); y <= to(1); ++y)
+                for (int x = from(0); x <= to(0); ++x) {
+                    const float px = float(x) + 0.5f, py = float(y) + 0.5f;
+                    const float u = ((px - a[0]) * (c[1] - a[1]) - (py - a[1]) * (c[0] - a[0])) / all;
+                    const float v = ((b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0])) / all;
+                    if (u >= 0 && v >= 0 && u + v <= 1) under[size_t(y * n + x)] = 1;
+                }
+        }
+    std::vector<uint8_t> out(size_t(kShadow * kShadow));
+    for (int y = 0; y < kShadow; ++y)
+        for (int x = 0; x < kShadow; ++x) {
+            int dark = 0, seen = 0;
+            for (int j = y * kFine - kFine; j < y * kFine + 2 * kFine; ++j)
+                for (int i = x * kFine - kFine; i < x * kFine + 2 * kFine; ++i, ++seen)
+                    if (i >= 0 && j >= 0 && i < n && j < n) dark += under[size_t(j * n + i)];
+            out[size_t(y * kShadow + x)] = uint8_t(dark * 15 / seen);
+        }
+    return out;
+}
+
 class Picture {
 public:
-    Picture(const Vehicle& car, PaintedCar& out) : car_(car), out_(out) {}
+    // `shadow`: how dark each of its 32 x 32 texels is, 0 to 15; empty for none.
+    Picture(const Vehicle& car, PaintedCar& out, std::vector<uint8_t> shadow) : car_(car), out_(out), shadow_(std::move(shadow)) {}
 
     int box(const Shape& s) {
         Box b;
@@ -295,7 +331,7 @@ public:
     // Palettes go in the bottom rows, 16 words each; the rest is texels.
     bool draw() {
         const int across = out_.width / 16;
-        const int rows = std::clamp((int(boxes.size()) + across - 1) / across, 1, std::max(1, out_.height / 6));
+        const int rows = std::clamp((int(boxes.size()) + kept() + across - 1) / across, 1, std::max(1, out_.height / 6));
         const int texel_rows = out_.height - rows;
         std::vector<size_t> order(boxes.size());
         std::iota(order.begin(), order.end(), size_t(0));
@@ -312,7 +348,7 @@ public:
             b.palette = int(groups.size());
             groups.push_back(std::move(g));
         }
-        while (int(groups.size()) > rows * across) join(groups);
+        while (int(groups.size()) > rows * across - kept()) join(groups);
         for (Group& g : groups) choose_colours(g);
         out_.picture.assign(size_t(out_.width * out_.height), 0);
         for (size_t i = 0; i < groups.size(); ++i)
@@ -327,6 +363,7 @@ public:
                     w = uint16_t(w | n << ((b.at_x + x) % 4 * 4));
                 }
         texel_rows_ = texel_rows;
+        if (kept()) draw_shadow(rows * across - 1);
         return true;
     }
 
@@ -353,11 +390,30 @@ public:
     std::vector<Box> boxes;
 
 private:
+    int kept() const { return shadow_.empty() ? 0 : 1; }  // palettes
+
+    // In the picture's first corner, with the last palette. The game takes
+    // its colours away from the ground's.
+    void draw_shadow(int palette) {
+        for (int y = 0; y < kShadow; ++y)
+            for (int x = 0; x < kShadow; ++x) {
+                uint16_t& w = word(x / 4, y);
+                w = uint16_t(w | (shadow_[size_t(y * kShadow + x)] & 15) << (x % 4 * 4));
+            }
+        const int across = out_.width / 16, at_x = palette % across * 16, at_y = texel_rows_ + palette / across;
+        for (int i = 1; i < 16; ++i) word(at_x + i, at_y) = uint16_t(0x8000 | (i * 10 + 7) / 15 * 0x421);
+        out_.shadow.u0 = 0, out_.shadow.u1 = kShadow - 1;
+        out_.shadow.v0 = uint8_t(out_.y & 255), out_.shadow.v1 = uint8_t((out_.y & 255) + kShadow - 1);
+        out_.shadow.clut = uint16_t((out_.x + at_x) / 16 | (out_.y + at_y) << 6);
+        out_.shadow.page = uint16_t(out_.x / 64 | (out_.y >= 256 ? 16 : 0));
+    }
+
     uint16_t& word(int x, int y) { return out_.picture[size_t(y * out_.width + x)]; }
 
     bool place(const std::vector<size_t>& order, float share, int rows) {
         const int across = out_.width * 4;
-        int x = 0, y = 0, row = 0;
+        int x = kept() * kShadow, y = 0, row = x;
+        if (row > rows) return false;
         for (size_t i : order) {
             Box& b = boxes[i];
             b.w = b.texture < 0 ? 2 : std::clamp(int(std::ceil(float(b.width()) * share)), 1, kPage);
@@ -393,6 +449,7 @@ private:
 
     const Vehicle& car_;
     PaintedCar& out_;
+    std::vector<uint8_t> shadow_;
     int texel_rows_ = 0;
 };
 
@@ -678,7 +735,7 @@ size_t PaintedModel::vertices() const {
     return n;
 }
 
-bool paint_car(const Vehicle& car, float length, int x, int y, int width, int height, PaintedCar& out, std::string& err) {
+bool paint_car(const Vehicle& car, float length, int x, int y, int width, int height, PaintedCar& out, std::string& err, bool with_shadow) {
     out = PaintedCar{};
     out.x = x, out.y = y, out.width = width, out.height = height;
     Vec3 from, to;
@@ -733,7 +790,7 @@ bool paint_car(const Vehicle& car, float length, int x, int y, int width, int he
         box.push_back(std::move(s));
     }
 
-    Picture picture(car, out);
+    Picture picture(car, out, with_shadow ? shadow_of(shapes, half) : std::vector<uint8_t>());
     for (auto* list : {&shapes, &far, &box})
         for (Shape& s : *list) picture.box(s);
     // Boxes grow as others join them, so whose is whose is asked at the end.
@@ -841,6 +898,161 @@ bool write_car(const PaintedCar& car, const CarNumbers& numbers, const std::vect
     put32(out, 0);
     set32(out, 20, out.size());
     out.insert(out.end(), host.begin() + long(at[5]), host.end());
+    return true;
+}
+
+namespace {
+
+// The model's lists hold all three sizes of the car, one after the other.
+struct MrLists {
+    std::vector<uint8_t> faces, corners, normals;
+    int face = 0, corner = 0, normal = 0;
+};
+
+void put_mr_model(const PaintedModel& m, MrLists& lists, MrTree& into) {
+    static const char* const wheels[4] = {"fl_wheel", "fr_wheel", "rl_wheel", "rr_wheel"};
+    MrTree* groups = into.child("Groups");
+    if (!groups) groups = &into.add("Groups");
+    groups->values.clear();
+    const int first_corner = lists.corner, first_normal = lists.normal;
+    for (size_t n = 0; n < m.parts.size(); ++n) {
+        const PaintedPart& p = m.parts[n];
+        std::vector<std::array<int, 3>> normals;
+        for (const PaintedFace& f : p.faces) {
+            // One for the whole face: which way it points.
+            const auto at = [&](size_t c) { return p.vertices[f.vertex[c]]; };
+            const auto a = at(0), b = at(1), c = at(2);
+            const double u[3] = {double(b[0] - a[0]), double(b[1] - a[1]), double(b[2] - a[2])};
+            const double v[3] = {double(c[0] - a[0]), double(c[1] - a[1]), double(c[2] - a[2])};
+            double w[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+            const double size = std::sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+            std::array<int, 3> normal{0, -4096, 0};
+            if (size > 0)
+                for (size_t i = 0; i < 3; ++i) normal[i] = int(std::lround(w[i] / size * 4096));
+            size_t which = 0;
+            double best = -2;
+            for (size_t i = 0; i < normals.size(); ++i) {
+                double d = 0;
+                for (size_t k = 0; k < 3; ++k) d += double(normals[i][k]) * normal[k] / (4096. * 4096.);
+                if (d > best) best = d, which = i;
+            }
+            if (best < 0.995 && normals.size() < 250) which = normals.size(), normals.push_back(normal);
+            put16(lists.faces, (f.corners == 4 ? 0x2C : 0x24) | (f.one_sided ? 0 : 0x100));
+            put16(lists.faces, 0);
+            const int extra[4] = {f.clut, f.page, -1, -1};
+            for (size_t k = 0; k < 4; ++k) {
+                lists.faces.push_back(f.uv[k][0]), lists.faces.push_back(f.uv[k][1]);
+                if (extra[k] >= 0) put16(lists.faces, extra[k]);
+            }
+            lists.faces.insert(lists.faces.end(), f.vertex.begin(), f.vertex.end());
+            lists.faces.insert(lists.faces.end(), 4, uint8_t(which));
+        }
+        for (const auto& v : p.vertices)
+            for (int k : {v[0], v[1], v[2], 0}) put16(lists.corners, k);
+        for (const auto& v : normals)
+            for (int k : {v[0], v[1], v[2], 0}) put16(lists.normals, k);
+        std::vector<uint8_t> group;
+        for (int damaged = 0; damaged < 2; ++damaged)
+            for (int v : {lists.face, int(p.faces.size()), lists.corner, int(p.vertices.size()), lists.normal, int(normals.size())}) put16(group, v);
+        for (int v : p.middle) put16(group, v);
+        group.push_back(p.wheel >= 0);
+        group.push_back(uint8_t(n));
+        lists.face += int(p.faces.size()), lists.corner += int(p.vertices.size()), lists.normal += int(normals.size());
+        groups->set(p.wheel >= 0 ? wheels[p.wheel] : "part" + std::to_string(n), 3, std::move(group));
+    }
+    into.set_number("NumFaces", (long long)m.faces());
+    into.set_number("NumGroups", (long long)m.parts.size());
+    into.set_number("NumVertices", lists.corner - first_corner);
+    into.set_number("NumVertexNormals", lists.normal - first_normal);
+    std::vector<uint8_t> views;
+    for (const auto& order : m.order) {
+        views.push_back(uint8_t(order.size()));
+        views.insert(views.end(), order.rbegin(), order.rend());  // nearest first in the file
+    }
+    into.set("viewtable", 3, std::move(views));
+}
+
+bool set_first(MrTree& t, const std::string& name, long long value) {
+    if (t.value(name)) {
+        t.set_number(name, value);
+        return true;
+    }
+    for (MrTree& c : t.children)
+        if (set_first(c, name, value)) return true;
+    return false;
+}
+
+void place(MrValue& matrix, size_t at, const std::array<int, 3>& where) {
+    for (size_t i = 0; i < 3 && at + 6 <= matrix.data.size(); ++i)
+        matrix.data[at + i * 2] = uint8_t(where[i]), matrix.data[at + i * 2 + 1] = uint8_t(where[i] >> 8);
+}
+
+}  // namespace
+
+bool write_mr_car(const PaintedCar& car, const std::vector<std::pair<std::string, long long>>& numbers, const std::vector<uint8_t>& host,
+                  std::vector<uint8_t>& out, std::string& err) {
+    MrTree root;
+    MrTree* display = read_mr_tree(host, root) ? root.child("display") : nullptr;
+    MrTree* model = display ? display->child("resolution") : nullptr;
+    MrTree* const sizes[3] = {model ? model->child("r0") : nullptr, model ? model->child("r1") : nullptr, model ? model->child("r2") : nullptr};
+    if (!sizes[0] || !sizes[1] || !sizes[2]) {
+        err = "this isn't a Twisted Metal 4 car file";
+        return false;
+    }
+    MrLists lists;
+    put_mr_model(car.near, lists, *sizes[0]);
+    put_mr_model(car.far, lists, *sizes[1]);
+    put_mr_model(car.box, lists, *sizes[2]);
+    model->set("FaceList", 3, lists.faces);
+    model->set("VertexList", 3, lists.corners);
+    model->set("VertexNormalList", 3, lists.normals);
+    model->set_number("NumFaces", lists.face);
+    model->set_number("NumVertices", lists.corner);
+    model->set_number("NumVertexNormals", lists.normal);
+    model->set_number("NumGroups", (long long)(car.near.parts.size() + car.far.parts.size() + car.box.parts.size()));
+    std::vector<uint8_t> picture;
+    for (int v : {car.x, car.y, car.width, car.height}) put16(picture, v);
+    for (uint16_t p : car.picture) put16(picture, p);
+    display->set("car.bit", 3, std::move(picture));
+    if (car.shadow.clut) {
+        std::vector<uint8_t> shadow{car.shadow.u0, car.shadow.v0};
+        put16(shadow, car.shadow.clut);
+        shadow.push_back(car.shadow.u1), shadow.push_back(car.shadow.v1);
+        put16(shadow, car.shadow.page);
+        display->set("shadow", 3, std::move(shadow));
+    }
+
+    // Shots leave from the new car's own places, and its exhausts are at its back.
+    if (MrValue* guns = root.value("machineGuns"); guns && !guns->unpacked)
+        for (size_t i = 0; i < 2; ++i) place(*guns, i * 16, car.guns[1 - i]);
+    if (MrTree* special = root.child("special")) {
+        const std::vector<uint8_t> name = special->contents("name");
+        const std::string id(name.begin(), std::find(name.begin(), name.end(), uint8_t(0)));
+        if (MrValue* from = id.empty() ? nullptr : root.value(id); from && !from->unpacked && from->data.size() >= 16) place(*from, 0, car.guns[2]);
+    }
+    if (MrTree* exhausts = display->child("turbo"))
+        for (MrTree& e : exhausts->children)
+            if (MrValue* at = e.value("pos"); at && !at->unpacked && at->data.size() >= 6) {
+                const int x = int16_t(at->data[0] | at->data[1] << 8), side = std::abs(car.guns[0][0]) / 2;
+                place(*at, 0, {std::clamp(x, -side, side), car.guns[2][1] / 3, -car.guns[2][2]});
+            }
+    for (const auto& [path, value] : numbers) {
+        if (path == "special damage") {
+            // Where it is depends on the special.
+            if (root.value("specialDamageAmount")) root.set_number("specialDamageAmount", value);
+            else if (MrTree* weapon = root.child("weapon")) set_first(*weapon, "damage", value);
+            continue;
+        }
+        MrTree* t = &root;
+        size_t from = 0;
+        for (size_t slash; t && (slash = path.find('/', from)) != std::string::npos; from = slash + 1) {
+            const std::string key = path.substr(from, slash - from);
+            MrTree* next = t->child(key);
+            t = next ? next : &t->add(key);
+        }
+        t->set_number(path.substr(from), value);
+    }
+    out = write_mr_tree(root);
     return true;
 }
 

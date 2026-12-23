@@ -36,4 +36,10 @@ struct ImportCalls {
     // kind to find theirs.
     uint32_t names = 0;
     std::vector<uint32_t> named;
+
+    // Games that load a file for each car by its driver's name. cars is the
+    // function that does, car_names the table of those names (players' first;
+    // players is how many) and car_count how many are in it. find is the
+    // function that looks a file up on the disc.
+    uint32_t cars = 0, car_names = 0, car_count = 0, find = 0;
 };
