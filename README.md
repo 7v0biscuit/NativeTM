@@ -2,7 +2,7 @@
 
 **NativeTM turns the PlayStation Twisted Metal games into native Windows, Linux and macOS programs.** There is no emulator in between: the game's own code is read from your disc, translated to C and compiled on your PC, so it runs like any other program, with sharper graphics, true widescreen and smooth motion at your screen's refresh rate.
 
-**[Download Pre-release v0.5](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.5)** &nbsp;·&nbsp; [What's new in v0.5](docs/releases/v0.5.md) &nbsp;·&nbsp; [Features](#features) &nbsp;·&nbsp; [In progress](#in-progress) &nbsp;·&nbsp; [What's to come](#whats-to-come) &nbsp;·&nbsp; [Build it yourself](docs/building.md) &nbsp;·&nbsp; [Report a problem](https://github.com/7v0biscuit/NativeTM/issues/new)
+**[Download Pre-release v0.6](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.6)** &nbsp;·&nbsp; [What's new in v0.6](docs/releases/v0.6.md) &nbsp;·&nbsp; [Features](#features) &nbsp;·&nbsp; [In progress](#in-progress) &nbsp;·&nbsp; [What's to come](#whats-to-come) &nbsp;·&nbsp; [Build it yourself](docs/building.md) &nbsp;·&nbsp; [Report a problem](https://github.com/7v0biscuit/NativeTM/issues/new)
 
 [![Current prerelease](https://img.shields.io/github/v/release/7v0biscuit/NativeTM?include_prereleases&label=prerelease&color=d8432b)](https://github.com/7v0biscuit/NativeTM/releases)
 [![Build and tests on Windows and Linux](https://github.com/7v0biscuit/NativeTM/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/7v0biscuit/NativeTM/actions/workflows/ci.yml)
@@ -37,35 +37,33 @@ Five games, one shared runtime. Every improvement to the runtime reaches all fiv
 | File, stats and code mods | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Every vehicle in 3D on the Mods page | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Listening to each vehicle's own sounds | – | – | ✅ | ✅ | ✅ |
-| Its vehicles can drive in Twisted Metal 2 | ✅ | – | ✅ | ✅ | ✅ |
-| Vehicles from other games can drive in it | 📋 | ✅ | 📋 | 📋 | 📋 |
+| Vehicles from the other games can drive in it | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Ranked play, with your own full-screen view | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Levels in the ranked draw | 6 | 8 | 8 | 8 | 8 |
 
-✅ in &nbsp;·&nbsp; 📋 planned &nbsp;·&nbsp; – not possible or not needed: the first two games keep all vehicle sounds in one shared bank
+✅ in &nbsp;·&nbsp; – not possible: the first two games keep all vehicle sounds in one shared bank
 
-## New in v0.5
+## New in v0.6
 
-- **Matchmaking by skill:** ranked lobbies are made of players with ratings close to yours, and the search widens while you wait.
-- **More to play for:** ranks with divisions, XP for milestones, and titles and colours that only a rank gives.
-- **Friends:** find players by name, see their profiles, write to them and invite them to a friendly match.
-- **Your own profile picture,** a PNG, JPG or moving GIF, for everyone to see.
-- **A redesigned menu** with new icons, layouts and animations, and small pictures of the real vehicles from your disc on the Mods page.
-- **Vehicles drawn properly** in the preview, and a road that turns with them.
+- **Vehicles from any game in any other:** all five games take them, with their look, numbers and a special.
+- **Any rival:** the computer picks from every vehicle of every game you have the disc of, and bosses from every boss's.
+- **Accounts in the menu:** sign up with a name and a password. Nothing else is needed to play online.
+- **Fewer rebuilds and stops** in Twisted Metal III, 4 and Small Brawl.
+- **A server that starts with a double-click,** for whoever hosts.
 
 ## Get in
 
 **You need** Windows 10 or 11 (64-bit), Linux (x64) or an Apple Silicon Mac, and your own disc image (`.cue`, `.bin` or `.iso`).
 
-1. Download the zip for your system from [Pre-release v0.5](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.5) and unzip it anywhere.
+1. Download the zip for your system from [Pre-release v0.6](https://github.com/7v0biscuit/NativeTM/releases/tag/v0.6) and unzip it anywhere.
 2. Run **NativeTM** (`NativeTM.exe` on Windows), then choose **Add a disc image** under Games, or drag the disc image onto the menu.
 3. Pick the game and press **Enter** or **Cross**. The first launch builds that game on your PC, which takes a minute or two. After that it starts straight away.
 
 | Download | For |
 | --- | --- |
-| `NativeTM-v0.5-windows-x64.zip` | Windows 10 and 11, 64-bit |
-| `NativeTM-v0.5-linux-x64.zip` | Linux, x64 |
-| `NativeTM-v0.5-macos-arm64.zip` | Macs with Apple Silicon |
+| `NativeTM-v0.6-windows-x64.zip` | Windows 10 and 11, 64-bit |
+| `NativeTM-v0.6-linux-x64.zip` | Linux, x64 |
+| `NativeTM-v0.6-macos-arm64.zip` | Macs with Apple Silicon |
 
 Each zip holds the menu and player, the recompiler and the C compiler that builds your games ([Zig](https://ziglang.org) 0.13.0). Your saves, settings and built games live in your user data folder: `%APPDATA%\NativeTM` on Windows, `~/.local/share/NativeTM` on Linux, `~/Library/Application Support/NativeTM` on macOS.
 
@@ -144,7 +142,7 @@ Prefer the command line? Give NativeTM a disc image and it skips the menu: `Nati
 - **Friends and messages,** which wait for a friend who is offline.
 - **Friendly matches** by invitation, with no rating at stake.
 - **Block and report** when you need to.
-- **Sign up in the menu** with a name and a password (from the next release), or sign in with Discord or GitHub. There are no ports to open.
+- **Sign up in the menu** with a name and a password, or sign in with Discord or GitHub. There are no ports to open.
 
 </td>
 </tr>
