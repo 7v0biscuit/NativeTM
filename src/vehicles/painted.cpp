@@ -304,7 +304,8 @@ std::vector<uint8_t> shadow_of(const std::vector<Shape>& shapes, const Vec3& hal
 class Picture {
 public:
     // `shadow`: how dark each of its 32 x 32 texels is, 0 to 15; empty for none.
-    Picture(const Vehicle& car, PaintedCar& out, std::vector<uint8_t> shadow) : car_(car), out_(out), shadow_(std::move(shadow)) {}
+    Picture(const Vehicle& car, PaintedCar& out, std::vector<uint8_t> shadow, int most_palettes)
+        : car_(car), out_(out), shadow_(std::move(shadow)), most_(most_palettes) {}
 
     int box(const Shape& s) {
         Box b;
@@ -331,7 +332,7 @@ public:
     // Palettes go in the bottom rows, 16 words each; the rest is texels.
     bool draw() {
         const int across = out_.width / 16;
-        const int rows = std::clamp((int(boxes.size()) + kept() + across - 1) / across, 1, std::max(1, out_.height / 6));
+        const int rows = std::clamp((int(boxes.size()) + kept() + across - 1) / across, 1, std::max(1, most_ ? most_ / across : out_.height / 6));
         const int texel_rows = out_.height - rows;
         std::vector<size_t> order(boxes.size());
         std::iota(order.begin(), order.end(), size_t(0));
@@ -450,6 +451,7 @@ private:
     const Vehicle& car_;
     PaintedCar& out_;
     std::vector<uint8_t> shadow_;
+    int most_ = 0;
     int texel_rows_ = 0;
 };
 
@@ -735,7 +737,7 @@ size_t PaintedModel::vertices() const {
     return n;
 }
 
-bool paint_car(const Vehicle& car, float length, int x, int y, int width, int height, PaintedCar& out, std::string& err, bool with_shadow) {
+bool paint_car(const Vehicle& car, float length, int x, int y, int width, int height, PaintedCar& out, std::string& err, bool with_shadow, int most_palettes) {
     out = PaintedCar{};
     out.x = x, out.y = y, out.width = width, out.height = height;
     Vec3 from, to;
@@ -790,7 +792,7 @@ bool paint_car(const Vehicle& car, float length, int x, int y, int width, int he
         box.push_back(std::move(s));
     }
 
-    Picture picture(car, out, with_shadow ? shadow_of(shapes, half) : std::vector<uint8_t>());
+    Picture picture(car, out, with_shadow ? shadow_of(shapes, half) : std::vector<uint8_t>(), most_palettes);
     for (auto* list : {&shapes, &far, &box})
         for (Shape& s : *list) picture.box(s);
     // Boxes grow as others join them, so whose is whose is asked at the end.

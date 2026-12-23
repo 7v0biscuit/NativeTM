@@ -50,8 +50,10 @@ struct PaintedCar {
 };
 
 // `length`: how long the car should be. The picture gets the place given,
-// which must start on a texture page (a multiple of 64 words).
-bool paint_car(const Vehicle& car, float length, int x, int y, int width, int height, PaintedCar& out, std::string& err, bool with_shadow = false);
+// which must start on a texture page (a multiple of 64 words). `most_palettes`:
+// 0 for as many as the picture has room for.
+bool paint_car(const Vehicle& car, float length, int x, int y, int width, int height, PaintedCar& out, std::string& err, bool with_shadow = false,
+               int most_palettes = 0);
 
 // Numbers of a Twisted Metal III car, as its stats call them; below 0: the host's.
 struct CarNumbers {

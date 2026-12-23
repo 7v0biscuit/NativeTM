@@ -267,7 +267,7 @@ TEST(imported_cars_are_loaded_by_name) {
         for (size_t i = 0; i <= name.size(); ++i) mem_write8(0x80070000u + uint32_t(i), uint8_t(name.c_str()[i]));
         CPUContext c{};
         c.a0 = 0x80070000u, c.a1 = 0x80070100u;
-        if (!rt_import_find(&c)) return false;
+        if (!rt_import_find(&c, c.a0, c.a1)) return false;
         const auto number = [&](uint32_t k) { return uint32_t(mem_read8(0x80070100u + k) >> 4) * 10 + (mem_read8(0x80070100u + k) & 15u); };
         lba = (number(0) * 60 + number(1)) * 75 + number(2) - 150, size = mem_read32(0x80070104u);
         return c.v0 == 1;
@@ -280,6 +280,90 @@ TEST(imported_cars_are_loaded_by_name) {
     CHECK(psx_disc_read_raw(disc, lba, raw) && raw[24] == 'b');
     CHECK(!find("\\DATA\\NTM8.MR;1", lba, size));
     CHECK(!find("\\DATA\\AXEL.MR;1", lba, size));
+    psx_disc_close(disc);
+    imports_clear();
+    mem_use_imports(0);
+}
+
+TEST(imported_cars_are_put_in_a_matchs_list_of_files) {
+    mem_reset();
+    imports_clear();
+    mem_use_imports(1);
+    const std::string two = made("two", "MODEL", "PAINT!"), three = made("three", "OTHER", "SKIN");
+    std::ofstream(two + "/numbers.txt") << "file = 1\nsmall = 1\nspecial = 5\narmor = 70\n";
+    std::ofstream(three + "/numbers.txt") << "file = 1\nsmall = 1\nspecial = 0\n";
+    std::ofstream(two + "/car.bin", std::ios::binary) << std::string(3000, 'a');
+    std::ofstream(two + "/small.bin", std::ios::binary) << std::string(20, 's');
+    std::ofstream(three + "/car.bin", std::ios::binary) << std::string(10, 'b');  // and no small one
+    IsoBuilder iso;
+    iso.add("GAME.EXE", std::vector<uint8_t>(100, 1));
+    const std::string image = (fs::temp_directory_path() / "nativetm-imports-test" / "disc.bin").string();
+    const std::vector<uint8_t> bytes = iso.build_raw_mode2();
+    std::ofstream(image, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+    char err[1200] = "";
+    CHECK(imports_add(("2=" + two).c_str(), err, sizeof(err)) == 0);
+    CHECK(imports_add(("c1=" + three).c_str(), err, sizeof(err)) == 0);
+    PsxDisc* disc = psx_disc_open(image.c_str(), err, sizeof(err));
+    CHECK(disc != nullptr);
+    if (!disc) return;
+    imports_use_disc(disc);
+
+    constexpr uint32_t kList = 0x80050000u, kCars = 0x80050100u, kOthers = 0x80050110u, kCount = 0x80050130u;
+    uint32_t bosses = 16;
+    const auto load = [&](const std::string& list, uint32_t second) {
+        for (size_t i = 0; i <= list.size(); ++i) mem_write8(kList + uint32_t(i), uint8_t(list.c_str()[i]));
+        mem_write32(kCars, 1), mem_write32(kCars + 4, second);
+        mem_write32(kOthers, 8), mem_write32(kOthers + 4, 9), mem_write32(kCount, 2);
+        CPUContext c{};
+        c.a0 = kList;
+        rt_import_match(&c, kCars, kOthers, kCount, bosses);
+        std::string now;
+        for (uint32_t at = kList; mem_read8(at); ++at) now += char(mem_read8(at));
+        return now;
+    };
+    CHECK(load("LVL\\FH\n\rCAR\\CF\n\rCAR\\HH\n\rCAR\\PM\n\rCAR\\SH\n\r", 3) ==
+          "LVL\\FH\n\rCAR\\CF\n\rCAR\\N1\n\rCAR\\N2\n\rCAR\\SH\n\r");
+    CHECK(mem_read32(kCars) == 1 && mem_read32(kCars + 4) == 5 && mem_read32(kOthers) == 0 && mem_read32(kOthers + 4) == 9);
+    // The second car of the match has the second player's numbers.
+    constexpr uint32_t kFirst = 0x80100000u;
+    static const RecompStat stats[] = {{"axel.armor", 0, 0, 40, nullptr, 0}};
+    imports_use_stats(stats, 1);
+    const auto numbers = [&](uint32_t car) {
+        CPUContext c{};
+        c.a0 = kFirst + car * 0x2000;
+        rt_import_numbers(&c, kFirst, 0x2000);
+        return rt_stat(0, 40);
+    };
+    // Both count as the same car: each driver takes the copy made of their file.
+    for (uint32_t car = 0; car < 4; ++car) mem_write8(kFirst + car * 0x2000 + 0x1F82, uint8_t(car * 3));
+    const auto copy = [&](uint32_t driver, int computer) {
+        CPUContext c{};
+        c.a1 = driver, c.a3 = 99;
+        rt_import_take(&c, kFirst, 0x2000, 0x1F82, computer);
+        return c.a3;
+    };
+    CHECK(copy(0, 0) == 0 && copy(1, 0) == 3 && copy(0, 1) == 6 && copy(1, 1) == 9 && copy(7, 1) == 99);
+    CHECK(numbers(0) == 40 && numbers(1) == 70 && numbers(3) == 40 && numbers(9) == 40);
+    // With one player the computer's come right after. A small level has small
+    // files; without one the game's own car stays.
+    CHECK(load("CRG\\CFG\n\rCRG\\PMG\n\r", 0xFFFFFFFFu) == "CRG\\CFG\n\rCRG\\PMG\n\r");
+    CHECK(load("CRG\\CFG\n\rCRG\\HHG\n\r", 3) == "CRG\\CFG\n\rCRG\\N1G\n\r");
+    CHECK(load("CAR\\CF\n\rCAR\\PM\n\r", 0xFFFFFFFFu) == "CAR\\CF\n\rCAR\\N2\n\r");
+
+    bosses = 8;  // the computer's first car is one
+    CHECK(load("CAR\\CF\n\rCAR\\PM\n\r", 0xFFFFFFFFu) == "CAR\\CF\n\rCAR\\PM\n\r" && mem_read32(kOthers) == 8);
+
+    const auto size_of = [&](const std::string& name) {
+        for (size_t i = 0; i <= name.size(); ++i) mem_write8(0x80070000u + uint32_t(i), uint8_t(name.c_str()[i]));
+        CPUContext c{};
+        return rt_import_find(&c, 0x80070000u, 0x80070100u) ? mem_read32(0x80070104u) : 0u;
+    };
+    CHECK_EQ(size_of("\\CAR\\N1.PSX;1"), 3000u);
+    CHECK_EQ(size_of("\\CRG\\N1G.PSX;1"), 20u);
+    CHECK_EQ(size_of("\\CAR\\N2.PSX;1"), 10u);
+    CHECK_EQ(size_of("\\CRG\\N2G.PSX;1"), 0u);
+    CHECK_EQ(size_of("\\CAR\\N0.PSX;1"), 0u);
+    CHECK_EQ(size_of("\\CAR\\NX.PSX;1"), 0u);
     psx_disc_close(disc);
     imports_clear();
     mem_use_imports(0);

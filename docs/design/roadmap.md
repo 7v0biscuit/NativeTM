@@ -28,9 +28,10 @@ and the frame-rate work also need changes per game.
    - File mods and code mods (done for all five games)
    - The menu's Mods page: every vehicle in 3D with its bio and sounds,
      numbers changed on the spot, models and textures saved as files (done)
-   - Vehicles from the other games: any number of them in Twisted Metal 2,
-     with their look, numbers and the nearest special (done). Next their sounds, then
-     the other four games
+   - Vehicles from the other games: any number of them, with their
+     look, numbers and the nearest special (done for every game but the first).
+     Next the first game, computer drivers that pick from every vehicle of
+     every game, and their sounds
    - Vehicles people make themselves
    - Online matches use the original game: no mods and no changed numbers.
      Ported vehicles are the one planned exception

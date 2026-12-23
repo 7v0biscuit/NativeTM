@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever the table below changes. */
-#define NATIVETM_PLUGIN_API_VERSION 14u
+#define NATIVETM_PLUGIN_API_VERSION 15u
 
 /* Runtime functions recompiled code calls that return a value:
    R(return type, name, parameters, arguments). */
@@ -29,7 +29,7 @@ extern "C" {
     R(uint32_t, rt_import_file, (uint32_t addr), (addr))                   \
     R(uint32_t, rt_import_record, (uint32_t addr), (addr))                 \
     R(uint32_t, rt_import_name, (uint32_t addr, uint32_t names), (addr, names)) \
-    R(int, rt_import_find, (CPUContext * ctx), (ctx))                      \
+    R(int, rt_import_find, (CPUContext * ctx, uint32_t name, uint32_t to), (ctx, name, to)) \
     R(uint32_t, rt_mfc0, (CPUContext * ctx, int reg), (ctx, reg))          \
     R(uint32_t, rt_mfc2, (CPUContext * ctx, int reg), (ctx, reg))          \
     R(uint32_t, rt_cfc2, (CPUContext * ctx, int reg), (ctx, reg))
@@ -46,6 +46,9 @@ extern "C" {
     V(rt_import_driver, (CPUContext * ctx), (ctx))                                     \
     V(rt_import_lookup, (CPUContext * ctx), (ctx))                                     \
     V(rt_import_cars, (uint32_t names, uint32_t players, uint32_t count), (names, players, count)) \
+    V(rt_import_match, (CPUContext * ctx, uint32_t p, uint32_t c, uint32_t n, uint32_t b), (ctx, p, c, n, b)) \
+    V(rt_import_numbers, (CPUContext * ctx, uint32_t first, uint32_t size), (ctx, first, size)) \
+    V(rt_import_take, (CPUContext * ctx, uint32_t f, uint32_t s, uint32_t c, int o), (ctx, f, s, c, o)) \
     V(rt_call_indirect, (CPUContext * ctx, uint32_t target), (ctx, target))            \
     V(rt_jr_external, (CPUContext * ctx, uint32_t target), (ctx, target))              \
     V(rt_syscall, (CPUContext * ctx, uint32_t pc), (ctx, pc))                          \

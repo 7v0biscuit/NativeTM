@@ -21,6 +21,12 @@ static int page_filled(const uint8_t* ram, uint32_t page) {
     return 0;
 }
 
+static int file_exists(const char* path) {
+    FILE* f = fopen(path, "rb");
+    if (f) fclose(f);
+    return f != NULL;
+}
+
 static void put32(uint8_t* p, uint32_t v) {
     p[0] = (uint8_t)v;
     p[1] = (uint8_t)(v >> 8);
@@ -47,6 +53,9 @@ int rt_capture_code(uint32_t target, const char* dir) {
     make_dir(dir);
     char path[4096];
     snprintf(path, sizeof path, "%s/ovl_%08X.bin", dir, target);
+    /* It wasn't among the code built so far, so a file of that name has other
+       code that was once at the same place, like another level's. Both stay. */
+    for (int n = 2; n <= 64 && file_exists(path); ++n) snprintf(path, sizeof path, "%s/ovl_%08X_%d.bin", dir, target, n);
     FILE* f = fopen(path, "wb");
     if (!f) return 1;
     uint8_t header[20];

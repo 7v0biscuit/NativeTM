@@ -134,10 +134,24 @@ uint32_t rt_import_name(uint32_t addr, uint32_t names);
    function that does. names is the table of those names, players' first; the
    words at players and count are how many of them and how many in all. */
 void rt_import_cars(uint32_t names, uint32_t players, uint32_t count);
-/* First thing in the function that looks a file up on the disc (a0: its name,
-   a1: where its position and size go). Returns 1 if it is an imported
-   vehicle's, which the disc's directory doesn't have. */
-int rt_import_find(CPUContext* ctx);
+/* First thing in the function that looks a file up on the disc. name: the
+   address of its name; to: where its position and size go. Returns 1 if it is
+   an imported vehicle's, which the disc's directory doesn't have. */
+int rt_import_find(CPUContext* ctx, uint32_t name, uint32_t to);
+/* Games that load a match from a list of file names (a0): first thing in the
+   function that does. Gives the drivers with an imported vehicle its file and
+   the car it counts as. players: the address of the two players' cars (the
+   second is -1 without one); computers: of the others'; count: of how many. Cars from
+   bosses on are left alone. */
+void rt_import_match(CPUContext* ctx, uint32_t players, uint32_t computers, uint32_t count, uint32_t bosses);
+/* First thing in the function that gives a car its numbers (a0: the car).
+   The cars lie in the order of their files, from first on, size apart. */
+void rt_import_numbers(CPUContext* ctx, uint32_t first, uint32_t size);
+/* First thing in the function that gives a driver (a1: which) the first car of
+   their kind (a2) and copy (a3). Two imported vehicles can count as the same
+   car, so it is the copy their own file became: the byte copy in the car.
+   computer: 1 when a1 counts the computer's drivers. */
+void rt_import_take(CPUContext* ctx, uint32_t first, uint32_t size, uint32_t copy, int computer);
 
 /* ---- Memory ---- */
 #define PSX_RAM_SIZE        0x200000u

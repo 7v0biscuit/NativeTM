@@ -42,4 +42,20 @@ struct ImportCalls {
     // players is how many) and car_count how many are in it. find is the
     // function that looks a file up on the disc.
     uint32_t cars = 0, car_names = 0, car_count = 0, find = 0;
+    // 1 when find takes the name second and the place for the answer first.
+    uint32_t find_name = 0;
+
+    // Games that load a match's files from a list of names. match is the
+    // function that does (a0: the list), first_player the two players' cars,
+    // computers the others' and computer_count how many those are. Cars from
+    // first_boss on are bosses, left alone.
+    uint32_t match = 0, first_player = 0, computers = 0, computer_count = 0, first_boss = 0xFFFFFFFFu;
+    // The function that gives a car its numbers (a0: the car), where the first
+    // car is and how far apart they are.
+    uint32_t numbers = 0, first_car = 0, car_size = 0;
+    // The functions that give a player and a computer driver (a1) the car of
+    // their kind and copy (a3), and where in a car its copy is.
+    uint32_t take = 0, take_computer = 0, car_copy = 0;
+    // 1 when all this is in code the game unpacks while it runs.
+    uint32_t unpacked = 0;
 };

@@ -282,6 +282,13 @@ TEST(parses_modules_and_named_cars) {
     CHECK(c.modules.waiting == 0x80050000u && c.modules.waiting_count == 0x80050004u);
     CHECK(c.imports.cars == 0x80010020u && c.imports.car_names == 0x80050010u && c.imports.players == 0x80050020u);
     CHECK(c.imports.car_count == 0x80050030u && c.imports.find == 0x80010030u);
+    CHECK(load_config(write_config("matches",
+        "[imports]\nmatch = 0x80010040\nfirst_player = 0x80050040\ncomputers = 0x80050050\ncomputer_count = 0x80050060\nfirst_boss = 16\n"
+        "numbers = 0x80010050\nfirst_car = 0x80060000\ncar_size = 0x2000\nfind = 0x80010030\nfind_name = 1\nunpacked = 1\ntake = 0x80010060\ntake_computer = 0x80010070\ncar_copy = 0x82\n").string(), c, err));
+    CHECK(c.imports.match == 0x80010040u && c.imports.first_player == 0x80050040u && c.imports.computers == 0x80050050u);
+    CHECK(c.imports.first_boss == 16u && c.imports.computer_count == 0x80050060u && c.imports.numbers == 0x80010050u && c.imports.first_car == 0x80060000u);
+    CHECK(c.imports.car_size == 0x2000u && c.imports.find_name == 1u && c.imports.unpacked == 1u);
+    CHECK(c.imports.take == 0x80010060u && c.imports.take_computer == 0x80010070u && c.imports.car_copy == 0x82u);
     CHECK(!load_config(write_config("nostar", "[modules]\nfiles = \"DATA\"\n").string(), c, err));
     CHECK(!load_config(write_config("nogroup", "[modules]\nnames = \"DATA/MAIN.MR\"\n").string(), c, err));
 }

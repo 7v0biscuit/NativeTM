@@ -322,6 +322,27 @@ TEST(switch_cases_past_a_split_become_functions) {
     }
 }
 
+TEST(a_loop_cut_in_two_can_go_round) {
+    Asm a(kBase);
+    a.nop();                    // 00
+    a.label("again");
+    a.addiu(A0, A0, -1);        // 04
+    a.nop();                    // 08: the cut
+    a.nop();                    // 0C: and another
+    a.bne(A0, ZERO, "again");   // 10
+    a.nop();                    // 14
+    a.jr(RA);                   // 18
+    a.nop();                    // 1C
+    const PsxExe exe = make_exe(a);
+    for (const std::vector<uint32_t>& cuts : {std::vector<uint32_t>{kBase + 8}, {kBase + 8, kBase + 12}}) {
+        bool found = false;
+        for (const auto& f : discover_functions(exe, cuts)) found = found || f.start == kBase + 4;
+        CHECK(found);
+    }
+    // In one piece it needs none.
+    CHECK_EQ(discover_functions(exe, {}).size(), size_t(1));
+}
+
 TEST(stops_at_invalid_instructions) {
     Asm a(kBase);
     a.addiu(V0, ZERO, 1);

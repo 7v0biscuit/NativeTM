@@ -1019,6 +1019,141 @@ TEST(imported_vehicles_are_made_for_twisted_metal_4) {
     std::filesystem::remove_all(dir);
 }
 
+// A Small Brawl car with everything the game looks up: a body in five states,
+// near and far, four wheels, an aerial and a glow with a picture of its own.
+Bytes whole_psx_file() {
+    File f, images;
+    std::vector<uint32_t> addresses, pages, cluts;
+    constexpr uint32_t base = 0x80015800u;
+    const auto here = [&] { return base + uint32_t(f.b.size()); };
+    const auto to = [&](uint32_t at) { addresses.push_back(here()), f.w(at); };
+    f.w(0xDEADBEEFu), f.w(0), f.w(0), f.w(base), f.w(4);
+    to(base + 48);
+    f.w(0), f.w(0), f.w(0), f.w(0), f.w(0), f.w(0);
+    f.w(1);
+    to(0);  // the car, set below
+    const auto mesh = [&](int half) {
+        const uint32_t at = here();
+        f.w(0), f.w(0x80050001u), f.w(0), f.w(0), f.w(0), f.w(0x00340410u);
+        pages.push_back(here()), cluts.push_back(here() + 2);
+        f.w(0x7D00u << 16 | 0x0A);
+        for (int k = 0; k < 4; ++k) f.h(k & 1 ? half : -half), f.h(k & 2 ? half : -half), f.h(0), f.h(0x8410);
+        for (int k = 0; k < 2; ++k) f.h(0x1000 | 8), f.h(0x1000 | 15), f.h(0x1700 | 8), f.h(0);
+        return at;
+    };
+    const auto list = [&](uint32_t kind, const std::vector<uint32_t>& head, const std::vector<uint32_t>& children) {
+        const uint32_t at = here();
+        f.w(0x80000000u | uint32_t(children.size()) << 24 | kind);
+        for (uint32_t h : head) f.w(h);
+        for (uint32_t c : children) to(c);
+        return at;
+    };
+    const uint32_t square = mesh(1600), glow = mesh(10), shape = list(9, {8}, {square});
+    const uint32_t levels = here();
+    f.w(0x82000002u), f.w(0), f.w(0), f.w(62500), to(shape), f.w(250000), to(shape), f.w(0), to(shape);
+    const uint32_t gone = here();
+    f.w(10), f.w(0);
+    const uint32_t states = list(0x2B6, {0}, {levels, levels, levels, gone, shape});
+    std::vector<uint32_t> wheels;
+    for (uint32_t k = 0; k < 4; ++k) {
+        wheels.push_back(here());
+        f.w(0x81000004u | (0x21 + k) << 4), f.h(4096), f.h(0), f.h(0), f.h(0), f.h(4096), f.h(0), f.h(0), f.h(0), f.h(4096), f.h(0);
+        f.w(uint32_t(k == 1 || k == 2 ? 1280 : -1280)), f.w(uint32_t(k < 2 ? 1600 : -1600)), f.w(uint32_t(-320)), to(square);
+    }
+    const uint32_t turning = list(9, {8}, {list(1, {0, 0, 0}, wheels)});
+    const uint32_t round = list(0x2F6, {0}, {turning, turning, gone});
+    const uint32_t root = list(0x201, {0, 0, 0}, {states, round, glow});
+    f.set(52, root);
+    f.set(28, uint32_t(f.b.size()));
+
+    images.w(2), images.w(0), images.w(0xE2000000u), images.w(7), images.w(0), images.h(642), images.h(16), images.h(2), images.h(8);
+    for (int i = 0; i < 16; ++i) images.h(0x2222);
+    images.w(1), images.w(2), images.w(0), images.w(9), images.w(0), images.h(0), images.h(500), images.h(16), images.h(1);
+    for (int i = 0; i < 16; ++i) images.h(i == 2 ? 0x001F : 0);
+    images.w(0xFFFFFFFFu);
+    File out;
+    out.w(0xBABECAFEu);
+    size_t at = 44;
+    std::vector<Bytes> parts{images.b, f.b};
+    for (const auto* l : {&addresses, &pages, &cluts}) {
+        File x;
+        for (uint32_t a : *l) x.w(a);
+        x.w(0);
+        parts.push_back(x.b);
+    }
+    for (const Bytes& p : parts) out.w(uint32_t(at)), out.w(uint32_t(p.size())), at += p.size();
+    for (const Bytes& p : parts) out.b.insert(out.b.end(), p.begin(), p.end());
+    return out.b;
+}
+
+TEST(a_vehicle_goes_into_a_small_brawl_file) {
+    const Bytes host = whole_psx_file();
+    Bytes file;
+    std::string err;
+    CHECK(write_psx_car(boxy(), 240, host, file, err));
+    Vehicle back;
+    CHECK(read_psx_car(file, back, err));
+    int wheels = 0;
+    for (const Part& p : back.parts) wheels += p.wheel;
+    CHECK_EQ(wheels, 4);
+    CHECK(std::fabs((back.high.x - back.low.x) - 48 * 2.4f) < 6);
+    CHECK(std::fabs(back.low.z - -10) < 1);  // it stands where the host stood
+    // The glow is still there and shows the same blue-less dot.
+    bool dot = false;
+    for (const Part& p : back.parts)
+        for (const Face& f : p.faces)
+            if (f.texture >= 0)
+                for (uint32_t c : back.textures[size_t(f.texture)].pixels) dot = dot || c == 0xFF0000FFu;
+    CHECK(dot);
+    CHECK(file.size() % 2048 == 0);
+    // The game counts a mesh's faces in one byte: 270 would be 14.
+    Vehicle many = boxy();
+    const std::vector<Face> once = many.parts[0].faces;
+    while (many.parts[0].faces.size() < 300) many.parts[0].faces.insert(many.parts[0].faces.end(), once.begin(), once.end());
+    Bytes big;
+    CHECK(write_psx_car(many, 240, host, big, err));
+    size_t most = 0, all = 0;
+    for (size_t i = 0; i + 8 <= big.size(); i += 4)
+        if (big[i + 6] == 5 && big[i + 7] == 0x80 && !big[i] && !big[i + 1] && !big[i + 2] && !big[i + 3])
+            most = std::max(most, size_t(big[i + 4] | big[i + 5] << 8)), all += size_t(big[i + 4] | big[i + 5] << 8);
+    CHECK(all > 256 && most <= 200);
+    // Made again from the one just made, it is the same size of car.
+    Bytes again;
+    CHECK(write_psx_car(boxy(), 240, file, again, err));
+    CHECK(!write_psx_car(boxy(), 240, psx_file(), again, err));  // no states to put it in
+    CHECK(!write_psx_car(Vehicle{}, 240, host, again, err));
+    for (size_t n = 0; n < host.size(); n += 97) write_psx_car(boxy(), 240, Bytes(host.begin(), host.begin() + long(n)), again, err);
+    uint32_t seed = 11;
+    for (int i = 0; i < 120; ++i) {
+        Bytes bad = host;
+        for (int k = 0; k < 4; ++k) seed = seed * 1103515245u + 12345u, bad[(seed >> 8) % bad.size()] = uint8_t(seed >> 3);
+        write_psx_car(boxy(), 240, bad, again, err);
+    }
+}
+
+TEST(imported_vehicles_are_made_for_small_brawl) {
+    const auto dir = std::filesystem::temp_directory_path() / "nativetm-imported-sb-test";
+    std::filesystem::remove_all(dir);
+    std::string asked;
+    const ReadGameFile read = [&](const std::string& game, const std::string& path, Bytes& out) {
+        if (game == "smallbrawl") asked += path + " ", out = whole_psx_file();
+        else out = path.find("TMS") != std::string::npos ? textures() : model();
+        return true;
+    };
+    const ReadGameNumbers numbers = [](const std::string& game) {
+        return game == "smallbrawl" ? std::vector<NamedNumber>{{"outlaw.armor", 600}, {"outlaw.weight", 90}} : std::vector<NamedNumber>{{"outlaw_2.armor", 100}};
+    };
+    const std::vector<std::string> made =
+        make_imports({{"tm2", "outlaw_2", Driver::player2, {}, {}}}, "smallbrawl", read, numbers, dir, [](const std::string&) { CHECK(false); });
+    CHECK_EQ(int(made.size()), 1);
+    if (made.size() != 1) return;
+    CHECK(asked == "CAR/OL.PSX CRG/OLG.PSX ");
+    const std::filesystem::path folder = made[0].substr(2);
+    CHECK(contents_of(folder / "numbers.txt") == "name = OUTLAW 2\nfile = 1\nsmall = 1\narmor = 600\nweight = 90\nspecial = 7\n");
+    CHECK(std::filesystem::file_size(folder / "car.bin") > 4096 && std::filesystem::file_size(folder / "small.bin") > 4096);
+    std::filesystem::remove_all(dir);
+}
+
 TEST(every_game_has_its_vehicles) {
     for (const char* game : {"tm1", "tm2", "tm3", "tm4", "smallbrawl"}) CHECK(garage_vehicles(game).size() >= 12);
 }

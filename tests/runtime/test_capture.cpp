@@ -40,6 +40,21 @@ TEST(captures_the_filled_block_around_the_target) {
     fs::remove_all(dir);
 }
 
+TEST(other_code_at_the_same_place_is_kept_too) {
+    mem_reset();
+    const fs::path dir = fs::temp_directory_path() / "nativetm_capture_test5";
+    fs::remove_all(dir);
+    // Two levels, each with code of its own there.
+    for (uint32_t level = 1; level <= 2; ++level) {
+        for (uint32_t a = 0x80101000u; a < 0x80102000u; a += 4) mem_write32(a, level);
+        CHECK(rt_capture_code(0x80101010u, dir.string().c_str()) == 0);
+    }
+    const std::vector<uint8_t> one = read_file(dir / "ovl_80101010.bin"), two = read_file(dir / "ovl_80101010_2.bin");
+    CHECK(one.size() > 24 && le32(one, 20) == 1u);
+    CHECK(two.size() > 24 && le32(two, 20) == 2u);
+    fs::remove_all(dir);
+}
+
 TEST(refuses_targets_outside_ram) {
     fs::path dir = fs::temp_directory_path() / "nativetm_capture_test2";
     CHECK(rt_capture_code(0x1F801000u, dir.string().c_str()) != 0);

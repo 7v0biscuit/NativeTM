@@ -416,6 +416,7 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
         options.check_len = check_len[i];
         options.overrides = overrides;
         options.stats = stats;  // those set by code from the disc
+        if (imports.unpacked) options.imports = imports;
         if (!emit_c(part.exe, part.functions, (fs::path(out_dir) / options.module).string(), options, err))
             return false;
         result.blocks++;

@@ -119,6 +119,21 @@ TEST(the_games_loader_asks_for_imported_vehicles_first) {
     CHECK(e.ok);
     CHECK(contains(e.code, "if (rt_import(ctx, 0x80012340u, 0x80012350u, 0x80012360u, 0x80012370u)) {"));
     CHECK(contains(e.code, "rt_import_setup(ctx, 0x80012380u, 0x80012390u, 0x800123A0u);"));
+    EmitOptions list;
+    list.imports.match = list.imports.numbers = list.imports.find = kBase;
+    list.imports.first_player = 0x80012340, list.imports.computers = 0x80012350, list.imports.computer_count = 0x80012360;
+    list.imports.first_boss = 16;
+    list.imports.first_car = 0x80012370, list.imports.car_size = 0x2000;
+    e = emit(a, list, "matchimports");
+    CHECK(contains(e.code, "rt_import_match(ctx, 0x80012340u, 0x80012350u, 0x80012360u, 0x00000010u);"));
+    CHECK(contains(e.code, "rt_import_numbers(ctx, 0x80012370u, 0x00002000u);"));
+    CHECK(contains(e.code, "if (rt_import_find(ctx, ctx->a0, ctx->a1)) {"));
+    list.imports.take = kBase, list.imports.car_copy = 0x82;
+    CHECK(contains(emit(a, list, "take").code, "rt_import_take(ctx, 0x80012370u, 0x00002000u, 0x00000082u, 0);"));
+    list.imports.take_computer = kBase, list.imports.take = 0;
+    CHECK(contains(emit(a, list, "takecomputer").code, "0x00000082u, 1);"));
+    list.imports.find_name = 1;
+    CHECK(contains(emit(a, list, "matchnames").code, "if (rt_import_find(ctx, ctx->a1, ctx->a0)) {"));
     auto plain = emit(a, EmitOptions{}, "noimports");
     CHECK(!contains(plain.code, "rt_import"));
 }

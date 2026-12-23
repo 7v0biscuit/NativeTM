@@ -346,7 +346,12 @@ private:
         if (g.cars && at == g.cars)
             out_ << "    rt_import_cars(" << hex(g.car_names) << ", " << hex(g.players) << ", " << hex(g.car_count) << ");\n";
         if (g.find && at == g.find)  // the disc has no such file, but NativeTM does
-            out_ << "    if (rt_import_find(ctx)) {\n        rt_return(ctx->ra);\n        return;\n    }\n";
+            out_ << "    if (rt_import_find(ctx, ctx->" << (g.find_name ? "a1, ctx->a0" : "a0, ctx->a1") << ")) {\n        rt_return(ctx->ra);\n        return;\n    }\n";
+        if (g.match && at == g.match)
+            out_ << "    rt_import_match(ctx, " << hex(g.first_player) << ", " << hex(g.computers) << ", " << hex(g.computer_count) << ", " << hex(g.first_boss) << ");\n";
+        if (at && (at == g.take || at == g.take_computer))
+            out_ << "    rt_import_take(ctx, " << hex(g.first_car) << ", " << hex(g.car_size) << ", " << hex(g.car_copy) << ", " << (at == g.take ? 0 : 1) << ");\n";
+        if (g.numbers && at == g.numbers) out_ << "    rt_import_numbers(ctx, " << hex(g.first_car) << ", " << hex(g.car_size) << ");\n";
         if (g.driver && at == g.driver) out_ << "    rt_import_driver(ctx);\n";
         if (g.lookup && at == g.lookup) out_ << "    rt_import_lookup(ctx);\n";
     }
@@ -926,7 +931,7 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
     fs::path dir(out_dir);
     g_prefix = options.module.empty() ? "func_" : options.module + "_func_";
     g_stat_at.clear();
-    g_imports = options.module.empty() ? options.imports : ImportCalls{};
+    g_imports = options.imports;
     for (size_t i = 0; i < options.stats.size(); ++i)
         if (options.stats[i].bytes == 0 && options.stats[i].file.empty() == options.module.empty()) g_stat_at[options.stats[i].addr] = i;
     // Functions called by name. One whose copy in another block differs is

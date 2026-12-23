@@ -39,6 +39,22 @@ levels = "Gridiron Gore, Carn-O-Maul, Minigolf Mayhem, Easy Death Oven, -, Meat 
 menu = "wait 4300, triangle, wait 360, triangle, wait 860, start, wait 560, start, wait 260, start, wait 1260, start, wait 1140, right, wait 20, cross, wait 180, cross, wait 60, right xlevel, cross, wait 60, players left right cross until u8 0x8011692F == 0"
 unpacks = "yes"
 
+[imports]
+match = 0x801692C8           # loads a match's files; a0 = the list of their names
+first_player = 0x80189BA4    # the two players' cars, the second -1 without one
+computers = 0x80189BAC
+computer_count = 0x80189BC0
+first_boss = 16              # the two bosses come after the 16 cars
+numbers = 0x8016A948         # gives a car its numbers
+first_car = 0x80150250
+car_size = 0x2000
+take = 0x80171158           # gives a player the car of a kind; a3 = which copy of it
+take_computer = 0x80171D28
+car_copy = 0x1F82
+find = 0x801BE028            # looks a file up on the disc
+find_name = 1                # its name is a1
+unpacked = 1
+
 # Numbers a stats mod can change (docs/modding.md). The code that sets them is
 # loaded from the disc: the address of the instruction, then where the disc
 # file has the number.

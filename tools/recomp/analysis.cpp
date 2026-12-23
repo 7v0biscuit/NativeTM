@@ -170,7 +170,7 @@ private:
     }
 
     // A function cut short by the next one's start: where it branched or
-    // jumped past that start becomes a function too, so the tail call the
+    // jumped past that start (or a later piece back before it) becomes a function too, so the tail call the
     // branch turns into lands on one.
     bool fix_splits() {
         std::vector<uint32_t> targets;
@@ -188,6 +188,16 @@ private:
             if (switches_.count(s))
                 for (uint32_t t : switch_targets(s, n))
                     if (t >= n && !starts_.count(t)) targets.push_back(t);
+            // The pieces after the cut can go back before it: a loop.
+            for (auto piece = next; piece != starts_.end() && *piece < ends_.at(s); ++piece) {
+                const auto after = std::next(piece);
+                const uint32_t stop = std::min(ends_.at(s), after == starts_.end() ? ends_.at(s) : *after);
+                for (uint32_t a = *piece; a < stop; a += 4) {
+                    const Insn i = decode(exe_.word_at(a), a);
+                    if (!is_branch(i.op) || i.op == Op::BLTZAL || i.op == Op::BGEZAL) continue;
+                    if (i.target >= s && i.target < *piece && !starts_.count(i.target)) targets.push_back(i.target);
+                }
+            }
         }
         for (uint32_t t : targets) add(t);
         return !pending_.empty();
