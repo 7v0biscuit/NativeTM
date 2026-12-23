@@ -155,34 +155,24 @@ static const char* s_screenshot;
 /* The hardware renderer's scaled read-back, or NULL for the software one. */
 static int (*s_read_scaled)(GpuBackend*, int, int, int, int, uint8_t*);
 static int s_scale = 1;
-static uint8_t* s_big;     /* scaled RGB frame */
-static uint8_t* s_chunk;   /* RGBA rows read back */
-#define READ_CHUNK_BYTES (2u * 1024u * 1024u)
+static uint8_t* s_big; /* the picture at the renderer's resolution, BGRA */
 
-/* The frame to show: the display area at the renderer's resolution, or at 1x
-   for the software renderer and 24-bit (movie) displays. */
-static const uint8_t* window_frame(int* w, int* h) {
+/* The picture to show: the display area at the renderer's resolution (4 bytes
+   a pixel), or at 1x (3 bytes, in s_rgb) for the software renderer and 24-bit
+   (movie) displays. */
+static const uint8_t* window_frame(int* w, int* h, int* bytes) {
     GpuDisplay d = shown_display();
     if (s_read_scaled && d.enabled && !d.depth24 && d.x + d.width <= 1024 && d.y + d.height <= 512) {
-        int s = s_scale, sw = d.width * s, sh = d.height * s;
-        if (!s_big) s_big = (uint8_t*)malloc((size_t)640 * 8 * 512 * 8 * 3);
-        if (!s_chunk) s_chunk = (uint8_t*)malloc(READ_CHUNK_BYTES);
-        int rows = (int)(READ_CHUNK_BYTES / ((unsigned)sw * 4u + 256u));
-        int ok = s_big && s_chunk && rows > 0;
-        for (int y = 0; ok && y < sh; y += rows) {
-            int n = sh - y < rows ? sh - y : rows;
-            if (s_read_scaled(gpu_backend(), d.x * s, d.y * s + y, sw, n, s_chunk) != 0) {
-                ok = 0;
-                break;
-            }
-            for (int i = 0; i < sw * n; ++i) memcpy(s_big + ((size_t)y * sw + i) * 3, s_chunk + (size_t)i * 4, 3);
-        }
-        if (ok) {
-            *w = sw;
-            *h = sh;
+        const int s = s_scale;
+        if (!s_big) s_big = (uint8_t*)malloc((size_t)640 * s * 512 * s * 4);
+        if (s_big && d.width <= 640 && s_read_scaled(gpu_backend(), d.x * s, d.y * s, d.width * s, d.height * s, s_big) == 0) {
+            *w = d.width * s;
+            *h = d.height * s;
+            *bytes = 4;
             return s_big;
         }
     }
+    *bytes = 3;
     gpu_sync_vram(d.x, d.y, d.depth24 ? (d.width * 3 + 1) / 2 : d.width, d.height);
     if (gpu_frame_rgb_area(d, s_rgb, w, h) != 0) return NULL;
     return s_rgb;
@@ -401,9 +391,25 @@ static int s_late_input;
 
 static void replace_lost_renderer(void);
 
+/* How often the game itself draws: it shows another part of VRAM each time. */
+static unsigned char s_updated[600]; /* the last ten seconds */
+static void count_update(void) {
+    static int x = -1, y = -1;
+    const GpuDisplay d = gpu_display();
+    s_updated[s_frame % 600] = d.x != x || d.y != y;
+    x = d.x;
+    y = d.y;
+}
+static void print_updates(void) {
+    int n = 0;
+    for (int i = 0; i < 600; ++i) n += s_updated[i];
+    if (s_frame >= 600) printf("[nativetm] the game itself drew %.1f times a second over the last ten seconds\n", n / 10.0);
+}
+
 static void on_frame(void) {
     ++s_frame;
     if (s_hardware) replace_lost_renderer();
+    count_update();
     gpu_predict_vblank();
     /* While the menus go by themselves they go as fast as they can, silent
        and with only a glimpse of the picture. */
@@ -434,10 +440,11 @@ static void on_frame(void) {
             float t = gpu_predict_enabled() && !skipping ? gpu_predict_at(at[k]) : 0.0f;
             int ahead = t > 0.0f && gpu_predict_begin(t) == 0;
             int w = 0, h = 0;
-            const uint8_t* rgb = window_frame(&w, &h);
+            int bytes = 3;
+            const uint8_t* picture = window_frame(&w, &h, &bytes);
             if (ahead) gpu_predict_end();
             if (s_frame_limit_on && !skipping) window_wait_frame(1000000000ull / (uint64_t)s_picture_hz);
-            if (rgb) window_present(rgb, w, h);
+            if (picture) window_present(picture, w, h, bytes);
         }
         /* Online play waits on the other player each frame, and an input
            script sets the pads itself: reading late gains nothing there. */
@@ -508,6 +515,7 @@ static void on_frame(void) {
 #ifdef NATIVETM_HAVE_WINDOW
         if (s_window_open) printf("[nativetm] %ld frames in %.3f s\n", s_frame, window_seconds());
 #endif
+        print_updates();
         printf("[nativetm] stopped after %ld frames\n", s_frame);
         stop(0);
     }
@@ -524,7 +532,7 @@ static int usage(const char* prog) {
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
-            "       [--frame-limit on|off] [--smoothing predict|off] [--refresh-rate HZ]\n"
+            "       [--frame-limit on|off] [--smoothing predict|off] [--refresh-rate HZ] [--vsync on|off]\n"
             "       [--late-input on|off]\n"
             "       [--input FILE] [--widescreen on|off]\n"
             "       [--cpu-speed 1-8] [--net-host [PORT] | --net-join HOST:PORT] [--net-delay 0-8]\n"
@@ -664,10 +672,10 @@ static void use_scaled_reads(int scale) {
     s_scale = scale;
     s_read_scaled = NULL;
 #ifdef NATIVETM_HAVE_VULKAN
-    if (strcmp(s_renderer_name, "vulkan") == 0) s_read_scaled = vk_renderer_read_scaled;
+    if (strcmp(s_renderer_name, "vulkan") == 0) s_read_scaled = vk_renderer_read_picture;
 #endif
 #ifdef NATIVETM_HAVE_D3D12
-    if (strcmp(s_renderer_name, "dx12") == 0) s_read_scaled = dx_renderer_read_scaled;
+    if (strcmp(s_renderer_name, "dx12") == 0) s_read_scaled = dx_renderer_read_picture;
 #endif
 }
 
@@ -784,6 +792,7 @@ int main(int argc, char** argv) {
     int frame_limit = 1;
     int smoothing = 1; /* predicted in-between frames (window only) */
     int refresh_hz = 0; /* 0: ask the screen */
+    int vsync = 0;
     int late_input = 1; /* read the controllers just in time (window only) */
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -840,6 +849,13 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "[nativetm] --late-input takes on or off, not %s\n", v);
                 return 2;
             }
+        } else if (strcmp(a, "--vsync") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "on") != 0 && strcmp(v, "off") != 0) {
+                fprintf(stderr, "[nativetm] --vsync takes on or off, not %s\n", v);
+                return 1;
+            }
+            vsync = strcmp(v, "on") == 0;
         } else if (strcmp(a, "--refresh-rate") == 0 && i + 1 < argc) {
             char* end = NULL;
             refresh_hz = (int)strtol(argv[++i], &end, 10);
@@ -1158,6 +1174,7 @@ int main(int argc, char** argv) {
         window_set_widescreen(widescreen);
         if (window_open(fullscreen, filter_linear) != 0) return 1;
         s_window_open = 1;
+        window_set_vsync(vsync);
         s_frame_limit_on = frame_limit;
         if (smoothing && frame_limit) {
             /* Pictures per console refresh: as many as the screen shows. */

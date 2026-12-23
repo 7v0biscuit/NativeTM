@@ -1,6 +1,7 @@
 /* VRAM on the graphics card: textures, uploads, fills, copies and read-back. */
 #include <string.h>
 
+#include "hw_pixels.h"
 #include "dx_internal.h"
 #include "dx_downscale_ps.h"
 #include "dx_fullscreen_vs.h"
@@ -183,7 +184,9 @@ int dxr_vram_create(DxRenderer* r) {
     r->staging = dxr_make_buffer(r, r->staging_size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
     /* A full 1x read-back, or a scaled one of up to 1024 x 512 pixels with
        its rows padded to the 256-byte pitch. */
-    r->readback_size = 1024ull * 512 * 4 + 512ull * D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
+    /* Room for all of VRAM at 1x, or the largest picture at this scale. */
+    const UINT64 shown = 640ull * 512 * 4 * (UINT64)(r->scale * r->scale), whole = 1024ull * 512 * 4;
+    r->readback_size = (shown > whole ? shown : whole) + 512ull * (UINT64)r->scale * D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
     r->readback = dxr_make_buffer(r, r->readback_size, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
     if (!r->staging || !r->readback) return -1;
     D3D12_RANGE none = {0, 0};
@@ -434,7 +437,7 @@ static void copy_to_readback(DxRenderer* r, DxTex* src, UINT fw, UINT fh, UINT p
     r->ctx.list->CopyTextureRegion(&d, dx, dy, 0, &s, box);
 }
 
-extern "C" int dx_renderer_read_scaled(GpuBackend* backend, int x, int y, int w, int h, uint8_t* rgba) {
+static int read_scaled(GpuBackend* backend, int x, int y, int w, int h, uint8_t* pixels, bool bgra) {
     DxRenderer* r = (DxRenderer*)backend->self;
     if (w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > (int)r->width || y + h > (int)r->height) return -1;
     UINT pitch = (UINT)align_up((UINT64)w * (UINT64)r->bpp, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
@@ -451,27 +454,30 @@ extern "C" int dx_renderer_read_scaled(GpuBackend* backend, int x, int y, int w,
     if (FAILED(r->readback->Map(0, &range, (void**)&map))) return -1;
     for (int row = 0; row < h; ++row) {
         const uint8_t* src = map + (size_t)row * pitch;
-        uint8_t* out = rgba + (size_t)row * (size_t)w * 4;
+        uint8_t* out = pixels + (size_t)row * (size_t)w * 4;
+        if (r->bpp == 4) {
+            hw_pixels_from_10bit(out, src, w, bgra);
+            continue;
+        }
         for (int col = 0; col < w; ++col) {
-            if (r->bpp == 2) {
-                uint32_t c5[3];
-                int mask;
-                unpack(r, src + (size_t)col * 2, c5, &mask);
-                for (int k = 0; k < 3; ++k) out[col * 4 + k] = (uint8_t)((c5[k] * 255 + 15) / 31);
-                out[col * 4 + 3] = mask ? 255 : 0;
-                continue;
-            }
-            uint32_t p;
-            memcpy(&p, src + (size_t)col * 4, 4);
-            out[col * 4 + 0] = to8(p & 1023);
-            out[col * 4 + 1] = to8((p >> 10) & 1023);
-            out[col * 4 + 2] = to8((p >> 20) & 1023);
-            out[col * 4 + 3] = (p >> 30) >= 2 ? 255 : 0;
+            uint32_t c5[3];
+            int mask;
+            unpack(r, src + (size_t)col * 2, c5, &mask);
+            for (int k = 0; k < 3; ++k) out[col * 4 + (bgra ? 2 - k : k)] = (uint8_t)((c5[k] * 255 + 15) / 31);
+            out[col * 4 + 3] = mask ? 255 : 0;
         }
     }
     D3D12_RANGE written = {0, 0};
     r->readback->Unmap(0, &written);
     return 0;
+}
+
+extern "C" int dx_renderer_read_scaled(GpuBackend* backend, int x, int y, int w, int h, uint8_t* rgba) {
+    return read_scaled(backend, x, y, w, h, rgba, false);
+}
+
+extern "C" int dx_renderer_read_picture(GpuBackend* backend, int x, int y, int w, int h, uint8_t* bgra) {
+    return read_scaled(backend, x, y, w, h, bgra, true);
 }
 
 void dxr_sync_read(void* self, int x, int y, int w, int h) {

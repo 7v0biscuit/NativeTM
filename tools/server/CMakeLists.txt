@@ -10,6 +10,6 @@ target_include_directories(nativetm_server_core PRIVATE ${CMAKE_CURRENT_BINARY_D
 target_compile_features(nativetm_server_core PUBLIC cxx_std_17)
 target_link_libraries(nativetm_server_core PUBLIC nativetm_online nativetm_pictures)
 
-add_executable(nativetm-server main.cpp)
+add_executable(nativetm-server main.cpp tunnel.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(nativetm-server PRIVATE nativetm_server_core Threads::Threads)

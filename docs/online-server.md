@@ -12,18 +12,23 @@ Release downloads include it in the `server` folder, with this guide and
 
 ## Starting it
 
-Double-click `nativetm-server` in the download's `server` folder. That is all:
-players can make accounts with a name and a password, and all five games are
-open for ranked.
+Double-click **Start-Server** in the download's `server` folder (on Linux and
+macOS, `nativetm-server`). There is nothing to type and no file to edit. It
+starts the server, starts playit.gg if that isn't running, checks that players
+can get in, and says **ONLINE**. Leave the window open while people play.
+
+Players can then make accounts with a name and a password, and all five games
+are open for ranked.
 
 - **You had a server before:** the new download looks for its folder (beside
-  the download, or in the folders above it) and carries on there, with the same
+  the download, in the folders above it, and on the Desktop or in Downloads or
+  Documents) and carries on there, with the same
   key, accounts and settings. If it can't find it, it says so: copy
   `nativetm-server.key`, `nativetm-server.dat` and everything else from the old
   folder next to the new program.
-- **playit.gg has to be running** on the same machine. The server checks by
-  itself, the way players' copies do, and says `players can connect` or what to
-  look at.
+- **playit.gg** has to be installed on the same machine, and signed in to the
+  account that has the NativeTM tunnel. That is needed once. If the window says
+  `NOT ONLINE`, it also says what to look at, and keeps trying by itself.
 - **Only one server runs at a time.** A second one says the first is already
   running.
 

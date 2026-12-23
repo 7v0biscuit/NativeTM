@@ -276,6 +276,12 @@ if(Python3_FOUND)
   add_test(NAME launcher_same_hashes_twice
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/net/same_twice.py
                    $<TARGET_FILE:launcher_spin> ${spin_exe})
+  if(NATIVETM_WINDOW)
+    add_test(NAME window_same_at_every_rate
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/platform/frame_rates.py
+                     $<TARGET_FILE:launcher_spin> ${spin_exe})
+    set_tests_properties(window_same_at_every_rate PROPERTIES RUN_SERIAL TRUE TIMEOUT 200)
+  endif()
   # Two copies online over UDP on localhost.
   foreach(mode in_sync desync peer_lost nobody_hosting other_game)
     add_test(NAME net_pair_${mode}
@@ -527,6 +533,11 @@ add_test(NAME pad_map COMMAND test_pad_map)
 add_executable(test_pacer platform/test_pacer.cpp)
 target_link_libraries(test_pacer PRIVATE nativetm_window_fit)
 add_test(NAME pacer COMMAND test_pacer)
+if(NATIVETM_VULKAN OR NATIVETM_D3D12)
+  add_executable(test_hw_pixels gpu/test_hw_pixels.cpp)
+  target_link_libraries(test_hw_pixels PRIVATE nativetm_gpu_hw)
+  add_test(NAME hw_pixels COMMAND test_hw_pixels)
+endif()
 add_executable(test_frame_stats platform/test_frame_stats.cpp)
 target_link_libraries(test_frame_stats PRIVATE nativetm_window_fit)
 add_test(NAME frame_stats COMMAND test_frame_stats)
@@ -694,6 +705,11 @@ if(TARGET nativetm-player)
   set_tests_properties(player_opens_the_menu PROPERTIES
                        ENVIRONMENT "SDL_VIDEODRIVER=offscreen;NATIVETM_MENU_FRAMES=30;NATIVETM_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/player_menu_data"
                        PASS_REGULAR_EXPRESSION "the menu drew 30 frames" TIMEOUT 120)
+  if(WIN32 AND Python3_FOUND)
+    add_test(NAME player_hides_its_console
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tools/hidden_console.py
+                     $<TARGET_FILE:nativetm-player> ${CMAKE_CURRENT_BINARY_DIR}/player_hidden_data)
+  endif()
   # macOS's CI machines cannot open SDL's offscreen window, as above.
   if(APPLE)
     set_tests_properties(player_opens_the_menu PROPERTIES SKIP_REGULAR_EXPRESSION "the menu cannot open a window")
@@ -715,7 +731,7 @@ add_executable(nativetm-launcher-snapshot launcher/snapshot.cpp)
 target_link_libraries(nativetm-launcher-snapshot PRIVATE nativetm_launcher nativetm_vehicles)
 add_test(NAME xmb_menu_draws_frames
          COMMAND nativetm-launcher-snapshot ${CMAKE_CURRENT_BINARY_DIR}/launcher_frames)
-set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 74 frames")
+set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 75 frames")
 # The menu is drawn on several threads: the same frames under a race checker.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   get_target_property(launcher_sources nativetm_launcher SOURCES)

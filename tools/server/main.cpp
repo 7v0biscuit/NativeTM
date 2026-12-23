@@ -1,5 +1,6 @@
 // nativetm-server: started with nothing else, it needs no setting up. It uses
-// server.conf in the current folder, writing one if needed.
+// server.conf in the current folder, writing one if needed, and starts
+// playit.gg when the build has the address players connect to.
 //   --config FILE    settings somewhere else
 //   --port N         instead of the settings' port
 //   --outside HOST:PORT[,HOST:PORT]  check that players can connect there
@@ -14,11 +15,13 @@
 #include <filesystem>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "config.h"
 #include "home.h"
 #include "server.h"
 #include "store.h"
+#include "tunnel.h"
 #include "unlocks.h"
 
 extern "C" {
@@ -73,22 +76,42 @@ static int failed(const std::string& why) {
     return 1;
 }
 
-// Tries to reach this server the way players do, and says when that changes.
-static void watch_from_outside(std::string addresses, std::string key, int port) {
-    int was = -1;
-    for (;;) {
-        std::this_thread::sleep_for(std::chrono::seconds(was < 0 ? 1 : was ? 600 : 60));
-        const int now = online_server_reach(addresses.empty() ? nullptr : addresses.c_str(), key.c_str());
-        if (now != was) {
-            if (now) {
-                std::printf("[server] players can connect\n");
-            } else {
-                std::printf("[server] players can't connect yet. Open playit.gg on this machine; its UDP tunnel has to\n"
-                            "[server] lead to 127.0.0.1, port %d. This checks again every minute\n", port);
-            }
-            std::fflush(stdout);
+// Starts playit.gg if it isn't running, then tries to reach this server the way
+// players do and says when that changes.
+static void go_online(std::string addresses, std::string key, int port, std::vector<std::string> beside) {
+    Tunnel tunnel = start_tunnel(beside);
+    if (tunnel == Tunnel::started) std::printf("[server] started playit.gg\n");
+    std::printf("[server] going online...\n");
+    std::fflush(stdout);
+    bool online = false, told = false;
+    for (int tries = 0;; ++tries) {
+        const bool now = online_server_reach(addresses.empty() ? nullptr : addresses.c_str(), key.c_str()) != 0;
+        if (now && !online) {
+            std::printf("[server] ONLINE: players can connect. Leave this running while people play\n");
+            told = false;
+        } else if (!now && online) {
+            // Its window may have been closed: open it again, once.
+            tries = 0;
+            tunnel = start_tunnel(beside);
+            if (tunnel == Tunnel::started) std::printf("[server] started playit.gg again\n");
         }
-        was = now;
+        online = now;
+        // playit.gg takes a few seconds to connect.
+        const int patience = tunnel == Tunnel::started ? 6 : tunnel == Tunnel::running ? 1 : 0;
+        if (!now && !told && tries >= patience) {
+            told = true;
+            std::printf("[server] NOT ONLINE: players can't connect yet\n");
+            if (tunnel == Tunnel::missing)
+                std::printf("[server] playit.gg isn't on this machine. Install it from playit.gg and sign in to the account\n"
+                            "[server] that has the NativeTM tunnel, then start the server again\n");
+            else
+                std::printf("[server] playit.gg is %s, but its NativeTM tunnel doesn't answer. On playit.gg the tunnel\n"
+                            "[server] has to be on, of type UDP, and lead to 127.0.0.1, port %d\n",
+                            tunnel == Tunnel::left ? "probably not running" : "open", port);
+            std::printf("[server] this keeps trying, and says ONLINE when it works\n");
+        }
+        std::fflush(stdout);
+        std::this_thread::sleep_for(std::chrono::seconds(now ? 120 : tries < 12 ? 5 : 30));
     }
 }
 
@@ -110,6 +133,8 @@ int main(int argc, char** argv) {
     }
     Config config;
     std::string err;
+    std::error_code here_error;
+    std::vector<std::string> beside{std::filesystem::current_path(here_error).string()};
     if (config_path.empty()) {
         // Players' copies only talk to the server that has the key they were
         // built for. A new download started on its own looks for it.
@@ -151,7 +176,10 @@ int main(int argc, char** argv) {
     std::fflush(stdout);
     std::signal(SIGINT, stop);
     std::signal(SIGTERM, stop);
-    if (known && (!outside.empty() || online_server_built_in())) std::thread(watch_from_outside, outside, pub, config.port).detach();
+    if (known && (!outside.empty() || online_server_built_in())) {
+        beside.push_back(std::filesystem::current_path(here_error).string());
+        std::thread(go_online, outside, pub, config.port, beside).detach();
+    }
     server.run(&g_stop);
     std::printf("[server] stopped\n");
     std::fflush(stdout);

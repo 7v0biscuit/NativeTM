@@ -13,6 +13,27 @@ sys.path.insert(0, os.path.dirname(__file__))
 from hello import free_udp_port  # noqa: E402
 
 
+# Stands in for playit.gg: carries one player's packets to the server.
+PLAYIT = """
+import os, select, socket, time
+open({note!r}, "w").write(str(os.getpid()))
+time.sleep(4)
+front = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+front.bind(("127.0.0.1", {way_in}))
+backs = {{}}
+while True:
+    for s in select.select([front, *backs.values()], [], [])[0]:
+        data, sender = s.recvfrom(65536)
+        if s is front:
+            if sender not in backs:
+                backs[sender] = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                backs[sender].connect(("127.0.0.1", {port}))
+            backs[sender].send(data)
+        else:
+            front.sendto(data, next(a for a, b in backs.items() if b is s))
+"""
+
+
 class Running:
     def __init__(self, server, folder, *args):
         self.log = os.path.join(folder, "..", os.path.basename(folder) + ".log")
@@ -92,10 +113,46 @@ def main():
         s = Running(server, old, "--port", port, "--outside", f"no-such-host.invalid:1,127.0.0.1:{port}")
         s.wait_for("players can connect")
         s.stop()
+
+        # A folder on the Desktop is found from a download anywhere else.
+        me = os.path.join(top, "me")
+        kept = os.path.join(me, "Desktop", "NativeTM-old", "server")
+        shutil.copytree(old, kept)
+        fresh = os.path.join(me, "games", "NativeTM-new", "server")
+        os.makedirs(fresh)
+        shutil.move(old, old + "-away")
+        shutil.rmtree(os.path.join(top, "Downloads"))
+        s = Running(server, fresh, "--port", port, "--expect-key", key)
+        s.wait_for("ready on UDP port")
+        s.stop()
+        shutil.move(old + "-away", old)
+        if s.key() != key:
+            print(f"the folder on the Desktop wasn't found:\n{s.text()}")
+            return 1
+
+        # It starts playit.gg by itself, from beside the server. The stand-in
+        # opens the way in after a moment, as the real one does.
+        if os.name != "nt":
+            way_in = free_udp_port()
+            playit = os.path.join(old, "playit-linux-amd64")
+            with open(playit, "w") as f:
+                f.write(f"#!{sys.executable}\n" + PLAYIT.format(way_in=way_in, port=port, note=os.path.join(top, "playit.pid")))
+            os.chmod(playit, 0o755)
+            s = Running(server, old, "--port", port, "--outside", f"127.0.0.1:{way_in}")
+            text = s.wait_for("ONLINE: players can connect", 40)
+            s.stop()
+            os.kill(int(open(os.path.join(top, "playit.pid")).read()), 9)
+            os.remove(playit)
+            if "started playit.gg" not in text or "NOT ONLINE" in text:
+                print(f"playit.gg wasn't started, or not waited for:\n{text}")
+                return 1
         closed = free_udp_port()
         s = Running(server, old, "--port", port, "--outside", f"127.0.0.1:{closed}")
-        text = s.wait_for("players can't connect yet")
+        text = s.wait_for("says ONLINE when it works")
         s.stop()
+        if "playit.gg isn't on this machine" not in s.text():
+            print(f"it didn't say what is missing:\n{s.text()}")
+            return 1
         if str(closed) in text:
             print(f"the address was printed:\n{text}")
             return 1

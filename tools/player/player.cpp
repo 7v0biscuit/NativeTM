@@ -30,6 +30,17 @@
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <io.h>
+#endif
+
 #include "build_game.h"
 #include "emit.h"
 #include "exe.h"
@@ -825,9 +836,51 @@ int update_command(bool install) {
     return 0;
 }
 
+#ifdef _WIN32
+// Opened by a double click (or a disc image dropped on it), NativeTM is alone
+// in a console window made just for it. It starts itself again without one;
+// everything it starts then has none either. What it prints goes to
+// nativetm.log. Returns true when the new copy has taken over.
+static bool leave_console(int argc, char** argv) {
+    if (SDL_getenv("NATIVETM_HIDDEN")) {
+        const fs::path log = data_dir() / "nativetm.log";
+        std::error_code ec;
+        fs::create_directories(data_dir(), ec);
+        if (_wfreopen(log.c_str(), L"w", stdout)) {
+            _dup2(_fileno(stdout), _fileno(stderr));
+            std::setvbuf(stdout, nullptr, _IONBF, 0);
+            std::setvbuf(stderr, nullptr, _IONBF, 0);
+        }
+        return false;
+    }
+    if (argc > 2 || (argc == 2 && argv[1][0] == '-')) return false;
+    DWORD ids[2];
+    if (!SDL_getenv("NATIVETM_TEST_DOUBLE_CLICK") && GetConsoleProcessList(ids, 2) != 1) return false;
+    SetEnvironmentVariableW(L"NATIVETM_HIDDEN", L"1");
+    std::wstring line = GetCommandLineW();
+    wchar_t self[MAX_PATH * 4];
+    const DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH * 4);
+    STARTUPINFOW si = {};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi = {};
+    if (n == 0 || n >= MAX_PATH * 4 ||
+        !CreateProcessW(self, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        SetEnvironmentVariableW(L"NATIVETM_HIDDEN", nullptr);
+        return false;
+    }
+    AllowSetForegroundWindow(pi.dwProcessId);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+}
+#endif
+
 int main(int argc, char** argv) {
     if (argc >= 3 && std::strcmp(argv[1], "--play-plugin") == 0) return play_plugin(argc, argv);
     if (const int rc = online_command(argc, argv); rc >= 0) return rc;
+#ifdef _WIN32
+    if (leave_console(argc, argv)) return 0;
+#endif
     std::vector<std::string> passthrough;
     std::string disc_path;
     bool rebuild = false, ranked = false;
@@ -858,7 +911,7 @@ int main(int argc, char** argv) {
             // Options that take a value keep it with them.
             static const char* with_value[] = {"--filter", "--screenshot", "--frames",
                                                "--renderer", "--scale", "--true-colour", "--precise-vertices",
-                                               "--widescreen", "--frame-limit", "--smoothing", "--refresh-rate", "--late-input",
+                                               "--widescreen", "--frame-limit", "--smoothing", "--refresh-rate", "--vsync", "--late-input",
                                                "--cpu-speed", "--input",
                                                "--dump", "--dump-every", "--memcard1", "--memcard2",
                                                "--dump-audio", "--server", "--server-key",

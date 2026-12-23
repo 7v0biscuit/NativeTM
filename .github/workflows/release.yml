@@ -147,7 +147,7 @@ jobs:
           cp "$server" tools/server/unlocks.txt docs/online-server.md "$pkg/server/"
           case "$RUNNER_OS" in
             Linux) cp tools/server/setup-linux.sh "$pkg/server/" ;;
-            Windows) cp tools/server/start-with-windows.bat "$pkg/server/" ;;
+            Windows) cp tools/server/Start-Server.bat tools/server/start-with-windows.bat "$pkg/server/" ;;
           esac
           cp README.md LICENSE docs/building.md "docs/releases/${TAG}.md" "$pkg/"
           # The compiler the player builds games with.

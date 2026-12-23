@@ -406,9 +406,13 @@ bool build_game_plugin(const BuildRequest& req, std::string& plugin_path, std::s
         return false;
     }
     std::string log;
+    const Uint64 began = SDL_GetTicksNS();
     const bool ok = build_locked(req, blocks, key, plugin, err, log, [&](const std::string& line) {
         progress(line);
-        if (line.rfind("Compiled ", 0) != 0) log += line + "\n";
+        if (line.rfind("Compiled ", 0) == 0) return;
+        char at[24];
+        std::snprintf(at, sizeof at, "%7.2f s  ", double(SDL_GetTicksNS() - began) / 1e9);
+        log += at + line + "\n";
     });
     write_whole(cache / "build.log", log + (ok ? "" : "Failed: " + err + "\n"));
     return ok;

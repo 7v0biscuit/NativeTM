@@ -12,6 +12,13 @@ extern "C" {
 #include "session.h"
 }
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace fs = std::filesystem;
 
 std::string to_hex(const uint8_t* p, size_t n) {
@@ -49,11 +56,16 @@ std::string find_server_folder(const std::string& from, const std::string& key_h
     fs::path at = fs::canonical(from, ec);
     for (int up = 0; up < 6 && !at.empty(); ++up) {
         beside.push_back(at);
+        for (const char* usual : {"Desktop", "Downloads", "Documents", "OneDrive/Desktop", "OneDrive/Documents"})
+            if (fs::is_directory(at / usual, ec)) beside.push_back(at / usual);
         if (!at.has_relative_path()) break;
         at = at.parent_path();
     }
 #ifdef _WIN32
-    beside.push_back("C:\\");
+    for (char drive = 'C'; drive <= 'Z'; ++drive) {
+        const std::string root = std::string(1, drive) + ":\\";
+        if (GetDriveTypeA(root.c_str()) == DRIVE_FIXED) beside.push_back(root);
+    }
 #endif
     fs::path best;
     fs::file_time_type best_used{};

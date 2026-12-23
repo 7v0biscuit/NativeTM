@@ -26,7 +26,7 @@ int window_open(int fullscreen, int filter_linear);
 /* Shows the picture at 16:9 instead of 4:3 (call before window_open). */
 void window_set_widescreen(int on);
 /* Shows one frame of 8-bit RGB pixels (any size) in the picture rectangle. */
-void window_present(const uint8_t* rgb, int w, int h);
+void window_present(const uint8_t* pixels, int w, int h, int bytes); /* 3: RGB, 4: BGRA (the fourth is ignored) */
 /* Handles pending window events; 1 when the user closed the window. */
 int window_poll(void);
 /* Saves what the window shows as a 24-bit BMP. 0 on success. */
@@ -51,6 +51,8 @@ int window_skip_picture(uint64_t period_ns);
 double window_seconds(void);
 /* Prints how evenly pictures were shown and whether the sound ever ran dry. */
 void window_print_stats(void);
+/* Shows each picture as the screen starts a new one, so none is torn. */
+void window_set_vsync(int on);
 
 /* Plays interleaved 44100 Hz stereo samples through the default output.
    Sound is optional: with no audio device this does nothing. Keeps about

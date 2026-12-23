@@ -38,6 +38,8 @@ xattr -dr com.apple.quarantine NativeTM-folder
 
 **My memory card was damaged.** NativeTM copies a card before the first save of each session. If a card file is cut short, it goes back to that copy and keeps the damaged file next to it, ending in `.damaged`.
 
+**Where are the messages NativeTM prints?** On Windows, when you start it with a double click, they go to `nativetm.log` in the folder below. Please attach it when you report a problem.
+
 **A game won't build.** `build.log` in the game's folder says why. Press Esc or Back to stop a build; what is already built is kept.
 
 **The game acts strangely after an update.** Use **Rebuild** in Settings, or start NativeTM with `--rebuild`.

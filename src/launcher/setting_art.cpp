@@ -162,6 +162,14 @@ void Scene::draw_setting_art(Canvas& c, Rect r, const Option& o, float at, doubl
             fonts_.body.draw(c, row ? (choice == 0 ? "On your screen" : "On your screen: the same") : "The game's own steps", 12.5f * u_, r.x + 14 * u_,
                              y - r.h * 0.3f, kWarm, 0.8f * alpha);
         }
+    } else if (key == "vsync") {
+        // A picture with a post in it: cut and shifted without, whole with.
+        const float w = 150 * u_, h = r.h * 0.62f, x = mx - w * 0.5f, y = r.y + 14 * u_;
+        const float slide = still_ ? 0.45f : 0.15f + 0.6f * std::fmod(t * 0.3f, 1.f), gap = choice == 1 ? 0.f : 22 * u_;
+        stroke_round_rect(c, {x, y, w, h}, 5 * u_, 1.6f * u_, kInk, 0.7f * alpha);
+        line(c, x + w * slide, y + 4 * u_, x + w * slide, y + h * 0.5f, 7 * u_, kEmber, alpha);
+        line(c, x + w * slide - gap, y + h * 0.5f, x + w * slide - gap, y + h - 4 * u_, 7 * u_, kEmber, alpha);
+        big(choice == 1 ? "WHOLE" : "CAN TEAR", mx, r.y + r.h - 16 * u_, 20 * u_, 1.f);
     } else if (key == "picture-rate") {
         // A second as a row of strokes, one for each picture (every fourth shown).
         static const int rates[] = {0, 30, 60, 120, 144, 165, 240};

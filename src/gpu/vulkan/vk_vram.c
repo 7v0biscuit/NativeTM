@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "hw_pixels.h"
 #include "vk_internal.h"
 #include "downscale_ps.h"
 #include "fullscreen_vs.h"
@@ -11,7 +12,7 @@
 
 /* ---- resource helpers ------------------------------------------------- */
 
-static int make_buffer(VkRenderer* r, VkDeviceSize size, VkBufferUsageFlags usage, VkHostBuffer* b) {
+static int make_buffer(VkRenderer* r, VkDeviceSize size, VkBufferUsageFlags usage, int read, VkHostBuffer* b) {
     VkDevice d = r->ctx.device;
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bi.size = size;
@@ -21,8 +22,12 @@ static int make_buffer(VkRenderer* r, VkDeviceSize size, VkBufferUsageFlags usag
     vkGetBufferMemoryRequirements(d, b->buf, &req);
     VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     ai.allocationSize = req.size;
-    ai.memoryTypeIndex = vkctx_memory_type(&r->ctx, req.memoryTypeBits,
-                                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    const VkMemoryPropertyFlags host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    ai.memoryTypeIndex = UINT32_MAX;
+    /* Reading back needs cached memory: on most graphics cards the first kind
+       that fits is not, and the CPU reads it dozens of times slower. */
+    if (read) ai.memoryTypeIndex = vkctx_memory_type(&r->ctx, req.memoryTypeBits, host | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    if (ai.memoryTypeIndex == UINT32_MAX) ai.memoryTypeIndex = vkctx_memory_type(&r->ctx, req.memoryTypeBits, host);
     if (ai.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(d, &ai, NULL, &b->mem) != VK_SUCCESS) return -1;
     if (vkBindBufferMemory(d, b->buf, b->mem, 0) != VK_SUCCESS) return -1;
     if (vkMapMemory(d, b->mem, 0, VK_WHOLE_SIZE, 0, &b->map) != VK_SUCCESS) return -1;
@@ -249,8 +254,11 @@ int vkr_vram_create(VkRenderer* r) {
     if (make_blit_pass(r, upload_ps, sizeof(upload_ps), r->native.view, &r->upload) ||
         make_blit_pass(r, downscale_ps, sizeof(downscale_ps), r->vram.view, &r->downscale))
         return -1;
-    if (make_buffer(r, STAGING_BYTES, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &r->staging) ||
-        make_buffer(r, 1024u * 512u * 4u, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &r->readback))
+    /* Room for all of VRAM at 1x, or the largest picture at this scale. */
+    const VkDeviceSize shown = 640ull * 512 * 4 * (VkDeviceSize)(r->scale * r->scale), whole = 1024ull * 512 * 4;
+    const VkDeviceSize readback = shown > whole ? shown : whole;
+    if (make_buffer(r, STAGING_BYTES, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 0, &r->staging) ||
+        make_buffer(r, readback, VK_BUFFER_USAGE_TRANSFER_DST_BIT, 1, &r->readback))
         return -1;
 
     /* Move every image to GENERAL and clear VRAM to zero, like the 1x copy. */
@@ -500,7 +508,7 @@ static void unpack(const VkRenderer* r, const uint8_t* p, uint32_t c5[3], int* m
     *mask = (v >> 30) >= 2;
 }
 
-int vk_renderer_read_scaled(GpuBackend* backend, int x, int y, int w, int h, uint8_t* rgba) {
+static int read_scaled(GpuBackend* backend, int x, int y, int w, int h, uint8_t* out, int bgra) {
     VkRenderer* r = (VkRenderer*)backend->self;
     if (w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > (int)r->width || y + h > (int)r->height) return -1;
     if ((VkDeviceSize)w * (VkDeviceSize)h * 4 > r->readback.size) return -1;
@@ -517,23 +525,26 @@ int vk_renderer_read_scaled(GpuBackend* backend, int x, int y, int w, int h, uin
     vkr_barrier(r);
     if (vkr_flush(r) != 0) return -1;
     const uint8_t* src = (const uint8_t*)r->readback.map;
+    if (r->vram_bpp == 4) {
+        hw_pixels_from_10bit(out, src, w * h, bgra);
+        return 0;
+    }
     for (size_t i = 0; i < (size_t)w * (size_t)h; ++i) {
-        if (r->vram_bpp == 2) {
-            uint32_t c5[3];
-            int mask;
-            unpack(r, src + i * 2, c5, &mask);
-            for (int k = 0; k < 3; ++k) rgba[i * 4 + k] = (uint8_t)((c5[k] * 255 + 15) / 31);
-            rgba[i * 4 + 3] = mask ? 255 : 0;
-            continue;
-        }
-        uint32_t p;
-        memcpy(&p, src + i * 4, 4);
-        rgba[i * 4 + 0] = to8(p & 1023);
-        rgba[i * 4 + 1] = to8((p >> 10) & 1023);
-        rgba[i * 4 + 2] = to8((p >> 20) & 1023);
-        rgba[i * 4 + 3] = (p >> 30) >= 2 ? 255 : 0;
+        uint32_t c5[3];
+        int mask;
+        unpack(r, src + i * 2, c5, &mask);
+        for (int k = 0; k < 3; ++k) out[i * 4 + (bgra ? 2 - k : k)] = (uint8_t)((c5[k] * 255 + 15) / 31);
+        out[i * 4 + 3] = mask ? 255 : 0;
     }
     return 0;
+}
+
+int vk_renderer_read_scaled(GpuBackend* backend, int x, int y, int w, int h, uint8_t* rgba) {
+    return read_scaled(backend, x, y, w, h, rgba, 0);
+}
+
+int vk_renderer_read_picture(GpuBackend* backend, int x, int y, int w, int h, uint8_t* bgra) {
+    return read_scaled(backend, x, y, w, h, bgra, 1);
 }
 
 void vkr_sync_read(void* self, int x, int y, int w, int h) {

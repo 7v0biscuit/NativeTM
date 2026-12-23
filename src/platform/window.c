@@ -20,6 +20,7 @@ static SDL_Window* s_window;
 static SDL_Renderer* s_renderer;
 static SDL_Texture* s_texture;
 static int s_tex_w, s_tex_h, s_linear;
+static int s_tex_bytes;
 static SDL_Gamepad* s_gamepads[2];
 static SDL_AudioStream* s_audio;
 static FramePacer s_pacer;
@@ -96,17 +97,19 @@ static void draw(void) {
     }
 }
 
-void window_present(const uint8_t* rgb, int w, int h) {
+void window_present(const uint8_t* pixels, int w, int h, int bytes) {
     if (!s_renderer || w <= 0 || h <= 0) return;
-    if (!s_texture || w != s_tex_w || h != s_tex_h) {
+    if (!s_texture || w != s_tex_w || h != s_tex_h || bytes != s_tex_bytes) {
         if (s_texture) SDL_DestroyTexture(s_texture);
-        s_texture = SDL_CreateTexture(s_renderer, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, w, h);
+        s_texture = SDL_CreateTexture(s_renderer, bytes == 4 ? SDL_PIXELFORMAT_ARGB8888 : SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, w, h);
         if (!s_texture) return;
         SDL_SetTextureScaleMode(s_texture, s_linear ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
         s_tex_w = w;
         s_tex_h = h;
+        s_tex_bytes = bytes;
+        SDL_SetTextureBlendMode(s_texture, SDL_BLENDMODE_NONE);
     }
-    SDL_UpdateTexture(s_texture, NULL, rgb, w * 3);
+    SDL_UpdateTexture(s_texture, NULL, pixels, w * bytes);
     draw();
     SDL_RenderPresent(s_renderer);
     frame_stats_shown(&s_frame_stats, SDL_GetTicksNS());
@@ -210,6 +213,11 @@ void window_wait_for_input(void) {
 void window_wait_frame(uint64_t period_ns) {
     uint64_t wait = pacer_wait_ns(&s_pacer, SDL_GetTicksNS(), period_ns);
     if (wait) SDL_DelayPrecise(wait);
+}
+
+void window_set_vsync(int on) {
+    if (s_renderer && !SDL_SetRenderVSync(s_renderer, on ? 1 : 0) && on)
+        printf("[nativetm] vertical sync is not available: %s\n", SDL_GetError());
 }
 
 int window_skip_picture(uint64_t period_ns) {
