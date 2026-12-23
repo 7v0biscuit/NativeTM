@@ -363,7 +363,109 @@ TEST(imported_cars_are_put_in_a_matchs_list_of_files) {
     CHECK_EQ(size_of("\\CAR\\N2.PSX;1"), 10u);
     CHECK_EQ(size_of("\\CRG\\N2G.PSX;1"), 0u);
     CHECK_EQ(size_of("\\CAR\\N0.PSX;1"), 0u);
+    // The games' own files keep their names.
+    for (const char* own : {"\\DATA\\N19STUDI.STR;1", "\\CAR\\N1X.PSX;1", "\\CAR\\N1;1", "\\CAR\\N;1", "\\CAR\\;1"}) CHECK_EQ(size_of(own), 0u);
     CHECK_EQ(size_of("\\CAR\\NX.PSX;1"), 0u);
+    psx_disc_close(disc);
+    imports_clear();
+    mem_use_imports(0);
+}
+
+TEST(bosses_get_vehicles_of_their_own) {
+    mem_reset();
+    imports_clear();
+    const std::string normal = made("two", "MODEL", "PAINT!"), boss = made("boss", "BIG", "RED");
+    fs::rename(boss + "/RK.DMD", boss + "/BB.DMD"), fs::rename(boss + "/RK.TMS", boss + "/BB.TMS");
+    std::ofstream(boss + "/numbers.txt") << "replaces = BB.DMD\nreplaces = BB.TMS\n";
+    std::ofstream(normal + "/numbers.txt") << "armor = 120\n";
+    char err[1200] = "";
+    CHECK(imports_add(("c1=" + normal).c_str(), err, sizeof(err)) == 0);
+    CHECK(imports_add(("b1=" + boss).c_str(), err, sizeof(err)) == 0);
+    CHECK(imports_add("bosses=13,14", err, sizeof(err)) == 0);
+    CHECK(imports_add(("b9=" + boss).c_str(), err, sizeof(err)) != 0);
+    CPUContext c{};
+    CHECK(call(c, kComputerModels, 0) == 1 && mem_read8(c.s0) == 'M');
+    CHECK(call(c, kComputerModels, 0, "BB") == 1 && mem_read8(c.s0) == 'B');
+    CHECK(call(c, kComputerModels, 3, "BB") == 1 && mem_read8(c.s0) == 'B');  // also where no import drives
+    CHECK(call(c, kComputerTextures, 3, "BB") == 1 && mem_read8(0x80020000u) == 'R');
+    CHECK(call(c, kModels, 0, "BB") == 0);  // a player who drives the boss's car
+    CHECK(call(c, kComputerModels, 3) == 0);
+    // A boss keeps its own numbers, whoever else the first car is given to.
+    static const RecompStat stats[] = {{"axel.armor", 0, 0, 100, nullptr, 0}};
+    imports_use_stats(stats, 1);
+    const auto armor = [&](uint8_t kind) {
+        mem_write8(0x80050005u, 1), mem_write8(0x8005000Au, kind);
+        c.ra = 2, c.s0 = 0x80040000u;
+        c.a1 = kind == 12 ? 0x10u : kind == 13 ? 0xE0u : kind == 14 ? 0xF0u : (uint32_t(kind) + 2) << 4;  // as the game does
+        rt_import_setup(&c, 1, 2, 0x80050000u);
+        return rt_stat(0, 100);
+    };
+    CHECK(armor(4) == 120 && armor(14) == 100 && armor(13) == 100 && armor(12) == 120);
+    imports_clear();
+    CHECK(call(c, kComputerModels, 3, "BB") == 0);
+    mem_use_imports(0);
+}
+
+TEST(a_boss_in_a_list_of_kinds_or_names_is_left_alone) {
+    mem_reset();
+    imports_clear();
+    mem_use_imports(1);
+    const std::string normal = made("two", "MODEL", "PAINT!"), boss = made("boss", "BIG", "RED");
+    std::ofstream(normal + "/numbers.txt") << "driver = Axel  \nfile = 7\nspecial = 3\n";
+    std::ofstream(boss + "/numbers.txt") << "replaces = 7.CAR\nreplaces = THUMP.MR\n";
+    for (const char* name : {"7.CAR", "THUMP.MR"}) std::ofstream(boss + "/" + name, std::ios::binary) << std::string(40, 'B');
+    std::ofstream(normal + "/car.bin", std::ios::binary) << std::string(50, 'a');
+    char err[1200] = "";
+    CHECK(imports_add(("c1=" + normal).c_str(), err, sizeof(err)) == 0);
+    CHECK(imports_add(("b2=" + boss).c_str(), err, sizeof(err)) == 0);
+    CHECK(imports_add("bosses=7,14", err, sizeof(err)) == 0);
+    constexpr uint32_t kRoster = 0x80050000u, kPlayers = 0x80050100u, kMenu = 0x80050104u, kTable = 0x80050200u, kCount = 0x80050300u;
+    mem_write32(kRoster, 4), mem_write32(kRoster + 4, 7), mem_write32(kPlayers, 1), mem_write32(kMenu, 0);
+    rt_import_list(kRoster, kPlayers, 14, kMenu, 2);
+    CHECK_EQ(rt_import_listed(kRoster + 4), 7u);
+    mem_write32(kTable, 7), mem_write32(kCount, 0);
+    CPUContext c{};
+    c.a0 = 0x80060000u;
+    rt_import_loaded(&c, kTable, kCount);
+    CHECK(c.a0 != 0x80060000u && mem_read8(c.a0) == 'B');
+    // A player who picked that car themselves gets the game's own.
+    mem_write32(kRoster, 7);
+    rt_import_list(kRoster, kPlayers, 14, kMenu, 2);
+    c.a0 = 0x80060000u;
+    rt_import_loaded(&c, kTable, kCount);
+    CHECK(c.a0 == 0x80060000u);
+    mem_write32(kRoster + 4, 5);
+    CHECK(rt_import_listed(kRoster + 4) != 5u);
+
+    // By name, and by file.
+    IsoBuilder iso;
+    iso.add("GAME.EXE", std::vector<uint8_t>(100, 1));
+    const std::string image = (fs::temp_directory_path() / "nativetm-imports-test" / "disc.bin").string();
+    const std::vector<uint8_t> bytes = iso.build_raw_mode2();
+    std::ofstream(image, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+    PsxDisc* disc = psx_disc_open(image.c_str(), err, sizeof(err));
+    CHECK(disc != nullptr);
+    if (!disc) return;
+    imports_use_disc(disc);
+    CHECK(imports_add("bosses=Super Thumper|Minion", err, sizeof(err)) == 0);
+    const auto put = [](uint32_t at, const std::string& t) {
+        for (size_t i = 0; i <= t.size(); ++i) mem_write8(at + uint32_t(i), uint8_t(t.c_str()[i]));
+    };
+    const auto kept = [&](const std::string& name) {
+        put(0x80061000u, "Axel"), put(0x80061040u, name);
+        mem_write32(kRoster, 0x80061000u), mem_write32(kRoster + 4, 0x80061040u), mem_write32(kCount, 2);
+        rt_import_cars(kRoster, kPlayers, kCount);
+        return mem_read32(kRoster + 4) == 0x80061040u;
+    };
+    put(0x80070000u, "\\DATA\\THUMP.MR;1");
+    put(0x80061000u, "Minion"), mem_write32(kRoster, 0x80061000u), mem_write32(kCount, 1);
+    rt_import_cars(kRoster, kPlayers, kCount);
+    CHECK(rt_import_find(&c, 0x80070000u, 0x80070100u) == 0);
+    CHECK(kept("Super Thumper") && kept("Minion") && !kept("Thumper") && !kept("Orbital"));
+    put(0x80070000u, "\\DATA\\THUMP.MR;1");
+    CHECK(rt_import_find(&c, 0x80070000u, 0x80070100u) == 1 && mem_read32(0x80070104u) == 40);
+    put(0x80070000u, "\\DATA\\THUM.MR;1");
+    CHECK(rt_import_find(&c, 0x80070000u, 0x80070100u) == 0);
     psx_disc_close(disc);
     imports_clear();
     mem_use_imports(0);

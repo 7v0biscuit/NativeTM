@@ -235,6 +235,8 @@ std::vector<Item> Model::items(int category) const {
         if (garage_.imports) {
             size_t n = 0;
             for (const GarageRow& r : garage_.rows) n += !r.from.empty();
+            add(Icon::chip, "Any rival", garage_.any ? "The computer drives anything from any game" : "Let the computer drive anything from any game",
+                Action::any_vehicle, g, garage_.any ? "On" : "Off");
             add(Icon::import, "Import vehicles", "As many as you like, from the other games", Action::show_mods, -1,
                 n == 0 ? std::string("None") : std::to_string(n) + " added");
         }
@@ -243,7 +245,7 @@ std::vector<Item> Model::items(int category) const {
             const std::string changed = r.changed == 0 ? std::string() : std::to_string(r.changed) + " changed";
             section = r.from.empty() ? "Vehicles" : "Imported vehicles";
             if (r.from.empty()) add(Icon::car, r.name, r.changed ? "With your numbers" : "As on the disc", Action::vehicle, g, changed);
-            else add(Icon::car, r.name, "From " + r.from, Action::vehicle, g, drives[r.driver & 3]);
+            else add(Icon::car, r.name, "From " + r.from, Action::vehicle, g, r.driver == 3 && r.boss ? "Bosses" : drives[r.driver & 3]);
         }
         break;
     }
@@ -494,7 +496,7 @@ void Model::open_menu(const Item& it) {
         if (!r.from.empty()) {
             static const char* const who[] = {"Nobody drives it", "Player 1 drives it", "Player 2 drives it", "The computer drives it"};
             for (int d : {1, 2, 3, 0})
-                if (d != r.driver) menu_.push_back({d == 3 ? Icon::chip : d ? Icon::person : Icon::back, who[d], {Action::drive_import, d}});
+                if (d != r.driver) menu_.push_back({d == 3 ? Icon::chip : d ? Icon::person : Icon::back, d == 3 && r.boss ? "The bosses drive it" : who[d], {Action::drive_import, d}});
         } else {
             for (const auto& [game, title] : garage_.imports_to)
                 menu_.push_back({Icon::import, "Drive it in " + title, {Action::import_vehicle, game}});
@@ -1546,6 +1548,14 @@ Model::Detail Model::detail() const {
                              : "For programmers: each .c file you put here replaces part of the game's own code. Press to open the folder.";
         if (garage_.game == it.arg / 2) names(it.arg % 2 ? garage_.files : garage_.code);
         break;
+    case Action::any_vehicle: {
+        d.about = "Rivals can turn up in any vehicle from any Twisted Metal whose disc you've added. Bosses take each other's vehicles, and nobody else gets those. Press to turn it on or off.";
+        d.lines.push_back({"New rivals", "Every time you start the game"});
+        const auto have = std::count_if(games_.begin(), games_.end(), [](const GameSlot& g) { return g.disc_found; });
+        d.lines.push_back({"Discs", have == long(games_.size()) ? std::string("All five games") : std::to_string(have) + " of 5 added"});
+        d.lines.push_back({"Your imports", "Used for you; the computer picks its own"});
+        break;
+    }
     case Action::show_mods:
         d.about = "Drive a vehicle from another Twisted Metal in this one. It keeps its looks, gets a special of its own, and its numbers are scaled to fit. Press to choose a game.";
         d.lines = {{"How many", "As many as you like"}, {"Who drives", "You, a friend or the computer"},

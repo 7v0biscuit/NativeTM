@@ -133,14 +133,26 @@ Imported vehicles are listed first on that game's own tab. Press one to
 say who drives it: player 1, player 2, the computer or nobody. A player drives
 one at a time. Those given to the computer are shared out over its cars. **Take
 it out of the game** removes it. None of this changes your discs or the game's
-own cars. The bosses of Twisted Metal III and Small Brawl stay themselves.
+own cars.
+
+Boss vehicles, like Minion and Dark Tooth, are different: give one to the computer
+and the game's bosses drive it, never its ordinary drivers. A boss keeps its own
+name, armor and attacks. You can drive any of them yourself.
+
+**Any rival**, on the same page, lets the computer pick from every vehicle of
+every game whose disc you've added, the game's own included. It draws eight new
+ones each time you start the game, all different. Bosses get a boss's vehicle
+from any of the games, and nobody else does. What you and a second player drive
+is still up to you, and changes you made to an imported vehicle's numbers or
+special count when the computer draws it.
 
 An imported vehicle brings its look, its size next to the other cars of its game
 and its numbers: armor, top speed, acceleration, braking, steering and grip in
 Twisted Metal 2, armor, engine power and ramming in III, those and grip in 4, and armor, top
 speed, acceleration, grip, ramming and weight in Small Brawl. The games count
 these differently, so it keeps its standing: one with a fifth more armor than the middle car of its
-own game gets a fifth more than the middle car here. A number its own game
+own game gets a fifth more than the middle car here. It is never better than the
+game's best car or worse than its worst, bosses aside. A number its own game
 doesn't have is the middle one. **Change its numbers** works as it does for the
 game's own cars.
 
@@ -237,7 +249,8 @@ For now it doesn't bring its own sounds, and car select still shows the car you
 picked. The first Twisted Metal can't take imported vehicles yet.
 
 The lists are `mods/tm2/imports.txt`, `mods/tm3/imports.txt`,
-`mods/tm4/imports.txt` and `mods/smallbrawl/imports.txt` in NativeTM's data folder. NativeTM builds
+`mods/tm4/imports.txt` and `mods/smallbrawl/imports.txt` in NativeTM's data folder. The line
+`computer = any` in one is **Any rival**. NativeTM builds
 the vehicles from your discs each time the game starts.
 
 ## Good to know

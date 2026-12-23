@@ -14,7 +14,8 @@
                          the game's split view is up (online: always on, for
                          your own controller)
      --vehicle WHO=DIR   give a driver an imported vehicle: WHO is 1 or 2,
-                         or c1 to c8 for the computer's
+                         or c1 to c8 for the computer's, or b1 to b8 for its
+                         bosses'
      --stats FILE        change vehicle and weapon numbers (written with the
                          game's own numbers when FILE does not exist)
      --file-mods DIR     files in DIR replace the disc's files of the same path

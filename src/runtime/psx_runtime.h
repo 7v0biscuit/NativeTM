@@ -136,7 +136,8 @@ uint32_t rt_import_name(uint32_t addr, uint32_t names);
 void rt_import_cars(uint32_t names, uint32_t players, uint32_t count);
 /* First thing in the function that looks a file up on the disc. name: the
    address of its name; to: where its position and size go. Returns 1 if it is
-   an imported vehicle's, which the disc's directory doesn't have. */
+   an imported vehicle's, which the disc's directory doesn't have, or one that
+   replaces a boss's. */
 int rt_import_find(CPUContext* ctx, uint32_t name, uint32_t to);
 /* Games that load a match from a list of file names (a0): first thing in the
    function that does. Gives the drivers with an imported vehicle its file and

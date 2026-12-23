@@ -99,6 +99,16 @@ std::vector<GarageVehicle> garage_vehicles(const std::string& game) {
     return out;
 }
 
+bool is_boss(const std::string& game, const std::string& vehicle) {
+    static const std::map<std::string, std::vector<std::string>> bosses = {
+        {"tm2", {"minion", "dark_tooth"}},
+        {"tm3", {"minion", "darkside", "primeval"}},
+        {"tm4", {"crusher", "moon_buggy", "rc_car", "super_auger", "super_axel", "super_thumper", "super_slamm", "minion"}},
+        {"smallbrawl", {"boss_trapper", "boss_piecemeal"}}};
+    const auto found = bosses.find(game);
+    return found != bosses.end() && std::find(found->second.begin(), found->second.end(), vehicle) != found->second.end();
+}
+
 namespace {
 std::string trimmed(std::string s) {
     const auto space = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };

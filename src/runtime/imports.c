@@ -49,6 +49,32 @@ static uint32_t s_lba[2 * DRIVERS], s_size[2 * DRIVERS];
 static int s_order[DRIVERS];
 static uint32_t s_ordered, s_order_players;
 
+/* The bosses: which of the computer's cars they are, and files for theirs. */
+static uint32_t s_boss_kinds;  /* a bit for each of the game's numbers */
+static char s_boss_names[400]; /* "|Minion|Crusher|" */
+#define BOSS_FILES 2
+static struct {
+    char folder[900];
+    char file[BOSS_FILES][16];
+    uint32_t lba[BOSS_FILES], size[BOSS_FILES];
+} s_boss[IMPORT_BOSSES];
+static int s_boss_loaded = -1; /* whose car is in the bosses' memory, this match */
+/* A player drives one of the bosses' own cars, so its file stays as it is. */
+static int s_boss_taken;
+
+static int is_boss(uint32_t kind) { return kind < 32 && (s_boss_kinds >> kind & 1); }
+
+/* The boss whose file this is, or -1; *file says which of theirs. */
+static int boss_with(const char* name, int* file) {
+    for (int b = 0; b < IMPORT_BOSSES; ++b)
+        for (int k = 0; k < BOSS_FILES; ++k)
+            if (s_boss[b].folder[0] && s_boss[b].file[k][0] && strcmp(s_boss[b].file[k], name) == 0) {
+                *file = k;
+                return b;
+            }
+    return -1;
+}
+
 static const int32_t* number_of(int who, const char* name);
 static const RecompStat* s_stats;
 static uint32_t s_stat_count;
@@ -112,13 +138,16 @@ void rt_import_setup(CPUContext* ctx, uint32_t player, uint32_t computer, uint32
         if (n < IMPORT_PLAYERS && s_folder[n][0]) s_setting_up = (int)n;
         note_car(ctx->s1, s_setting_up);
     } else if (ctx->ra == computer) {
-        /* The list counts cars from 0, the call from 2 and in sixteens. */
+        /* The list counts cars from 0, the call from 2 and in sixteens. Sweet
+           Tooth, 12, comes first in the call. */
         const uint32_t kinds = mem_read8(drivers + 5);
-        for (uint32_t k = 0; k < kinds && k < IMPORT_COMPUTERS; ++k)
-            if (((uint32_t)mem_read8(drivers + 10 + k) + 2) << 4 == ctx->a1) {
-                if (s_folder[IMPORT_PLAYERS + k][0]) s_setting_up = (int)(IMPORT_PLAYERS + k);
+        for (uint32_t k = 0; k < kinds && k < IMPORT_COMPUTERS; ++k) {
+            const uint32_t kind = mem_read8(drivers + 10 + k);
+            if ((kind < 12 ? kind + 2 : kind == 12 ? 1 : kind + 1) << 4 == ctx->a1) {
+                if (s_folder[IMPORT_PLAYERS + k][0] && !is_boss(kind)) s_setting_up = (int)(IMPORT_PLAYERS + k);
                 break;
             }
+        }
         note_car(ctx->s0, s_setting_up);
     }
 }
@@ -142,7 +171,8 @@ static int s_making = -1; /* whose car is being made */
 /* Whose vehicle a driver of the match has, by its place in the roster, or -1. */
 static int who_is(uint32_t driver) {
     if (!s_list.on || driver >= 16) return -1;
-    if (mem_read32(s_list.roster + driver * 4) >= s_list.kinds) return -1;
+    const uint32_t kind = mem_read32(s_list.roster + driver * 4);
+    if (kind >= s_list.kinds || (driver >= s_list.players && is_boss(kind))) return -1;
     const uint32_t who = driver < s_list.players ? driver : IMPORT_PLAYERS + (driver - s_list.players) % IMPORT_COMPUTERS;
     return who < IMPORT_PLAYERS + IMPORT_COMPUTERS && (driver >= s_list.players || driver < IMPORT_PLAYERS) && s_folder[who][0] ? (int)who : -1;
 }
@@ -161,6 +191,9 @@ void rt_import_list(uint32_t roster, uint32_t players, uint32_t kinds, uint32_t 
     s_list.kinds = kinds;
     s_list.players = mem_read32(players);
     s_list.on = mem_read32(in_menu) != menu_value;
+    s_boss_loaded = -1;
+    s_boss_taken = 0;
+    for (uint32_t k = 0; k < s_list.players && k < IMPORT_PLAYERS; ++k) s_boss_taken |= is_boss(mem_read32(roster + k * 4));
 }
 
 uint32_t rt_import_listed(uint32_t addr) {
@@ -180,10 +213,21 @@ static uint32_t load_file(const char* path, uint32_t to, uint32_t room);
 void rt_import_loaded(CPUContext* ctx, uint32_t table, uint32_t count) {
     if (!s_list.on) return;
     const uint32_t kind = mem_read32(table + mem_read32(count) * 8);
-    const uint32_t who = (kind >> 8) - 1;
-    if (kind >> 8 == 0 || who >= IMPORT_PLAYERS + IMPORT_COMPUTERS || !s_folder[who][0]) return;
+    uint32_t who = (kind >> 8) - 1;
     char path[1024];
-    snprintf(path, sizeof(path), "%s/car.bin", s_folder[who]);
+    if (kind >> 8 == 0) {
+        char name[16];
+        int file = 0;
+        snprintf(name, sizeof(name), "%u.CAR", (unsigned)kind);
+        const int boss = boss_with(name, &file);
+        if (boss < 0 || s_boss_taken || (s_boss_loaded >= 0 && s_boss_loaded != boss)) return;
+        s_boss_loaded = boss;
+        snprintf(path, sizeof(path), "%s/%s", s_boss[boss].folder, name);
+        who = DRIVERS;
+    } else {
+        if (who >= DRIVERS || !s_folder[who][0]) return;
+        snprintf(path, sizeof(path), "%s/car.bin", s_folder[who]);
+    }
     const uint32_t to = MODELS_AT + who * MODEL_ROOM;
     if (load_file(path, to, MODEL_ROOM) < 24) return; /* the car it counts as, then */
     /* The sounds are those of the file the game loaded. */
@@ -223,8 +267,22 @@ void rt_import_cars(uint32_t names, uint32_t players, uint32_t count) {
     const uint32_t people = mem_read32(players);
     uint32_t cars = mem_read32(count);
     if (cars > 16) cars = 16;
+    s_boss_taken = 0;
     for (uint32_t k = 0; k < cars; ++k) {
         const uint32_t who = k < people ? k : IMPORT_PLAYERS + (k - people) % IMPORT_COMPUTERS;
+        if (s_boss_names[0]) {
+            char name[40];
+            uint32_t n = 0;
+            const uint32_t at = mem_read32(names + k * 4);
+            name[n++] = '|';
+            for (uint8_t c; n < 37 && (c = mem_read8(at + n - 1)) != 0;) name[n++] = (char)c;
+            name[n++] = '|';
+            name[n] = 0;
+            if (strstr(s_boss_names, name)) {
+                if (k >= people) continue;
+                s_boss_taken = 1;
+            }
+        }
         if ((k < people && k >= IMPORT_PLAYERS) || !s_folder[who][0] || !s_driver[who][0] || !s_size[who]) continue;
         const uint32_t to = NAMES_AT + who * NAME_ROOM;
         uint32_t n = 0;
@@ -236,13 +294,13 @@ void rt_import_cars(uint32_t names, uint32_t players, uint32_t count) {
 
 static uint8_t bcd(uint32_t v) { return (uint8_t)(v / 10 << 4 | v % 10); }
 
-static int found(CPUContext* ctx, uint32_t to, int file) {
-    const uint32_t sector = s_lba[file] + 150; /* positions count from two seconds before the data */
+static int found(CPUContext* ctx, uint32_t to, uint32_t lba, uint32_t size) {
+    const uint32_t sector = lba + 150; /* positions count from two seconds before the data */
     mem_write8(to, bcd(sector / 75 / 60));
     mem_write8(to + 1, bcd(sector / 75 % 60));
     mem_write8(to + 2, bcd(sector % 75));
     mem_write8(to + 3, 0);
-    mem_write32(to + 4, s_size[file]);
+    mem_write32(to + 4, size);
     ctx->v0 = 1;
     return 1;
 }
@@ -256,18 +314,27 @@ int rt_import_find(CPUContext* ctx, uint32_t name, uint32_t to) {
         if (!c) break;
         if (c == '\\' || c == '/' || c == ':') at = name + i + 1;
     }
-    const uint32_t driver = (uint32_t)mem_read8(at + 1) - '0';
-    if (mem_read8(at) == 'N' && driver < DRIVERS) {
-        const uint32_t file = driver + (mem_read8(at + 2) == 'G' ? DRIVERS : 0);
-        return s_size[file] ? found(ctx, to, (int)file) : 0;
+    char file_name[16];
+    size_t length = 0;
+    for (uint8_t c; length + 1 < sizeof(file_name) && (c = mem_read8(at + (uint32_t)length)) != 0 && c != ';';) file_name[length++] = (char)c;
+    file_name[length] = 0;
+    int part = 0;
+    const int boss = boss_with(file_name, &part);
+    if (boss >= 0 && !s_boss_taken && s_boss[boss].size[part]) return found(ctx, to, s_boss[boss].lba[part], s_boss[boss].size[part]);
+    /* The whole name: a game can have files of its own that start the same. */
+    const uint32_t driver = (uint32_t)file_name[1] - '0';
+    const int small = strcmp(file_name + (length < 2 ? length : 2), "G.PSX") == 0;
+    if (file_name[0] == 'N' && driver < DRIVERS && (small || strcmp(file_name + 2, ".PSX") == 0)) {
+        const uint32_t file = driver + (small ? DRIVERS : 0);
+        return s_size[file] ? found(ctx, to, s_lba[file], s_size[file]) : 0;
     }
-    if (mem_read8(at) != 'N' || mem_read8(at + 1) != 'T' || mem_read8(at + 2) != 'M') return 0;
+    if (strncmp(file_name, "NTM", 3) != 0) return 0;
     int32_t number = 0;
     for (at += 3; mem_read8(at) >= '0' && mem_read8(at) <= '9' && number < 10000; ++at) number = number * 10 + mem_read8(at) - '0';
     for (int who = 0; who < IMPORT_PLAYERS + IMPORT_COMPUTERS; ++who) {
         const int32_t* own = number_of(who, "file");
         if (!s_size[who] || !own || *own != number) continue;
-        return found(ctx, to, who);
+        return found(ctx, to, s_lba[who], s_size[who]);
     }
     return 0;
 }
@@ -321,6 +388,42 @@ void imports_use_disc(PsxDisc* disc) {
             s_size[file] = 0;
         }
     }
+    for (int b = 0; b < IMPORT_BOSSES; ++b)
+        for (int k = 0; k < BOSS_FILES; ++k) {
+            char path[1024];
+            s_boss[b].size[k] = 0;
+            if (!s_boss[b].folder[0] || !s_boss[b].file[k][0]) continue;
+            snprintf(path, sizeof(path), "%s/%s", s_boss[b].folder, s_boss[b].file[k]);
+            if (!psx_disc_add_file(disc, path, &s_boss[b].lba[k], &s_boss[b].size[k])) s_boss[b].size[k] = 0;
+        }
+}
+
+static void add_bosses(const char* which) {
+    s_boss_kinds = 0;
+    s_boss_names[0] = 0;
+    if (which[0] >= '0' && which[0] <= '9') {
+        for (const char* p = which; *p;) {
+            char* end = NULL;
+            const long n = strtol(p, &end, 10);
+            if (end == p) break;
+            if (n >= 0 && n < 32) s_boss_kinds |= 1u << n;
+            p = *end ? end + 1 : end;
+        }
+    } else {
+        snprintf(s_boss_names, sizeof(s_boss_names), "|%s|", which);
+    }
+}
+
+static void add_boss(int b, const char* folder) {
+    memset(&s_boss[b], 0, sizeof(s_boss[b]));
+    snprintf(s_boss[b].folder, sizeof(s_boss[b].folder), "%s", folder);
+    char path[1024], line[128];
+    snprintf(path, sizeof(path), "%s/numbers.txt", folder);
+    FILE* f = fopen(path, "r");
+    if (!f) return;
+    for (int k = 0; k < BOSS_FILES && fgets(line, sizeof(line), f);)
+        if (sscanf(line, " replaces = %15[A-Z0-9._]", s_boss[b].file[k]) == 1) ++k;
+    fclose(f);
 }
 
 int imports_add(const char* text, char* err, int err_len) {
@@ -329,12 +432,21 @@ int imports_add(const char* text, char* err, int err_len) {
         snprintf(s_files, sizeof(s_files), "%s", text + 6);
         return 0;
     }
+    if (strncmp(text, "bosses=", 7) == 0) {
+        add_bosses(text + 7);
+        return 0;
+    }
+    if (text[0] == 'b' && text[1] >= '1' && text[1] < '1' + IMPORT_BOSSES && text[2] == '=' && text[3] && strlen(text + 3) < sizeof(s_boss[0].folder)) {
+        add_boss(text[1] - '1', text + 3);
+        mem_use_imports(1);
+        return 0;
+    }
     const int computer = text[0] == 'c' || text[0] == 'C';
     char* end = NULL;
     const long n = strtol(text + computer, &end, 10);
     if (!eq || end != eq || !eq[1] || n < 1 || n > (computer ? IMPORT_COMPUTERS : IMPORT_PLAYERS) ||
         strlen(eq + 1) >= sizeof(s_folder[0])) {
-        snprintf(err, (size_t)err_len, "--vehicle takes 1, 2 or c1 to c8, then = and the vehicle's folder");
+        snprintf(err, (size_t)err_len, "--vehicle takes 1, 2, c1 to c8 or b1 to b8, then = and the vehicle's folder");
         return -1;
     }
     const int who = (int)n - 1 + (computer ? IMPORT_PLAYERS : 0);
@@ -353,14 +465,19 @@ void imports_clear(void) {
     memset(s_driver, 0, sizeof(s_driver));
     memset(s_size, 0, sizeof(s_size));
     s_files[0] = 0;
+    memset(s_boss, 0, sizeof(s_boss));
+    s_boss_kinds = 0;
+    s_boss_names[0] = 0;
+    s_boss_loaded = -1;
+    s_boss_taken = 0;
     memset(&s_list, 0, sizeof(s_list));
     s_making = -1;
     s_ordered = 0;
 }
 
-/* Copies folder/name into memory; name is what follows the last slash of the
+/* Copies folder/name into memory, or a boss's file of that name; name is what follows the last slash of the
    name the game asked for, without a version number. Returns its size, or 0. */
-static uint32_t load(const char* folder, uint32_t name_at, uint32_t to, uint32_t room) {
+static uint32_t load(const char* folder, int computer, uint32_t name_at, uint32_t to, uint32_t room) {
     char path[1024], name[16];
     size_t n = 0;
     for (uint32_t i = 0; i < 128; ++i) {
@@ -371,6 +488,10 @@ static uint32_t load(const char* folder, uint32_t name_at, uint32_t to, uint32_t
     }
     name[n] = 0;
     if (n == 0 || name[0] == '.') return 0;
+    int file = 0;
+    const int boss = computer ? boss_with(name, &file) : -1;
+    if (boss >= 0) folder = s_boss[boss].folder;
+    if (!folder[0]) return 0;
     snprintf(path, sizeof(path), "%s/%s", folder, name);
     return load_file(path, to, room);
 }
@@ -378,10 +499,7 @@ static uint32_t load(const char* folder, uint32_t name_at, uint32_t to, uint32_t
 /* Copies a file into memory. Returns its size, or 0. */
 static uint32_t load_file(const char* path, uint32_t to, uint32_t room) {
     FILE* f = fopen(path, "rb");
-    if (!f) {
-        printf("[nativetm] imported vehicle: no %s, using the game's own\n", path);
-        return 0;
-    }
+    if (!f) return 0; /* the game's own, then */
     uint8_t block[4096];
     uint32_t size = 0;
     for (size_t got; size < room && (got = fread(block, 1, sizeof(block), f)) > 0;)
@@ -398,9 +516,8 @@ int rt_import(CPUContext* ctx, uint32_t textures, uint32_t computer_textures, ui
     const int computer = from == computer_textures || from == computer_models;
     if (ctx->s1 >= (uint32_t)(computer ? IMPORT_COMPUTERS : IMPORT_PLAYERS)) return 0;
     const uint32_t who = ctx->s1 + (computer ? IMPORT_PLAYERS : 0);
-    if (!s_folder[who][0]) return 0;
     const uint32_t to = model ? MODELS_AT + who * MODEL_ROOM : ctx->a0;
-    const uint32_t size = load(s_folder[who], ctx->a1, to, model ? MODEL_ROOM : TEXTURE_ROOM);
+    const uint32_t size = load(s_folder[who], computer, ctx->a1, to, model ? MODEL_ROOM : TEXTURE_ROOM);
     if (size == 0) return 0;
     if (model) ctx->s0 = to;
     ctx->v0 = model ? 0 : size;

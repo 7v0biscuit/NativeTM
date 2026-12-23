@@ -1002,6 +1002,7 @@ const char* Scene::main_action(const Model& m) const {
             case Action::edit_stats:
             case Action::open_mods: act = "Open"; break;
             case Action::show_mods: act = "Import"; break;
+            case Action::any_vehicle: act = it.value == "On" ? "Turn off" : "Turn on"; break;
             case Action::none: act = ""; break;  // nothing to press
             default: break;
             }

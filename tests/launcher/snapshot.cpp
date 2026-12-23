@@ -461,8 +461,13 @@ int main(int argc, char** argv) {
     for (int game = 0; game < 5; ++game) shot("vehicles" + std::to_string(game + 1), mods(game, 1));
     shot("mods-numbers", mods(0, -1));
     shot("mods-files", mods(0, -2));
-    shot("mods-import", mods(1, -4));
-    shot("mods-slots", mods(1, -4), [](Model& m, SceneState&) {
+    shot("mods-any", mods(1, -4), [](Model& m, SceneState&) {
+        Garage g = m.garage();
+        g.any = true;
+        m.set_garage(g);
+    });
+    shot("mods-import", mods(1, -5));
+    shot("mods-slots", mods(1, -5), [](Model& m, SceneState&) {
         // Only the first player's slot is filled.
         Garage g = m.garage();
         for (size_t i = 1; i < g.rows.size(); ++i)

@@ -297,7 +297,7 @@ Vec3 cross(Vec3 a, Vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.
 bool make_tms(const std::vector<uint8_t>& host, const Skin& skin, uint32_t id, std::vector<uint8_t>& out) {
     const Bytes h{host};
     const uint32_t n = h.u32(12);
-    if (h.u32(0) != 0x50535854 || n == 0 || n > 20) return false;
+    if (h.u32(0) != 0x50535854 || n == 0 || n > 64) return false;
     const size_t first = 16 + size_t(n) * 4;
     if (!h.has(first, 8) || h.u32(first) > host.size() - first - 4) return false;
     out.assign(host.begin(), host.begin() + long(first));

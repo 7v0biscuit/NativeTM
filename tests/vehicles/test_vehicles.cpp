@@ -663,6 +663,11 @@ TEST(broken_hosts_are_refused) {
     Bytes dmd, tms;
     std::string err;
     CHECK(!port_to_tm2(from, 1, 1, {}, textures(), dmd, tms, err));
+    // A boss can have many more textures than the others.
+    Bytes many = textures();
+    many[12] = 31;
+    many.insert(many.begin() + 24, 29 * 4, 7);
+    CHECK(port_to_tm2(from, 1, 1, model(), many, dmd, tms, err));
     CHECK(!err.empty());
     CHECK(!port_to_tm2(from, 1, 1, model(), {}, dmd, tms, err));
     const Bytes whole = model();
@@ -706,8 +711,12 @@ TEST(an_imported_vehicle_keeps_its_standing) {
     CHECK_EQ(int(s.size()), 3);
     if (s.size() != 3) return;
     CHECK(s[0].name == "armor" && s[0].original == 120);     // a fifth above the middle, there and here
-    CHECK(s[1].name == "top_speed" && s[1].original == 150);  // the nearest thing it has
+    CHECK(s[1].name == "top_speed" && s[1].original == 130);  // the nearest thing it has, and no better than the game's best
     CHECK(s[2].name == "grip" && s[2].original == 7);         // the middle one
+    // Nor worse than its worst: one with no grip at all could never turn.
+    const std::vector<NamedNumber> slippery = {{"a.grip", 0}, {"b.grip", 50}, {"c.grip", 60}};
+    const std::vector<GarageStat> grips = imported_stats({"tm3", "a", Driver::player1, {}, {}}, "tm2", slippery, target);
+    CHECK_EQ(int(grips.back().original), 6);
     b.numbers = {{"armor", 100000}, {"grip", 8}};
     s = imported_stats(b, "tm2", later, target);
     CHECK_EQ(int(s[0].value), 127);  // as much as the game can hold
@@ -730,7 +739,8 @@ TEST(an_imported_vehicle_brings_a_special) {
             CHECK(there);
         }
     const std::vector<NamedNumber> own = {{"thumper.armor", 1000}, {"auger.special_damage", 100}, {"warthog.special_damage", 80},
-                                          {"primeval.special_damage", 900}, {"club_kid.special_damage", 125}};
+                                          {"primeval.special_damage", 900}, {"club_kid.special_damage", 125},
+                                          {"outlaw.special_damage", 150}};  // the boss doesn't count towards the middle
     const std::vector<NamedNumber> target = {{"warthog.special_damage", 8}, {"spectre.special_damage", 12}, {"axel.special_damage", 16},
                                              {"minion.special_damage", 10}};
     const auto damage = [&](const Import& i) {
@@ -776,8 +786,9 @@ TEST(imported_vehicles_are_made_for_every_car) {
                              {"tm3", "axel", Driver::player1}, {"tm2", "axel", Driver::computer}};
     const std::vector<std::string> made = make_imports(list, "tm2", read, numbers, dir, log);
     CHECK_EQ(said, 1);  // the disc it can't read
-    CHECK_EQ(int(made.size()), 9);  // player 2, and all eight kinds the computer drives
-    if (made.size() == 9) {
+    CHECK_EQ(int(made.size()), 10);  // player 2, all eight kinds the computer drives, and which are bosses
+    if (made.size() == 10) {
+        CHECK(made[9] == "bosses=13,14");
         CHECK(made[0].rfind("2=", 0) == 0);
         std::ifstream own(std::filesystem::path(made[0].substr(2)) / "numbers.txt");
         std::string line;
@@ -1003,8 +1014,9 @@ TEST(imported_vehicles_are_made_for_twisted_metal_4) {
     const auto log = [](const std::string&) { CHECK(false); };
     const std::vector<std::string> made =
         make_imports({{"tm2", "axel", Driver::player1, {}}, {"tm2", "outlaw_2", Driver::computer, {}}}, "tm4", read, numbers, dir, log);
-    CHECK_EQ(int(made.size()), 10);  // player 1's, the list of drivers, and eight for the computer
-    if (made.size() != 10) return;
+    CHECK_EQ(int(made.size()), 11);  // player 1's, the list of drivers, eight for the computer, and the bosses
+    if (made.size() != 11) return;
+    CHECK(made[10].rfind("bosses=Crusher|Moon Buggy|", 0) == 0);
     CHECK(made[1].rfind("files=", 0) == 0 && made[2].rfind("c1=", 0) == 0);
     const std::string text = contents_of(std::filesystem::path(made[0].substr(2)) / "numbers.txt");
     CHECK(text.find("driver = Axel \nfile = 1\n") != std::string::npos);  // not the game's own Axel
@@ -1151,6 +1163,85 @@ TEST(imported_vehicles_are_made_for_small_brawl) {
     const std::filesystem::path folder = made[0].substr(2);
     CHECK(contents_of(folder / "numbers.txt") == "name = OUTLAW 2\nfile = 1\nsmall = 1\narmor = 600\nweight = 90\nspecial = 7\n");
     CHECK(std::filesystem::file_size(folder / "car.bin") > 4096 && std::filesystem::file_size(folder / "small.bin") > 4096);
+    std::filesystem::remove_all(dir);
+}
+
+TEST(the_computer_picks_from_every_game_and_bosses_from_the_bosses) {
+    CHECK(any_vehicle("tm1/spectre = 1\ncomputer = any  # all of them\n") && !any_vehicle("tm1/spectre = computer\n") && !any_vehicle("computer = none\n"));
+    const std::vector<Import> list{{"tm1", "spectre", Driver::nobody, {{"armor", 150}}, "twister"}};
+    CHECK(any_vehicle(imports_text(list, true)) && !any_vehicle(imports_text(list)));
+    CHECK_EQ(int(parse_imports(imports_text(list, true)).size()), 1);
+    CHECK(is_boss("tm2", "dark_tooth") && is_boss("tm4", "super_axel") && is_boss("smallbrawl", "boss_trapper"));
+    CHECK(!is_boss("tm1", "darkside") && !is_boss("smallbrawl", "axel") && !is_boss("tm2", "sweet_tooth"));
+    AnyVehicle any{true, 1, {"tm1", "tm2", "tm3", "tm4", "smallbrawl"}};
+    std::map<std::string, int> driven, bossed;
+    bool changed = false;
+    for (any.seed = 0; any.seed < 600; ++any.seed) {
+        const Picks p = pick_any("tm3", list, any);
+        CHECK_EQ(int(p.drivers.size()), 8);
+        std::map<std::string, int> once;
+        for (const Import& i : p.drivers) {
+            CHECK(!is_boss(i.game, i.vehicle));
+            CHECK((i.game == "tm3") == i.vehicle.empty());
+            const std::string name = i.game + "/" + i.vehicle;
+            if (!i.vehicle.empty()) CHECK(++once[name] == 1);
+            ++driven[name];
+            if (name == "tm1/spectre") changed = i.special == "twister" && i.numbers.size() == 1;
+        }
+        CHECK(p.bosses.size() <= 3);
+        for (const auto& [place, i] : p.bosses) {
+            CHECK(is_boss("tm3", place) && is_boss(i.game, i.vehicle));
+            ++bossed[i.game + "/" + i.vehicle];
+        }
+    }
+    CHECK(changed);
+    // Every one has its turn, and the same number picks the same ones.
+    size_t others = 0;
+    for (const char* game : {"tm1", "tm2", "tm4", "smallbrawl"})
+        for (const GarageVehicle& v : garage_vehicles(game)) {
+            CHECK((is_boss(game, v.id) ? bossed : driven)[std::string(game) + "/" + v.id] > 0);
+            ++others;
+        }
+    CHECK(others > 60 && driven["tm3/"] > 0);
+    any.seed = 7;
+    const Picks a = pick_any("tm2", {}, any), b = pick_any("tm2", {}, any);
+    for (size_t k = 0; k < 8; ++k) CHECK(a.drivers[k].game == b.drivers[k].game && a.drivers[k].vehicle == b.drivers[k].vehicle);
+    // Only the discs that are there.
+    any.games = {"tm1"};
+    for (const Import& i : pick_any("tm2", {}, any).drivers) CHECK(i.game == "tm1" || i.game == "tm2");
+    CHECK(pick_any("tm2", {}, any).bosses.empty());
+}
+
+TEST(a_boss_vehicle_the_computer_drives_goes_to_the_bosses) {
+    const auto dir = std::filesystem::temp_directory_path() / "nativetm-imported-boss-test";
+    std::filesystem::remove_all(dir);
+    std::vector<std::string> asked;
+    const ReadGameFile read = [&](const std::string& game, const std::string& path, Bytes& out) {
+        if (game == "tm3") asked.push_back(path), out = bare_car_file();
+        else if (game == "smallbrawl") asked.push_back(path), out = whole_psx_file();
+        else out = path.find("TMS") != std::string::npos ? textures() : model();
+        return true;
+    };
+    const ReadGameNumbers numbers = [](const std::string&) { return std::vector<NamedNumber>{}; };
+    const auto log = [](const std::string&) { CHECK(false); };
+    std::vector<std::string> made = make_imports({{"tm2", "minion", Driver::computer, {}, {}}}, "tm3", read, numbers, dir, log);
+    CHECK_EQ(int(made.size()), 4);  // the three bosses, and which they are; no ordinary driver
+    if (made.size() != 4) return;
+    CHECK(made[0] == "bosses=7,14,15" && made[1].rfind("b1=", 0) == 0 && made[3].rfind("b3=", 0) == 0);
+    CHECK(asked == (std::vector<std::string>{"CARS/MINION.CAR", "CARS/DARKSIDE.CAR", "CARS/PRIMEVAL.CAR"}));  // built on each one's own
+    CHECK(contents_of(std::filesystem::path(made[3].substr(3)) / "numbers.txt") == "replaces = 15.CAR\n");
+    CHECK(std::filesystem::file_size(std::filesystem::path(made[3].substr(3)) / "15.CAR") > 1000);
+    asked.clear();
+    made = make_imports({{"tm2", "minion", Driver::computer, {}, {}}, {"tm2", "axel", Driver::computer, {}, {}}}, "smallbrawl", read, numbers, dir, log);
+    CHECK_EQ(int(made.size()), 11);  // eight ordinary drivers, two bosses, and which they are
+    if (made.size() != 11) return;
+    CHECK(made[0].find("tm2-axel") != std::string::npos && made[9].rfind("b1=", 0) == 0);
+    CHECK(contents_of(std::filesystem::path(made[10].substr(3)) / "numbers.txt") == "replaces = PB.PSX\nreplaces = PBG.PSX\n");
+    made = make_imports({{"tm2", "minion", Driver::player1, {}, {}}}, "tm2", read, numbers, dir, log);
+    CHECK(made.size() == 1 && made[0].rfind("1=", 0) == 0);  // a player can drive any of them
+    // All of the computer's from the games there.
+    made = make_imports({}, "tm3", read, numbers, dir, log, {true, 3, {"tm2"}});
+    CHECK(made.size() > 3);
     std::filesystem::remove_all(dir);
 }
 

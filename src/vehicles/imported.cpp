@@ -218,9 +218,21 @@ std::vector<Import> parse_imports(const std::string& text) {
     return out;
 }
 
-std::string imports_text(const std::vector<Import>& list) {
+bool any_vehicle(const std::string& text) {
+    std::istringstream in(text);
+    bool any = false;
+    for (std::string line; std::getline(in, line);) {
+        const std::string t = trim(line.substr(0, line.find('#')));
+        const size_t eq = t.find('=');
+        if (eq != std::string::npos && trim(t.substr(0, eq)) == "computer") any = trim(t.substr(eq + 1)) == "any";
+    }
+    return any;
+}
+
+std::string imports_text(const std::vector<Import>& list, bool any) {
     static const char* const who[] = {"", "1", "2", "computer"};
     std::string out = "# Vehicles from the other games, and who drives each: 1, 2, computer or nobody.\n";
+    if (any) out += "computer = any\n";
     for (const Import& i : list) {
         const std::string name = i.game + "/" + i.vehicle;
         out += name + " = " + who[int(i.driver)] + "\n";
@@ -241,6 +253,68 @@ bool add_import(std::vector<Import>& list, const std::string& game, const std::s
     return true;
 }
 
+namespace {
+
+// The game's bosses: whose vehicle, the game's own number for that car where
+// it has one, and the files the car is loaded from.
+struct Boss {
+    const char* id;
+    int code;
+    std::vector<std::string> files;
+};
+const std::vector<Boss>& bosses_of(const std::string& game) {
+    static const std::vector<Boss> two = {{"minion", 13, {"MN.DMD", "MN.TMS"}}, {"dark_tooth", 14, {"BB.DMD", "BB.TMS"}}};
+    static const std::vector<Boss> three = {{"minion", 7, {"7.CAR"}}, {"darkside", 14, {"14.CAR"}}, {"primeval", 15, {"15.CAR"}}};
+    static const std::vector<Boss> four = {{"crusher", -1, {"CRUSHER.MR"}},   {"moon_buggy", -1, {"MOON.MR"}},     {"rc_car", -1, {"RCCAR.MR"}},
+                                           {"super_auger", -1, {"AUGER.MR"}}, {"super_axel", -1, {"AXEL.MR"}},     {"super_thumper", -1, {"THUMP.MR"}},
+                                           {"super_slamm", -1, {"SLAM.MR"}},  {"minion", -1, {"MINION.MR"}}};
+    static const std::vector<Boss> small = {{"boss_trapper", -1, {"TB.PSX"}}, {"boss_piecemeal", -1, {"PB.PSX", "PBG.PSX"}}};
+    static const std::vector<Boss> none;
+    return game == "tm2" ? two : game == "tm3" ? three : game == "tm4" ? four : game == "smallbrawl" ? small : none;
+}
+
+// Numbers that come out the same on every PC.
+struct Dice {
+    uint32_t state;
+    size_t below(size_t n) {
+        state += 0x9E3779B9u;
+        uint32_t z = state;
+        z = (z ^ z >> 16) * 0x85EBCA6Bu;
+        z = (z ^ z >> 13) * 0xC2B2AE35u;
+        return size_t((z ^ z >> 16) % uint32_t(n));
+    }
+    void shuffle(std::vector<Import>& v) {
+        for (size_t i = v.size(); i > 1; --i) std::swap(v[i - 1], v[below(i)]);
+    }
+};
+
+}  // namespace
+
+Picks pick_any(const std::string& game, const std::vector<Import>& list, const AnyVehicle& any) {
+    std::vector<Import> cars, bosses;
+    for (const char* from : {"tm1", "tm2", "tm3", "tm4", "smallbrawl"}) {
+        if (from != game && std::find(any.games.begin(), any.games.end(), from) == any.games.end()) continue;
+        for (const GarageVehicle& v : garage_vehicles(from)) {
+            Import i{from, from == game ? "" : v.id, Driver::computer, {}, {}};
+            for (const Import& known : list)
+                if (known.game == i.game && known.vehicle == i.vehicle) i.numbers = known.numbers, i.special = known.special;
+            (is_boss(from, v.id) ? bosses : cars).push_back(i);
+        }
+    }
+    Dice dice{any.seed};
+    dice.shuffle(cars);
+    dice.shuffle(bosses);
+    Picks out;
+    for (size_t k = 0; k < 8 && k < cars.size(); ++k) out.drivers.push_back(cars[k]);
+    size_t next = 0;
+    for (const Boss& b : bosses_of(game))
+        if (next < bosses.size()) {
+            const Import& pick = bosses[next++];
+            if (!pick.vehicle.empty()) out.bosses.push_back({b.id, pick});
+        }
+    return out;
+}
+
 void set_driver(std::vector<Import>& list, size_t which, Driver driver) {
     if (which >= list.size()) return;
     if (driver == Driver::player1 || driver == Driver::player2)
@@ -252,11 +326,11 @@ void set_driver(std::vector<Import>& list, size_t which, Driver driver) {
 namespace {
 
 struct Kind {
-    long long middle = 0, low = 0, high = 0, top = 0;
+    long long middle = 0, low = 0, high = 0, bottom = 0, top = 0;
     int count = 0;
 };
 // One kind of number over a game's vehicles. The bosses don't count.
-Kind kind_of(const std::vector<NamedNumber>& all, const std::string& stat) {
+Kind kind_of(const std::string& game, const std::vector<NamedNumber>& all, const std::string& stat) {
     std::vector<long long> v;
     Kind k;
     std::string last;
@@ -266,13 +340,14 @@ Kind kind_of(const std::vector<NamedNumber>& all, const std::string& stat) {
         last = n.name;
         k.low = n.low, k.high = n.high;
         const std::string who = n.name.substr(0, dot);
-        if (who == "minion" || who == "dark_tooth" || who.rfind("boss_", 0) == 0) continue;
+        if (is_boss(game, who)) continue;
         v.push_back(n.value);
     }
     if (v.empty()) return k;
     std::sort(v.begin(), v.end());
     k.count = int(v.size());
     k.middle = v[v.size() / 2];
+    k.bottom = v.front();
     k.top = v.back();
     return k;
 }
@@ -290,16 +365,17 @@ std::vector<GarageStat> imported_stats(const Import& which, const std::string& g
         {"ram_damage_taken", {"ram_damage_taken"}}, {"ram_damage", {"ram_damage", "ram_damage_given"}}, {"weight", {"weight"}}};
     std::vector<GarageStat> out;
     for (const auto& [stat, sources] : from) {
-        const Kind to = kind_of(new_game, stat);
+        const Kind to = kind_of(game, new_game, stat);
         if (!to.count) continue;
         long long value = to.middle;
         for (const std::string& s : sources) {
             const auto own = std::find_if(own_game.begin(), own_game.end(), [&](const NamedNumber& n) { return n.name == which.vehicle + "." + s; });
-            const Kind k = kind_of(own_game, s);
+            const Kind k = kind_of(which.game, own_game, s);
             if (own == own_game.end() || k.middle <= 0) continue;
             value = (2 * own->value * to.middle + k.middle) / (2 * k.middle);
             break;
         }
+        value = std::clamp(value, to.bottom, to.top);  // no better than the game's best, no worse than its worst
         GarageStat g;
         g.name = stat;
         g.label = stat_label(stat);
@@ -323,7 +399,7 @@ std::vector<GarageStat> imported_stats(const Import& which, const std::string& g
     const auto here = special ? damage_of(new_game, special->id) : new_game.end();
     if (here != new_game.end() && here->value > 0) {
         const auto own = damage_of(own_game, which.vehicle);
-        const long long middle = kind_of(own_game, own != own_game.end() ? own->name.substr(own->name.find('.') + 1) : "").middle;
+        const long long middle = kind_of(which.game, own_game, own != own_game.end() ? own->name.substr(own->name.find('.') + 1) : "").middle;
         GarageStat g;
         g.name = "special_damage";
         g.label = stat_label(g.name);
@@ -334,7 +410,7 @@ std::vector<GarageStat> imported_stats(const Import& which, const std::string& g
         g.original = g.value = std::clamp(g.original, g.low, g.high);
         for (const auto& n : which.numbers)
             if (n.first == g.name) g.value = std::clamp(n.second, g.low, g.high);
-        const Kind to = kind_of(new_game, g.name);
+        const Kind to = kind_of(game, new_game, g.name);
         g.share = std::clamp(float(double(g.value) / double(std::max({1LL, to.top, g.original, g.value}))), 0.f, 1.f);
         out.push_back(g);
     }
@@ -349,7 +425,7 @@ struct Host {
     std::vector<uint8_t> dmd, tms;
 };
 
-bool make_sorted(const Import& i, const Vehicle& car, uint32_t skin, std::vector<Host>& hosts, const std::string& game, const ReadGameFile& read,
+bool make_sorted(const Import& i, const Vehicle& car, uint32_t skin, std::vector<Host>& hosts, const Boss* boss, const std::string& game, const ReadGameFile& read,
                  const std::filesystem::path& folder, std::string& err) {
     if (hosts.empty())
         for (const GarageVehicle& v : garage_vehicles(game)) {
@@ -359,6 +435,7 @@ bool make_sorted(const Import& i, const Vehicle& car, uint32_t skin, std::vector
     int made = 0;
     std::error_code ec;
     for (const Host& h : hosts) {
+        if (boss && h.dmd_name != boss->files[0]) continue;
         std::vector<uint8_t> dmd, tms;
         std::filesystem::remove(folder / h.dmd_name, ec);
         std::filesystem::remove(folder / h.tms_name, ec);
@@ -383,35 +460,37 @@ std::string driver_in_3(const std::string& vehicle) {
 }
 
 // One for Twisted Metal III is a car file of its own.
-bool make_painted(const std::string& from, const GarageVehicle& which, const Vehicle& car, const std::vector<GarageStat>& stats,
+bool make_painted(const std::string& from, const GarageVehicle& which, const Vehicle& car, const std::vector<GarageStat>& stats, const Boss* boss,
                   const ReadGameFile& read, const std::filesystem::path& folder, std::string& err) {
     std::error_code ec;
-    std::filesystem::remove(folder / "car.bin", ec);
+    const std::string to = boss ? boss->files[0] : "car.bin";
+    std::filesystem::remove(folder / to, ec);
     std::vector<uint8_t> host, out;
-    if (!read("tm3", driver_in_3(which.id), host)) {
+    if (!read("tm3", driver_in_3(boss ? boss->id : which.id), host)) {
         err = "Twisted Metal III's disc can't be read";
         return false;
     }
-    CarNumbers own;
-    for (const GarageStat& s : stats)
+    CarNumbers own;  // a boss keeps its own
+    for (const GarageStat& s : boss ? std::vector<GarageStat>() : stats)
         for (const auto& [name, to] : {std::pair<const char*, long long*>{"armor", &own.armor}, {"engine_power", &own.engine_power},
                                        {"ram_damage_given", &own.ram_damage_given}, {"ram_damage_taken", &own.ram_damage_taken}})
             if (s.name == name) *to = s.value;
     PaintedCar painted;
     return paint_car(car, length_of(car) * scale_for(from, "tm3", car), 640, 0, 192, 64, painted, err) && write_car(painted, own, host, out, err) &&
-           write(folder / "car.bin", out);
+           write(folder / to, out);
 }
 
 // One for Twisted Metal 4 is a car file of its own too, made from that of the
 // car whose special it has.
-bool make_named(const Import& i, const Vehicle& car, const std::vector<GarageStat>& stats, const ReadGameFile& read,
+bool make_named(const Import& i, const Vehicle& car, const std::vector<GarageStat>& stats, const Boss* boss, const ReadGameFile& read,
                 const std::filesystem::path& folder, std::string& err) {
     std::error_code ec;
-    std::filesystem::remove(folder / "car.bin", ec);
+    const std::string to = boss ? boss->files[0] : "car.bin";
+    std::filesystem::remove(folder / to, ec);
     const Special* special = special_of(i, "tm4");
     std::string from;
     for (const GarageVehicle& v : garage_vehicles("tm4"))
-        if (special && v.id == special->id) from = v.model;
+        if (boss ? v.id == boss->id : special && v.id == special->id) from = v.model;
     std::vector<uint8_t> host, out;
     if (from.empty() || !read("tm4", from, host)) {
         err = "Twisted Metal 4's disc can't be read";
@@ -422,21 +501,27 @@ bool make_named(const Import& i, const Vehicle& car, const std::vector<GarageSta
         {"ram_damage_taken", "physics/damageReceiveFactor"}, {"grip_front", "physics/frictionAdvantageFront"},
         {"grip_back", "physics/frictionAdvantageBack"}, {"special_damage", "special damage"}};
     std::vector<std::pair<std::string, long long>> numbers;
-    for (const GarageStat& s : stats)
+    for (const GarageStat& s : boss ? std::vector<GarageStat>() : stats)
         if (const auto place = places.find(s.name); place != places.end()) numbers.push_back({place->second, s.value});
     PaintedCar painted;
     return paint_car(car, length_of(car) * scale_for(i.game, "tm4", car), 640, 0, 192, 64, painted, err, true) &&
-           write_mr_car(painted, numbers, host, out, err) && write(folder / "car.bin", out);
+           write_mr_car(painted, numbers, host, out, err) && write(folder / to, out);
 }
 
 // One for Small Brawl is two car files: the game has smaller ones for half of
 // its levels.
-bool make_small(const Import& i, const Vehicle& car, const ReadGameFile& read, const std::filesystem::path& folder, std::string& err) {
+bool make_small(const Import& i, const Vehicle& car, const Boss* boss, const ReadGameFile& read, const std::filesystem::path& folder, std::string& err) {
     const Special* special = special_of(i, "smallbrawl");
     std::string code;
     for (const GarageVehicle& v : garage_vehicles("smallbrawl"))
         if (special && v.id == special->id) code = std::filesystem::path(v.model).stem().string();
-    for (const auto& [from, to] : {std::pair<std::string, const char*>{"CAR/" + code + ".PSX", "car.bin"}, {"CRG/" + code + "G.PSX", "small.bin"}}) {
+    std::vector<std::pair<std::string, std::string>> files{{"CAR/" + code + ".PSX", "car.bin"}, {"CRG/" + code + "G.PSX", "small.bin"}};
+    if (boss) {
+        files.clear();
+        for (const std::string& f : boss->files) files.push_back({(files.empty() ? "CAR/" : "CRG/") + f, f});
+        code = boss->id;
+    }
+    for (const auto& [from, to] : files) {
         std::error_code ec;
         std::filesystem::remove(folder / to, ec);
         std::vector<uint8_t> host, out;
@@ -500,36 +585,42 @@ std::string shown_name(const std::string& name) {
 }  // namespace
 
 std::vector<std::string> make_imports(const std::vector<Import>& list, const std::string& game, const ReadGameFile& read,
-                                      const ReadGameNumbers& numbers, const std::filesystem::path& dir, const std::function<void(const std::string&)>& log) {
-    std::vector<std::string> out, computer;
+                                      const ReadGameNumbers& numbers, const std::filesystem::path& dir, const std::function<void(const std::string&)>& log,
+                                      const AnyVehicle& any) {
+    std::vector<std::string> out, computer, bosses;
     if (!takes_imports(game)) return out;
     std::vector<Host> hosts;
     uint32_t skin = 0;
     std::vector<std::pair<std::string, std::string>> drivers;
     const std::vector<std::string> others = game == "tm4" ? own_drivers(read) : std::vector<std::string>();
-    for (const Import& i : list) {
+    // The folder it is in, or nothing.
+    const auto make = [&](const Import& i, const Boss* boss) -> std::string {
         ++skin;
-        if (i.driver == Driver::nobody) continue;
         GarageVehicle which;
-        if (!find(i.game, i.vehicle, which)) continue;
+        if (!find(i.game, i.vehicle, which)) return {};
         Vehicle car;
         std::string err;
         if (!load_garage_car(which, [&](const std::string& p, std::vector<uint8_t>& o) { return read(i.game, p, o); }, car, err)) {
             log(which.name + " can't be imported: " + err);
-            continue;
+            return {};
         }
-        const std::filesystem::path folder = dir / (i.game + "-" + i.vehicle);
+        const std::filesystem::path folder = dir / (i.game + "-" + i.vehicle + (boss ? "-as-" + std::string(boss->id) : ""));
         std::error_code ec;
         std::filesystem::create_directories(folder, ec);
         const std::vector<GarageStat> stats = imported_stats(i, game, numbers(i.game), numbers(game));
-        if (!(game == "tm3"   ? make_painted(i.game, which, car, stats, read, folder, err)
-              : game == "tm4" ? make_named(i, car, stats, read, folder, err)
-              : game == "smallbrawl" ? make_small(i, car, read, folder, err)
-                            : make_sorted(i, car, skin, hosts, game, read, folder, err))) {
+        if (!(game == "tm3"   ? make_painted(i.game, which, car, stats, boss, read, folder, err)
+              : game == "tm4" ? make_named(i, car, stats, boss, read, folder, err)
+              : game == "smallbrawl" ? make_small(i, car, boss, read, folder, err)
+                            : make_sorted(i, car, skin, hosts, boss, game, read, folder, err))) {
             log(which.name + " can't be imported: " + (err.empty() ? "its files can't be written" : err));
-            continue;
+            return {};
         }
         std::string own;
+        if (boss) {
+            for (const std::string& f : boss->files) own += "replaces = " + f + "\n";
+            write(folder / "numbers.txt", std::vector<uint8_t>(own.begin(), own.end()));
+            return folder.string();
+        }
         const Special* special = special_of(i, game);
         own += "name = " + shown_name(which.name) + "\n";
         if (game == "tm4") {
@@ -548,9 +639,33 @@ std::vector<std::string> make_imports(const std::vector<Import>& list, const std
         for (const GarageStat& s : stats) own += s.name + " = " + std::to_string(s.value) + "\n";
         if (special) own += "special = " + std::to_string(special->code) + "\n";
         write(folder / "numbers.txt", std::vector<uint8_t>(own.begin(), own.end()));
-        if (i.driver == Driver::computer) computer.push_back(folder.string());
-        else out.push_back((i.driver == Driver::player1 ? "1=" : "2=") + folder.string());
+        return folder.string();
+    };
+    const std::vector<Boss>& places = bosses_of(game);
+    std::vector<Import> for_bosses;
+    for (const Import& i : list) {
+        if (i.driver == Driver::nobody) continue;
+        if (i.driver == Driver::computer && any.on) continue;
+        if (i.driver == Driver::computer && is_boss(i.game, i.vehicle)) {
+            for_bosses.push_back(i);
+            continue;
+        }
+        const std::string folder = make(i, nullptr);
+        if (folder.empty()) continue;
+        if (i.driver == Driver::computer) computer.push_back(folder);
+        else out.push_back((i.driver == Driver::player1 ? "1=" : "2=") + folder);
     }
+    if (any.on) {
+        const Picks picks = pick_any(game, list, any);
+        for (const Import& i : picks.drivers) computer.push_back(i.vehicle.empty() ? "" : make(i, nullptr));
+        for (const auto& [id, i] : picks.bosses)
+            for (const Boss& b : places)
+                if (id == b.id)
+                    if (const std::string folder = make(i, &b); !folder.empty()) bosses.push_back(folder);
+    }
+    // The player's own picks for the bosses are shared out over them all.
+    for (size_t k = 0; !for_bosses.empty() && k < places.size(); ++k)
+        if (const std::string folder = make(for_bosses[k % for_bosses.size()], &places[k]); !folder.empty()) bosses.push_back(folder);
     if (!drivers.empty()) {
         const std::filesystem::path files = dir / "files";
         if (!add_drivers(drivers, read, files)) {
@@ -560,8 +675,21 @@ std::vector<std::string> make_imports(const std::vector<Import>& list, const std
         out.push_back("files=" + files.string());
     }
     // The computer's are shared out over the kinds of car it drives.
+    bool drives = false;
     for (size_t k = 0; !computer.empty() && k < 8; ++k)
-        out.push_back("c" + std::to_string(k + 1) + "=" + computer[k % computer.size()]);
+        if (const std::string& folder = computer[k % computer.size()]; !folder.empty()) {
+            out.push_back("c" + std::to_string(k + 1) + "=" + folder);
+            drives = true;
+        }
+    if (drives || !bosses.empty()) {
+        std::string which;
+        for (const Boss& b : places) {
+            GarageVehicle v;
+            if (find(game, b.id, v)) which += (which.empty() ? "" : b.code >= 0 ? "," : "|") + (b.code >= 0 ? std::to_string(b.code) : v.name);
+        }
+        out.push_back("bosses=" + which);
+    }
+    for (size_t k = 0; k < bosses.size() && k < 8; ++k) out.push_back("b" + std::to_string(k + 1) + "=" + bosses[k]);
     return out;
 }
 

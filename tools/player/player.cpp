@@ -24,6 +24,7 @@
 #include <functional>
 #include <set>
 #include <sstream>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -469,9 +470,20 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
             if (!known.count(game)) known[game] = stat_numbers(game, discs[game]);
             return known[game];
         };
-        for (const std::string& v : veh::make_imports(veh::parse_imports(read_text(mods_dir / "imports.txt")), s.game->id, read,
+        const std::string imports = read_text(mods_dir / "imports.txt");
+        veh::AnyVehicle any;
+        any.on = veh::any_vehicle(imports);
+        if (any.on) {
+            any.seed = std::random_device{}();
+            for (const auto& [game, disc] : discs) {
+                std::error_code ec;
+                if (fs::exists(disc, ec)) any.games.push_back(game);
+            }
+            std::printf("[nativetm] choosing rivals from every game\n");
+        }
+        for (const std::string& v : veh::make_imports(veh::parse_imports(imports), s.game->id, read,
                                                       numbers, data_dir() / s.game->id / "imported",
-                                                      [](const std::string& t) { std::printf("[nativetm] %s\n", t.c_str()); })) {
+                                                      [](const std::string& t) { std::printf("[nativetm] %s\n", t.c_str()); }, any)) {
             passthrough.push_back("--vehicle");
             passthrough.push_back(v);
         }

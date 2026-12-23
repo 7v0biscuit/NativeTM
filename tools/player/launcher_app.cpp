@@ -575,6 +575,10 @@ int run_launcher(const LauncherHost& host) {
                 next->list.code = mods_in(g, false);
                 next->imports = read_imports(g);
                 next->list.imports = veh::takes_imports(id);
+                {
+                    std::ifstream in(imports_path(g), std::ios::binary);
+                    next->list.any = veh::any_vehicle(std::string{std::istreambuf_iterator<char>(in), {}});
+                }
                 for (size_t to = 0; to < model.games().size(); ++to)
                     if (int(to) != g && veh::takes_imports(model.games()[to].id)) next->list.imports_to.push_back({int(to), model.games()[to].title});
                 struct Source {
@@ -604,6 +608,7 @@ int run_launcher(const LauncherHost& host) {
                                 if (c.id != from.vehicle) continue;
                                 GarageRow row{c.name, 0, !c.bios.empty(), 0, !c.sounds.empty(), sources[size_t(i)].title, int(from.driver)};
                                 if (const veh::Special* s = veh::special_of(from, id)) row.special = s->name, row.special_chosen = !from.special.empty();
+                                row.boss = veh::is_boss(from.game, from.vehicle);
                                 next->list.rows.push_back(row);
                                 if (!others.count(from.game)) others[from.game] = host.stat_numbers(from.game, sources[size_t(i)].disc);
                                 const std::vector<veh::GarageStat> stats = veh::imported_stats(from, id, others[from.game], *known);
@@ -837,10 +842,14 @@ int run_launcher(const LauncherHost& host) {
         st.error = error;
         status_until = secs > 0 ? st.time + secs : 1e30;
     };
-    auto save_imports = [&](int g, const std::vector<veh::Import>& list) {
+    auto any_rival = [&](int g) {
+        std::ifstream in(imports_path(g), std::ios::binary);
+        return veh::any_vehicle(std::string{std::istreambuf_iterator<char>(in), {}});
+    };
+    auto save_imports = [&](int g, const std::vector<veh::Import>& list, int any = -1) {
         std::error_code ec;
         fs::create_directories(imports_path(g).parent_path(), ec);
-        const bool ok = write_file(imports_path(g), veh::imports_text(list));
+        const bool ok = write_file(imports_path(g), veh::imports_text(list, any < 0 ? any_rival(g) : any > 0));
         if (!ok) set_status("Could not write " + imports_path(g).string(), true, 8);
         garage_checked = -10;
         return ok;
@@ -1330,9 +1339,19 @@ int run_launcher(const LauncherHost& host) {
                 set_status(garage->which.name + " is in " + there + " already", false, 5);
                 break;
             }
-            const char* const who[] = {"nobody drives", "player 1 drives", "player 2 drives", "the computer drives"};
+            const char* const who[] = {"nobody drives", "player 1 drives", "player 2 drives", veh::is_boss(garage->from, garage->which.id) ? "the bosses drive" : "the computer drives"};
             if (!save_imports(to, list)) break;
             set_status("Added to " + there + ": " + who[int(list.back().driver)] + " it, whichever car they pick", false, 7);
+            break;
+        }
+        case Action::any_vehicle: {
+            const int g = r.arg;
+            if (g < 0 || g >= int(model.games().size())) break;
+            const bool on = !any_rival(g);
+            if (!save_imports(g, read_imports(g), on)) break;
+            int discs = 0;
+            for (const auto& s : model.games()) discs += s.disc_found;
+            set_status(!on ? "The computer drives the game's own cars again" : discs > 1 ? "The computer now picks from every game you have" : "Add the other games' discs to get their vehicles too", false, 6);
             break;
         }
         case Action::drive_import:

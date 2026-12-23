@@ -18,6 +18,8 @@ struct GarageVehicle {
     std::vector<std::string> bios;  // pages about its driver: pictures on the disc
     std::vector<std::string> sounds;  // the bank it keeps its own sounds in; Small Brawl's has a second file
 };
+// Whether this is one of the vehicles only the game's bosses drive.
+bool is_boss(const std::string& game, const std::string& vehicle);
 // Empty for a game whose models can't be read yet.
 std::vector<GarageVehicle> garage_vehicles(const std::string& game);
 

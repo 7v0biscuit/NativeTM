@@ -1392,6 +1392,15 @@ TEST(vehicles_are_imported_from_other_games) {
     open(c, first + 40);  // the game's own has none of this
     CHECK_EQ(int(m.menu().size()), 1);
     m.close_panel();
+    // The computer can pick from every game.
+    CHECK(m.items(c)[size_t(first - 2)].action == Action::any_vehicle && m.items(c)[size_t(first - 2)].value == "Off");
+    m.point(c, first - 2);
+    CHECK(m.press(c, first - 2).action == Action::any_vehicle);
+    g.any = true;
+    g.rows[39].boss = true, g.rows[39].driver = 3;
+    m.set_garage(g);
+    CHECK(m.items(c)[size_t(first - 2)].value == "On");
+    CHECK(m.items(c)[size_t(first + 39)].value == "Bosses");
     open(c, first - 1);  // which game to import from
     CHECK_EQ(int(m.menu().size()), 1);
     m.press_menu(0);

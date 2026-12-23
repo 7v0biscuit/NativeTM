@@ -203,7 +203,7 @@ These work in part, and are being worked on.
 | --- | --- | --- |
 | **The five games** | All reach matches; Twisted Metal is playable | Long play sessions of the other four, and fixing what they turn up |
 | **Playing online** | Complete ranked lobbies, friendly matches and messages between copies on one machine | Matches between real players over the internet |
-| **Imported vehicles** | Look, numbers and a special, in every game but the first | Their own sounds and car select picture |
+| **Imported vehicles** | Look, numbers and a special, in every game but the first. The computer can pick from every game too | Their own sounds and car select picture |
 | **Your own view online** | All five games | Small Brawl's HUD is spaced out, and Twisted Metal's a little |
 | **Direct3D 12** | Passes every test on Microsoft's software device | Testing on real graphics cards |
 | **macOS** | Builds and passes its tests whenever GitHub has a Mac free to run them | A signed download, and testing by people with a Mac |
@@ -214,7 +214,6 @@ Planned, roughly in this order. There are no dates.
 
 **Vehicles**
 - [ ] Imported vehicles in the first game
-- [ ] Computer drivers that pick from every vehicle of every game
 - [ ] Imported vehicles in online matches, the one kind of mod that will be allowed there
 - [ ] Vehicles you make yourself
 

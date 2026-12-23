@@ -210,13 +210,13 @@ void Scene::stage_slots(Canvas& c, const Model& m, const SceneState& s, Rect are
         const Rect t{area.x + float(d) * (w + gap), area.y + (1 - k) * 14 * u_, w, h};
         std::vector<int> cars;
         for (int i = 0; i < int(rows.size()); ++i)
-            if (!rows[size_t(i)].from.empty() && rows[size_t(i)].driver == d + 1) cars.push_back(i);
+            if (!rows[size_t(i)].from.empty() && rows[size_t(i)].driver == d + 1 && !(d == 2 && m.garage().any)) cars.push_back(i);
         fill_round_rect(c, t, 10 * u_, cars.empty() ? rgb(255, 240, 240) : accent_, (cars.empty() ? 0.04f : 0.16f) * a);
         stroke_round_rect(c, t, 10 * u_, std::max(1.f, 1.2f * u_), cars.empty() ? kMuted : accent_, (cars.empty() ? 0.4f : 0.8f) * a);
         fonts_.ui.draw(c, who[d], 14 * u_, t.x + 14 * u_, t.y + 24 * u_, kWarm, a);
         if (cars.empty()) {
             const float px = 15 * u_, mid = t.y + h * 0.5f;
-            const std::string none = "No vehicle selected", hint = d == 2 ? "It drives the game's own" : "You get the car you pick";
+            const std::string none = "No vehicle selected", hint = d == 2 ? m.garage().any ? "It picks from every game" : "It drives the game's own" : "You get the car you pick";
             fonts_.ui.draw(c, none, px, t.x + (w - fonts_.ui.width(none, px)) * 0.5f, mid + 4 * u_, kInk, a);
             const std::string small = ellipsize(fonts_.body, hint, 12.5f * u_, w - 16 * u_);
             fonts_.body.draw(c, small, 12.5f * u_, t.x + (w - fonts_.body.width(small, 12.5f * u_)) * 0.5f, mid + 24 * u_, kWarm, 0.85f * a);

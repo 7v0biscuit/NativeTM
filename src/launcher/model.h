@@ -58,6 +58,7 @@ enum class Action {
     import_vehicle,      // bring the vehicle shown into game arg
     drive_import,        // who drives the imported vehicle shown: 0 nobody, 1, 2, 3 the computer
     remove_import,
+    any_vehicle,         // the computer picks from every vehicle of every game in game arg, or stops
     choose_special,      // list the specials the imported vehicle can fire (handled in the model)
     import_special,      // it fires number arg of Garage::specials; -1: the nearest to its own
     // Other players. Who it is about is Model::about().
@@ -118,10 +119,12 @@ struct GarageRow {
     int driver = 0;    // who drives one brought in: 0 nobody, 1, 2, 3 the computer
     std::string special = {};    // what one brought in fires
     bool special_chosen = false;  // by the player
+    bool boss = false;  // only the game's bosses get it from the computer
 };
 struct Garage {
     int game = -1;  // -1: no game with a disc yet
     bool imports = false;       // vehicles from the other games can be brought in
+    bool any = false;           // the computer picks from every vehicle of every game
     std::vector<std::pair<int, std::string>> imports_to;  // the games its own vehicles can go to: which, and its title
     std::vector<GarageRow> rows;  // those brought in, then its own; empty: this game's models can't be shown yet
     std::vector<std::string> specials;  // those a vehicle brought in can fire
@@ -344,8 +347,8 @@ public:
     Detail detail() const;
 
     // The Mods page, a tab per game. The app fills it in for garage_game().
-    static constexpr int kModRows = 3;  // rows above the vehicles, and one more to import some
-    int mod_rows() const { return kModRows + (garage_.imports ? 1 : 0); }
+    static constexpr int kModRows = 3;  // rows above the vehicles, and two more to import some
+    int mod_rows() const { return kModRows + (garage_.imports ? 2 : 0); }
     void set_garage(const Garage& g);
     const Garage& garage() const { return garage_; }
     int garage_game() const;    // the game it shows, or -1 while its disc is missing
