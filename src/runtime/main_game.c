@@ -448,9 +448,10 @@ static void on_frame(void) {
             if (s_frame_limit_on && !skipping) window_wait_frame(1000000000ull / (uint64_t)s_picture_hz);
             if (picture) window_present(picture, w, h, bytes);
         }
+        if (!pictures && s_frame_limit_on && !skipping) window_wait_until(pacer_early_ns((uint64_t)s_frame, s_picture_hz));
         /* Online play waits on the other player each frame, and an input
            script sets the pads itself: reading late gains nothing there. */
-        if (s_late_input && !s_online && !s_have_input && !skipping) window_wait_for_input();
+        if (s_late_input && !s_online && !s_have_input && !skipping) window_wait_for_input(pacer_early_ns((uint64_t)s_frame + 1, s_picture_hz));
         if (window_poll()) {
             printf("[nativetm] window closed\n");
             stop(0);

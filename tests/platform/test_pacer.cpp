@@ -125,6 +125,32 @@ TEST(a_slow_computer_drops_pictures_and_keeps_the_games_speed) {
     CHECK(took > 9.9 && took < 10.2);
 }
 
+TEST(frames_without_a_picture_take_their_time_too) {
+    // Below 60 pictures a second some console frames show none. Their sound
+    // still has to come at an even pace, and so do the controller reads.
+    CHECK_EQ(pacer_early_ns(0, 30), uint64_t(0));
+    CHECK_EQ(pacer_early_ns(1, 30) / 1000, uint64_t(16666));
+    CHECK_EQ(pacer_early_ns(3, 45) / 1000, uint64_t(16666));
+    CHECK_EQ(pacer_early_ns(7, 240), uint64_t(0));
+    for (bool late_input : {false, true})
+        for (int hz : {30, 40, 45, 50, 59}) {
+            FramePacer p = {};
+            uint64_t now = 1000000000ull, last = 0, widest = 0;
+            for (uint64_t f = 0; f < 600; ++f) {
+                now += 2000000;  // the game's own work, after which its sound is queued
+                if (f > 10) widest = std::max(widest, now - last);
+                last = now;
+                float at[PICTURES_MAX];
+                const int n = pacer_pictures(f, hz, at);
+                for (int i = 0; i < n; ++i) now += pacer_wait_ns(&p, now, 1000000000ull / hz);
+                if (!n) now += pacer_until_ns(&p, now, pacer_early_ns(f, hz));
+                if (late_input) now += pacer_late_input_wait_ns(&p, now, 2000000, 2000000 + pacer_early_ns(f + 1, hz));
+            }
+            CHECK(widest < 28000000);
+            CHECK(now > 1000000000ull + 9900000000ull && now < 1000000000ull + 10100000000ull);
+        }
+}
+
 TEST(a_computer_far_too_slow_still_shows_pictures) {
     int shown = 0;
     play(600, 240, 30000000, 5000000, &shown);

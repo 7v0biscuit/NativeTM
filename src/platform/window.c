@@ -204,9 +204,14 @@ void window_frame_done(void) {
     if (s_started_ns) work_add(&s_work, SDL_GetTicksNS() - s_started_ns);
 }
 
-void window_wait_for_input(void) {
+void window_wait_until(uint64_t early_ns) {
+    const uint64_t wait = pacer_until_ns(&s_pacer, SDL_GetTicksNS(), early_ns);
+    if (wait) SDL_DelayPrecise(wait);
+}
+
+void window_wait_for_input(uint64_t early_ns) {
     /* 2 ms spare covers the controller read, sound and the picture's upload. */
-    const uint64_t wait = pacer_late_input_wait_ns(&s_pacer, SDL_GetTicksNS(), work_estimate_ns(&s_work), 2000000);
+    const uint64_t wait = pacer_late_input_wait_ns(&s_pacer, SDL_GetTicksNS(), work_estimate_ns(&s_work), 2000000 + early_ns);
     if (wait) SDL_DelayPrecise(wait);
 }
 

@@ -14,9 +14,13 @@
     "updates_per_second_in_a_match": 20,
     "same_game_state_checked_at_hz": [
      30,
+     60,
+     120,
      144,
+     165,
      240
-    ]
+    ],
+    "same_game_state_after_stalls": "240 Hz with the program frozen 12 times for 0.5 to 2 s"
    },
    "renderers": [
     "dx12",
@@ -57,9 +61,13 @@
     "updates_per_second_in_a_match": 20,
     "same_game_state_checked_at_hz": [
      30,
+     60,
+     120,
      144,
+     165,
      240
-    ]
+    ],
+    "same_game_state_after_stalls": "240 Hz with the program frozen 12 times for 0.5 to 2 s"
    },
    "renderers": [
     "dx12",
@@ -99,10 +107,14 @@
     "pictures_hz": "30 to 240, predicted between updates",
     "updates_per_second_in_a_match": 30,
     "same_game_state_checked_at_hz": [
+     30,
      60,
+     120,
+     144,
      165,
      240
-    ]
+    ],
+    "same_game_state_after_stalls": "240 Hz with the program frozen 12 times for 0.5 to 2 s"
    },
    "renderers": [
     "dx12",
@@ -142,10 +154,14 @@
     "pictures_hz": "30 to 240, predicted between updates",
     "updates_per_second_in_a_match": 30,
     "same_game_state_checked_at_hz": [
+     30,
      60,
+     120,
+     144,
      165,
      240
-    ]
+    ],
+    "same_game_state_after_stalls": "240 Hz with the program frozen 12 times for 0.5 to 2 s"
    },
    "renderers": [
     "dx12",
@@ -185,10 +201,14 @@
     "pictures_hz": "30 to 240, predicted between updates",
     "updates_per_second_in_a_match": 20,
     "same_game_state_checked_at_hz": [
+     30,
      60,
      120,
+     144,
+     165,
      240
-    ]
+    ],
+    "same_game_state_after_stalls": "240 Hz with the program frozen 12 times for 0.5 to 2 s"
    },
    "renderers": [
     "dx12",

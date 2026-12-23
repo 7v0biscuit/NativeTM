@@ -33,6 +33,10 @@ int window_poll(void);
 int window_screenshot(const char* bmp_path);
 void window_close(void);
 
+/* Waits until early_ns before the next picture's moment: a console refresh
+   that shows no picture of its own is over then. */
+void window_wait_until(uint64_t early_ns);
+
 /* Waits so frames are shown at a steady period_ns apart (call once a frame). */
 void window_wait_frame(uint64_t period_ns);
 /* The refresh rate of the screen the window is on (60 when unknown). */
@@ -44,7 +48,7 @@ void window_frame_started(void);
 void window_frame_done(void);
 /* Waits until the controllers should be read: as late as lets the game's
    next frame finish just before the next picture is due. */
-void window_wait_for_input(void);
+void window_wait_for_input(uint64_t early_ns);
 /* Seconds since the window opened. */
 /* Whether to leave out the next picture because this computer is behind. */
 int window_skip_picture(uint64_t period_ns);

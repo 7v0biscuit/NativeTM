@@ -34,6 +34,14 @@ int pacer_skip(FramePacer* p, uint64_t now_ns, uint64_t period_ns);
 enum { PICTURES_MAX = 9 };
 int pacer_pictures(uint64_t frame, int hz, float at[PICTURES_MAX]);
 
+/* Below 60 Hz: how long before the next picture the console refresh `frame`
+   is over, or 0 when it shows one itself. */
+uint64_t pacer_early_ns(uint64_t frame, int hz);
+
+/* How long to wait until `early_ns` before the next picture. The deadlines
+   stay as they are. */
+uint64_t pacer_until_ns(const FramePacer* p, uint64_t now_ns, uint64_t early_ns);
+
 /* Late input: after a frame is shown, how long to wait before reading the
    controllers so that the game's next frame, taking work_ns, finishes
    margin_ns before its deadline. 0 when there is no time to spare. */
