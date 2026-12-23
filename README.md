@@ -6,13 +6,13 @@ Sharper picture, true widescreen, mods, and ranked matches online.
 </p>
 
 <p align="center">
-<a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.6/NativeTM-v0.6-windows-x64.zip"><img src="docs/images/download-windows.svg" width="240" alt="Download for Windows 10 and 11, 64-bit"></a>
-<a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.6/NativeTM-v0.6-linux-x64.zip"><img src="docs/images/download-linux.svg" width="240" alt="Download for Linux x64"></a>
-<a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.6/NativeTM-v0.6-macos-arm64.zip"><img src="docs/images/download-macos.svg" width="240" alt="Download for macOS on Apple Silicon"></a>
+<a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.7/NativeTM-v0.7-windows-x64.zip"><img src="docs/images/download-windows.svg" width="240" alt="Download for Windows 10 and 11, 64-bit"></a>
+<a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.7/NativeTM-v0.7-linux-x64.zip"><img src="docs/images/download-linux.svg" width="240" alt="Download for Linux x64"></a>
+<a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.7/NativeTM-v0.7-macos-arm64.zip"><img src="docs/images/download-macos.svg" width="240" alt="Download for macOS on Apple Silicon"></a>
 </p>
 
 <p align="center">
-<a href="docs/releases/v0.6.md">What's new in v0.6</a> &nbsp;·&nbsp;
+<a href="docs/releases/v0.7.md">What's new in v0.7</a> &nbsp;·&nbsp;
 <a href="#get-started">Get started</a> &nbsp;·&nbsp;
 <a href="#what-you-can-do">What you can do</a> &nbsp;·&nbsp;
 <a href="#roadmap">Roadmap</a> &nbsp;·&nbsp;
@@ -55,7 +55,7 @@ The menu works with a keyboard, a mouse or a controller, and NativeTM can keep i
 
 Play at up to 8 times the original resolution in true 16:9, which shows more on both sides instead of stretching the picture. The wobble that PlayStation models are known for is gone.
 
-Motion is smoothed up to 240 Hz without speeding up the game, and your controller is read at the last moment to keep the delay low.
+Motion is smoothed up to 240 Hz without speeding up the game, at whatever rate your screen has, and your controller is read at the last moment to keep the delay low.
 
 Direct3D 12 and Vulkan do the drawing, with a software renderer for PCs that have neither.
 

@@ -41,7 +41,7 @@ inline int fake_recv(void* self, uint8_t* buf, size_t cap) {
     std::vector<uint8_t> d = e->in->queue.front().second;
     e->in->queue.pop_front();
     const size_t n = d.size() < cap ? d.size() : cap;
-    std::memcpy(buf, d.data(), n);
+    if (n) std::memcpy(buf, d.data(), n);
     return int(n);
 }
 

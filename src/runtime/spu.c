@@ -146,7 +146,7 @@ SpuEnvelopeStep spu_envelope_step(int rate, int decrease, int exponential, int l
     int shift = rate >> 2, step = rate & 3;
     r.cycles = 1 << (shift > 11 ? shift - 11 : 0);
     r.step = decrease ? -8 + step : 7 - step;
-    r.step <<= (shift < 11 ? 11 - shift : 0);
+    r.step *= 1 << (shift < 11 ? 11 - shift : 0);
     if (exponential && !decrease && level > 0x6000) r.cycles *= 4;
     if (exponential && decrease) r.step = r.step * level >> 15;
     return r;

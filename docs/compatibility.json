@@ -33,8 +33,14 @@
       "untested": [
         "whole tournaments from start to end",
         "real graphics cards at 240 Hz",
-        "sessions of two hours"
-      ]
+        "two hours in a window at normal speed"
+      ],
+      "long_run": {
+        "play_time_hours": 2,
+        "how": "unthrottled, no window, one two-player match and what follows it without input",
+        "crashes": 0,
+        "memory_growth_mb": 0
+      }
     },
     {
       "id": "tm2",
@@ -65,8 +71,14 @@
       "untested": [
         "whole tournaments from start to end",
         "real graphics cards at 240 Hz",
-        "sessions of two hours"
-      ]
+        "two hours in a window at normal speed"
+      ],
+      "long_run": {
+        "play_time_hours": 2,
+        "how": "unthrottled, no window, one two-player match and what follows it without input",
+        "crashes": 0,
+        "memory_growth_mb": 0
+      }
     },
     {
       "id": "tm3",
@@ -97,8 +109,14 @@
       "untested": [
         "whole tournaments from start to end",
         "real graphics cards at 240 Hz",
-        "sessions of two hours"
-      ]
+        "two hours in a window at normal speed"
+      ],
+      "long_run": {
+        "play_time_hours": 2,
+        "how": "unthrottled, no window, one two-player match and what follows it without input",
+        "crashes": 0,
+        "memory_growth_mb": 0
+      }
     },
     {
       "id": "tm4",
@@ -129,8 +147,14 @@
       "untested": [
         "whole tournaments from start to end",
         "real graphics cards at 240 Hz",
-        "sessions of two hours"
-      ]
+        "two hours in a window at normal speed"
+      ],
+      "long_run": {
+        "play_time_hours": 2,
+        "how": "unthrottled, no window, one two-player match and what follows it without input",
+        "crashes": 0,
+        "memory_growth_mb": 0
+      }
     },
     {
       "id": "smallbrawl",
@@ -161,8 +185,14 @@
       "untested": [
         "whole tournaments from start to end",
         "real graphics cards at 240 Hz",
-        "sessions of two hours"
-      ]
+        "two hours in a window at normal speed"
+      ],
+      "long_run": {
+        "play_time_hours": 2,
+        "how": "unthrottled, no window, one two-player match and what follows it without input",
+        "crashes": 0,
+        "memory_growth_mb": 0
+      }
     }
   ]
 }

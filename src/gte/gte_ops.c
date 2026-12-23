@@ -416,7 +416,7 @@ void gte_command(Gte* g, uint32_t ins) {
         break;
     case 0x3E: /* GPL */
         for (int i = 1; i <= 3; ++i)
-            set_mac(&o, i, ((int64_t)mac(&o, i) << o.shift) + (int64_t)ir(g, 0) * ir(g, i));
+            set_mac(&o, i, (int64_t)mac(&o, i) * ((int64_t)1 << o.shift) + (int64_t)ir(g, 0) * ir(g, i));
         ir_from_mac(&o);
         push_colour(&o);
         break;

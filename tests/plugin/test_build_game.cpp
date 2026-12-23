@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -139,6 +140,33 @@ TEST(a_build_can_be_stopped) {
     b.req.force = false;
     CHECK(b.run());
     CHECK(b.lines.empty());
+}
+
+TEST(a_build_stopped_while_compiling_ends_the_compiler_and_can_carry_on) {
+    Build b("stopped_later");
+    std::atomic<bool> stop{false};
+    b.req.stop = &stop;
+    // Something for the compiler to be busy with for a good while.
+    std::string slow = "#include \"psx_runtime.h\"\n";
+    for (int i = 0; i < 20000; ++i)
+        slow += "int busy_" + std::to_string(i) + "(int a) { for (int i = 0; i < a; ++i) a ^= i * " + std::to_string(i) + "; return a; }\n";
+    spill(b.dir / "mods/slow.c", slow);
+    std::string plugin, err;
+    std::thread later([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(700));
+        stop = true;
+    });
+    const auto start = std::chrono::steady_clock::now();
+    CHECK(!build_game_plugin(b.req, plugin, err, [](const std::string&) {}));
+    const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    later.join();
+    CHECK_EQ(err, std::string("stopped"));
+    CHECK(took < 5);
+    CHECK(!fs::exists(b.dir / "game" / plugin_file_name()));
+    stop = false;
+    fs::remove(b.dir / "mods/slow.c");
+    CHECK(b.run());
+    CHECK(b.loads());
 }
 
 TEST(a_full_disk_is_reported_before_building) {
