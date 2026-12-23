@@ -1,5 +1,5 @@
 # What each level unlocks for NativeTM profiles. Cosmetic only.
-# level <tab> kind (icon, colour or title) <tab> id <tab> name
+# level (or tier) <tab> kind (icon, colour or title) <tab> id <tab> name
 # Ids are what profiles store, so never reuse or renumber one; add new
 # unlocks with new ids. Id 0 of each kind is everyone's from the start.
 # The server has this list built in; set `unlocks = FILE` in its config to
@@ -125,3 +125,15 @@
 86	title	58	Last One Standing
 87	colour	29	Neon
 88	title	29	Grand Champion
+# Earned by rank: a tier's name in place of the level. Reaching it once, in any
+# season, is enough.
+bronze	title	59	Scrapyard Regular
+silver	title	60	Highway Rival
+gold	title	61	Crowd Favourite
+gold	colour	30	Trophy
+platinum	title	62	Arena Veteran
+platinum	colour	31	Aurora
+diamond	title	63	Ice Cold
+diamond	colour	32	Frost
+champion	title	64	Arena Champion
+champion	colour	33	Flare

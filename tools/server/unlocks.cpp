@@ -9,7 +9,7 @@
 
 namespace {
 struct Unlock {
-    int level;
+    int level, tier;
     std::string name;
 };
 std::map<std::pair<int, int>, Unlock> g_unlocks;  // (kind, id) -> unlock
@@ -39,18 +39,21 @@ bool parse_unlocks(const std::string& text, std::string& err) {
             return false;
         }
         const int k = kind == "icon" ? 0 : kind == "colour" ? 1 : kind == "title" ? 2 : -1;
-        int lv = 0, i = 0;
+        int lv = 0, i = 0, tier = 0;
+        static const char* const ranks[] = {"bronze", "silver", "gold", "platinum", "diamond", "champion"};
+        for (int r = 0; r < 6; ++r)
+            if (level == ranks[r]) tier = r + 1;
         try {
-            lv = std::stoi(level);
+            lv = tier ? 1 : std::stoi(level);
             i = std::stoi(id);
         } catch (...) {
             lv = -1;
         }
-        if (k < 0 || lv < 1 || i < 0 || (i == 0 && lv != 1) || list.count({k, i})) {
+        if (k < 0 || lv < 1 || i < 0 || (i == 0 && (lv != 1 || tier)) || list.count({k, i})) {
             err = "unlocks line " + std::to_string(n) + ": bad or repeated entry";
             return false;
         }
-        list[{k, i}] = {lv, name};
+        list[{k, i}] = {lv, tier, name};
     }
     for (int k = 0; k < 3; ++k)
         if (!list.count({k, 0})) {
@@ -71,6 +74,12 @@ bool load_unlocks(const std::string& path, std::string& err) {
     std::stringstream s;
     s << f.rdbuf();
     return parse_unlocks(s.str(), err);
+}
+
+int unlock_tier(UnlockKind kind, int id) {
+    ensure_loaded();
+    auto it = g_unlocks.find({int(kind), id});
+    return it == g_unlocks.end() ? 0 : it->second.tier;
 }
 
 int unlock_level(UnlockKind kind, int id) {

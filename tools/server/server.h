@@ -72,7 +72,7 @@ private:
     void profile_set(Client& c, const OnMsg& req);
     void sign_out(Client& c, const OnMsg& req);
     void delete_account(Client& c, const OnMsg& req);
-    void put_profile(OnMsg& r, Account& a);
+    void put_profile(OnMsg& r, Account& a, bool own);  // own: with what only they see
     void queue_join(Client& c, const OnMsg& req);
     void queue_leave(Client& c, const OnMsg& req);
     void match_result(Client& c, const OnMsg& req);

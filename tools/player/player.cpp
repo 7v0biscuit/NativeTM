@@ -955,8 +955,8 @@ int main(int argc, char** argv) {
         for (int kind = 0; kind < 3; ++kind)
             for (int id = 0; id < 256; ++id)
                 if (const int level = unlock_level(UnlockKind(kind), id); level >= 0)
-                    host.unlocks.push_back({kind, id, level, unlock_name(UnlockKind(kind), id)});
-        std::stable_sort(host.unlocks.begin(), host.unlocks.end(), [](const auto& a, const auto& b) { return a.level < b.level; });
+                    host.unlocks.push_back({kind, id, level, unlock_name(UnlockKind(kind), id), unlock_tier(UnlockKind(kind), id)});
+        std::stable_sort(host.unlocks.begin(), host.unlocks.end(), [](const auto& a, const auto& b) { return a.tier != b.tier ? a.tier < b.tier : a.level < b.level; });
         // The auto updater: replaces this copy with the newest release.
         const fs::path install_dir = base_dir(), update_dir = host.data_dir / "update";
         nativetm::player::tidy_after_update(install_dir, update_dir);

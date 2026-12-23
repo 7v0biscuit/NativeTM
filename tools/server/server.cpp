@@ -100,7 +100,7 @@ void Server::hello(Client& c, const OnMsg& req) {
 }
 
 
-void Server::put_profile(OnMsg& r, Account& a) {
+void Server::put_profile(OnMsg& r, Account& a, bool own) {
     on_put_str(&r, ON_F_NAME, a.name.c_str());
     on_put_u32(&r, ON_F_LEVEL, uint32_t(level_for_xp(a.xp)));
     on_put_u32(&r, ON_F_XP, uint32_t(a.xp));
@@ -120,6 +120,17 @@ void Server::put_profile(OnMsg& r, Account& a) {
     }
     if (a.best_streak || a.peak) {
         std::snprintf(row, sizeof row, "form: %d wins in a row, best %d, highest rating %d", a.streak, a.best_streak, a.peak);
+        on_put_str(&r, ON_F_ROW, row);
+    }
+    if (a.lobbies_won || best_tier_ever(a)) {
+        std::snprintf(row, sizeof row, "honours: %d lobbies won, best tier %s", a.lobbies_won, tier_name(Tier(best_tier_ever(a))));
+        on_put_str(&r, ON_F_ROW, row);
+    }
+    if (own) {
+        const int64_t day = now_s() / 86400;
+        int played = 0;
+        for (const MatchRecord& h : a.history) played += h.when / 86400 == day;
+        std::snprintf(row, sizeof row, "today: %d ranked matches, first win %s", played, a.last_win_day == day ? "done" : "open");
         on_put_str(&r, ON_F_ROW, row);
     }
     for (auto& b : a.badges) {
@@ -191,7 +202,7 @@ void Server::sign_in(Client& c, const OnMsg& req) {
     OnMsg r;
     on_msg_init(&r, req.type, req.id);
     on_put_str(&r, ON_F_TOKEN, c.token.c_str());
-    put_profile(r, *a);
+    put_profile(r, *a, c.account == a->id);
     on_peer_reply(c.peer, &c.t, &r);
 }
 
@@ -211,7 +222,7 @@ void Server::auth(Client& c, const OnMsg& req) {
     social_.seen(a->id, now_s());
     OnMsg r;
     on_msg_init(&r, req.type, req.id);
-    put_profile(r, *a);
+    put_profile(r, *a, c.account == a->id);
     on_peer_reply(c.peer, &c.t, &r);
 }
 
@@ -226,7 +237,7 @@ void Server::profile_get(Client& c, const OnMsg& req) {
     on_msg_init(&r, req.type, req.id);
     uint32_t person = 0;  // newer launchers also want the picture and how the two stand
     if (on_get_u32(&req, ON_F_PERSON, &person) && person) on_put_str(&r, ON_F_PERSON, person_row(c.account, *a).c_str());
-    put_profile(r, *a);
+    put_profile(r, *a, c.account == a->id);
     on_peer_reply(c.peer, &c.t, &r);
 }
 
@@ -241,9 +252,13 @@ void Server::profile_set(Client& c, const OnMsg& req) {
     for (auto& p : parts) {
         uint32_t v;
         if (!on_get_u32(&req, p.tag, &v)) continue;
-        const int need = unlock_level(p.kind, int(v));
+        const int need = unlock_level(p.kind, int(v)), tier = unlock_tier(p.kind, int(v));
         if (need < 0) {
             reply_error(c, req, std::string("there's no such ") + p.what);
+            return;
+        }
+        if (best_tier_ever(*a) < tier) {
+            reply_error(c, req, std::string("that ") + p.what + " is for reaching " + tier_name(Tier(tier)) + " in ranked play");
             return;
         }
         if (level < need) {
@@ -271,7 +286,7 @@ void Server::profile_set(Client& c, const OnMsg& req) {
     save();
     OnMsg r;
     on_msg_init(&r, req.type, req.id);
-    put_profile(r, *a);
+    put_profile(r, *a, c.account == a->id);
     on_peer_reply(c.peer, &c.t, &r);
 }
 

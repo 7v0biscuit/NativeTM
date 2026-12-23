@@ -439,10 +439,10 @@ void Model::open_menu(const Item& it) {
         const std::string now = it.arg == 0 ? profile_.icon : it.arg == 1 ? profile_.colour : profile_.title;
         for (const OnlineState::Unlock& u : online_.unlocks) {
             if (u.kind != it.arg) continue;
-            const bool locked = u.level > profile_.level;
+            const bool locked = u.tier ? u.tier > profile_.best_tier : u.level > profile_.level;
             if (u.name == now) first = int(menu_.size());
             menu_.push_back({it.icon, u.name, {locked ? Action::none : Action::online_look, u.kind * 1000 + u.id}, false,
-                             locked ? "Level " + std::to_string(u.level) : u.name == now ? std::string("In use") : std::string(), locked, u.kind});
+                             locked ? (u.tier ? "Reach " + std::string(tier_at(u.tier)) : "Level " + std::to_string(u.level)) : u.name == now ? std::string("In use") : std::string(), locked, u.kind});
         }
         if (menu_.empty()) return;
     } else if (it.action == Action::choose_picture) {

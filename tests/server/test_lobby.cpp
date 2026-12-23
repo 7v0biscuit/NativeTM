@@ -21,6 +21,7 @@ struct Table {
     Store store;
     std::vector<Drawn> drawn;
     std::map<uint64_t, std::vector<std::string>> told;  // what each match earned a player
+    std::map<uint64_t, std::string> searching;  // what each one waiting was last told
     std::vector<uint32_t> dice;  // what the draws come out as, in order
     size_t rolled = 0;
     uint64_t now = 1000;
@@ -34,6 +35,11 @@ struct Table {
                                          if (ev.buf[i] == ON_F_ROW && n++ == 1) told[a].emplace_back(reinterpret_cast<const char*>(ev.buf) + i + 3, len);
                                          i += 3 + len;
                                      }
+                                 }
+                                 if (ev.type == ON_EV_SEARCH) {
+                                     char row[128] = "";
+                                     on_get_str(&ev, ON_F_ROW, row, sizeof row);
+                                     searching[a] = row;
                                  }
                                  if (ev.type != ON_EV_MATCH) return;
                                  Drawn d{a, 0, 0, 99, ""};
@@ -151,6 +157,98 @@ TEST(bad_game_lists_are_refused) {
     CHECK(parse_pool("red r1 4;blue b1 8", g) && g.size() == 2 && g[1].levels == 8);
     Table t;
     CHECK(!t.ranked.join(1, {}, "v1", 0).empty());
+}
+
+// Placed players with these ratings, all in the queue from now.
+static std::vector<uint64_t> queue_rated(Table& t, const std::vector<int>& ratings) {
+    static int n = 0;
+    std::vector<uint64_t> ids;
+    for (int r : ratings) {
+        ++n;
+        Account* a = t.store.create("discord", "q" + std::to_string(n), "Racer " + std::to_string(n));
+        a->games[kRankedBoard].rating = r;
+        a->games[kRankedBoard].season_matches = 20;
+        ids.push_back(a->id);
+        CHECK(t.join(a->id, "red r1 4").empty());
+    }
+    return ids;
+}
+
+TEST(eight_close_in_skill_start_at_once_and_strangers_wait) {
+    Table t;
+    queue_rated(t, {1000, 1010, 1040, 1060, 1080, 1100, 1120, 1140});
+    t.ranked.tick(t.now);
+    CHECK_EQ(t.drawn.size(), size_t(8));
+    Table far;
+    queue_rated(far, {900, 1000, 1100, 1200, 1300, 1400, 1500, 1600});
+    far.ranked.tick(far.now);
+    CHECK(far.drawn.empty());
+}
+
+TEST(the_lobby_is_the_closest_players_and_the_rest_keep_waiting) {
+    Table t;
+    const auto who = queue_rated(t, {1000, 1020, 1700, 1040, 1720, 1060, 1740, 1760});
+    t.now += 10000;  // the wait is over: four are enough, within 350
+    t.ranked.tick(t.now);
+    // Two lobbies, each of its own kind.
+    CHECK_EQ(t.drawn.size(), size_t(8));
+    for (size_t i = 0; i + 1 < t.drawn.size(); i += 2) {
+        const int a = t.store.by_id(t.drawn[i].account)->games[kRankedBoard].rating, b = t.store.by_id(t.drawn[i + 1].account)->games[kRankedBoard].rating;
+        CHECK(std::abs(a - b) <= 60);
+    }
+    Table one;
+    const auto some = queue_rated(one, {1000, 1020, 1040, 1060, 1900});
+    one.now += 10000;
+    one.ranked.tick(one.now);
+    CHECK_EQ(one.drawn.size(), size_t(4));
+    CHECK(!one.playing().count(some[4]) && one.ranked.busy(some[4]));
+}
+
+TEST(nobody_waits_forever_for_someone_like_them) {
+    Table t;
+    const auto who = queue_rated(t, {400, 1000, 1500, 2100});
+    t.now += 10000;
+    t.ranked.tick(t.now);
+    CHECK(t.drawn.empty());
+    CHECK(t.searching[who[1]] == "looking for ratings 650 to 1350; 0 in range");
+    t.now += 10000;  // twice the wait
+    t.ranked.tick(t.now);
+    CHECK_EQ(t.drawn.size(), size_t(4));
+}
+
+TEST(the_queue_says_what_it_looks_for) {
+    Table t;
+    const auto who = queue_rated(t, {1000, 1100, 1400});
+    t.ranked.tick(t.now);
+    CHECK(t.searching[who[0]] == "looking for ratings 850 to 1150; 1 in range");
+    CHECK(t.searching[who[2]] == "looking for ratings 1250 to 1550; 0 in range");
+    t.searching.clear();
+    t.now += 1000;  // not every tick
+    t.ranked.tick(t.now);
+    CHECK(t.searching.empty());
+    t.now += 25000;
+    t.ranked.tick(t.now);
+    CHECK(t.searching[who[0]] == "looking for any rating; 2 in range");
+}
+
+TEST(placement_and_promotion_pay_once_and_lobbies_won_are_counted) {
+    Table t;
+    const auto who = queue_rated(t, {1000, 1000, 1000, 1000});
+    for (uint64_t a : who) t.store.by_id(a)->games[kRankedBoard].season_matches = 9;
+    t.now += 10000;
+    t.ranked.tick(t.now);
+    CHECK_EQ(t.drawn.size(), size_t(4));
+    if (t.drawn.size() != 4) return;
+    for (size_t i = 0; i < 4; ++i) t.ranked.report(t.drawn[i].account, t.drawn[i].match, 1, 1, t.now);
+    for (uint64_t a : who) CHECK(t.told[a].size() == 1 && t.told[a][0].find("placed 300") != std::string::npos);
+    CHECK_EQ(t.drawn.size(), size_t(6));
+    if (t.drawn.size() != 6) return;
+    const uint64_t champion = t.drawn[4].account;
+    t.store.by_id(champion)->games[kRankedBoard].rating = 1095;  // about to reach Gold
+    for (size_t i = 4; i < 6; ++i) t.ranked.report(t.drawn[i].account, t.drawn[i].match, 1, 1, t.now);
+    CHECK(t.told[champion].back().find("promotion 200") != std::string::npos);
+    CHECK(t.told[t.drawn[5].account].back().find("promotion") == std::string::npos);
+    for (uint64_t a : who) CHECK_EQ(t.store.by_id(a)->lobbies_won, a == champion ? 1 : 0);
 }
 
 TEST(a_friendly_match_gives_a_little_xp_and_no_rating) {

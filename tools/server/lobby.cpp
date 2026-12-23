@@ -271,6 +271,7 @@ void Ranked::finish(Match& m, uint64_t winner, const char* how, uint64_t now_ms)
         ++ls.season_matches;
         ++ws.wins;
         ++ls.losses;
+        const int best_w = ws.best_tier, best_l = ls.best_tier;
         ws.best_tier = std::max(ws.best_tier, int(tier_for(ws.rating, ws.season_matches)));
         ls.best_tier = std::max(ls.best_tier, int(tier_for(ls.rating, ls.season_matches)));
         const auto settle = [&](Account& a, const GameStats& g, const XpFor& got, int was, uint64_t other) {
@@ -292,6 +293,14 @@ void Ranked::finish(Match& m, uint64_t winner, const char* how, uint64_t now_ms)
                           why.empty() ? "left the match" : why.c_str());
             earned[a.id] = t;
         };
+        // What the season's and the day's milestones add. Each tier pays once a season.
+        const auto milestones = [&](const Account& a, const GameStats& g, int best_before, XpFor& x) {
+            x.placed = g.season_matches == 10;
+            x.promoted = g.season_matches > 10 && g.best_tier > best_before;
+            x.matches_today = 1;
+            for (const MatchRecord& h : a.history) x.matches_today += h.when / 86400 == day;
+            for (auto h = a.history.rbegin(); h != a.history.rend() && !h->won; ++h) ++x.lost_before;
+        };
         XpFor got;
         got.won = true;
         got.place = m.final_ ? 1 : 0;
@@ -301,6 +310,7 @@ void Ranked::finish(Match& m, uint64_t winner, const char* how, uint64_t now_ms)
             got.streak = ++w->streak;
             w->best_streak = std::max(w->best_streak, w->streak);
             w->last_win_day = day;
+            milestones(*w, ws, best_w, got);
             settle(*w, ws, got, was_w, loser);
         }
         if (lo) {
@@ -308,6 +318,7 @@ void Ranked::finish(Match& m, uint64_t winner, const char* how, uint64_t now_ms)
             XpFor lost;
             lost.left = left;
             lost.place = m.final_ ? 2 : 0;
+            milestones(*lo, ls, best_l, lost);
             settle(*lo, ls, lost, was_l, winner);
         }
         std::snprintf(row, sizeof row, "match %u: %s beat %s%s (ratings %d and %d)", m.id, name(winner).c_str(),
@@ -359,29 +370,87 @@ void Ranked::end_lobby(Lobby& l) {
         host_.push(p, mine);
         in_lobby_.erase(p);
     }
+    if (!l.friendly)
+        if (Account* champion = store_.by_id(order.front())) {
+            ++champion->lobbies_won;
+            host_.save();
+        }
     host_.log("[server] ranked: lobby " + std::to_string(l.id) + " finished, won by " + name(order.front()));
     lobbies_.erase(l.id);
 }
 
+int Ranked::skill(uint64_t account) const {
+    const Account* a = store_.by_id(account);
+    if (!a) return 1000;
+    const auto g = a->games.find(kRankedBoard);
+    return g == a->games.end() ? 1000 : skill_for(g->second.rating, g->second.season_matches, a->streak);
+}
+
+std::vector<Ranked::Waiting> Ranked::pick(const std::vector<Waiting>& list, uint64_t now_ms) const {
+    if (list.size() < 4) return {};
+    std::vector<std::pair<int, size_t>> by_skill;  // and the place in list
+    for (size_t i = 0; i < list.size(); ++i) by_skill.push_back({skill(list[i].account), i});
+    std::sort(by_skill.begin(), by_skill.end());
+    for (size_t i = 0; i < list.size(); ++i) {  // whoever has waited longest first
+        const uint64_t waited = now_ms - list[i].since;
+        const int reach = skill_reach(waited, queue_wait_s_);
+        const size_t least = waited >= uint64_t(queue_wait_s_) * 1000 ? 4 : 8;
+        size_t at = 0;
+        while (by_skill[at].second != i) ++at;
+        // The most players, and of those lobbies the closest one.
+        for (size_t n = std::min<size_t>(8, list.size()); n >= least; --n) {
+            int closest = reach + 1;
+            size_t from = 0;
+            for (size_t f = at + 1 >= n ? at + 1 - n : 0; f <= at && f + n <= by_skill.size(); ++f) {
+                const int spread = by_skill[f + n - 1].first - by_skill[f].first;
+                if (spread < closest) closest = spread, from = f;
+            }
+            if (closest > reach) continue;
+            std::vector<Waiting> who;
+            for (size_t k = from; k < from + n; ++k) who.push_back(list[by_skill[k].second]);
+            std::sort(who.begin(), who.end(), [](const Waiting& a, const Waiting& b) { return a.order < b.order; });
+            return who;
+        }
+    }
+    return {};
+}
+
+void Ranked::tell_search(uint64_t now_ms) {
+    for (Waiting& w : queue_) {
+        if (w.told_at && now_ms - w.told_at < 5000) continue;
+        const int mine = skill(w.account), reach = skill_reach(now_ms - w.since, queue_wait_s_);
+        int others = 0;
+        for (const Waiting& o : queue_)
+            others += o.account != w.account && o.build == w.build && !shared(w.pool, o.pool).empty() && std::abs(skill(o.account) - mine) <= reach;
+        char row[128];
+        if (reach >= kAnyone) std::snprintf(row, sizeof row, "looking for any rating; %d in range", others);
+        else std::snprintf(row, sizeof row, "looking for ratings %d to %d; %d in range", std::max(100, mine - reach) / 10 * 10, (mine + reach) / 10 * 10, others);
+        if (w.told == row) continue;
+        w.told = row;
+        w.told_at = now_ms;
+        OnMsg ev;
+        on_msg_init(&ev, ON_EV_SEARCH, 0);
+        on_put_str(&ev, ON_F_ROW, row);
+        host_.push(w.account, ev);
+    }
+}
+
 void Ranked::tick(uint64_t now_ms) {
-    // Lobbies: 8 waiting who share a game, or 4+ after the wait. The game
+    // Lobbies: 8 waiting who share a game and are close in skill, or 4+ after
+    // the wait; how close widens the longer they wait. The game
     // that brings most players together forms the lobby; its matches draw from
     // every game the two players share.
     for (;;) {
         std::map<std::string, std::vector<Waiting>> by_game;
         for (const Waiting& w : queue_)
             for (const PoolGame& g : w.pool) by_game[w.build + "|" + g.id + "|" + g.disc].push_back(w);
-        std::vector<Waiting>* best = nullptr;
+        std::vector<Waiting> who;
         for (auto& [key, list] : by_game) {
-            if (list.size() < 8 &&
-                (list.size() < 4 || now_ms - list.front().since < uint64_t(queue_wait_s_) * 1000)) continue;
-            if (!best || std::min<size_t>(list.size(), 8) > std::min<size_t>(best->size(), 8) ||
-                (std::min<size_t>(list.size(), 8) == std::min<size_t>(best->size(), 8) &&
-                 list.front().order < best->front().order))
-                best = &list;
+            std::vector<Waiting> some = pick(list, now_ms);
+            if (some.size() > who.size() || (!some.empty() && some.size() == who.size() && some.front().order < who.front().order))
+                who = std::move(some);
         }
-        if (!best) break;
-        std::vector<Waiting> who(best->begin(), best->begin() + std::ptrdiff_t(std::min<size_t>(8, best->size())));
+        if (who.empty()) break;
         for (const Waiting& w : who) leave(w.account);
         start_lobby(who, now_ms);
     }
@@ -389,6 +458,7 @@ void Ranked::tick(uint64_t now_ms) {
     queue_.erase(std::remove_if(queue_.begin(), queue_.end(),
                                 [&](const Waiting& w) { return gone(w.account, now_ms, kGoneMs); }),
                  queue_.end());
+    tell_search(now_ms);
     // Matches: results, replays, voids and forfeits.
     std::vector<uint32_t> ids;
     for (auto& [id, m] : matches_) ids.push_back(id);

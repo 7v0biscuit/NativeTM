@@ -32,6 +32,7 @@ TEST(save_and_load_round_trip) {
         a->streak = 2;
         a->best_streak = 6;
         a->peak = 1310;
+        a->lobbies_won = 4;
         GameStats& g = a->games["tm1"];
         g.rating = 1077;
         g.season_matches = 12;
@@ -51,7 +52,7 @@ TEST(save_and_load_round_trip) {
         CHECK_EQ(b->xp, 4321LL);
         CHECK_EQ(b->icon, 3);
         CHECK_EQ(b->last_win_day, int64_t(20819));
-        CHECK(b->streak == 2 && b->best_streak == 6 && b->peak == 1310);
+        CHECK(b->streak == 2 && b->best_streak == 6 && b->peak == 1310 && b->lobbies_won == 4);
         CHECK_EQ(b->games["tm1"].rating, 1077);
         CHECK_EQ(b->games["tm1"].wins, 8);
         CHECK_EQ(int(b->badges.size()), 1);
@@ -81,6 +82,15 @@ TEST(save_replaces_the_file_whole) {
     CHECK(t.by_name("kestrel") != nullptr);
     std::remove(path.c_str());
     std::remove((path + ".tmp").c_str());
+}
+
+TEST(the_best_tier_counts_past_seasons) {
+    Account a;
+    CHECK_EQ(best_tier_ever(a), 0);
+    a.games["ranked"].best_tier = 2;
+    CHECK_EQ(best_tier_ever(a), 2);
+    a.badges.push_back({1, "ranked", 5});
+    CHECK_EQ(best_tier_ever(a), 5);
 }
 
 TEST(names_are_unique_ignoring_case) {

@@ -223,6 +223,8 @@ def main():
                 rating[w], rating[l] = elo(rating[w], rating[l], played[w], played[l])
                 played[w] += 1
                 played[l] += 1
+                xp[w] += 100 if played[w] == 3 else 0  # the day's third match
+                xp[l] += 100 if played[l] == 3 and not f else 0
             for i in range(count):
                 n = NAMES[i]
                 if killed and i == victim:
@@ -237,12 +239,22 @@ def main():
                 if want_level not in out:
                     print(f"{n}: expected '{want_level}':\n{out}")
                     return 1
+                today = f"today: {played[n]} ranked matches, first win {'done' if n in winners else 'open'}"
+                if today not in out:
+                    print(f"{n}: expected '{today}':\n{out}")
+                    return 1
             # Standings: the server names the champion, and every player who stayed sees it.
             won_by = re.findall(r"\[server\] ranked: lobby \d+ finished, won by (.+)\n", slog)
             champion = won_by[0] if won_by else None
             if champion is None:
                 print(f"the lobby never finished\n{slog}")
                 return 1
+            if champion in NAMES[:count]:
+                code, out = run_cmd(launcher, common + ["--online-data", os.path.join(folder, f"pc{NAMES.index(champion)}"), "--profile"],
+                                    folder, "champion", follow_url=False)
+                if "honours: 1 lobbies won" not in out:
+                    print(f"{champion} won the lobby, but their profile doesn't say so:\n{out}")
+                    return 1
             # A void lets the higher seed through: with the disagreeing player seeded first, they win every void.
             if mode == "disagree" and champion != NAMES[0]:
                 print(f"after voids the top seed should go through, but {champion} won\n{slog}")

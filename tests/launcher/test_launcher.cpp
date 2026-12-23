@@ -1455,4 +1455,26 @@ TEST(the_wheels_roll_forward) {
     }
 }
 
+TEST(a_look_earned_by_rank_says_which_rank) {
+    Model m(false);
+    OnlineState o = signed_in_state();
+    o.unlocks = {{2, 0, 1, "Rookie"}, {2, 61, 1, "Crowd Favourite", 3}, {2, 64, 1, "Arena Champion", 6}};
+    m.set_online(o);
+    OnlineProfile p;
+    p.name = "Moth";
+    p.level = 90;
+    p.title = "Rookie";
+    p.best_tier = 3;
+    m.set_profile(&p);
+    m.point(Model::kOnline, -1);
+    m.set_tab(Model::kOnline, 2);
+    const std::vector<Item> rows = m.items(Model::kOnline);
+    for (int i = 0; i < int(rows.size()); ++i)
+        if (rows[size_t(i)].action == Action::choose_look && rows[size_t(i)].arg == 2) m.point(Model::kOnline, i);
+    m.input(Input::confirm);
+    CHECK_EQ(m.menu().size(), size_t(3));
+    if (m.menu().size() != 3) return;
+    CHECK(!m.menu()[1].locked && m.menu()[2].locked && m.menu()[2].value == "Reach Champion");
+}
+
 int main() { return run_all_tests(); }

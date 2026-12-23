@@ -7,6 +7,20 @@
 
 namespace nativetm::launcher {
 
+// 1 Bronze to 6 Champion; 0 for Unplaced.
+int tier_step(const std::string& tier);
+const char* tier_at(int step);
+// A placed player's rank from their rating: each tier but Champion has three
+// divisions, III up to I. The server only knows tiers; divisions are for show.
+struct Rank {
+    std::string tier, name;  // "Gold", "Gold II"
+    int step = 0;            // higher is better, one for each division
+    float share = 1;         // how far through the division
+    std::string next;        // what comes after it, "" for Champion
+    int next_at = 0;         // the rating it starts at
+};
+Rank rank_of(int rating);
+
 struct OnlineProfile {
     std::string name, colour, icon, title;
     int level = 0;
@@ -26,6 +40,9 @@ struct OnlineProfile {
         bool won = false;
         int rating = 0;  // after it
     };
+    int lobbies_won = 0, best_tier = 0;  // best_tier: the highest ever, as tier_step has it
+    int today = -1;           // ranked matches today; -1 for anyone but this player
+    bool first_win = false;   // today's first win is in
     int streak = 0, best_streak = 0, peak = 0;  // ranked wins in a row, and the best rating held
     std::vector<Rating> ratings;
     std::vector<Badge> badges;
@@ -72,6 +89,8 @@ struct Lobby {
     int match = 0, controller = 0;
     bool replay = false;
     bool friendly = false;    // by invitation: one match, no ratings
+    std::string looking;      // the ratings the queue is searching, "850 to 1150" or "any"
+    int in_range = 0;         // the others waiting who fit
     std::string waiting_for;  // the friend whose answer it waits for
     std::vector<std::string> news;  // newest last
     // What this player's last match earned them.

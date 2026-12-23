@@ -166,6 +166,11 @@ closed.
   first win (UTC) adds 150, each further win in a row 25 up to 100, and
   beating someone rated 100 or more higher 50. Leaving a match earns nothing,
   and a match with no agreed result counts for nobody.
+- **Milestones** add to that: 300 XP for the tenth match of a season, which
+  gives a rank; 200 for each higher tier, once a season; 100 for the day's
+  third match; and 75 for a win after three losses in a row or more.
+- **Rank rewards:** a title for each tier, and a colour from Gold up, kept for
+  good once reached. Profiles count the lobbies a player has won.
 - **Levels:** level n to n+1 takes 500 + 100 × n XP. No cap.
 - **Unlocks:** every level unlocks something cosmetic: profile icons,
   colours, titles, and frames around the name in lobbies and leaderboards.
@@ -179,6 +184,18 @@ players choose only their car. Ranked has one rating and one board; ratings
 from the per-game queues stay readable (`ranked:<game>`). A lobby forms from
 players who share at least one game.
 
+## Matchmaking by skill
+
+- A lobby is made of players with ratings close to each other. How far apart
+  they may be depends on whoever in it has waited longest: 150 points at
+  first, 350 when the queue's wait is over (60 seconds, after which 4 players
+  are enough), then wider, and anyone after twice that wait. With few players
+  online, people still get a match.
+- Among the lobbies possible it takes the largest, then the closest in rating.
+- A player who hasn't been placed yet counts 40 points higher for each win in
+  a row, up to five, as their rating hasn't caught up with them.
+- The menu shows the ratings being searched and how many others fit.
+
 ## Ranked seasons
 
 - **Seasons** of three months. Ratings are Elo, starting at 1000. K is 48 for
@@ -189,7 +206,8 @@ players who share at least one game.
   nobody falls below 100.
 - **Tiers** from rating: Bronze below 900, Silver 900, Gold 1100, Platinum
   1300, Diamond 1500, Champion 1700 and up. A player is placed (shown with a
-  tier and on the ranked board) after 10 ranked matches in the season.
+  tier and on the ranked board) after 10 ranked matches in the season. The menu
+  splits each tier but Champion in three divisions, III to I, for show only.
 - **Season end:** each player gets a badge for the highest tier reached,
   and ratings soft-reset to 1000 + (old − 1000) / 2.
 

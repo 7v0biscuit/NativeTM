@@ -20,10 +20,14 @@ std::vector<XpPart> xp_for_match(const XpFor& m) {
     if (m.won) parts.push_back({"win", 50});
     if (m.place == 1) parts.push_back({"final won", 200});
     else if (m.place == 2) parts.push_back({"final reached", 100});
+    if (m.placed) parts.push_back({"placed", 300});
+    else if (m.promoted) parts.push_back({"promotion", 200});
+    if (m.matches_today == 3) parts.push_back({"third match today", 100});
     if (!m.won) return parts;
     if (m.first_win_today) parts.push_back({"first win today", 150});
     if (m.streak >= 2) parts.push_back({"win streak", 25 * (std::min(m.streak, 5) - 1)});
     if (m.rating_gap >= 100) parts.push_back({"upset", 50});
+    if (m.lost_before >= 3) parts.push_back({"comeback", 75});
     return parts;
 }
 
@@ -44,6 +48,18 @@ int level_for_xp(long long xp) {
         need = 500 + 100LL * level;
     }
     return level;
+}
+
+int skill_reach(uint64_t waited_ms, int queue_wait_s) {
+    if (queue_wait_s <= 0) return kAnyone;
+    const double waits = double(waited_ms) / (1000.0 * queue_wait_s);
+    if (waits <= 1) return int(150 + 200 * waits);
+    if (waits < 2) return int(350 + 650 * (waits - 1));
+    return kAnyone;
+}
+
+int skill_for(int rating, int matches_this_season, int streak) {
+    return matches_this_season < 10 ? rating + 40 * std::clamp(streak, 0, 5) : rating;
 }
 
 Tier tier_for(int rating, int matches_this_season) {

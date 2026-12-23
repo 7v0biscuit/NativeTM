@@ -75,6 +75,49 @@ TEST(xp_matches_the_table) {
     CHECK(parts.front().what == "match" && parts.back().what == "upset");
 }
 
+TEST(milestones_pay_on_top) {
+    const auto total = [](const XpFor& m) {
+        int sum = 0;
+        for (const XpPart& p : xp_for_match(m)) sum += p.xp;
+        return sum;
+    };
+    XpFor m;
+    m.placed = m.promoted = true;
+    CHECK_EQ(total(m), 400);  // placed says it all: no promotion on top
+    m.placed = false;
+    CHECK_EQ(total(m), 300);
+    m.promoted = false;
+    m.matches_today = 3;
+    CHECK_EQ(total(m), 200);
+    m.matches_today = 4;
+    CHECK_EQ(total(m), 100);
+    m.lost_before = 3;
+    CHECK_EQ(total(m), 100);  // still losing
+    m.won = true;
+    CHECK_EQ(total(m), 225);
+    m.lost_before = 2;
+    CHECK_EQ(total(m), 150);
+    m.left = m.placed = true;
+    CHECK_EQ(total(m), 0);
+}
+
+TEST(the_search_widens_with_the_wait) {
+    CHECK_EQ(skill_reach(0, 60), 150);
+    CHECK_EQ(skill_reach(60000, 60), 350);
+    CHECK_EQ(skill_reach(90000, 60), 675);
+    CHECK_EQ(skill_reach(120000, 60), kAnyone);
+    CHECK_EQ(skill_reach(0, 0), kAnyone);
+    int before = 0;
+    for (int s = 0; s <= 130; ++s) {
+        CHECK(skill_reach(uint64_t(s) * 1000, 60) >= before);
+        before = skill_reach(uint64_t(s) * 1000, 60);
+    }
+    // A new player on a run is looked for among better players than their rating says.
+    CHECK_EQ(skill_for(1100, 4, 3), 1220);
+    CHECK_EQ(skill_for(1100, 4, 9), 1300);
+    CHECK_EQ(skill_for(1100, 10, 9), 1100);
+}
+
 TEST(leaving_a_match_earns_nothing) {
     XpFor m;
     m.left = true;

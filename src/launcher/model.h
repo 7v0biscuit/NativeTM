@@ -98,8 +98,9 @@ struct OnlineState {
     struct Unlock {
         int kind = 0, id = 0, level = 1;  // kind: 0 icon, 1 colour, 2 title
         std::string name;
+        int tier = 0;  // given by reaching this tier in ranked play instead (1 Bronze to 6 Champion)
     };
-    std::vector<Unlock> unlocks;  // what the levels give, in level order
+    std::vector<Unlock> unlocks;  // what the levels give, in level order, then the ranks
 };
 // The Mods page: one game's mods and vehicles, kept up to date by the app.
 struct GarageRow {

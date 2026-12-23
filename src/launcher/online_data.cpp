@@ -43,6 +43,37 @@ long long xp_for(int level) {
 
 }  // namespace
 
+static const char* const kTiers[] = {"Unplaced", "Bronze", "Silver", "Gold", "Platinum", "Diamond", "Champion"};
+
+int tier_step(const std::string& tier) {
+    for (int i = 1; i < 7; ++i)
+        if (tier == kTiers[i]) return i;
+    return 0;
+}
+
+const char* tier_at(int step) { return kTiers[std::clamp(step, 0, 6)]; }
+
+Rank rank_of(int rating) {
+    // Tiers are 200 apart from Bronze's top at 900 (tools/server/rank.cpp).
+    static const char* const parts[] = {" III", " II", " I"};
+    Rank r;
+    if (rating >= 1700) {
+        r.tier = r.name = "Champion";
+        r.step = 15;
+        return r;
+    }
+    const int tier = rating < 900 ? 0 : (rating - 700) / 200, low = 700 + tier * 200, in = std::max(0, rating - low);
+    const int part = in >= 134 ? 2 : in >= 67 ? 1 : 0;
+    static const int edge[] = {0, 67, 134, 200};
+    r.tier = kTiers[tier + 1];
+    r.name = r.tier + parts[part];
+    r.step = tier * 3 + part;
+    r.share = float(in - edge[part]) / float(edge[part + 1] - edge[part]);
+    r.next_at = low + edge[part + 1];
+    r.next = part < 2 ? r.tier + parts[part + 1] : tier == 4 ? "Champion" : std::string(kTiers[tier + 2]) + " III";
+    return r;
+}
+
 const OnlineProfile::Rating* OnlineProfile::ranked() const {
     for (const Rating& r : ratings)
         if (r.game == "ranked") return &r;
@@ -85,6 +116,15 @@ bool read_profile(const std::vector<std::string>& printed, OnlineProfile& out) {
             continue;
         }
         if (std::sscanf(row.c_str(), "form: %d wins in a row, best %d, highest rating %d", &p.streak, &p.best_streak, &p.peak) == 3) continue;
+        char best[32] = "";
+        if (std::sscanf(row.c_str(), "honours: %d lobbies won, best tier %31s", &p.lobbies_won, best) == 2) {
+            p.best_tier = tier_step(best);
+            continue;
+        }
+        if (std::sscanf(row.c_str(), "today: %d ranked matches, first win %31s", &p.today, best) == 2) {
+            p.first_win = std::strcmp(best, "done") == 0;
+            continue;
+        }
         if (starts(row, "badge: season ")) {
             const size_t c1 = row.find(", "), c2 = c1 == std::string::npos ? c1 : row.find(", ", c1 + 2);
             if (c2 != std::string::npos)
@@ -235,6 +275,13 @@ void lobby_line(Lobby& l, const std::string& text) {
     }
     if (starts(text, "waiting for players")) {
         fresh(Lobby::Stage::waiting);
+        return;
+    }
+    if (const std::string look = after(text, "looking for "); !look.empty()) {
+        const size_t semi = look.find("; ");
+        if (semi == std::string::npos) return;
+        l.in_range = std::atoi(look.c_str() + semi + 2);
+        l.looking = starts(look, "ratings ") ? look.substr(8, semi - 8) : "any";
         return;
     }
     if (starts(text, "lobby of ")) {

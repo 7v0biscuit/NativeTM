@@ -281,4 +281,35 @@ TEST(broken_lines_change_nothing) {
     CHECK(people_request({"say", "Rook", "a\tb\nno Moth"}) == "say\tRook\ta b no Moth");
 }
 
+TEST(ranks_have_three_divisions) {
+    CHECK(rank_of(1100).name == "Gold III" && rank_of(1100).share == 0.f);
+    CHECK(rank_of(1167).name == "Gold II" && rank_of(1234).name == "Gold I" && rank_of(1299).name == "Gold I");
+    CHECK(rank_of(1299).next == "Platinum III" && rank_of(1299).next_at == 1300);
+    CHECK(rank_of(1699).next == "Champion" && rank_of(1700).name == "Champion" && rank_of(1700).next.empty());
+    CHECK(rank_of(100).name == "Bronze III" && rank_of(899).name == "Bronze I" && rank_of(900).name == "Silver III");
+    int before = -1;
+    for (int r = 100; r <= 2000; ++r) {
+        const Rank k = rank_of(r);
+        CHECK(k.step >= before && k.share >= 0.f && k.share <= 1.f && (k.next.empty() || k.next_at > r));
+        before = k.step;
+    }
+}
+
+TEST(a_profile_holds_honours_and_today) {
+    OnlineProfile p;
+    CHECK(read_profile({"  Moth  level 2  (700 XP)  Red Wheel, Rookie", "  honours: 3 lobbies won, best tier Gold", "  today: 2 ranked matches, first win done"}, p));
+    CHECK(p.lobbies_won == 3 && p.best_tier == 3 && p.today == 2 && p.first_win);
+    CHECK(read_profile({"  Moth  level 2  (700 XP)  Red Wheel, Rookie"}, p));
+    CHECK(p.today == -1 && p.best_tier == 0);
+}
+
+TEST(the_queue_says_who_it_looks_for) {
+    Lobby l;
+    lobby_line(l, "waiting for players");
+    lobby_line(l, "looking for ratings 850 to 1150; 2 in range");
+    CHECK(l.stage == Lobby::Stage::waiting && l.looking == "850 to 1150" && l.in_range == 2);
+    lobby_line(l, "looking for any rating; 5 in range");
+    CHECK(l.looking == "any" && l.in_range == 5);
+}
+
 int main() { return run_all_tests(); }

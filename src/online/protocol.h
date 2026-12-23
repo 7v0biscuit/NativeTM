@@ -42,6 +42,7 @@ enum {
     ON_EV_MATCH_END = 0x43, /* match id, winner, ratings */
     ON_EV_STANDINGS = 0x44, /* the lobby is over: places */
     ON_EV_ERROR = 0x45,     /* message */
+    ON_EV_SEARCH = 0x47,    /* while queued: a row with the ratings being searched and how many are in range */
     ON_EV_PEOPLE = 0x46     /* action, name[, text]: message asked friend changed invite invite-over */
 };
 

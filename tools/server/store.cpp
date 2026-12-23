@@ -104,6 +104,10 @@ bool Store::load(const std::string& path, std::string& err) {
                 if (!a) throw std::runtime_error("friendlies line for a missing account");
                 a->friendly_day = std::stoll(v[2]);
                 a->friendlies = std::stoi(v[3]);
+            } else if (k == "lobbies" && v.size() == 3) {
+                Account* a = by_id(std::stoull(v[1]));
+                if (!a) throw std::runtime_error("lobbies line for a missing account");
+                a->lobbies_won = std::stoi(v[2]);
             } else if (k == "game" && v.size() == 8) {
                 Account* a = by_id(std::stoull(v[1]));
                 if (!a) throw std::runtime_error("game line for a missing account");
@@ -153,6 +157,7 @@ bool Store::save(std::string& err) {
             if (a->last_win_day >= 0 || a->best_streak || a->peak)
                 f << "form\t" << id << '\t' << a->last_win_day << '\t' << a->streak << '\t' << a->best_streak << '\t' << a->peak << "\n";
             if (a->friendlies) f << "friendlies\t" << id << '\t' << a->friendly_day << '\t' << a->friendlies << "\n";
+            if (a->lobbies_won) f << "lobbies\t" << id << '\t' << a->lobbies_won << "\n";
             for (auto& [game, g] : a->games)
                 f << "game\t" << id << '\t' << game << '\t' << g.rating << '\t' << g.season_matches << '\t' << g.wins
                   << '\t' << g.losses << '\t' << g.best_tier << "\n";
@@ -186,6 +191,13 @@ bool Store::name_free(const std::string& name, uint64_t who) const {
     for (auto& [id, a] : accounts_)
         if (id != who && lower(a->name) == l) return false;
     return true;
+}
+
+int best_tier_ever(const Account& a) {
+    int best = 0;
+    for (const auto& [game, g] : a.games) best = std::max(best, g.best_tier);
+    for (const Badge& b : a.badges) best = std::max(best, b.tier);
+    return best;
 }
 
 Account* Store::create(const std::string& provider, const std::string& user, const std::string& name) {

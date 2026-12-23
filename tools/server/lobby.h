@@ -69,6 +69,8 @@ private:
         std::string build;
         std::vector<PoolGame> pool;
         uint64_t since, order;
+        std::string told = {};  // the last search news sent, and when
+        uint64_t told_at = 0;
     };
     struct Match {
         uint32_t id, lobby, attempt = 1;
@@ -91,6 +93,11 @@ private:
         std::map<uint64_t, int> place;
     };
 
+    // Who of these (in the order they queued) make a lobby now: ratings close
+    // enough for the one who has waited longest. Empty when nobody does yet.
+    std::vector<Waiting> pick(const std::vector<Waiting>& list, uint64_t now_ms) const;
+    void tell_search(uint64_t now_ms);  // what the queue is looking for, to those in it
+    int skill(uint64_t account) const;
     void start_lobby(std::vector<Waiting> who, uint64_t now_ms, bool friendly = false);
     void start_round(Lobby& l, uint64_t now_ms);
     void draw(Match& m, const Lobby& l);  // the game and level

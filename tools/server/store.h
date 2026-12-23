@@ -43,11 +43,16 @@ struct Account {
     int streak = 0, best_streak = 0;  // ranked wins in a row, now and ever
     int64_t friendly_day = -1;  // the day friendlies counts, and how many were played on it
     int friendlies = 0;
+    int lobbies_won = 0;
     int peak = 0;  // the highest rating held once placed; 0 before that
     std::map<std::string, GameStats> games;
     std::vector<Badge> badges;
     std::deque<MatchRecord> history;  // newest last, at most 20
 };
+
+// The highest Tier ever reached, this season or before (0 = none): what rank
+// unlocks go by.
+int best_tier_ever(const Account& a);
 
 // One placed player's final line on a past season's ranked board.
 struct PastRow {

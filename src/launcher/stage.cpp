@@ -20,12 +20,8 @@ struct TierLook {
     int step;  // 0 unplaced to 6 champion
 };
 TierLook tier_look(const std::string& tier) {
-    if (tier == "Bronze") return {rgb(196, 122, 70), 1};
-    if (tier == "Silver") return {rgb(190, 198, 208), 2};
-    if (tier == "Gold") return {rgb(240, 192, 70), 3};
-    if (tier == "Platinum") return {rgb(110, 214, 200), 4};
-    if (tier == "Diamond") return {rgb(120, 170, 255), 5};
-    if (tier == "Champion") return {rgb(255, 84, 96), 6};
+    static const Color colours[] = {rgb(196, 122, 70), rgb(190, 198, 208), rgb(240, 192, 70), rgb(110, 214, 200), rgb(120, 170, 255), rgb(255, 84, 96)};
+    if (const int step = tier_step(tier)) return {colours[step - 1], step};
     return {rgb(130, 120, 122), 0};
 }
 
@@ -40,6 +36,7 @@ Color named_colour(const std::string& n) {
         {"Crimson", rgb(170, 16, 40)},  {"Amber", rgb(250, 170, 40)},   {"Gold", rgb(226, 182, 60)},   {"Bronze", rgb(190, 120, 70)},
         {"Silver", rgb(192, 198, 206)}, {"Steel", rgb(120, 136, 152)},  {"Slate", rgb(96, 108, 124)},  {"Charcoal", rgb(74, 72, 78)},
         {"Ivory", rgb(244, 234, 208)},  {"Mint", rgb(150, 236, 196)},   {"Ocean", rgb(20, 100, 160)},  {"Midnight", rgb(40, 44, 110)},
+        {"Trophy", rgb(255, 200, 40)},   {"Aurora", rgb(90, 240, 190)},  {"Frost", rgb(170, 222, 255)}, {"Flare", rgb(255, 72, 64)},
         {"Ember", rgb(230, 80, 40)},    {"Neon", rgb(120, 255, 90)}};
     for (const Named& c : all)
         if (n == c.name) return c.c;
@@ -241,18 +238,73 @@ void Scene::stage_slots(Canvas& c, const Model& m, const SceneState& s, Rect are
     }
 }
 
+// A rank and how far it is to the next one.
+void Scene::stage_rank(Canvas& c, const OnlineProfile::Rating& r, Rect box, float alpha) {
+    fill_round_rect(c, box, 10 * u_, rgb(255, 240, 240), 0.05f * alpha);
+    const bool placed = r.matches >= 10;
+    const Rank rank = rank_of(r.rating);
+    const float x = box.x + 88 * u_, room = box.w - 104 * u_, by = box.y + 62 * u_;
+    draw_tier(c, placed ? rank.tier : "Unplaced", box.x + 44 * u_, box.y + box.h * 0.5f, 30 * u_, alpha);
+    const std::string name = placed ? upper(rank.name) : "UNPLACED", rating = r.matches ? std::to_string(r.rating) : std::string();
+    const float rw = fonts_.ui.width(rating, 17 * u_);
+    fonts_.title.draw(c, ellipsize(fonts_.title, name, 28 * u_, room - rw - 10 * u_), 28 * u_, x, box.y + 40 * u_, kInk, alpha, 0.4f * u_);
+    fonts_.ui.draw(c, rating, 17 * u_, x + room - rw, box.y + 38 * u_, kWarm, alpha);
+    rank_bar(c, r.rating, r.matches, {x, by - 4 * u_, room, 8 * u_}, alpha);
+    std::string next;
+    if (!placed) next = r.matches ? std::to_string(10 - r.matches) + (r.matches == 9 ? " match" : " matches") + " until you get your rank" : "Ten matches give you a rank";
+    else next = rank.next.empty() ? "The top. Defend it" : std::to_string(rank.next_at - r.rating) + " points to " + rank.next;
+    fonts_.body.draw(c, ellipsize(fonts_.body, next, 13 * u_, room), 13 * u_, x, box.y + 87 * u_, kWarm, alpha);
+}
+
+// How far through its division a rating is; before placement, a mark for each match.
+void Scene::rank_bar(Canvas& c, int rating, int matches, Rect r, float alpha) {
+    if (matches < 10) {
+        const float gap = 3 * u_, w = (r.w - 9 * gap) / 10.f;
+        for (int i = 0; i < 10; ++i) fill_round_rect(c, {r.x + float(i) * (w + gap), r.y, w, r.h}, r.h * 0.5f, i < matches ? accent_ : kInk, (i < matches ? 1.f : 0.13f) * alpha);
+        return;
+    }
+    const Rank rank = rank_of(rating);
+    fill_round_rect(c, r, r.h * 0.5f, kInk, 0.13f * alpha);
+    fill_round_rect(c, {r.x, r.y, std::max(r.h, r.w * std::clamp(rank.share, 0.f, 1.f)), r.h}, r.h * 0.5f, tier_look(rank.tier).colour, alpha);
+}
+
 void Scene::stage_ranked(Canvas& c, const Model& m, Rect card, float alpha) {
     const float x = card.x + 26 * u_, room = card.w - 52 * u_, end = card.y + card.h - 22 * u_;
     float y = stage_title(c, card, "Find a ranked match", 38 * u_, alpha, room) + 28 * u_;
     y = stage_words(c, "One on one, in a bracket of 4 to 8 players. The game and the level are drawn for you; all you pick is your car.", x, y, room, 1, alpha, 2);
-    // Where this player stands.
+    // Where this player stands, and what is worth playing for today.
     if (const OnlineProfile* const p = m.profile()) {
-        const OnlineProfile::Rating* const r = p->ranked();
-        const float gap = 10 * u_, w = (room - 2 * gap) / 3.f, h = 60 * u_;
-        const bool placed = r && r->matches >= 10;
-        stage_tile(c, {x, y, w, h}, "Your rating", r ? std::to_string(r->rating) + (placed ? "  " + r->tier : std::string()) : std::string("None yet"), 2, alpha, accent_);
-        stage_tile(c, {x + w + gap, y, w, h}, "This season", r ? std::to_string(r->won) + " won, " + std::to_string(r->lost) + " lost" : std::string("Not played"), 3, alpha, accent_);
-        stage_tile(c, {x + 2 * (w + gap), y, w, h}, placed || !r ? "Level" : "Until you're placed", placed || !r ? std::to_string(p->level) : std::to_string(10 - r->matches) + (r->matches == 9 ? " match" : " matches"), 4, alpha, accent_);
+        const OnlineProfile::Rating none, *const r = p->ranked() ? p->ranked() : &none;
+        const bool goals = p->today >= 0;
+        const float gap = 12 * u_, h = 104 * u_, w = goals ? (room - gap) * 0.56f : room;
+        stage_rank(c, *r, {x, y, w, h}, alpha * arrive(2));
+        if (goals) {
+            const float gx = x + w + gap, gw = room - w - gap, a = alpha * arrive(3);
+            fill_round_rect(c, {gx, y, gw, h}, 10 * u_, rgb(255, 240, 240), 0.05f * a);
+            fonts_.ui.draw(c, "TODAY", 12 * u_, gx + 14 * u_, y + 21 * u_, kMuted, a, 1.4f * u_);
+            const auto goal = [&](int row, const std::string& what, const std::string& worth, bool done) {
+                const float ly = y + (44 + 22 * float(row)) * u_, cx = gx + 20 * u_, cy = ly - 5 * u_, px = 13 * u_;
+                if (done) {
+                    fill_circle(c, cx, cy, 6.5f * u_, kGood, a);
+                    line(c, cx - 3 * u_, cy, cx - 0.8f * u_, cy + 2.6f * u_, 1.6f * u_, rgb(20, 30, 20), a);
+                    line(c, cx - 0.8f * u_, cy + 2.6f * u_, cx + 3.2f * u_, cy - 2.6f * u_, 1.6f * u_, rgb(20, 30, 20), a);
+                } else {
+                    stroke_round_rect(c, {cx - 6 * u_, cy - 6 * u_, 12 * u_, 12 * u_}, 6 * u_, std::max(1.f, 1.3f * u_), kMuted, 0.9f * a);
+                }
+                const float ww = fonts_.ui.width(worth, px);
+                fonts_.ui.draw(c, worth, px, gx + gw - 14 * u_ - ww, ly, done ? kGood : rgb(250, 208, 100), a);
+                fonts_.body.draw(c, ellipsize(fonts_.body, what, px, gw - 60 * u_ - ww), px, gx + 34 * u_, ly, kInk, (done ? 0.7f : 1.f) * a);
+            };
+            goal(0, "First win", "+150 XP", p->first_win);
+            goal(1, p->today >= 3 ? "Three matches" : "Three matches (" + std::to_string(p->today) + "/3)", "+100 XP", p->today >= 3);
+            // What the next tier gives.
+            for (const OnlineState::Unlock& u : m.online().unlocks)
+                if (u.tier > p->best_tier && u.kind == 2) {
+                    const std::string t = std::string(tier_at(u.tier)) + " title: " + u.name;
+                    fonts_.body.draw(c, ellipsize(fonts_.body, t, 12.5f * u_, gw - 26 * u_), 12.5f * u_, gx + 14 * u_, y + 91 * u_, tier_look(tier_at(u.tier)).colour, a);
+                    break;
+                }
+        }
         y += h + 26 * u_;
     } else {
         y += 14 * u_;
@@ -297,7 +349,11 @@ void Scene::stage_earned(Canvas& c, const Model& m, const SceneState& s, Rect r,
     const std::string sum = "+" + std::to_string(int(std::lround(float(e.xp) * count))) + " XP";
     fonts_.title.draw(c, sum, 28 * u_, x, r.y + 32 * u_, rgb(250, 208, 100), alpha);
     std::string why;
-    for (const auto& p : e.parts) why += (why.empty() ? "" : "  \xC2\xB7  ") + p.first + "\xC2\xA0" + std::to_string(p.second);
+    for (const auto& p : e.parts) {
+        // Each part stays on one line.
+        why += why.empty() ? "" : "  \xC2\xB7  ";
+        for (const char ch : p.first + " " + std::to_string(p.second)) why += ch == ' ' ? std::string("\xC2\xA0") : std::string(1, ch);
+    }
     const std::vector<std::string> lines = wrap(fonts_.body, why.empty() ? "Leaving a match earns nothing" : why, 12.5f * u_, half - 20 * u_);
     for (size_t i = 0; i < lines.size() && i < 2; ++i) fonts_.body.draw(c, lines[i], 12.5f * u_, x, r.y + (52 + 16 * float(i)) * u_, kWarm, alpha);
     const long long now = e.total - (long long)(std::lround(double(e.xp) * (1.0 - double(count))));
@@ -322,14 +378,43 @@ void Scene::stage_earned(Canvas& c, const Model& m, const SceneState& s, Rect r,
     fonts_.title.draw(c, rating, 28 * u_, rx, r.y + 32 * u_, kInk, alpha);
     fonts_.ui.draw(c, by_much, 15 * u_, rx + fonts_.title.width(rating, 28 * u_) + 10 * u_, r.y + 31 * u_, moved >= 0 ? kGood : kBad, alpha);
     const bool placed = e.matches >= 10;
-    fonts_.ui.draw(c, placed ? e.tier : "Not placed yet", 13.5f * u_, rx, r.y + 54 * u_, placed ? tier_look(e.tier).colour : kInk, alpha);
-    std::string next = placed ? std::to_string(e.matches) + " matches this season" : std::to_string(10 - e.matches) + " more to place";
-    if (e.level_to > e.level_from) {
-        next = "Level " + std::to_string(e.level_to) + "!";
-        for (const OnlineState::Unlock& u : m.online().unlocks)
-            if (u.kind != 0 && u.level > e.level_from && u.level <= e.level_to) next = "New " + std::string(u.kind == 1 ? "colour: " : "title: ") + u.name;
+    const int counted = e.rating_from + int(std::lround(float(moved) * count));
+    const Rank was = rank_of(e.rating_from), is = rank_of(e.rating_to);
+    const bool first = e.matches == 10, up = placed && (first || is.step > was.step), down = placed && !first && is.step < was.step;
+    const float edge = r.x + r.w - 14 * u_, sx = edge - 22 * u_, sy = r.y + 25 * u_;
+    if (placed) {
+        // The new rank lands: the shield drops in and a ring runs out from it.
+        const float land = still_ ? 1.f : ease(clamp01((t - 1.55f) / 0.35f)), ring = clamp01((t - 1.75f) / 0.9f);
+        const std::string shown = up && land <= 0.f ? (first ? "Unplaced" : was.tier) : is.tier;
+        if (up && !still_ && ring > 0.f && ring < 1.f) {
+            const float rr = (20 + 60 * ease(ring)) * u_;
+            stroke_round_rect(c, {sx - rr, sy - rr, rr * 2, rr * 2}, rr, 2.5f * u_, tier_look(is.tier).colour, (1 - ring) * alpha);
+            fill_round_rect(c, r, 10 * u_, tier_look(is.tier).colour, 0.22f * (1 - ring) * alpha);
+        }
+        draw_tier(c, shown, sx, sy, 18 * u_ * (up && !still_ && land > 0.f ? 1.f + 0.7f * (1 - land) : 1.f), alpha);
     }
-    fonts_.body.draw(c, ellipsize(fonts_.body, next, 12.5f * u_, r.x + r.w - rx - 10 * u_), 12.5f * u_, rx, r.y + 73 * u_, e.level_to > e.level_from ? rgb(250, 208, 100) : kWarm, alpha);
+    const bool told = up && (still_ || t > 1.55f);
+    const std::string name = !placed ? std::string("Placement") : told ? (first ? "You're " : "Promoted to ") + is.name : up ? (first ? std::string("Placement") : was.name) : is.name;
+    fonts_.ui.draw(c, ellipsize(fonts_.ui, name, 13.5f * u_, edge - rx), 13.5f * u_, rx, r.y + 56 * u_, placed ? tier_look(up && !told ? was.tier : is.tier).colour : kInk, alpha);
+    rank_bar(c, told || !up ? counted : std::min(counted, was.next_at - 1), first && !told ? 9 : e.matches, {rx, r.y + 62 * u_, edge - rx, 6 * u_}, alpha);
+    std::string next = !placed ? std::to_string(10 - e.matches) + " more to get your rank"
+                       : up && !told ? std::string()
+                       : is.next.empty() ? "The top. Defend it"
+                       : (down ? "Down from " + was.name + ". " : std::string()) + std::to_string(is.next_at - e.rating_to) + " to " + is.next;
+    const OnlineProfile* const mine = m.profile();
+    const int tier = tier_step(is.tier);
+    if (told && mine && tier > mine->best_tier)
+        for (const OnlineState::Unlock& u : m.online().unlocks)
+            if (u.tier == tier && u.kind == 2) next = "New title: " + u.name;
+    fonts_.body.draw(c, ellipsize(fonts_.body, next, 12.5f * u_, edge - rx), 12.5f * u_, rx, r.y + 84 * u_, told ? rgb(250, 208, 100) : kWarm, alpha);
+    // A new level, beside the XP that gave it.
+    if (e.level_to > e.level_from) {
+        std::string news = "Level " + std::to_string(e.level_to) + "!";
+        for (const OnlineState::Unlock& u : m.online().unlocks)
+            if (u.kind != 0 && !u.tier && u.level > e.level_from && u.level <= e.level_to) news = "New " + std::string(u.kind == 1 ? "colour: " : "title: ") + u.name;
+        const float nx = x + fonts_.title.width(sum, 28 * u_) + 12 * u_;
+        fonts_.ui.draw(c, ellipsize(fonts_.ui, news, 13 * u_, r.x + half - nx - 8 * u_), 13 * u_, nx, r.y + 30 * u_, rgb(250, 208, 100), alpha * count);
+    }
 }
 
 void Scene::stage_wall(Canvas& c, const Model& m, const SceneState& s, Rect area, bool imported, int order, float alpha) {
@@ -771,7 +856,7 @@ void Scene::stage_person(Canvas& c, const Model& m, const SceneState& s, const O
     if (r->matches) {
         const std::string rating = std::to_string(int(std::lround(float(r->rating) * grow)));
         display_text(c, fonts_.title, rating, 44 * u_, rx, y + 48 * u_, 0.6f * u_, 0, alpha * arrive(3), kInk, rgb(214, 204, 204));
-        fonts_.ui.draw(c, tier, 15 * u_, rx, y + 70 * u_, tier_look(tier).colour, alpha * arrive(4));
+        fonts_.ui.draw(c, placed ? rank_of(r->rating).name : tier, 15 * u_, rx, y + 70 * u_, tier_look(tier).colour, alpha * arrive(4));
         std::string form = p->peak ? "Best " + std::to_string(p->peak) : std::string();
         if (p->streak > 1) form += (form.empty() ? "" : "  \xC2\xB7  ") + std::to_string(p->streak) + " wins in a row";
         else if (p->best_streak > 1) form += (form.empty() ? "" : "  \xC2\xB7  ") + std::string("Best run ") + std::to_string(p->best_streak) + " wins";
@@ -790,8 +875,17 @@ void Scene::stage_person(Canvas& c, const Model& m, const SceneState& s, const O
     }
     y += 98 * u_;
     fonts_.ui.draw(c, "RECENT MATCHES", 12 * u_, x, y + 12 * u_, kMuted, alpha * arrive(5), 1.4f * u_);
-    // Season badges, at the right of that line.
+    // Lobbies won and season badges, at the right of that line.
     float bx = x + room;
+    if (p->lobbies_won) {
+        const std::string t = std::to_string(p->lobbies_won) + (p->lobbies_won == 1 ? " lobby won" : " lobbies won");
+        const float w = fonts_.ui.width(t, 12 * u_) + 34 * u_;
+        bx -= w;
+        fill_round_rect(c, {bx, y - 3 * u_, w, 21 * u_}, 10 * u_, rgb(120, 92, 30), alpha * arrive(6));
+        draw_icon(c, Icon::trophy, bx + 14 * u_, y + 7.5f * u_, 13 * u_, rgb(250, 208, 100), alpha * arrive(6));
+        fonts_.ui.draw(c, t, 12 * u_, bx + 25 * u_, y + 12 * u_, kInk, alpha * arrive(6));
+        bx -= 6 * u_;
+    }
     for (auto b = p->badges.rbegin(); b != p->badges.rend() && bx > x + room * 0.5f; ++b) {
         const std::string t = "S" + std::to_string(b->season) + " " + b->tier;
         const float w = fonts_.ui.width(t, 12 * u_) + 16 * u_;
@@ -929,18 +1023,23 @@ void Scene::stage_lobby(Canvas& c, const Model& m, const SceneState& s, Rect car
         return;
     }
     if (l.stage == Lobby::Stage::waiting) {
-        stage_wait(c, s, "A lobby starts once at least 4 players are in the queue. Keep this open.", true, x, y, room, alpha);
+        const std::string others = l.in_range == 1 ? "1 other player fits" : std::to_string(l.in_range) + " other players fit";
+        stage_wait(c, s, l.looking.empty() ? "A lobby starts once at least 4 players are in the queue. Keep this open."
+                         : l.looking == "any" ? "Looking for anyone, whatever their rating. " + others + " so far."
+                                              : "Looking for players rated " + l.looking + ". " + others + " so far.", true, x, y, room, alpha);
         // Eight seats, this player's taken.
         const float gap = 12 * u_, w = (room - 3 * gap) / 4.f, h = 88 * u_, top = y + 66 * u_;
         for (int i = 0; i < 8; ++i) {
             const float in = arrive(2 + i), beat = still_ || i == 0 ? 0.f : breath(s.time - double(i) * 0.22, 0.4f, 7u);
             const Rect r{x + float(i % 4) * (w + gap), top + float(i / 4) * (h + gap), w, h};
-            fill_round_rect(c, r, 10 * u_, i ? rgb(255, 240, 240) : accent_, (i ? 0.04f + 0.05f * beat : 0.4f) * alpha * in);
+            const bool here = i > 0 && i <= l.in_range;
+            fill_round_rect(c, r, 10 * u_, i && !here ? rgb(255, 240, 240) : accent_, (here ? 0.18f : i ? 0.04f + 0.05f * beat : 0.4f) * alpha * in);
             stroke_round_rect(c, r, 10 * u_, std::max(1.f, 1.2f * u_), i ? kMuted : kHot, (i ? 0.35f : 0.9f) * alpha * in);
             draw_icon(c, Icon::person, r.x + w * 0.5f, r.y + h * 0.4f, 28 * u_, kInk, (i ? 0.3f + 0.3f * beat : 1.f) * alpha * in);
-            const std::string t = i ? "Open" : ellipsize(fonts_.ui, l.me.empty() ? "You" : l.me, 13 * u_, w - 12 * u_);
+            const std::string t = here ? "In range" : i ? "Open" : ellipsize(fonts_.ui, l.me.empty() ? "You" : l.me, 13 * u_, w - 12 * u_);
             fonts_.ui.draw(c, t, 13 * u_, r.x + (w - fonts_.ui.width(t, 13 * u_)) * 0.5f, r.y + h - 13 * u_, kInk, (i ? 0.45f : 1.f) * alpha * in);
         }
+        stage_words(c, "You're matched with players close to your rating. The longer you wait, the wider it looks, and a lobby starts with 4 to 8.", x, top + 2 * h + gap + 28 * u_, room, 9, alpha, 2);
         return;
     }
     if (l.stage == Lobby::Stage::playing) {
@@ -950,7 +1049,7 @@ void Scene::stage_lobby(Canvas& c, const Model& m, const SceneState& s, Rect car
         y = stage_words(c, l.stage != Lobby::Stage::finished || !me ? "Drawing the game and the level" : me->wins ? "You won. Press Back when you're done here." : "You lost this one. Press Back when you're done here.", x, y, room, 1, alpha, 2);
     } else if (l.stage == Lobby::Stage::finished && me && me->place) {
         static const char* const nth[] = {"1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"};
-        const std::string t = "You came " + std::string(nth[std::clamp(me->place, 1, 8) - 1]) + ", rating " + std::to_string(me->rating) + " (" +
+        const std::string t = (me->place == 1 ? "You won the lobby! Rating " : "You came " + std::string(nth[std::clamp(me->place, 1, 8) - 1]) + ", rating ") + std::to_string(me->rating) + " (" +
                               (me->change >= 0 ? "+" : "") + std::to_string(me->change) + ")";
         y = stage_words(c, t, x, y, room, 1, alpha, 2);
     } else {

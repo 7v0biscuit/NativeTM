@@ -21,6 +21,17 @@ TEST(built_in_list_matches_unlocks_txt) {
     CHECK(std::string(unlock_name(UnlockKind::Icon, 99)).empty());
 }
 
+TEST(ranks_unlock_things_of_their_own) {
+    CHECK_EQ(unlock_tier(UnlockKind::Title, 29), 0);
+    CHECK_EQ(unlock_tier(UnlockKind::Title, 64), 6);
+    CHECK_EQ(unlock_tier(UnlockKind::Colour, 30), 3);
+    CHECK_EQ(unlock_level(UnlockKind::Title, 64), 1);
+    CHECK_EQ(unlock_tier(UnlockKind::Title, 200), 0);
+    std::string err;
+    CHECK(!parse_unlocks("gold\ticon\t0\tA\n1\tcolour\t0\tB\n1\ttitle\t0\tC\n", err));  // everyone's first icon can't need a rank
+    CHECK(!parse_unlocks("1\ticon\t0\tA\n1\tcolour\t0\tB\n1\ttitle\t0\tC\nwood\ttitle\t1\tD\n", err));
+}
+
 TEST(an_edited_list_replaces_it) {
     std::string err;
     CHECK(parse_unlocks("# test\n1\ticon\t0\tDot\n1\tcolour\t0\tGrey\n1\ttitle\t0\tNew\n5\tcolour\t7\tPlum\n", err));

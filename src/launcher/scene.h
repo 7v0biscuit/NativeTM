@@ -169,6 +169,8 @@ private:
     void stage_wall(Canvas& c, const Model& m, const SceneState& s, Rect area, bool imported, int order, float alpha);
     // Who drives which import: a slot each for the two players and the computer.
     void stage_slots(Canvas& c, const Model& m, const SceneState& s, Rect area, int order, float alpha);
+    void stage_rank(Canvas& c, const OnlineProfile::Rating& r, Rect box, float alpha);
+    void rank_bar(Canvas& c, int rating, int matches, Rect r, float alpha);
     void stage_ranked(Canvas& c, const Model& m, Rect card, float alpha);
     // What the last match earned: XP, the level filling, and the rating moving.
     void stage_earned(Canvas& c, const Model& m, const SceneState& s, Rect area, float alpha);

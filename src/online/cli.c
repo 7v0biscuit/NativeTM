@@ -615,7 +615,7 @@ static int ranked(OnConn* conn, int argc, char** argv, const Pool* pool, const W
                 if (m.child && id == m.id && attempt == m.attempt && m.copy_known &&
                     on_get_bytes(&ev, ON_F_DATA, data, sizeof data, &n))
                     udp_send_to(local, &m.copy, data, n);
-            } else if (ev.type == ON_EV_LOBBY) {
+            } else if (ev.type == ON_EV_LOBBY || ev.type == ON_EV_SEARCH) {
                 print_rows_prefixed(&ev);
             } else if (ev.type == ON_EV_MATCH) {
                 char opponent[64] = "";

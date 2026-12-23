@@ -89,11 +89,12 @@ int main(int argc, char** argv) {
         OnlineState o;
         o.available = o.signed_in = true;
         o.ranked_open = {true, true, true, true, true};
-        o.unlocks = {{0, 0, 1, "Wheel"}, {0, 1, 1, "Flame"}, {0, 2, 3, "Shield"}, {0, 3, 9, "Crown"}, {1, 0, 1, "White"}, {1, 1, 4, "Teal"}};
+        o.unlocks = {{0, 0, 1, "Wheel"}, {0, 1, 1, "Flame"}, {0, 2, 3, "Shield"}, {0, 3, 9, "Crown"}, {1, 0, 1, "White"}, {1, 1, 4, "Teal"}, {2, 63, 1, "Ice Cold", 5}, {2, 64, 1, "Arena Champion", 6}};
         m.set_online(o);
     };
     OnlineProfile me;
-    read_profile({"  Road Warden  level 4  (2130 XP)  teal wheel, Rookie", "  ranked: rating 1532, Silver, 14 ranked matches this season (9 won, 5 lost)",
+    read_profile({"  Road Warden  level 4  (2130 XP)  teal wheel, Rookie", "  ranked: rating 1532, Diamond, 14 ranked matches this season (9 won, 5 lost)",
+                  "  form: 2 wins in a row, best 4, highest rating 1548", "  honours: 1 lobbies won, best tier Diamond", "  today: 1 ranked matches, first win done",
                   "  badge: season 1, ranked, Bronze", "  tm1 won against Kestrel (rating 1532)", "  tm3 lost against Rivet (rating 1518)",
                   "  smallbrawl won against Gravel (rating 1534)"}, me);
     me.colour = "Teal";
@@ -205,6 +206,20 @@ int main(int argc, char** argv) {
         m.set_online(o);
         m.point(Model::kOnline, 0);
     });
+    shot("online-ranked", [&](Model& m, SceneState&) {
+        m.set_profile(&me);
+        m.point(Model::kOnline, 0);
+    });
+    shot("online-unplaced", [&](Model& m, SceneState&) {
+        OnlineProfile p = me;
+        p.ratings[0].matches = 6;
+        p.ratings[0].tier = "Unplaced";
+        p.best_tier = 0;
+        p.today = 3;
+        p.first_win = false;
+        m.set_profile(&p);
+        m.point(Model::kOnline, 0);
+    });
     shot("online-profile", [&](Model& m, SceneState&) {
         m.set_profile(&me);
         m.set_tab(Model::kOnline, 2);
@@ -247,7 +262,7 @@ int main(int argc, char** argv) {
         st.busy = true;
         st.status = "Twisted Metal III: checking level 4 of 9";
     });
-    shot("lobby-waiting", lobby({"waiting for players"}));
+    shot("lobby-waiting", lobby({"waiting for players", "looking for ratings 1380 to 1680; 2 in range"}));
     const std::vector<std::string> six = {"lobby of 8 players:", "  seed 1: Road Warden (rating 1532)", "  seed 2: Kestrel (rating 1510)", "  seed 3: Rivet (rating 1498)",
                                           "  seed 4: Gravel (rating 1480)", "  seed 5: Moth (rating 1466)", "  seed 6: Sundog (rating 1401)",
                                           "  seed 7: Bracket (rating 1388)", "  seed 8: Tin Man (rating 1350)"};
@@ -256,6 +271,23 @@ int main(int argc, char** argv) {
     after.push_back("match 1: Road Warden beat Tin Man (ratings 1556 and 1326)");
     after.push_back("you: rating 1532 to 1556, Diamond after 15; level 4 to 5, 3105 XP; +325 XP: match 100 + win 50 + first win today 150 + win streak 25");
     shot("lobby-earned", lobby(after));
+    // A new rank: the moment it lands, and after.
+    std::vector<std::string> promoted = six;
+    promoted[1] = "  seed 1: Road Warden (rating 1488)";
+    promoted.push_back("match 1: Road Warden beat Tin Man (ratings 1512 and 1326)");
+    const auto placed = [&](const char* line) {
+        return Go([&, line](Model& m, SceneState& st) {
+            OnlineProfile p = me;
+            p.best_tier = 4;
+            m.set_profile(&p);
+            std::vector<std::string> l = promoted;
+            l.push_back(line);
+            lobby(l)(m, st);
+        });
+    };
+    const char* const up = "you: rating 1488 to 1512, Diamond after 31; level 4 to 5, 3105 XP; +500 XP: match 100 + win 50 + promotion 200 + first win today 150";
+    shot("lobby-promoting", placed(up), [](Model&, SceneState&) {});
+    shot("lobby-promoted", placed(up), [](Model&, SceneState& st) { st.time += 3; });
     after.push_back("1. Road Warden");
     shot("lobby-over", lobby(after));
     shot("lobby-playing", lobby([&] {
@@ -283,7 +315,7 @@ int main(int argc, char** argv) {
         return Go([&, tab](Model& m, SceneState& st) {
             st.faces = &faces;
             m.set_profile(&me);
-            for (const char* l : {"ready\tRoad Warden", "mine\tRoad Warden\tyou\tonline\t0\t0\t4\tSilver\t1532\tRookie\tTeal\tp2",
+            for (const char* l : {"ready\tRoad Warden", "mine\tRoad Warden\tyou\tonline\t0\t0\t4\tDiamond\t1532\tRookie\tTeal\tp2",
                                   "person\tKestrel\tfriends\tonline\t0\t2\t21\tChampion\t2210\tHotshot\tRed\tp0",
                                   "person\tRivet\tfriends\tplaying\t0\t0\t12\tGold\t1498\tDriver\tSky\tp1",
                                   "person\tGravel\tfriends\taway\t190\t0\t7\tSilver\t1312\tBrawler\tLime\t-",
