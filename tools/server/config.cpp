@@ -1,5 +1,6 @@
 #include "config.h"
 
+#include <algorithm>
 #include <fstream>
 
 const char* default_config_text() {
@@ -10,6 +11,10 @@ const char* default_config_text() {
            "key = nativetm-server.key\n"
            "ranked_games = tm1, tm2, tm3, tm4, smallbrawl\n"
            "queue_wait = 60\n"
+           "picture_limit_mb = 16\n"
+           "\n"
+           "# Players who can't go online any more, by name: banned = Name One, Name Two\n"
+           "banned =\n"
            "\n"
            "# Players sign in through one of these apps; fill in at least one.\n"
            "discord_client_id =\n"
@@ -54,14 +59,16 @@ bool load_config(const std::string& path, Config& c, std::string& err) {
             else if (k == "auth_url_base") c.auth_url_base = v;
             else if (k == "queue_wait") c.queue_wait_s = std::stoi(v);
             else if (k == "unlocks") c.unlocks = v;
-            else if (k == "ranked_games") {
-                c.ranked_games.clear();
+            else if (k == "picture_limit_mb") c.picture_limit_mb = std::min(60, std::max(0, std::stoi(v)));
+            else if (k == "ranked_games" || k == "banned") {
+                std::vector<std::string>& list = k == "banned" ? c.banned : c.ranked_games;
+                list.clear();
                 size_t i = 0;
                 while (i <= v.size()) {
                     size_t j = v.find(',', i);
                     if (j == std::string::npos) j = v.size();
                     std::string g = trim(v.substr(i, j - i));
-                    if (!g.empty()) c.ranked_games.push_back(g);
+                    if (!g.empty()) list.push_back(g);
                     i = j + 1;
                 }
             } else {

@@ -717,6 +717,13 @@ add_test(NAME server_unlocks COMMAND test_server_unlocks)
 add_executable(test_server_store server/test_store.cpp)
 target_link_libraries(test_server_store PRIVATE nativetm_server_core)
 add_test(NAME server_store COMMAND test_server_store)
+add_executable(test_server_social server/test_social.cpp)
+target_link_libraries(test_server_social PRIVATE nativetm_server_core)
+add_test(NAME server_social COMMAND test_server_social)
+add_executable(test_pictures pictures/test_pictures.cpp)
+target_link_libraries(test_pictures PRIVATE nativetm_pictures)
+target_compile_definitions(test_pictures PRIVATE NATIVETM_TEST_PICTURES="${CMAKE_CURRENT_SOURCE_DIR}/pictures/files")
+add_test(NAME pictures COMMAND test_pictures)
 add_executable(online_probe server/probe.cpp)
 target_link_libraries(online_probe PRIVATE nativetm_online)
 if(Python3_FOUND)
@@ -742,10 +749,30 @@ if(Python3_FOUND)
     set_tests_properties(server_ranked_${mode} PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
   endforeach()
 endif()
+add_executable(people_agent server/agent_main.cpp)
+target_link_libraries(people_agent PRIVATE nativetm_people)
+if(Python3_FOUND)
+  foreach(mode people pictures lossy_pictures)
+    add_test(NAME server_${mode}
+             COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/server/people.py ${mode}
+                     $<TARGET_FILE:nativetm-server> $<TARGET_FILE:launcher_spin> $<TARGET_FILE:people_agent>)
+    set_tests_properties(server_${mode} PROPERTIES TIMEOUT 120)
+  endforeach()
+  add_test(NAME server_friendly
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/server/people.py friendly
+                   $<TARGET_FILE:nativetm-server> $<TARGET_FILE:launcher_duel> $<TARGET_FILE:people_agent> ${duel_exe})
+  set_tests_properties(server_friendly PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+endif()
 if(Python3_FOUND)
   add_test(NAME server_boards
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/server/boards.py
                    $<TARGET_FILE:nativetm-server> $<TARGET_FILE:launcher_spin>)
+endif()
+
+if(Python3_FOUND)
+  # Signing in uses one fixed port on this PC, so these take turns.
+  set_tests_properties(server_signin server_boards server_connect server_people server_pictures server_lossy_pictures
+                       PROPERTIES RESOURCE_LOCK sign_in_port)
 endif()
 
 # Vehicle models and their preview, on a made-up car.

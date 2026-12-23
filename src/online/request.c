@@ -5,7 +5,7 @@
 
 #include "session.h"
 
-#define QUEUE 32
+#define QUEUE 64
 #define CACHE 64
 #define PENDING 64
 
@@ -62,9 +62,11 @@ static void send_ack(OnClient* c) {
 }
 
 /* Reads everything waiting from the server. */
-static void client_take(OnClient* c, uint64_t now) {
+static void client_take(OnClient* c, uint64_t now, int until_full) {
     uint8_t in[ON_DATAGRAM_MAX + ON_SEAL_OVERHEAD], plain[ON_DATAGRAM_MAX];
     for (int k = 0; k < 256; ++k) {
+        /* The rest stays in the socket until there is room for it. */
+        if (until_full && c->count == QUEUE) break;
         const int n = c->t.recv(c->t.self, in, sizeof in);
         if (n <= 0) break;
         const int pn = on_open(c->s, in, (size_t)n, plain, sizeof plain);
@@ -108,7 +110,7 @@ int on_request(OnClient* c, const OnMsg* req, OnMsg* reply, uint64_t (*now_ms)(v
             last = now;
             sent = 1;
         }
-        client_take(c, now);
+        client_take(c, now, 0);
         if (c->have_reply) {
             *reply = c->reply;
             c->have_reply = 0;
@@ -124,7 +126,7 @@ int on_request(OnClient* c, const OnMsg* req, OnMsg* reply, uint64_t (*now_ms)(v
 }
 
 int on_poll_event(OnClient* c, OnMsg* ev, uint64_t now_ms) {
-    client_take(c, now_ms);
+    client_take(c, now_ms, 1);
     if (!c->count) return 0;
     *ev = c->queue[c->head];
     c->head = (c->head + 1) % QUEUE;

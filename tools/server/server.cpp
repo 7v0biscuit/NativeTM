@@ -8,6 +8,7 @@
 #include "auth.h"
 #include "rank.h"
 #include "unlocks.h"
+#include "fields.h"
 
 extern "C" {
 #include "protocol.h"
@@ -22,9 +23,10 @@ static int client_send(void* self, const uint8_t* data, size_t size) {
 
 static int client_recv(void*, uint8_t*, size_t) { return 0; }  // the server reads the socket itself
 
-Server::Server(const Config& c, Store& store, const uint8_t secret[32], int64_t fixed_now)
+Server::Server(const Config& c, Store& store, Social& social, const uint8_t secret[32], int64_t fixed_now)
     : config_(c),
       store_(store),
+      social_(social),
       fixed_now_(fixed_now),
       start_ms_(net_now_ms()),
       ranked_(store,
@@ -39,7 +41,8 @@ Server::Server(const Config& c, Store& store, const uint8_t secret[32], int64_t 
                              std::printf("%s\n", line.c_str());
                              std::fflush(stdout);
                          },
-                         [this] { save(); }},
+                         [this] { save(); },
+                         [this] { return now_s(); }},
               c.queue_wait_s) {
     std::memcpy(secret_, secret, 32);
 }
@@ -92,13 +95,10 @@ void Server::hello(Client& c, const OnMsg& req) {
     on_put_str(&r, ON_F_GITHUB, config_.github_client_id.c_str());
     on_put_str(&r, ON_F_DISCORD_AUTH, authorize_url(config_, "discord").c_str());
     on_put_str(&r, ON_F_GITHUB_AUTH, authorize_url(config_, "github").c_str());
+    on_put_u32(&r, ON_F_PICTURE_LIMIT, uint32_t(config_.picture_limit_mb) << 20);
     on_peer_reply(c.peer, &c.t, &r);
 }
 
-static std::string field_str(const OnMsg& m, uint8_t tag) {
-    char buf[512];
-    return on_get_str(&m, tag, buf, sizeof buf) ? std::string(buf) : std::string();
-}
 
 void Server::put_profile(OnMsg& r, Account& a) {
     on_put_str(&r, ON_F_NAME, a.name.c_str());
@@ -181,6 +181,10 @@ void Server::sign_in(Client& c, const OnMsg& req) {
     }
     c.pending_provider.clear();
     c.pending_user.clear();
+    if (banned(*a)) {
+        reply_error(c, req, "this account can't go online any more");
+        return;
+    }
     c.account = a->id;
     c.token = store_.issue_token(a->id);
     save();
@@ -198,8 +202,13 @@ void Server::auth(Client& c, const OnMsg& req) {
         reply_error(c, req, "sign in again");
         return;
     }
+    if (banned(*a)) {
+        reply_error(c, req, "this account can't go online any more");
+        return;
+    }
     c.account = a->id;
     c.token = token;
+    social_.seen(a->id, now_s());
     OnMsg r;
     on_msg_init(&r, req.type, req.id);
     put_profile(r, *a);
@@ -215,6 +224,8 @@ void Server::profile_get(Client& c, const OnMsg& req) {
     }
     OnMsg r;
     on_msg_init(&r, req.type, req.id);
+    uint32_t person = 0;  // newer launchers also want the picture and how the two stand
+    if (on_get_u32(&req, ON_F_PERSON, &person) && person) on_put_str(&r, ON_F_PERSON, person_row(c.account, *a).c_str());
     put_profile(r, *a);
     on_peer_reply(c.peer, &c.t, &r);
 }
@@ -251,6 +262,7 @@ void Server::profile_set(Client& c, const OnMsg& req) {
             return;
         }
         a->name_season = store_.season;
+        tell_friends(a->id);
     }
     for (auto& p : parts) {
         uint32_t v;
@@ -276,7 +288,13 @@ void Server::sign_out(Client& c, const OnMsg& req) {
 void Server::delete_account(Client& c, const OnMsg& req) {
     Account* a = signed_in(c, req);
     if (!a) return;
-    store_.remove(a->id);
+    const uint64_t id = a->id;
+    const auto known = social_.people(id);
+    const std::string name = a->name;
+    end_invite(id, "", true);
+    social_.forget(id);
+    store_.remove(id);
+    for (const auto& [who, how] : known) tell(who, "changed", name);
     c.account = 0;
     c.token.clear();
     save();
@@ -288,7 +306,9 @@ void Server::delete_account(Client& c, const OnMsg& req) {
 Server::Client* Server::client_of(uint64_t account) {
     Client* best = nullptr;
     for (auto& [k, c] : clients_)
-        if (c->account == account && (!best || c->opened_ms > best->opened_ms)) best = c.get();
+        if (c->account == account &&
+            (!best || c->playing > best->playing || (c->playing == best->playing && c->opened_ms >= best->opened_ms)))
+            best = c.get();
     return best;
 }
 
@@ -309,6 +329,8 @@ void Server::queue_join(Client& c, const OnMsg& req) {
     pool.erase(std::remove_if(pool.begin(), pool.end(), [&](const PoolGame& g) {
         return std::find(config_.ranked_games.begin(), config_.ranked_games.end(), g.id) == config_.ranked_games.end();
     }), pool.end());
+    c.playing = true;
+    end_invite(a->id, "", true);  // looking for a ranked match takes back an invitation
     const std::string why = ranked_.join(a->id, std::move(pool), field_str(req, ON_F_BUILD), now_ms());
     if (!why.empty()) {
         reply_error(c, req, why);
@@ -348,6 +370,16 @@ void Server::match_result(Client& c, const OnMsg& req) {
 // Game input between the two players of a match, passed on unread.
 void Server::relay(Client& c, const OnMsg& raw) {
     uint32_t match = 0;
+    uint8_t part[ON_MSG_MAX];
+    size_t n = 0;
+    if (on_get_bytes(&raw, ON_F_PART, part, sizeof part, &n)) {
+        picture_part(c, part, n);
+        return;
+    }
+    if (on_get_bytes(&raw, ON_F_WANT, part, sizeof part, &n)) {
+        picture_want(c, part, n);
+        return;
+    }
     if (!on_get_u32(&raw, ON_F_MATCH, &match) || !match) {
         // A keep-alive: answer it, so a player waiting in the queue knows the server is still there.
         OnMsg pong;
@@ -455,6 +487,18 @@ void Server::handle(Client& c, const OnMsg& req) {
         case ON_QUEUE_LEAVE: queue_leave(c, req); break;
         case ON_MATCH_RESULT: match_result(c, req); break;
         case ON_LEADERBOARD: leaderboard(c, req); break;
+        case ON_WATCH: watch(c, req); break;
+        case ON_FIND: find(c, req); break;
+        case ON_PEOPLE: people(c, req); break;
+        case ON_TIE: tie(c, req); break;
+        case ON_TALK: talk(c, req); break;
+        case ON_SAY: say(c, req); break;
+        case ON_PICTURE_PUT: picture_put(c, req); break;
+        case ON_PICTURE_DONE: picture_done(c, req); break;
+        case ON_PICTURE_CLEAR: picture_clear(c, req); break;
+        case ON_PICTURE_GET: picture_get(c, req); break;
+        case ON_INVITE: invite(c, req); break;
+        case ON_INVITE_ANSWER: invite_answer(c, req); break;
         default: reply_error(c, req, "this server doesn't know that request"); break;
     }
 }
@@ -475,7 +519,10 @@ void Server::datagram(const UdpAddr& from, const uint8_t* p, size_t n) {
         c->opened_ms = now_ms();
         if (it != clients_.end()) on_peer_free(it->second->peer);
         Client& ref = *c;
+        // The same PC opening another session from the same port: the old one is over.
+        const uint64_t before = it != clients_.end() && it->second->watching ? it->second->account : 0;
         clients_[k] = std::move(c);
+        if (before) went_away(before);
         on_peer_welcome(ref.peer, &ref.t);
         return;
     }
@@ -502,17 +549,31 @@ void Server::step() {
         check_season();
     }
     ranked_.tick(now);
+    check_invites();
+    if (social_.dirty() && now - last_flush_ >= 1000) {
+        last_flush_ = now;
+        std::string err;
+        if (!social_.save(err)) std::fprintf(stderr, "[server] %s\n", err.c_str());
+    }
+    std::vector<uint64_t> left;  // whose menu closed
     for (auto it = clients_.begin(); it != clients_.end();) {
         Client& c = *it->second;
         on_peer_tick(c.peer, &c.t, now);
         // Forget players not heard from for a minute.
-        if (now - on_peer_last_heard(c.peer) > 60000 && on_peer_last_heard(c.peer) != 0) {
+        const uint64_t quiet = now - std::max(on_peer_last_heard(c.peer), c.opened_ms);
+        if (c.watching && quiet > kWatchQuietMs) {
+            c.watching = false;
+            left.push_back(c.account);
+        }
+        if (c.picture && now - c.picture_ms > 20000) c.picture.reset();
+        if (quiet > 60000) {
             on_peer_free(c.peer);
             it = clients_.erase(it);
         } else {
             ++it;
         }
     }
+    for (uint64_t a : left) went_away(a);
 }
 
 void Server::run() {

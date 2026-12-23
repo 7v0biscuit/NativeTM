@@ -41,6 +41,8 @@ struct Account {
     int name_season = -1;  // the season the name was last changed in
     int64_t last_win_day = -1;  // days since 1970, UTC: the day's first win earns more
     int streak = 0, best_streak = 0;  // ranked wins in a row, now and ever
+    int64_t friendly_day = -1;  // the day friendlies counts, and how many were played on it
+    int friendlies = 0;
     int peak = 0;  // the highest rating held once placed; 0 before that
     std::map<std::string, GameStats> games;
     std::vector<Badge> badges;

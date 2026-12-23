@@ -4,6 +4,7 @@
      --profile-set name=..,icon=N,colour=N,title=N
      --sign-out
      --delete-account
+     --ranked-pool FILE [--invite NAME | --join NAME]
    with --server HOST:PORT and --server-key HEX (built in for releases) and
    --online-data DIR (where online.dat, the sign-in token, is kept). */
 #ifndef NATIVETM_CLI_H

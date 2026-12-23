@@ -71,6 +71,22 @@ void Ranked::leave(uint64_t account) {
                  queue_.end());
 }
 
+std::string Ranked::friendly(uint64_t a, std::vector<PoolGame> pool_a, uint64_t b, std::vector<PoolGame> pool_b, uint64_t now_ms) {
+    if (in_lobby_.count(a) || in_lobby_.count(b)) return "one of you is already in a match";
+    if (shared(pool_a, pool_b).empty()) return "you don't have the disc of the same game";
+    leave(a);
+    leave(b);
+    start_lobby({{a, "", std::move(pool_a), now_ms, order_++}, {b, "", std::move(pool_b), now_ms, order_++}}, now_ms, true);
+    return "";
+}
+
+bool Ranked::busy(uint64_t account) const {
+    if (in_lobby_.count(account)) return true;
+    for (const Waiting& w : queue_)
+        if (w.account == account) return true;
+    return false;
+}
+
 uint64_t Ranked::opponent(uint32_t match, uint64_t account) const {
     auto it = matches_.find(match);
     if (it == matches_.end()) return 0;
@@ -100,8 +116,9 @@ static std::vector<int> seed_order(size_t size) {
     return order;
 }
 
-void Ranked::start_lobby(std::vector<Waiting> who, uint64_t now_ms) {
+void Ranked::start_lobby(std::vector<Waiting> who, uint64_t now_ms, bool friendly) {
     Lobby l;
+    l.friendly = friendly;
     l.id = next_id_++;
     // Seeded by rating; equal ratings by who queued first.
     std::stable_sort(who.begin(), who.end(), [&](const Waiting& a, const Waiting& b) {
@@ -119,7 +136,7 @@ void Ranked::start_lobby(std::vector<Waiting> who, uint64_t now_ms) {
     OnMsg ev;
     on_msg_init(&ev, ON_EV_LOBBY, 0);
     char row[128];
-    std::snprintf(row, sizeof row, "lobby of %zu players:", l.players.size());
+    std::snprintf(row, sizeof row, friendly ? "lobby of %zu players: friendly" : "lobby of %zu players:", l.players.size());
     on_put_str(&ev, ON_F_ROW, row);
     for (size_t i = 0; i < l.players.size(); ++i) {
         std::snprintf(row, sizeof row, "  seed %zu: %s (rating %d)", i + 1, name(l.players[i]).c_str(),
@@ -127,7 +144,7 @@ void Ranked::start_lobby(std::vector<Waiting> who, uint64_t now_ms) {
         on_put_str(&ev, ON_F_ROW, row);
     }
     for (uint64_t p : l.players) host_.push(p, ev);
-    host_.log("[server] ranked: lobby " + std::to_string(l.id) + " with " +
+    host_.log("[server] ranked: " + std::string(friendly ? "friendly " : "") + "lobby " + std::to_string(l.id) + " with " +
               std::to_string(l.players.size()) + " players");
     Lobby& ref = lobbies_[l.id] = std::move(l);
     start_round(ref, now_ms);
@@ -213,13 +230,33 @@ void Ranked::finish(Match& m, uint64_t winner, const char* how, uint64_t now_ms)
         std::snprintf(row, sizeof row, "match %u void: no agreed result, so it doesn't count; %s goes through", m.id,
                       name(winner).c_str());
         host_.log("[server] ranked: match " + std::to_string(m.id) + " void");
+    } else if (l.friendly) {
+        const int64_t day = clock(now_ms) / 86400;
+        for (const uint64_t p : {winner, loser}) {
+            Account* a = store_.by_id(p);
+            if (!a) continue;
+            if (a->friendly_day != day) a->friendly_day = day, a->friendlies = 0;
+            const bool left = *how != 0 && p == loser;
+            const int xp = left ? 0 : friendly_xp(p == winner, a->friendlies);
+            const int level = level_for_xp(a->xp);
+            if (!left) ++a->friendlies;
+            a->xp += xp;
+            char t[200];
+            std::snprintf(t, sizeof t, "you: friendly; level %d to %d, %lld XP; +%d XP: %s", level, level_for_xp(a->xp), a->xp, xp,
+                          left ? "left the match" : !xp ? "just for fun" : p == winner ? "match 40 + win 10" : "match 40");
+            earned[p] = t;
+        }
+        std::snprintf(row, sizeof row, "match %u: %s beat %s%s (friendly)", m.id, name(winner).c_str(), name(loser).c_str(),
+                      *how ? " by forfeit" : "");
+        host_.log("[server] ranked: friendly match " + std::to_string(m.id) + ": " + name(winner) + " beat " + name(loser));
+        host_.save();
     } else {
         Account* w = store_.by_id(winner);
         Account* lo = store_.by_id(loser);
         GameStats none_w, none_l;  // a deleted account keeps nothing
         GameStats& ws = w ? w->games[kRankedBoard] : none_w;
         GameStats& ls = lo ? lo->games[kRankedBoard] : none_l;
-        const int64_t when = int64_t(now_ms / 1000), day = when / 86400;
+        const int64_t when = clock(now_ms), day = when / 86400;
         const bool left = *how != 0;  // the loser walked out
         const int was_w = ws.rating, was_l = ls.rating;
         // Each side moves by their own K, and by less when the two keep meeting.

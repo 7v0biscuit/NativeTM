@@ -36,6 +36,10 @@ struct XpPart {
 // streak 25 for each win in a row after the first (up to 100), upset 50 for
 // beating someone rated 100 or more higher.
 std::vector<XpPart> xp_for_match(const XpFor& m);
+// A friendly match moves no rating. The day's first five earn 40, and 10 more
+// for winning; after that they are just for fun.
+constexpr int kFriendliesPaid = 5;
+int friendly_xp(bool won, int played_today);
 // Level 1 at 0 XP; level n to n+1 takes 500 + 100 * n XP.
 int level_for_xp(long long xp);
 long long xp_for_level(int level);  // total XP to reach `level`

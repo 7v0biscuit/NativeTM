@@ -546,8 +546,15 @@ static void print_rows_prefixed(const OnMsg* m) {
     fflush(stdout);
 }
 
-/* Signs in with the saved token and joins the ranked queue. */
-static int ranked_join(OnConn* conn, const Pool* pool) {
+/* How a player gets into a match: the ranked queue, by inviting someone to a
+   friendly match, or by saying yes to an invitation. */
+typedef struct Way {
+    const char *invite, *join; /* a name, or NULL */
+} Way;
+
+/* Signs in with the saved token and joins the ranked queue, or invites or
+   joins one player. */
+static int ranked_join(OnConn* conn, const Pool* pool, const Way* way) {
     if (online_server_auth(conn, 0) != 0) return 1;
     OnMsg req, reply;
     char games[500] = "";
@@ -556,7 +563,9 @@ static int ranked_join(OnConn* conn, const Pool* pool) {
         snprintf(games + used, sizeof games - used, "%s%s %s %d", i ? ";" : "", pool->game[i].id, pool->game[i].disc,
                  level_count(pool->game[i].levels));
     }
-    on_msg_init(&req, ON_QUEUE_JOIN, 0);
+    on_msg_init(&req, way->invite ? ON_INVITE : way->join ? ON_INVITE_ANSWER : ON_QUEUE_JOIN, 0);
+    if (way->invite || way->join) on_put_str(&req, ON_F_NAME, way->invite ? way->invite : way->join);
+    if (way->join) on_put_u32(&req, ON_F_ANSWER, 1);
     on_put_str(&req, ON_F_POOL, games);
     on_put_str(&req, ON_F_BUILD, NATIVETM_VERSION);
     if (on_request(conn->client, &req, &reply, net_now_ms, net_sleep_ms) != 0) {
@@ -569,7 +578,8 @@ static int ranked_join(OnConn* conn, const Pool* pool) {
         fprintf(stderr, "[nativetm] online: %s\n", why);
         return 1;
     }
-    printf("[nativetm] ranked: waiting for players\n");
+    if (way->invite) printf("[nativetm] ranked: waiting for %s to answer\n", way->invite);
+    else printf("[nativetm] ranked: waiting for %s\n", way->join ? "the match" : "players");
     fflush(stdout);
     return 0;
 }
@@ -578,8 +588,8 @@ static int ranked_join(OnConn* conn, const Pool* pool) {
 #define RANKED_SERVER_LOST_MS 10000
 #define RANKED_RECONNECTS 5
 
-static int ranked(OnConn* conn, int argc, char** argv, const Pool* pool) {
-    if (ranked_join(conn, pool) != 0) return 1;
+static int ranked(OnConn* conn, int argc, char** argv, const Pool* pool, const Way* way) {
+    if (ranked_join(conn, pool, way) != 0) return 1;
     OnMsg req, reply, ev;
     int reconnects = 0;
     char err[256];
@@ -694,7 +704,8 @@ static int ranked(OnConn* conn, int argc, char** argv, const Pool* pool) {
                over, so start a new session and wait in the queue again. */
             if (m.child) on_proc_free(m.child);
             m.child = NULL;
-            if (++reconnects > RANKED_RECONNECTS) {
+            /* An invitation doesn't outlive its connection. */
+            if (way->invite || way->join || ++reconnects > RANKED_RECONNECTS) {
                 fprintf(stderr, "[nativetm] online: lost the NativeTM server\n");
                 rc = 1;
                 break;
@@ -703,7 +714,7 @@ static int ranked(OnConn* conn, int argc, char** argv, const Pool* pool) {
             fflush(stdout);
             online_server_close(conn);
             while (rc < 0) {
-                if (online_server_open(argc, argv, conn) == 0 && ranked_join(conn, pool) == 0) break;
+                if (online_server_open(argc, argv, conn) == 0 && ranked_join(conn, pool, way) == 0) break;
                 online_server_close(conn);
                 if (++reconnects > RANKED_RECONNECTS) {
                     fprintf(stderr, "[nativetm] online: lost the NativeTM server\n");
@@ -773,7 +784,11 @@ int online_cli(int argc, char** argv) {
         case PROFILE_SET: rc = profile_set(&conn, value); break;
         case SIGN_OUT: rc = sign_out(&conn, 0); break;
         case DELETE: rc = sign_out(&conn, 1); break;
-        case RANKED: rc = ranked(&conn, argc, argv, &pool); break;
+        case RANKED: {
+            const Way way = {arg_value(argc, argv, "--invite"), arg_value(argc, argv, "--join")};
+            rc = ranked(&conn, argc, argv, &pool, &way);
+            break;
+        }
         case BOARD:
             rc = leaderboard(&conn, value, arg_value(argc, argv, "--season"), arg_value(argc, argv, "--page"));
             break;

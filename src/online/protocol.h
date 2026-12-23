@@ -5,6 +5,8 @@
 
 #define ON_PROTOCOL_VERSION 1
 #define ON_DEFAULT_PORT 47631
+#define ON_PART_BYTES 1000 /* of a picture in one packet */
+#define ON_WANT_MOST 128   /* parts asked for at once */
 
 /* Requests. */
 enum {
@@ -18,7 +20,19 @@ enum {
     ON_MATCH_RESULT = 8,   /* match, winner (1 or 2) */
     ON_LEADERBOARD = 9,    /* board, season, page -> rows */
     ON_QUEUE_LEAVE = 10,
-    ON_AUTH = 11           /* token: names this session's account */
+    ON_AUTH = 11,          /* token: names this session's account */
+    ON_WATCH = 12,         /* stay online in the menu: this session hears ON_EV_PEOPLE */
+    ON_FIND = 13,          /* name (part of it) -> person rows */
+    ON_PEOPLE = 14,        /* [more] -> person rows: requests, friends, people talked with, blocks */
+    ON_TIE = 15,           /* name, action: add accept remove block unblock report[, text] -> person row */
+    ON_TALK = 16,          /* name[, before] -> message rows, newest first */
+    ON_SAY = 17,           /* name, text */
+    ON_PICTURE_PUT = 18,   /* size, hash: then ON_RAW parts */
+    ON_PICTURE_DONE = 19,  /* -> the parts still missing, or none: it is your picture now */
+    ON_PICTURE_CLEAR = 20,
+    ON_PICTURE_GET = 21,   /* name -> hash, size, kind: then ON_RAW wants */
+    ON_INVITE = 22,        /* name, pool, build: invite them to a friendly match */
+    ON_INVITE_ANSWER = 23  /* name, answer (1 yes, with pool and build; 0 no) */
 };
 
 /* Events from the server. */
@@ -27,7 +41,8 @@ enum {
     ON_EV_MATCH = 0x42,     /* your next match: match id, opponent, your port */
     ON_EV_MATCH_END = 0x43, /* match id, winner, ratings */
     ON_EV_STANDINGS = 0x44, /* the lobby is over: places */
-    ON_EV_ERROR = 0x45      /* message */
+    ON_EV_ERROR = 0x45,     /* message */
+    ON_EV_PEOPLE = 0x46     /* action, name[, text]: message asked friend changed invite invite-over */
 };
 
 /* Field tags. */
@@ -68,7 +83,20 @@ enum {
     ON_F_ROUND = 34,        /* u32: bracket round, from 1 */
     ON_F_BUILD = 35,        /* str: the NativeTM version (dev for builds from source) */
     ON_F_POOL = 36,         /* str: the games a player can be drawn into: "id disc levels;..." */
-    ON_F_LEVEL_DRAWN = 37   /* u32: the match's level, from 0 (ON_F_GAME is its game) */
+    ON_F_LEVEL_DRAWN = 37,  /* u32: the match's level, from 0 (ON_F_GAME is its game) */
+    ON_F_PERSON = 38,       /* str, repeated: a player, tab-separated (tools/server/people.cpp);
+                               in a request, u32 1: send it */
+    ON_F_ACTION = 39,       /* str */
+    ON_F_TEXT = 40,         /* str */
+    ON_F_MORE = 41,         /* u32: there is more; send this back to get it */
+    ON_F_BEFORE = 42,       /* u32: messages older than this one */
+    ON_F_SIZE = 43,         /* u32: bytes */
+    ON_F_HASH = 44,         /* str */
+    ON_F_KIND = 45,         /* str: png, jpg or gif */
+    ON_F_PART = 46,         /* bytes: u16 part number, then up to ON_PART_BYTES of the picture */
+    ON_F_WANT = 47,         /* bytes: u16 part numbers */
+    ON_F_ANSWER = 48,       /* u32 */
+    ON_F_PICTURE_LIMIT = 49 /* u32: the largest picture the server takes, in bytes */
 };
 
 #endif

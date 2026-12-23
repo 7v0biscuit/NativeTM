@@ -68,6 +68,10 @@ UdpSocket* udp_open(uint16_t port, char* err, size_t cap) {
     BOOL excl = TRUE;
     setsockopt(fd, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char*)&excl, sizeof excl);
 #endif
+    /* Room for a burst of packets, such as part of a profile picture. */
+    int room = 1 << 20;
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (const char*)&room, sizeof room);
+    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, (const char*)&room, sizeof room);
     struct sockaddr_in a;
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;

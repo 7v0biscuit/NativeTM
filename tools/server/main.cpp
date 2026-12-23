@@ -109,7 +109,12 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "[server] %s\n", err.c_str());
         return 1;
     }
-    Server server(config, store, secret, fixed_now);
+    Social social;
+    if (!social.load(config.data, err)) {
+        std::fprintf(stderr, "[server] %s\n", err.c_str());
+        return 1;
+    }
+    Server server(config, store, social, secret, fixed_now);
     if (!server.open(err)) {
         std::fprintf(stderr, "[server] %s\n", err.c_str());
         return 1;

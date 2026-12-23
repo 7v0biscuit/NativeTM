@@ -33,6 +33,8 @@ long long xp_for_level(int level) {
     return total;
 }
 
+int friendly_xp(bool won, int played_today) { return played_today >= kFriendliesPaid ? 0 : won ? 50 : 40; }
+
 int level_for_xp(long long xp) {
     int level = 1;
     long long need = 600;  // to reach level 2

@@ -24,6 +24,9 @@ struct RankedHost {
     std::function<uint64_t(uint64_t account)> last_heard;
     std::function<void(const std::string& line)> log;
     std::function<void()> save;
+    // The real time, in Unix seconds: what day it is, and when a match was.
+    // (now_ms everywhere else only says how long things take.)
+    std::function<int64_t()> clock = {};
 };
 
 // The name ranked ratings and boards are kept under.
@@ -45,6 +48,11 @@ public:
     // "" when queued, else why not.
     std::string join(uint64_t account, std::vector<PoolGame> pool, const std::string& build, uint64_t now_ms);
     void leave(uint64_t account);
+    // A match between two players who chose each other: one round, no rating.
+    // "" when it has started, else why it can't.
+    std::string friendly(uint64_t a, std::vector<PoolGame> pool_a, uint64_t b, std::vector<PoolGame> pool_b, uint64_t now_ms);
+    // Waiting in the queue, or in a lobby or match.
+    bool busy(uint64_t account) const;
     // A player's copy of the game says who won (1 or 2), or 0 for no result.
     std::string report(uint64_t account, uint32_t match, uint32_t attempt, uint32_t winner, uint64_t now_ms);
     // The other player of a running match, if `account` plays in it (else 0).
@@ -73,6 +81,7 @@ private:
     };
     struct Lobby {
         uint32_t id;
+        bool friendly = false;
         std::vector<uint64_t> players;  // by seed
         std::map<uint64_t, std::vector<PoolGame>> pools;
         std::vector<uint64_t> alive;    // this round's bracket slots (0 = a bye)
@@ -82,7 +91,7 @@ private:
         std::map<uint64_t, int> place;
     };
 
-    void start_lobby(std::vector<Waiting> who, uint64_t now_ms);
+    void start_lobby(std::vector<Waiting> who, uint64_t now_ms, bool friendly = false);
     void start_round(Lobby& l, uint64_t now_ms);
     void draw(Match& m, const Lobby& l);  // the game and level
     void start_match(Match& m);
@@ -90,6 +99,7 @@ private:
     void end_lobby(Lobby& l);
     bool gone(uint64_t account, uint64_t now_ms, uint64_t quiet_ms) const;
     std::string name(uint64_t account);
+    int64_t clock(uint64_t now_ms) const { return host_.clock ? host_.clock() : int64_t(now_ms / 1000); }
 
     Store& store_;
     RankedHost host_;

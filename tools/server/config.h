@@ -13,6 +13,8 @@ struct Config {
     std::string github_client_id, github_client_secret;
     std::string auth_url_base;  // empty: the real Discord and GitHub; tests point it at a fake
     int queue_wait_s = 60;      // start a lobby of 4+ after this long
+    int picture_limit_mb = 16;  // the largest profile picture; 0: none are taken
+    std::vector<std::string> banned;  // names that can't go online
     std::string unlocks;        // an edited unlocks.txt to use instead of the built-in list
 };
 
