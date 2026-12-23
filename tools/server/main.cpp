@@ -1,4 +1,5 @@
 // nativetm-server [--config FILE] [--now UNIX_SECONDS]
+// Without --config it uses server.conf in the current folder, writing one if needed.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -74,7 +75,20 @@ int main(int argc, char** argv) {
     }
     Config config;
     std::string err;
-    if (!config_path.empty() && !load_config(config_path, config, err)) {
+    if (config_path.empty()) {
+        config_path = "server.conf";
+        if (!std::ifstream(config_path)) {
+            std::ofstream o(config_path);
+            o << default_config_text();
+            if (!o.flush()) {
+                std::fprintf(stderr, "[server] cannot write %s\n", config_path.c_str());
+                return 1;
+            }
+            std::printf("[server] wrote %s: fill in a sign-in app there, then restart the server\n",
+                        config_path.c_str());
+        }
+    }
+    if (!load_config(config_path, config, err)) {
         std::fprintf(stderr, "[server] %s\n", err.c_str());
         return 1;
     }
@@ -101,6 +115,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::printf("[server] public key %s\n", hex(pub, 32).c_str());
+    if (config.discord_client_id.empty() && config.github_client_id.empty())
+        std::printf("[server] nobody can sign in yet: %s has no Discord or GitHub app\n", config_path.c_str());
     std::printf("[server] ready on UDP port %d\n", config.port);
     std::fflush(stdout);
     server.run();

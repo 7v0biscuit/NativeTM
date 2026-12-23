@@ -91,6 +91,48 @@ int online_server_built_in(void) {
     return NATIVETM_SERVER[0] != 0 && parse_key(NATIVETM_SERVER_KEY, key) == 0;
 }
 
+static void close_connection(OnConn* conn) {
+    if (conn->client) on_client_free(conn->client);
+    if (conn->sock) udp_close(conn->sock);
+    conn->client = NULL;
+    conn->sock = NULL;
+}
+
+/* Opens a connection to HOST:PORT. 0 = open, 1 = its name can't be found,
+   -1 = nothing will work (said why). */
+static int open_address(OnConn* conn, const char* address, const uint8_t key[32]) {
+    const char* colon = strrchr(address, ':');
+    char host[256];
+    if (!colon || (size_t)(colon - address) >= sizeof host) {
+        fprintf(stderr, "[nativetm] online: the server setting isn't HOST:PORT\n");
+        return -1;
+    }
+    memcpy(host, address, (size_t)(colon - address));
+    host[colon - address] = 0;
+    char err[256];
+    conn->sock = udp_open(0, err, sizeof err);
+    if (!conn->sock) {
+        fprintf(stderr, "[nativetm] online: %s\n", err);
+        return -1;
+    }
+    /* A failed look-up's error names the host; the caller keeps it out of sight. */
+    if (udp_set_peer(conn->sock, host, (uint16_t)strtol(colon + 1, NULL, 10), err, sizeof err) != 0) {
+        close_connection(conn);
+        return 1;
+    }
+    conn->t = udp_transport(conn->sock);
+    conn->client = on_client_new(&conn->t, key);
+    if (conn->client) return 0;
+    close_connection(conn);
+    return -1;
+}
+
+static int answers(OnConn* conn) {
+    OnMsg req, reply;
+    on_msg_init(&req, ON_HELLO, 0);
+    return on_request(conn->client, &req, &reply, net_now_ms, net_sleep_ms) == 0;
+}
+
 int online_server_open(int argc, char** argv, OnConn* conn) {
     memset(conn, 0, sizeof *conn);
     const char* server = arg_value(argc, argv, "--server");
@@ -104,29 +146,30 @@ int online_server_open(int argc, char** argv, OnConn* conn) {
         fprintf(stderr, "[nativetm] online: this build has no NativeTM server set up\n");
         return -1;
     }
-    const char* colon = strrchr(server, ':');
-    char host[256];
-    if (!colon || (size_t)(colon - server) >= sizeof host) {
-        fprintf(stderr, "[nativetm] online: the server setting isn't HOST:PORT\n");
-        return -1;
+    /* A build can hold several addresses for the server ("HOST:PORT,HOST:PORT"),
+       so a PC that can't look a name up, or can't reach one of them, still
+       gets there: the first that answers is used. */
+    const int several = strchr(server, ',') != NULL;
+    int found = 0;
+    for (const char* at = server; *at;) {
+        while (*at == ' ' || *at == ',') ++at;
+        size_t n = strcspn(at, ", ");
+        if (!n) break;
+        char one[300];
+        if (n >= sizeof one) n = sizeof one - 1;
+        memcpy(one, at, n);
+        one[n] = 0;
+        at += strcspn(at, ", ");
+        const int opened = open_address(conn, one, key);
+        if (opened < 0) return -1;
+        if (opened > 0) continue;
+        found = 1;
+        if (!several || answers(conn)) return 0;
+        close_connection(conn);
     }
-    memcpy(host, server, (size_t)(colon - server));
-    host[colon - server] = 0;
-    const long port = strtol(colon + 1, NULL, 10);
-    char err[256];
-    conn->sock = udp_open(0, err, sizeof err);
-    if (!conn->sock) {
-        fprintf(stderr, "[nativetm] online: %s\n", err);
-        return -1;
-    }
-    if (udp_set_peer(conn->sock, host, (uint16_t)port, err, sizeof err) != 0) {
-        /* The error names the host; keep the server's address out of sight. */
-        fprintf(stderr, "[nativetm] online: couldn't find the NativeTM server\n");
-        return -1;
-    }
-    conn->t = udp_transport(conn->sock);
-    conn->client = on_client_new(&conn->t, key);
-    return conn->client ? 0 : -1;
+    fprintf(stderr, found ? "[nativetm] online: the NativeTM server didn't answer\n"
+                          : "[nativetm] online: couldn't find the NativeTM server\n");
+    return -1;
 }
 
 void online_server_close(OnConn* conn) {

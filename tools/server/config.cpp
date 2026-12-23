@@ -2,6 +2,22 @@
 
 #include <fstream>
 
+const char* default_config_text() {
+    return "# NativeTM server settings. Restart the server after changing them.\n"
+           "# docs/online-server.md (online-server.md in the download) explains each.\n"
+           "port = 47631\n"
+           "data = nativetm-server.dat\n"
+           "key = nativetm-server.key\n"
+           "ranked_games = tm1, tm2, tm3, tm4, smallbrawl\n"
+           "queue_wait = 60\n"
+           "\n"
+           "# Players sign in through one of these apps; fill in at least one.\n"
+           "discord_client_id =\n"
+           "discord_client_secret =\n"
+           "github_client_id =\n"
+           "github_client_secret =\n";
+}
+
 static std::string trim(const std::string& s) {
     size_t a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r");
     return a == std::string::npos ? "" : s.substr(a, b - a + 1);

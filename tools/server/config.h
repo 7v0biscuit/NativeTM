@@ -16,4 +16,7 @@ struct Config {
     std::string unlocks;        // an edited unlocks.txt to use instead of the built-in list
 };
 
+// server.conf for a server that has none yet: every setting, ready to fill in.
+const char* default_config_text();
+
 bool load_config(const std::string& path, Config& c, std::string& err);

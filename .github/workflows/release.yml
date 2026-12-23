@@ -36,6 +36,16 @@ jobs:
           git checkout --detach FETCH_HEAD
       - name: Check that no game data is committed
         run: python3 tools/check_no_game_data.py .
+      # A download with no server can't play ranked, so none is published.
+      - name: Check that the NativeTM server is set
+        env:
+          SERVER: ${{ secrets.NATIVETM_SERVER }}
+          KEY: ${{ secrets.NATIVETM_SERVER_KEY }}
+        run: |
+          if [ -z "$SERVER" ] || [ -z "$KEY" ]; then
+            echo "::error::Set the NATIVETM_SERVER and NATIVETM_SERVER_KEY secrets first (docs/online-server.md, step 4). Nothing was published."
+            exit 1
+          fi
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -153,6 +163,10 @@ jobs:
           echo "$out"
           if [ -n "$NATIVETM_SERVER" ]; then want="a NativeTM server is built in"; else want="no NativeTM server is built into this build"; fi
           case "$out" in *"$want"*) ;; *) echo "expected: $want"; exit 1 ;; esac
+          # Not an error: the server may simply not be running right now.
+          if [ -n "$NATIVETM_SERVER" ] && ! "./$pkg/NativeTM" --leaderboard level; then
+            echo "::warning::This download couldn't reach the NativeTM server. Check that the server and its tunnel are running."
+          fi
           cmake -E tar cf "$pkg.zip" --format=zip "$pkg"
           ls -l "$pkg.zip"
           echo "PKG=$pkg.zip" >> "$GITHUB_ENV"

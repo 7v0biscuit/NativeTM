@@ -12,8 +12,9 @@ Release downloads include it in the `server` folder, with this guide and
 
 ## 1. Settings
 
-Make a folder for the server, put `nativetm-server` in it, and write
-`server.conf` next to it:
+Make a folder for the server, put `nativetm-server` in it and start it. The
+first run writes `server.conf` with every game open for ranked; fill in a
+sign-in app (step 3) and start it again. The settings:
 
 ```ini
 port = 47631
@@ -37,7 +38,7 @@ never from the players.
 Start it:
 
 ```bash
-./nativetm-server --config server.conf
+./nativetm-server
 ```
 
 The first run makes the key file and prints:
@@ -92,10 +93,11 @@ Secrets and variables → Actions → New repository secret**:
 
 | Secret | Value |
 | --- | --- |
-| `NATIVETM_SERVER` | the playit.gg tunnel address, `HOST:PORT` |
+| `NATIVETM_SERVER` | the playit.gg tunnel address, `HOST:PORT`; give its IP as well, `HOST:PORT,IP:PORT`, so players whose PC can't look the name up still connect |
 | `NATIVETM_SERVER_KEY` | the public key the server printed (64 hex digits) |
 
-Set both, or neither: the release workflow stops if only one is set. The
+Set both: the release workflow stops before publishing anything if one is
+missing, and warns if a finished download can't reach the server. The
 next release is then built with the server inside; `NativeTM --online-check`
 says whether a download has one, without showing the address. Builds from
 the repository never have one, and GitHub's checks make sure of it.

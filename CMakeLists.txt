@@ -30,7 +30,7 @@ add_subdirectory(src/net)
 # The NativeTM server release builds talk to. It comes from the GitHub
 # secrets NATIVETM_SERVER and NATIVETM_SERVER_KEY, never from the repository;
 # builds from source have none unless --server and --server-key are given.
-set(NATIVETM_SERVER "" CACHE STRING "HOST:PORT of the NativeTM server (release builds)")
+set(NATIVETM_SERVER "" CACHE STRING "HOST:PORT of the NativeTM server, or several with commas (release builds)")
 set(NATIVETM_SERVER_KEY "" CACHE STRING "The NativeTM server's public key, 64 hex digits (release builds)")
 if((NATIVETM_SERVER STREQUAL "") AND NOT (NATIVETM_SERVER_KEY STREQUAL ""))
   message(FATAL_ERROR "NATIVETM_SERVER_KEY is set but NATIVETM_SERVER isn't: set both or neither")

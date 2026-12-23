@@ -722,6 +722,10 @@ if(Python3_FOUND)
                    $<TARGET_FILE:nativetm-server> $<TARGET_FILE:online_probe>)
 endif()
 if(Python3_FOUND)
+  add_test(NAME server_connect
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/server/connect.py
+                   $<TARGET_FILE:nativetm-server> $<TARGET_FILE:launcher_spin>)
+  set_tests_properties(server_connect PROPERTIES TIMEOUT 120)
   add_test(NAME server_signin
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/server/signin.py
                    $<TARGET_FILE:nativetm-server> $<TARGET_FILE:launcher_spin>)
