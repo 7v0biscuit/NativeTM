@@ -86,6 +86,7 @@ static const char* s_dump_ram_dir;
 static long s_dump_every = 1;
 static long s_hash_every;
 static long s_frame;
+static int s_hardware; /* the renderer made last draws on the graphics card */
 static InputScript s_input;
 static int s_have_input;
 
@@ -186,8 +187,21 @@ static const uint8_t* window_frame(int* w, int* h, int* bytes) {
         }
     }
     *bytes = 3;
-    gpu_sync_vram(d.x, d.y, d.depth24 ? (d.width * 3 + 1) / 2 : d.width, d.height);
-    if (gpu_frame_rgb_area(d, s_rgb, w, h) != 0) return NULL;
+    /* A movie's picture or a blank screen stays the same until the next
+       console frame, and fetching it means waiting for the graphics card. */
+    static uint64_t fetched = UINT64_MAX;
+    static GpuDisplay was;
+    static int fw, fh;
+    const int still = s_hardware && (d.depth24 || !d.enabled);
+    if (!still || fetched != (uint64_t)s_frame || memcmp(&was, &d, sizeof d) != 0) {
+        fetched = UINT64_MAX;
+        if (d.enabled) gpu_sync_vram(d.x, d.y, d.depth24 ? (d.width * 3 + 1) / 2 : d.width, d.height);
+        if (gpu_frame_rgb_area(d, s_rgb, &fw, &fh) != 0) return NULL;
+        if (still) fetched = (uint64_t)s_frame;
+        was = d;
+    }
+    *w = fw;
+    *h = fh;
     return s_rgb;
 }
 
@@ -395,7 +409,6 @@ static int s_result;
 static int s_exit_on_result;
 static const char* s_result_file;
 
-static int s_hardware; /* the renderer made last draws on the graphics card */
 
 /* Pictures shown a second (frame smoothing), 60 without it. */
 static int s_picture_hz = 60;
@@ -704,6 +717,19 @@ static void use_scaled_reads(int scale) {
 #endif
 }
 
+/* Tests: lose the graphics card after so many submits. */
+static void lose_for_test(GpuBackend* backend) {
+    const char* lose = getenv("NATIVETM_TEST_LOSE_GPU");
+    if (!lose || !s_hardware) return;
+#ifdef NATIVETM_HAVE_VULKAN
+    if (strcmp(s_renderer_name, "vulkan") == 0) vk_renderer_lose_after(backend, atoi(lose));
+#endif
+#ifdef NATIVETM_HAVE_D3D12
+    if (strcmp(s_renderer_name, "dx12") == 0) dx_renderer_lose_after(backend, atoi(lose));
+#endif
+    (void)backend;
+}
+
 #ifdef NATIVETM_HAVE_WINDOW
 /* What the window could share with the renderer in use. */
 static void offer_device(WindowDevice* share) {
@@ -739,6 +765,7 @@ static void use_shared_device(const WindowDevice* share, int scale, int true_col
             gpu_replace_backend(moved);
             dx_renderer_destroy(old);
             s_show = dx_renderer_show;
+            lose_for_test(moved);
         } else {
             window_stop_sharing();
         }
@@ -1199,16 +1226,7 @@ int main(int argc, char** argv) {
     s_scale_asked = scale;
     s_true_colour_asked = true_colour;
     gpu_init(backend);
-    /* Tests: lose the graphics card after so many submits. */
-    const char* lose = getenv("NATIVETM_TEST_LOSE_GPU");
-    if (lose && s_hardware) {
-#ifdef NATIVETM_HAVE_VULKAN
-        if (strcmp(s_renderer_name, "vulkan") == 0) vk_renderer_lose_after(backend, atoi(lose));
-#endif
-#ifdef NATIVETM_HAVE_D3D12
-        if (strcmp(s_renderer_name, "dx12") == 0) dx_renderer_lose_after(backend, atoi(lose));
-#endif
-    }
+    lose_for_test(backend);
     rt_precise_reset();
     if (precise > 0 && !s_hardware) {
         printf("[nativetm] precise vertices need a hardware renderer; drawing on whole pixels\n");
