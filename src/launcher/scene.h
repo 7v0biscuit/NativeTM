@@ -87,6 +87,7 @@ struct SceneState {
     // launcher shows a progress card instead of the bare status line.
     std::string busy_title;
     double busy_since = -1;
+    bool can_stop = false;  // Back stops what is under way
     // When the hand-over to a game began, for the fade into it (-1: none).
     std::string launch_title;
     double launch_at = -1;

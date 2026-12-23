@@ -24,6 +24,8 @@ struct LauncherHost {
     std::function<bool(const std::string& disc, bool rebuild, const std::vector<std::string>& args,
                        const std::function<void(const std::string&)>& status, std::string& err)>
         prepare;
+    // Stops prepare() where it is; what was built before stays.
+    std::function<void()> stop_prepare;
     // Starts the game prepared last and waits for it to close. Returns its exit
     // code, or -1 with err set.
     std::function<int(std::string& err)> play;

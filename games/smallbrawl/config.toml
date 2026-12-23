@@ -5,6 +5,9 @@
 name = "Twisted Metal: Small Brawl"
 # Folder written by `nativetm-recomp extract <your disc> extracted/smallbrawl`.
 extracted_dir = "../../extracted/smallbrawl"
+# The program these settings were made for (SHA-256). Another release of the
+# game is built without them.
+program = "6019ff738c916081f75e49844cca72b9ce67b22b40e02c6bc2a9fabfd1274ce1"
 # The boot executable is read from SYSTEM.CNF. Set it here to override:
 # executable = "NAME_OF.EXE"
 

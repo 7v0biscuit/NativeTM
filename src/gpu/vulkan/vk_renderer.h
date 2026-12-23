@@ -17,6 +17,11 @@ extern "C" {
 GpuBackend* vk_renderer_create(uint16_t* vram, int scale, int true_colour);
 void vk_renderer_destroy(GpuBackend* backend);
 const char* vk_renderer_device_name(GpuBackend* backend);
+/* The graphics card stopped answering (a driver reset or update, an unplugged
+   card): make a new renderer. */
+int vk_renderer_lost(GpuBackend* backend);
+/* Tests: be lost after this many more submits. */
+void vk_renderer_lose_after(GpuBackend* backend, int submits);
 /* Copies a rectangle of the scaled VRAM image (scaled pixels) into `rgba`,
    4 bytes per pixel, rows packed. Returns 0, or -1 when it does not fit the
    read-back buffer or the device fails. For full-resolution frame dumps. */

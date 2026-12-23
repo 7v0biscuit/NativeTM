@@ -54,16 +54,22 @@ void dxctx_begin(DxCtx* c) {
 int dxctx_submit(DxCtx* c) {
     if (!c->recording) return 0;
     c->recording = false;
-    if (FAILED(c->list->Close())) return -1;
+    if (c->lose_after > 0 && --c->lose_after == 0) c->lost = true;
+    if (FAILED(c->list->Close())) c->lost = true;
+    if (c->lost) return -1;
     ID3D12CommandList* lists[1] = {c->list};
     c->queue->ExecuteCommandLists(1, lists);
     UINT64 v = ++c->fence_value;
-    if (FAILED(c->queue->Signal(c->fence, v))) return -1;
+    if (FAILED(c->queue->Signal(c->fence, v))) {
+        c->lost = true;
+        return -1;
+    }
     if (c->fence->GetCompletedValue() < v) {
         c->fence->SetEventOnCompletion(v, c->event);
         WaitForSingleObject(c->event, INFINITE);
     }
-    return c->device->GetDeviceRemovedReason() == S_OK ? 0 : -1;
+    c->lost = c->device->GetDeviceRemovedReason() != S_OK;
+    return c->lost ? -1 : 0;
 }
 
 void dxctx_destroy(DxCtx* c) {

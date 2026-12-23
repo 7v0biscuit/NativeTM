@@ -13,6 +13,11 @@ void gpu_init(GpuBackend* backend) {
     gpu_reset();
 }
 
+void gpu_replace_backend(GpuBackend* backend) {
+    g_gpu.backend = backend;
+    if (backend->write) backend->write(backend->self, 0, 0, 1024, 512);
+}
+
 void gpu_reset(void) {
     GpuBackend* backend = g_gpu.backend;
     memset(&g_gpu, 0, sizeof(g_gpu));

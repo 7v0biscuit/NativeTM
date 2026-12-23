@@ -297,4 +297,19 @@ TEST(parses_modules_and_named_cars) {
     CHECK(!load_config(write_config("nogroup", "[modules]\nnames = \"DATA/MAIN.MR\"\n").string(), c, err));
 }
 
+TEST(another_release_keeps_nothing_that_is_an_address) {
+    const std::string hash(64, 'a');
+    auto p = write_config("release", "[game]\nname = \"G\"\nprogram = \"" + hash + "\"\n[functions]\nentries = [0x80010000]\n[patches]\ncode = [0x80010000, 0]\n");
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(p.string(), c, err));
+    CHECK_EQ(c.program, hash);
+    forget_addresses(c);
+    CHECK_EQ(c.name, std::string("G"));
+    CHECK(c.entries.empty());
+    CHECK(c.code_patches.empty());
+    CHECK(c.program.empty());
+    CHECK(!load_config(write_config("shorthash", "[game]\nprogram = \"abc\"\n").string(), c, err));
+}
+
 int main() { return run_all_tests(); }

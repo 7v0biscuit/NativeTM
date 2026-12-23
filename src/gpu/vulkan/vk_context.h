@@ -16,6 +16,8 @@ typedef struct {
     VkCommandBuffer cmd;
     VkFence fence;
     int recording;
+    int lost; /* the graphics card stopped answering: nothing more is drawn */
+    int lose_after; /* tests: submits until it is lost, 0 for never */
 } VkCtx;
 
 /* Returns 0 on success; on failure everything created is released. */

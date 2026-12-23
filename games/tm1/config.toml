@@ -5,6 +5,9 @@
 name = "Twisted Metal"
 # Folder written by `nativetm-recomp extract <your disc> extracted/tm1`.
 extracted_dir = "../../extracted/tm1"
+# The program these settings were made for (SHA-256). Another release of the
+# game is built without them.
+program = "e806e22cb8103f56cccad1819623c563fff1ce76523e42ec78c5d57375fd13e4"
 # The boot executable is read from SYSTEM.CNF. Set it here to override:
 # executable = "NAME_OF.EXE"
 

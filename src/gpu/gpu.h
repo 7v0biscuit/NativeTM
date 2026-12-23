@@ -23,6 +23,9 @@ typedef struct {
 /* backend may be NULL: drawing commands are then decoded but not drawn. */
 void gpu_init(GpuBackend* backend);
 void gpu_reset(void);
+/* Carries on with another backend mid-game: it is given all of VRAM as the 1x
+   copy has it. */
+void gpu_replace_backend(GpuBackend* backend);
 GpuBackend* gpu_backend(void); /* the backend passed to gpu_init */
 /* Brings the 1x VRAM copy up to date from the backend for a region (wrapping
    at the edges), e.g. before saving a frame. */

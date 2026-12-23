@@ -11,6 +11,7 @@
 // Started without a disc, NativeTM opens its menu (launcher_app.cpp), where
 // games, settings and memory cards are picked; --headless keeps the old
 // behaviour of starting the last disc played.
+#include <atomic>
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -36,6 +37,7 @@
 #include "launcher_app.h"
 #include "unlocks.h"
 #include "imported.h"
+#include "update.h"
 #include "updater.h"
 #include "config.h"
 #include "recompile.h"
@@ -344,7 +346,8 @@ std::vector<nativetm::vehicles::NamedNumber> stat_numbers(const std::string& id,
     if (!disc || !list_files(*disc, files, err) || !read_disc_file(*disc, files, "SYSTEM.CNF", cnf) ||
         !load_config((base_dir() / "games" / id / "config.toml").string(), cfg, err) ||
         !read_disc_file(*disc, files, boot_exe_from_system_cnf(std::string(cnf.begin(), cnf.end())), program) ||
-        !parse_psx_exe(program, exe, err))
+        !parse_psx_exe(program, exe, err) ||
+        (!cfg.program.empty() && cfg.program != nativetm::launcher::update::sha256_hex(program.data(), program.size())))
         return out;
     std::map<std::string, std::vector<uint8_t>> read;  // the disc's other files with numbers in them
     for (const StatDef& d : cfg.stats) {
@@ -398,6 +401,7 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
         passthrough.push_back("--file-mods");
         passthrough.push_back((mods_dir / "files").string());
     }
+    const std::string program_hash = nativetm::launcher::update::sha256_hex(s.req.exe.data(), s.req.exe.size());
     // They may replace the program too, so convert the one the game will run.
     const auto files_option = std::find(passthrough.begin(), passthrough.end(), "--file-mods");
     if (files_option != passthrough.end() && files_option + 1 != passthrough.end() &&
@@ -415,6 +419,17 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
     const fs::path config_path = config_of(s.game->id);
     RecompConfig cfg;
     if (!load_config(config_path.string(), cfg, err)) return false;
+    if (!cfg.program.empty() && cfg.program != program_hash) {
+        // Another release, or a changed disc: nothing NativeTM knows by its
+        // address in the program can be relied on.
+        if (online) {
+            err = "Online play needs the release of " + std::string(s.game->title) + " that NativeTM knows, and this disc has another one.";
+            return false;
+        }
+        std::printf("[nativetm] this disc has another release of %s: vehicle imports, stats and online play are off\n", s.game->title);
+        std::fflush(stdout);
+        forget_addresses(cfg);
+    }
     if (cfg.modules.placed) {
         PsxExe program;
         std::vector<std::string> paths;
@@ -506,8 +521,12 @@ void print_progress(const std::string& line) {
     std::fflush(stdout);
 }
 
+// Set to stop a build that is under way.
+std::atomic<bool> g_stop_build{false};
+
 // Builds the game (quick when it was built before).
 bool build_session(Session& s, std::string& err, const std::function<void(const std::string&)>& progress) {
+    s.req.stop = &g_stop_build;
     if (!build_game_plugin(s.req, s.plugin, err, progress)) return false;
     s.req.force = false;
     return true;
@@ -904,9 +923,11 @@ int main(int argc, char** argv) {
         const bool rebuild_flag = rebuild;
         host.stat_numbers = stat_numbers;
         host.vehicle_file = vehicle_file;
+        host.stop_prepare = [] { g_stop_build = true; };
         host.prepare = [&](const std::string& disc, bool rebuild, const std::vector<std::string>& args,
                            const std::function<void(const std::string&)>& status, std::string& err) {
             auto s = std::make_shared<Session>();
+            g_stop_build = false;
             // Options given on the command line win over the menu's settings.
             std::vector<std::string> pass = args;
             pass.insert(pass.end(), passthrough.begin(), passthrough.end());

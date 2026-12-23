@@ -11,5 +11,6 @@
 **Working on NativeTM**
 - [Building](building.md): compiling it, every option, and how a game is set up
 - [Contributing](../CONTRIBUTING.md): the rules and how to send a change
+- [Compatibility list](compatibility.json): the exact release each game's settings are for, and what was measured
 - [Roadmap](design/roadmap.md): what is done and what comes next
 - [Design notes](design): how each part works and why, written as it was planned

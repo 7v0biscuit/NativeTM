@@ -369,6 +369,7 @@ int run_launcher(const LauncherHost& host) {
         }
     };
     refresh_online();
+    bool preparing = false;  // the worker is getting a game ready
     bool online_busy = false, naming = false;  // the worker runs an online command; it waits for a name
     std::string offered_name;
     // The profile and the leaderboards are fetched in the background when
@@ -493,6 +494,12 @@ int run_launcher(const LauncherHost& host) {
     SDL_AudioStream* speaker = nullptr;
     // A bio stays up until it is put away: Select turns the page, Back closes it.
     auto key = [&](Input in) -> Request {
+        // It also stops a game that is being built.
+        if (in == Input::back && preparing && worker.busy() && host.stop_prepare && model.panel() == Model::Panel::none) {
+            host.stop_prepare();
+            worker.set_status("Stopping");
+            return {};
+        }
         // Back stops an online command that is taking its time, such as a
         // sign-in left open in the browser.
         if (in == Input::back && online_busy && model.panel() == Model::Panel::none) return {Action::online_leave, 0};
@@ -1080,7 +1087,8 @@ int run_launcher(const LauncherHost& host) {
         st.busy_since = st.time;
         const bool rebuild = model.rebuild_next();
         const std::vector<std::string> args = model.game_args();
-        st.busy = true;
+        st.busy = preparing = true;
+        st.can_stop = bool(host.stop_prepare);
         set_status("Getting " + title + " ready", false, 0);
         worker.set_status("");
         worker.start(
@@ -1089,9 +1097,13 @@ int run_launcher(const LauncherHost& host) {
                                     err);
             },
             [&, title, rebuild](bool ok, const std::string& err) {
-                st.busy = false;
+                st.busy = preparing = st.can_stop = false;
                 st.busy_title.clear();
                 st.busy_since = -1;
+                if (!ok && err == "stopped") {
+                    set_status("Stopped. The parts already built are kept for next time", false, 6);
+                    return;
+                }
                 if (!ok) {
                     set_status(err.empty() ? title + " could not be built" : err, true, 12);
                     return;
@@ -2089,8 +2101,9 @@ int run_launcher(const LauncherHost& host) {
         if (quiet.busy()) host.cancel_online(true);
     }
     if (worker.busy()) {
-        // Let a build that is under way finish rather than cut it off.
+        // A build under way is stopped; an update is left to finish.
         SDL_HideWindow(window);
+        if (preparing && host.stop_prepare) host.stop_prepare();
         worker.join();
     }
     if (model.dirty()) save();

@@ -75,6 +75,7 @@
 #include "dx_renderer.h"
 #endif
 #ifdef NATIVETM_HAVE_WINDOW
+#include "pacer.h"
 #include "window.h"
 #endif
 
@@ -189,6 +190,7 @@ static const uint8_t* window_frame(int* w, int* h) {
 
 static void stop(int code) {
     if (s_window_open) {
+        window_print_stats();
         if (s_screenshot && window_screenshot(s_screenshot) != 0)
             fprintf(stderr, "[nativetm] cannot write %s\n", s_screenshot);
         window_close();
@@ -390,13 +392,18 @@ static int s_result;
 static int s_exit_on_result;
 static const char* s_result_file;
 
-/* Pictures shown per console refresh (frame smoothing), 1 without it. */
-static int s_pictures = 1;
+static int s_hardware; /* the renderer made last draws on the graphics card */
+
+/* Pictures shown a second (frame smoothing), 60 without it. */
+static int s_picture_hz = 60;
 /* Read the controllers as late as the next frame allows (window only). */
 static int s_late_input;
 
+static void replace_lost_renderer(void);
+
 static void on_frame(void) {
     ++s_frame;
+    if (s_hardware) replace_lost_renderer();
     gpu_predict_vblank();
     /* While the menus go by themselves they go as fast as they can, silent
        and with only a glimpse of the picture. */
@@ -418,15 +425,18 @@ static void on_frame(void) {
 #ifdef NATIVETM_HAVE_WINDOW
     if (s_window_open && s_late_input) window_frame_done();
     if (s_window_open) {
-        for (int k = 0; k < (skipping ? s_frame % 10 == 0 : s_pictures); ++k) {
+        float at[PICTURES_MAX] = {0};
+        const int pictures = skipping ? s_frame % 10 == 0 : pacer_pictures((uint64_t)s_frame, s_picture_hz, at);
+        for (int k = 0; k < pictures; ++k) {
+            if (s_frame_limit_on && !skipping && window_skip_picture(1000000000ull / (uint64_t)s_picture_hz)) continue;
             /* Picture k: the newest frame carried forward to its moment
                (frame smoothing), or the real frame. */
-            float t = gpu_predict_enabled() && !skipping ? gpu_predict_t(k, s_pictures) : 0.0f;
+            float t = gpu_predict_enabled() && !skipping ? gpu_predict_at(at[k]) : 0.0f;
             int ahead = t > 0.0f && gpu_predict_begin(t) == 0;
             int w = 0, h = 0;
             const uint8_t* rgb = window_frame(&w, &h);
             if (ahead) gpu_predict_end();
-            if (s_frame_limit_on && !skipping) window_wait_frame(1000000000ull / 60 / (uint64_t)s_pictures);
+            if (s_frame_limit_on && !skipping) window_wait_frame(1000000000ull / (uint64_t)s_picture_hz);
             if (rgb) window_present(rgb, w, h);
         }
         /* Online play waits on the other player each frame, and an input
@@ -611,8 +621,6 @@ static uint8_t* read_disc_file(PsxDisc* disc, const char* path, size_t* size) {
 static const char* s_renderer_name = "software";
 
 /* Creates the chosen renderer, or prints why it cannot and returns NULL. */
-static int s_hardware; /* the renderer made last draws on the graphics card */
-
 static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
     s_hardware = 0;
     if (strcmp(name, "software") == 0) {
@@ -649,6 +657,56 @@ static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
     (void)true_colour;
     printf("[nativetm] renderer '%s' is not available in this build\n", name);
     return NULL;
+}
+
+/* Reads the shown picture at full resolution from the renderer in use. */
+static void use_scaled_reads(int scale) {
+    s_scale = scale;
+    s_read_scaled = NULL;
+#ifdef NATIVETM_HAVE_VULKAN
+    if (strcmp(s_renderer_name, "vulkan") == 0) s_read_scaled = vk_renderer_read_scaled;
+#endif
+#ifdef NATIVETM_HAVE_D3D12
+    if (strcmp(s_renderer_name, "dx12") == 0) s_read_scaled = dx_renderer_read_scaled;
+#endif
+}
+
+/* A driver reset or update takes the graphics card away for a moment: start
+   the renderer again, or carry on with the software one if it stays away. */
+static int s_scale_asked = 1, s_true_colour_asked;
+static void replace_lost_renderer(void) {
+    GpuBackend* old = gpu_backend();
+    const char* name = s_renderer_name;
+    int lost = 0;
+    static int times;
+#ifdef NATIVETM_HAVE_VULKAN
+    if (strcmp(name, "vulkan") == 0) lost = vk_renderer_lost(old);
+#endif
+#ifdef NATIVETM_HAVE_D3D12
+    if (strcmp(name, "dx12") == 0) lost = dx_renderer_lost(old);
+#endif
+    if (!lost) return;
+    printf("[nativetm] the graphics card stopped answering (frame %ld): starting the renderer again\n", s_frame);
+    gpu_replace_backend(soft_renderer_create(gpu_vram()));
+#ifdef NATIVETM_HAVE_VULKAN
+    if (strcmp(name, "vulkan") == 0) vk_renderer_destroy(old);
+#endif
+#ifdef NATIVETM_HAVE_D3D12
+    if (strcmp(name, "dx12") == 0) dx_renderer_destroy(old);
+#endif
+    /* Three times and it is not going to get better. */
+    GpuBackend* again = ++times <= 3 ? make_renderer(name, s_scale_asked, s_true_colour_asked) : NULL;
+    if (again) {
+        gpu_replace_backend(again);
+    } else {
+        s_hardware = 0;
+        s_renderer_name = "software";
+        gpu_set_precise_lookup(NULL);
+        gpu_predict_enable(0);
+        printf("[nativetm] carrying on with the software renderer\n");
+    }
+    if (s_window_open) use_scaled_reads(s_scale_asked);
+    fflush(stdout);
 }
 
 static void log_stat(const char* line) { printf("[nativetm] stats: %s\n", line); }
@@ -1043,7 +1101,19 @@ int main(int argc, char** argv) {
         }
     }
     if (!backend) return 1;
+    s_scale_asked = scale;
+    s_true_colour_asked = true_colour;
     gpu_init(backend);
+    /* Tests: lose the graphics card after so many submits. */
+    const char* lose = getenv("NATIVETM_TEST_LOSE_GPU");
+    if (lose && s_hardware) {
+#ifdef NATIVETM_HAVE_VULKAN
+        if (strcmp(s_renderer_name, "vulkan") == 0) vk_renderer_lose_after(backend, atoi(lose));
+#endif
+#ifdef NATIVETM_HAVE_D3D12
+        if (strcmp(s_renderer_name, "dx12") == 0) dx_renderer_lose_after(backend, atoi(lose));
+#endif
+    }
     rt_precise_reset();
     if (precise > 0 && !s_hardware) {
         printf("[nativetm] precise vertices need a hardware renderer; drawing on whole pixels\n");
@@ -1092,21 +1162,15 @@ int main(int argc, char** argv) {
         if (smoothing && frame_limit) {
             /* Pictures per console refresh: as many as the screen shows. */
             int hz = refresh_hz ? refresh_hz : window_refresh_hz();
-            s_pictures = (hz + 30) / 60;
-            if (s_pictures < 1) s_pictures = 1;
-            if (s_pictures > 4) s_pictures = 4;
+            if (!refresh_hz && hz > 240) hz = 240;
+            if (hz >= 57 && hz <= 60) hz = 60; /* 59.94 and the like */
+            s_picture_hz = hz;
             gpu_predict_enable(1);
-            printf("[nativetm] frame smoothing: %d pictures per refresh (%d Hz screen)\n", s_pictures, hz);
+            printf("[nativetm] frame smoothing: %d pictures a second\n", hz);
         }
         s_late_input = late_input && frame_limit;
         s_screenshot = screenshot;
-        s_scale = scale;
-#ifdef NATIVETM_HAVE_VULKAN
-        if (strcmp(s_renderer_name, "vulkan") == 0) s_read_scaled = vk_renderer_read_scaled;
-#endif
-#ifdef NATIVETM_HAVE_D3D12
-        if (strcmp(s_renderer_name, "dx12") == 0) s_read_scaled = dx_renderer_read_scaled;
-#endif
+        use_scaled_reads(scale);
     }
 #else
     (void)fullscreen;

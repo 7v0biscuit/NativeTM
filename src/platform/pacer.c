@@ -1,13 +1,31 @@
 #include "pacer.h"
 
 uint64_t pacer_wait_ns(FramePacer* p, uint64_t now_ns, uint64_t period_ns) {
-    if (p->next_ns == 0 || (now_ns > p->next_ns && now_ns - p->next_ns > 4 * period_ns)) {
+    if (p->next_ns == 0 || (now_ns > p->next_ns && now_ns - p->next_ns > 4 * period_ns && now_ns - p->next_ns > PACER_STALL_NS)) {
         p->next_ns = now_ns + period_ns;
         return 0;
     }
     uint64_t wait = now_ns < p->next_ns ? p->next_ns - now_ns : 0;
     p->next_ns += period_ns;
     return wait;
+}
+
+int pacer_skip(FramePacer* p, uint64_t now_ns, uint64_t period_ns) {
+    if (p->next_ns == 0 || now_ns < p->next_ns + period_ns || now_ns - p->next_ns > PACER_STALL_NS || p->skipped >= PACER_SKIP_MAX) {
+        p->skipped = 0;
+        return 0;
+    }
+    ++p->skipped;
+    p->next_ns += period_ns;
+    return 1;
+}
+
+int pacer_pictures(uint64_t frame, int hz, float at[PICTURES_MAX]) {
+    int n = 0;
+    const uint64_t rate = (uint64_t)hz;
+    for (uint64_t p = (frame * rate + 59) / 60; p * 60 < (frame + 1) * rate && n < PICTURES_MAX; ++p)
+        at[n++] = (float)(p * 60 - frame * rate) / (float)hz;
+    return n;
 }
 
 uint64_t pacer_late_input_wait_ns(const FramePacer* p, uint64_t now_ns, uint64_t work_ns, uint64_t margin_ns) {

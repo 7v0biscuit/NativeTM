@@ -55,3 +55,9 @@ void vk_renderer_destroy(GpuBackend* backend) {
 const char* vk_renderer_device_name(GpuBackend* backend) {
     return ((VkRenderer*)backend->self)->ctx.props.deviceName;
 }
+
+int vk_renderer_lost(GpuBackend* backend) { return ((VkRenderer*)backend->self)->ctx.lost; }
+
+void vk_renderer_lose_after(GpuBackend* backend, int submits) {
+    ((VkRenderer*)backend->self)->ctx.lose_after = submits;
+}

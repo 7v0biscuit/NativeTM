@@ -15,6 +15,9 @@ extern "C" {
    Returns 0 on success; otherwise writes the reason to err. */
 int plugin_load(const char* path, char* err, size_t cap);
 
+/* Whether the plugin at path would load, without using it. */
+int plugin_check(const char* path, char* err, size_t cap);
+
 /* Where the loaded game starts (0 before a plugin is loaded). */
 uint32_t plugin_entry_pc(void);
 /* The game's default --cpu-speed, or 0 for the runtime default. */

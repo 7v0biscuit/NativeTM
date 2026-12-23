@@ -57,6 +57,12 @@ extern "C" void dx_renderer_destroy(GpuBackend* backend) {
     destroy((DxRenderer*)backend->self);
 }
 
+extern "C" int dx_renderer_lost(GpuBackend* backend) { return ((DxRenderer*)backend->self)->ctx.lost; }
+
+extern "C" void dx_renderer_lose_after(GpuBackend* backend, int submits) {
+    ((DxRenderer*)backend->self)->ctx.lose_after = submits;
+}
+
 extern "C" const char* dx_renderer_device_name(GpuBackend* backend) {
     return ((DxRenderer*)backend->self)->ctx.name;
 }

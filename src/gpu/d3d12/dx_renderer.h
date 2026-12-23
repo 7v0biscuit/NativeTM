@@ -19,6 +19,11 @@ GpuBackend* dx_renderer_create(uint16_t* vram, int scale, int true_colour);
 void dx_renderer_destroy(GpuBackend* backend);
 /* Adapter name, UTF-8. */
 const char* dx_renderer_device_name(GpuBackend* backend);
+/* The graphics card stopped answering (a driver reset or update, an unplugged
+   card): make a new renderer. */
+int dx_renderer_lost(GpuBackend* backend);
+/* Tests: be lost after this many more submits. */
+void dx_renderer_lose_after(GpuBackend* backend, int submits);
 /* Copies a rectangle of the scaled VRAM texture (scaled pixels) into `rgba`,
    4 bytes per pixel, rows packed. Returns 0, or -1 when it does not fit the
    read-back buffer or the device fails. */

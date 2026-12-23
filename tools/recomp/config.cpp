@@ -67,6 +67,16 @@ bool parse_list(const std::string& text, std::vector<uint32_t>& out) {
 
 }  // namespace
 
+void forget_addresses(RecompConfig& cfg) {
+    RecompConfig kept;
+    kept.name = cfg.name;
+    kept.extracted_dir = cfg.extracted_dir;
+    kept.exe_path = cfg.exe_path;
+    kept.output_dir = cfg.output_dir;
+    kept.cpu_speed = cfg.cpu_speed;
+    cfg = kept;
+}
+
 bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
     std::ifstream f(path);
     if (!f) {
@@ -107,6 +117,7 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
         if (key == "game.name") ok = parse_string(value, out.name);
         else if (key == "game.extracted_dir") ok = parse_string(value, s) && (out.extracted_dir = resolve(s), true);
         else if (key == "game.executable") ok = parse_string(value, executable);
+        else if (key == "game.program") ok = parse_string(value, out.program) && out.program.size() == 64;
         else if (key == "output.dir") ok = parse_string(value, s) && (out.output_dir = resolve(s), true);
         else if (key == "functions.entries") ok = parse_list(value, out.entries);
         else if (key == "functions.skip") ok = parse_list(value, out.skip);

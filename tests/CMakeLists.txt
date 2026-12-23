@@ -441,6 +441,15 @@ if(NATIVETM_VULKAN)
                    -DRENDERER=vulkan -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/backend_frame.cmake)
   set_tests_properties(vulkan_frame_shows_rectangle PROPERTIES
                        SKIP_REGULAR_EXPRESSION "Vulkan is not available on this machine")
+  # A graphics card that stops answering: the renderer starts again and the
+  # picture is still right.
+  add_test(NAME vulkan_comes_back_after_the_card_is_lost
+           COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:display_test> -DEXE=${display_exe} -DLOSE=1
+                   -DCHECK=$<TARGET_FILE:check_bmp> -DDIR=${CMAKE_CURRENT_BINARY_DIR}/vulkan_lost
+                   -DRENDERER=vulkan -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/backend_frame.cmake)
+  set_tests_properties(vulkan_comes_back_after_the_card_is_lost PROPERTIES
+                       ENVIRONMENT "NATIVETM_TEST_LOSE_GPU=2"
+                       SKIP_REGULAR_EXPRESSION "Vulkan is not available on this machine")
 endif()
 
 # The same with Direct3D 12 (CI uses the WARP software device), and the
@@ -453,6 +462,13 @@ if(NATIVETM_D3D12)
                    -DCHECK=$<TARGET_FILE:check_bmp> -DDIR=${CMAKE_CURRENT_BINARY_DIR}/dx12_dump
                    -DRENDERER=dx12 -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/backend_frame.cmake)
   set_tests_properties(dx12_frame_shows_rectangle PROPERTIES
+                       SKIP_REGULAR_EXPRESSION "Direct3D 12 is not available on this machine")
+  add_test(NAME dx12_comes_back_after_the_card_is_lost
+           COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:display_test> -DEXE=${display_exe} -DLOSE=1
+                   -DCHECK=$<TARGET_FILE:check_bmp> -DDIR=${CMAKE_CURRENT_BINARY_DIR}/dx12_lost
+                   -DRENDERER=dx12 -P ${CMAKE_CURRENT_SOURCE_DIR}/gpu/backend_frame.cmake)
+  set_tests_properties(dx12_comes_back_after_the_card_is_lost PROPERTIES
+                       ENVIRONMENT "NATIVETM_TEST_LOSE_GPU=2"
                        SKIP_REGULAR_EXPRESSION "Direct3D 12 is not available on this machine")
   add_test(NAME launcher_falls_back
            COMMAND display_test --headless --frames 2 ${display_exe})
@@ -511,6 +527,9 @@ add_test(NAME pad_map COMMAND test_pad_map)
 add_executable(test_pacer platform/test_pacer.cpp)
 target_link_libraries(test_pacer PRIVATE nativetm_window_fit)
 add_test(NAME pacer COMMAND test_pacer)
+add_executable(test_frame_stats platform/test_frame_stats.cpp)
+target_link_libraries(test_frame_stats PRIVATE nativetm_window_fit)
+add_test(NAME frame_stats COMMAND test_frame_stats)
 add_executable(test_audio_sync platform/test_audio_sync.cpp)
 target_link_libraries(test_audio_sync PRIVATE nativetm_window_fit)
 add_test(NAME audio_sync COMMAND test_audio_sync)
@@ -557,6 +576,7 @@ add_executable(test_plugin plugin/test_plugin.cpp)
 target_link_libraries(test_plugin PRIVATE nativetm_plugin_host)
 add_dependencies(test_plugin test_fake_game_plugin)
 add_test(NAME plugin COMMAND test_plugin $<TARGET_FILE:test_fake_game_plugin>)
+add_test(NAME compatibility_list COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_compatibility.py ${PROJECT_SOURCE_DIR})
 add_test(NAME plugin_api COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/plugin/check_api.py ${PROJECT_SOURCE_DIR})
 
 # The one-click player, end to end on a synthetic disc image: recognise the
@@ -592,6 +612,13 @@ if(NATIVETM_WINDOW AND NATIVETM_PLUGIN_CC)
   set_tests_properties(player_reuses_its_build PROPERTIES ENVIRONMENT "${player_env}"
                        FIXTURES_REQUIRED player_frames FAIL_REGULAR_EXPRESSION "Recompiling"
                        PASS_REGULAR_EXPRESSION "stopped after 1 frames")
+  # A disc with another release than the settings were made for still plays,
+  # without anything that goes by address.
+  add_test(NAME player_plays_another_release
+           COMMAND nativetm-player --headless --renderer software --frames 1 ${player_image}/test.cue)
+  set_tests_properties(player_plays_another_release PROPERTIES
+                       ENVIRONMENT "NATIVETM_CC=${NATIVETM_PLUGIN_CC};NATIVETM_DATA_DIR=${CMAKE_CURRENT_BINARY_DIR}/player_release;NATIVETM_TEST_GAME=${CMAKE_CURRENT_SOURCE_DIR}/plugin/other_release.toml"
+                       PASS_REGULAR_EXPRESSION "another release.*stopped after 1 frames" TIMEOUT 900)
   # A file mod can replace the game's program: the player converts that one.
   set(player_swap ${CMAKE_CURRENT_BINARY_DIR}/player_swap)
   add_test(NAME player_swap_setup COMMAND ${CMAKE_COMMAND} -E copy ${launcher_exe} ${player_swap}/mods/test/files/BIN/TEST.EXE)
@@ -651,6 +678,12 @@ if(NATIVETM_WINDOW AND NATIVETM_PLUGIN_CC)
   set_tests_properties(player_recompiles_unpacked_code PROPERTIES ENVIRONMENT "${unpack_env}"
                        FIXTURES_REQUIRED player_unpack_clean TIMEOUT 900
                        PASS_REGULAR_EXPRESSION "captured new game code at 80110000.*1 in 1 unpacked code blocks.*game code returned \\(v0 = 00000000\\)")
+  add_executable(test_build_game plugin/test_build_game.cpp ${PROJECT_SOURCE_DIR}/tools/player/build_game.cpp)
+  target_include_directories(test_build_game PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/tools/player)
+  target_link_libraries(test_build_game PRIVATE nativetm_recomp_lib nativetm_plugin_host SDL3::SDL3-static)
+  add_dependencies(test_build_game nativetm-player)  # it fills the sdk folder
+  add_test(NAME player_build_game COMMAND test_build_game ${NATIVETM_PLUGIN_CC} $<TARGET_FILE_DIR:nativetm-player>/sdk)
+  set_tests_properties(player_build_game PROPERTIES TIMEOUT 900)
   add_test(NAME player_self_test COMMAND nativetm-player --self-test)
   set_tests_properties(player_self_test PROPERTIES ENVIRONMENT "${player_env}" PASS_REGULAR_EXPRESSION "self-test passed")
 endif()
@@ -682,7 +715,7 @@ add_executable(nativetm-launcher-snapshot launcher/snapshot.cpp)
 target_link_libraries(nativetm-launcher-snapshot PRIVATE nativetm_launcher nativetm_vehicles)
 add_test(NAME xmb_menu_draws_frames
          COMMAND nativetm-launcher-snapshot ${CMAKE_CURRENT_BINARY_DIR}/launcher_frames)
-set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 73 frames")
+set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 74 frames")
 # The menu is drawn on several threads: the same frames under a race checker.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   get_target_property(launcher_sources nativetm_launcher SOURCES)

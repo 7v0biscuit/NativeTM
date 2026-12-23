@@ -162,6 +162,18 @@ void Scene::draw_setting_art(Canvas& c, Rect r, const Option& o, float at, doubl
             fonts_.body.draw(c, row ? (choice == 0 ? "On your screen" : "On your screen: the same") : "The game's own steps", 12.5f * u_, r.x + 14 * u_,
                              y - r.h * 0.3f, kWarm, 0.8f * alpha);
         }
+    } else if (key == "picture-rate") {
+        // A second as a row of strokes, one for each picture (every fourth shown).
+        static const int rates[] = {0, 30, 60, 120, 144, 165, 240};
+        const int hz = rates[std::clamp(choice, 0, 6)], n = (hz ? hz : 240) / 4;
+        const float x0 = r.x + 60 * u_, span = r.w - 120 * u_, y = r.y + r.h * 0.4f;
+        const float go = still_ ? 0.6f : std::fmod(t * 0.25f, 1.f);
+        for (int i = 0; i < n; ++i) {
+            const float at_x = (float(i) + 0.5f) / float(n);
+            const bool past = at_x < go;
+            line(c, x0 + span * at_x, y - 16 * u_, x0 + span * at_x, y + 16 * u_, 1.6f * u_, past ? kEmber : kInk, (past ? 0.9f : 0.25f) * alpha);
+        }
+        big(hz ? std::to_string(hz) + " A SECOND" : std::string("AS FAST AS YOUR SCREEN"), mx, r.y + r.h - 20 * u_, 22 * u_, 1.f);
     } else if (key == "frame-limit") {
         const bool on = choice == 0;
         const float R = r.h * 0.38f, cy = r.y + r.h * 0.66f;

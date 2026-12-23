@@ -116,15 +116,23 @@ void vkctx_begin(VkCtx* c) {
 int vkctx_submit(VkCtx* c) {
     if (!c->recording) return 0;
     c->recording = 0;
-    if (vkEndCommandBuffer(c->cmd) != VK_SUCCESS) return -1;
+    if (c->lose_after > 0 && --c->lose_after == 0) c->lost = 1;
+    if (vkEndCommandBuffer(c->cmd) != VK_SUCCESS || c->lost) {
+        c->lost = 1;
+        return -1;
+    }
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.commandBufferCount = 1;
     si.pCommandBuffers = &c->cmd;
-    if (vkQueueSubmit(c->queue, 1, &si, c->fence) != VK_SUCCESS) return -1;
+    if (vkQueueSubmit(c->queue, 1, &si, c->fence) != VK_SUCCESS) {
+        c->lost = 1;
+        return -1;
+    }
     VkResult r = vkWaitForFences(c->device, 1, &c->fence, VK_TRUE, UINT64_MAX);
     vkResetFences(c->device, 1, &c->fence);
     vkResetCommandBuffer(c->cmd, 0);
     if (r != VK_SUCCESS) {
+        c->lost = 1;
         fprintf(stderr, "[nativetm] Vulkan device lost (%d)\n", (int)r);
         return -1;
     }

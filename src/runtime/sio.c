@@ -31,6 +31,7 @@ typedef struct {
     uint8_t* data; /* NULL: no card */
     char* path;
     uint8_t flag;
+    int copied; /* the .bak copy is up to date for this session */
 } Card;
 
 static Pad s_pads[2];
@@ -85,6 +86,34 @@ static void format_card(uint8_t* d) {
     }
 }
 
+/* 1: read, 0: there but not a whole card, -1: not there. */
+static int read_card(const char* path, uint8_t* data) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return -1;
+    const size_t n = fread(data, 1, CARD_SIZE, f);
+    fclose(f);
+    return n == CARD_SIZE;
+}
+
+/* Writes a card file whole or not at all. */
+static int write_card(const char* path, const uint8_t* data) {
+    char part[4200];
+    snprintf(part, sizeof part, "%s.part", path);
+    FILE* f = fopen(part, "wb");
+    if (!f) return -1;
+    const size_t n = fwrite(data, 1, CARD_SIZE, f);
+    if (fclose(f) != 0 || n != CARD_SIZE) {
+        remove(part);
+        return -1;
+    }
+#ifdef _WIN32
+    remove(path); /* rename() does not replace a file there */
+#endif
+    if (rename(part, path) == 0) return 0;
+    remove(part);
+    return -1;
+}
+
 int rt_memcard_attach(int slot, const char* path) {
     if (slot < 0 || slot > 1) return -1;
     Card* c = &s_cards[slot];
@@ -98,20 +127,31 @@ int rt_memcard_attach(int slot, const char* path) {
     if (!c->data || !c->path) return -1;
     strcpy(c->path, path);
     c->flag = 0x08; /* "not written since power on" */
-    FILE* f = fopen(path, "rb");
-    if (f) {
-        size_t n = fread(c->data, 1, CARD_SIZE, f);
-        fclose(f);
-        if (n == CARD_SIZE) return 0;
+    c->copied = 0;
+    const int found = read_card(path, c->data);
+    if (found > 0) return 0;
+    if (found == 0) {
+        /* Not a whole card: put it aside and use the copy made before it was
+           last written. */
+        char aside[4200], copy[4200];
+        snprintf(aside, sizeof aside, "%s.damaged", path);
+        snprintf(copy, sizeof copy, "%s.bak", path);
+        remove(aside);
+        if (rename(path, aside) != 0) {
+            printf("[nativetm] the memory card %s is damaged and cannot be put aside\n", path);
+            return -1;
+        }
+        const int back = read_card(copy, c->data) > 0;
+        printf("[nativetm] the memory card %s was damaged: %s (the damaged file is kept as %s)\n", path,
+               back ? "using its last copy" : "starting a new one", aside);
+        if (back) return write_card(path, c->data);
     }
     format_card(c->data);
-    f = fopen(path, "wb");
-    if (!f) {
+    c->copied = 1; /* nothing on it to copy */
+    if (write_card(path, c->data) != 0) {
         printf("[nativetm] cannot create the memory card %s\n", path);
         return -1;
     }
-    fwrite(c->data, 1, CARD_SIZE, f);
-    fclose(f);
     return 0;
 }
 
@@ -126,6 +166,15 @@ static void save_frame(Card* c, uint16_t frame) {
     fclose(f);
 }
 
+/* The first write of a session: keep what the card held until now. */
+static void keep_copy(Card* c) {
+    if (c->copied) return;
+    c->copied = 1;
+    char copy[4200];
+    snprintf(copy, sizeof copy, "%s.bak", c->path);
+    if (write_card(copy, c->data) != 0) rt_log_once("cannot copy the memory card before writing it (slot %u)", (unsigned)(c - s_cards));
+}
+
 /* The BIOS memory card functions (bios_card.c) work on the same cards. */
 uint8_t* sio_card_data(int slot) { return slot >= 0 && slot < 2 ? s_cards[slot].data : NULL; }
 
@@ -134,6 +183,7 @@ uint8_t sio_card_flag(int slot) { return slot >= 0 && slot < 2 ? s_cards[slot].f
 void sio_card_store(int slot, uint16_t frame, const uint8_t* src) {
     Card* c = &s_cards[slot];
     if (!c->data || frame >= CARD_FRAMES) return;
+    keep_copy(c);
     memcpy(c->data + (size_t)frame * 128, src, 128);
     save_frame(c, frame);
     c->flag = 0x00;
@@ -142,6 +192,7 @@ void sio_card_store(int slot, uint16_t frame, const uint8_t* src) {
 void sio_card_format(int slot) {
     Card* c = &s_cards[slot];
     if (!c->data) return;
+    keep_copy(c);
     format_card(c->data);
     for (uint16_t f = 0; f < 64; ++f) save_frame(c, f);
     c->flag = 0x00;
@@ -320,6 +371,7 @@ static uint8_t exchange(uint8_t b, int* ack) {
         *ack = 0;
         if (!frame_ok) return 0xFF;
         if (!s_prev) return 0x4E; /* bad checksum */
+        keep_copy(c);
         memcpy(c->data + (size_t)s_sector * 128, s_buf, 128);
         save_frame(c, s_sector);
         c->flag = 0x00;

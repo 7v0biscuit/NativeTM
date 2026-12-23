@@ -19,7 +19,7 @@ Icon setting_icon(const char* key) {
     static const Pair pairs[] = {
         {"renderer", Icon::monitor},     {"scale", Icon::resolution},   {"widescreen", Icon::widescreen},
         {"filter", Icon::pixels},        {"fullscreen", Icon::fullscreen}, {"frame-limit", Icon::gauge},
-        {"smoothing", Icon::motion},     {"late-input", Icon::bolt},
+        {"smoothing", Icon::motion},     {"picture-rate", Icon::motion},     {"late-input", Icon::bolt},
         {"cpu-speed", Icon::chip},       {"true-colour", Icon::colour}, {"precise-vertices", Icon::vertices},
         {"motion", Icon::monitor},       {"updates", Icon::import},     {"rebuild", Icon::wrench},
     };
@@ -124,6 +124,9 @@ Model::Model(bool windows) {
         {"smoothing", "Frame smoothing",
          "Adds pictures between the game's own, so it moves smoothly on a fast screen. It adds no delay.",
          "--smoothing", {{"Predict ahead", "predict"}, {"Off", "off"}}, 0, 0, false},
+        {"picture-rate", "Pictures a second", "How many pictures frame smoothing makes. The game itself keeps its own speed.",
+         "--refresh-rate", {{"Match the screen", "auto"}, {"30", "30"}, {"60", "60"}, {"120", "120"}, {"144", "144"}, {"165", "165"}, {"240", "240"}},
+         0, 0, false},
         {"late-input", "Low-latency input",
          "Checks your controller at the last moment, so what you press shows up sooner.",
          "--late-input", {{"On", "on"}, {"Off", "off"}}, 0, 0, false},
@@ -189,7 +192,7 @@ std::vector<Item> Model::items(int category) const {
         };
         static const std::vector<Group> tabs_of[] = {
             {{"Screen", {"renderer", "fullscreen", "widescreen", "filter"}}, {"Detail", {"scale", "true-colour", "precise-vertices"}}},
-            {{"Smoothness", {"smoothing", "frame-limit"}}, {"Response", {"late-input", "cpu-speed"}}},
+            {{"Smoothness", {"smoothing", "picture-rate", "frame-limit"}}, {"Response", {"late-input", "cpu-speed"}}},
             {},
             {{"This menu", {"motion", "updates"}}, {"Games", {"rebuild"}}}};
         const int t = tab_[kSettings];

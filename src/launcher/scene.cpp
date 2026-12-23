@@ -1274,6 +1274,8 @@ void Scene::draw_busy_card(Canvas& c, const SceneState& s) {
     const float fpx = 11.5f * u_;
     if (!foot.empty())
         body.draw(c, foot, fpx, right - body.width(foot, fpx), by + bh + 17 * u_, kMuted, 0.9f * a);
+    if (s.can_stop)
+        body.draw(c, s.pad_hints ? "Back stops it" : "Esc stops it", fpx, tx, by + bh + 17 * u_, kMuted, 0.9f * a);
 }
 
 void Scene::draw_drop(Canvas& c) {

@@ -384,8 +384,11 @@ void gpu_predict_vblank(void) {
 int gpu_predict_step(void) { return P.step; }
 
 float gpu_predict_t(int k, int count) {
-    if (count < 1) count = 1;
-    const float t = ((float)(P.since - 1) + (float)k / (float)count) / (float)P.step;
+    return gpu_predict_at((float)k / (float)(count < 1 ? 1 : count));
+}
+
+float gpu_predict_at(float within) {
+    const float t = ((float)(P.since - 1) + within) / (float)P.step;
     return t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
 }
 

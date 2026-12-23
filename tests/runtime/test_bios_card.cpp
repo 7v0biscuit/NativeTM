@@ -2,6 +2,8 @@
 // files on the "bu" device, on the same card files the controller port uses.
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -114,6 +116,42 @@ TEST(card_info_reports_no_card_new_card_then_ready) {
     CHECK_EQ(sw.result(), IOE);
     bios(0xA0, 0xAC, 0x00);  // _card_load
     CHECK_EQ(sw.result(), IOE);
+    rt_memcard_attach(0, nullptr);
+}
+
+extern "C" uint8_t* sio_card_data(int slot);
+extern "C" void sio_card_store(int slot, uint16_t frame, const uint8_t* src);
+
+TEST(a_card_is_copied_before_it_is_first_written_and_comes_back_from_the_copy) {
+    start();
+    const fs::path path = card_path("nativetm_bioscard_backup.mcd"), backup = path.string() + ".bak",
+                   damaged = path.string() + ".damaged";
+    fs::remove(backup);
+    fs::remove(damaged);
+    rt_memcard_attach(0, path.string().c_str());
+    uint8_t frame[128];
+    std::memset(frame, 0x5A, sizeof frame);
+    sio_card_store(0, 100, frame);
+    const std::vector<uint8_t> first = file_bytes(path);
+    CHECK_EQ(first.size(), size_t(131072));
+
+    // The next time it is used, the copy holds what was there before.
+    rt_memcard_attach(0, path.string().c_str());
+    std::memset(frame, 0x11, sizeof frame);
+    sio_card_store(0, 101, frame);
+    CHECK(file_bytes(backup) == first);
+    std::memset(frame, 0x22, sizeof frame);
+    sio_card_store(0, 101, frame);
+    CHECK(file_bytes(backup) == first);
+
+    // Cut short by a crash or a full disk: the copy takes its place, and the
+    // broken file is kept too.
+    rt_memcard_attach(0, nullptr);
+    fs::resize_file(path, 5000);
+    rt_memcard_attach(0, path.string().c_str());
+    CHECK(file_bytes(path) == first);
+    CHECK_EQ(int(sio_card_data(0)[100 * 128]), 0x5A);
+    CHECK_EQ(fs::file_size(damaged), uintmax_t(5000));
     rt_memcard_attach(0, nullptr);
 }
 

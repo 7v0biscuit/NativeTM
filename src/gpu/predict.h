@@ -46,6 +46,8 @@ void gpu_predict_vblank(void);
 int gpu_predict_step(void);
 /* How far ahead (in game steps) picture k of `count` this refresh is. */
 float gpu_predict_t(int k, int count);
+/* The same, for a picture `within` (0-1) of the way through the refresh. */
+float gpu_predict_at(float within);
 /* Draws the shown area with the newest frame's shapes t steps ahead: 0 when
    drawn (read the picture, then call gpu_predict_end), -1 when there is
    nothing to predict and the real picture stands. */

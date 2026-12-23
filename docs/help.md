@@ -32,6 +32,14 @@ xattr -dr com.apple.quarantine NativeTM-folder
 
 **The game stopped with `no recompiled function at XXXXXXXX`.** It reached code NativeTM didn't find. Please report it with that number. If you build NativeTM yourself, you can [add the address](building.md#current-state) and carry on.
 
+**The picture isn't smooth.** Lower **Resolution** or **Pictures a second** under Settings. When your PC can't draw every picture, NativeTM leaves some out so the game keeps its speed.
+
+**It says my disc has another release.** NativeTM's settings are made for one release of each game (for example Rev 1 of Twisted Metal III and 4). Another release still plays, but without vehicle imports, stats mods or online play, and it hasn't been tested.
+
+**My memory card was damaged.** NativeTM copies a card before the first save of each session. If a card file is cut short, it goes back to that copy and keeps the damaged file next to it, ending in `.damaged`.
+
+**A game won't build.** `build.log` in the game's folder says why. Press Esc or Back to stop a build; what is already built is kept.
+
 **The game acts strangely after an update.** Use **Rebuild** in Settings, or start NativeTM with `--rebuild`.
 
 ## Playing online

@@ -46,11 +46,15 @@ void window_frame_done(void);
    next frame finish just before the next picture is due. */
 void window_wait_for_input(void);
 /* Seconds since the window opened. */
+/* Whether to leave out the next picture because this computer is behind. */
+int window_skip_picture(uint64_t period_ns);
 double window_seconds(void);
+/* Prints how evenly pictures were shown and whether the sound ever ran dry. */
+void window_print_stats(void);
 
 /* Plays interleaved 44100 Hz stereo samples through the default output.
    Sound is optional: with no audio device this does nothing. Keeps about
-   100 ms queued by nudging playback speed by up to half a percent; sound is
+   50 ms queued by nudging playback speed by up to half a percent; sound is
    only dropped after a long stall, so it neither lags nor clicks. */
 void window_audio_push(const int16_t* samples, int frames);
 

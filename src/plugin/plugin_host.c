@@ -30,8 +30,15 @@ static NativeTMApi make_api(void) {
     return api;
 }
 
-int plugin_load(const char* path, char* err, size_t cap) {
-    static NativeTMApi api;
+#ifdef _WIN32
+typedef HMODULE Library;
+#define CLOSE_LIBRARY FreeLibrary
+#else
+typedef void* Library;
+#define CLOSE_LIBRARY dlclose
+#endif
+
+static int open_plugin(const char* path, Library* out, NativeTMGame* game, NativeTMApi* api, char* err, size_t cap) {
     NativeTMPluginInit init = NULL;
 #ifdef _WIN32
     HMODULE lib = LoadLibraryA(path);
@@ -50,16 +57,38 @@ int plugin_load(const char* path, char* err, size_t cap) {
 #endif
     if (!init) {
         snprintf(err, cap, "%s is not a NativeTM game plugin", path);
+        CLOSE_LIBRARY(lib);
         return 1;
     }
-    api = make_api();
-    NativeTMGame game;
-    memset(&game, 0, sizeof game);
-    if (init(&api, &game) != 0 || !game.lookup) {
+    *out = lib;
+    *api = make_api();
+    memset(game, 0, sizeof *game);
+    if (init(api, game) != 0 || !game->lookup) {
         snprintf(err, cap, "%s was built for a different NativeTM version; it will be rebuilt", path);
+        CLOSE_LIBRARY(lib);
         return 1;
     }
+    return 0;
+}
+
+int plugin_load(const char* path, char* err, size_t cap) {
+    static NativeTMApi api;
+    static Library loaded; /* closed once another takes its place */
+    Library lib;
+    NativeTMGame game;
+    if (open_plugin(path, &lib, &game, &api, err, cap) != 0) return 1;
     s_game = game;
+    if (loaded) CLOSE_LIBRARY(loaded);
+    loaded = lib;
+    return 0;
+}
+
+int plugin_check(const char* path, char* err, size_t cap) {
+    NativeTMApi api;
+    Library lib;
+    NativeTMGame game;
+    if (open_plugin(path, &lib, &game, &api, err, cap) != 0) return 1;
+    CLOSE_LIBRARY(lib);
     return 0;
 }
 

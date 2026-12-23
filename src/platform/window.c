@@ -1,6 +1,7 @@
 /* The game window, through SDL3: each frame arrives as RGB pixels and is drawn
    by SDL's renderer into the 4:3 picture rectangle. */
 #include "audio_sync.h"
+#include "frame_stats.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,6 +47,18 @@ static void remove_gamepad(SDL_JoystickID id) {
     }
 }
 
+static FrameStats s_frame_stats;
+static int s_pictures_skipped; /* left out to keep the game's speed */
+/* Sound: how often the queue ran dry or was too full, and pushes in all. */
+static int s_audio_gaps, s_audio_drops, s_audio_pushes;
+
+static void open_audio(void) {
+    SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, AUDIO_RATE};
+    s_audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+    if (s_audio) SDL_ResumeAudioStreamDevice(s_audio);
+    s_audio_pushes = 0;
+}
+
 int window_open(int fullscreen, int filter_linear) {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         printf("[nativetm] cannot open a window: %s (use --headless)\n", SDL_GetError());
@@ -65,11 +78,8 @@ int window_open(int fullscreen, int filter_linear) {
     s_linear = filter_linear;
     s_opened_ns = SDL_GetTicksNS();
     /* Sound is optional: a machine with no audio device still plays. */
-    SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, AUDIO_RATE};
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO))
-        s_audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
-    if (s_audio) SDL_ResumeAudioStreamDevice(s_audio);
-    else printf("[nativetm] no sound output: %s\n", SDL_GetError());
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) open_audio();
+    if (!s_audio) printf("[nativetm] no sound output: %s\n", SDL_GetError());
     return 0;
 }
 
@@ -99,6 +109,16 @@ void window_present(const uint8_t* rgb, int w, int h) {
     SDL_UpdateTexture(s_texture, NULL, rgb, w * 3);
     draw();
     SDL_RenderPresent(s_renderer);
+    frame_stats_shown(&s_frame_stats, SDL_GetTicksNS());
+}
+
+void window_print_stats(void) {
+    if (s_frame_stats.total)
+        printf("[nativetm] pictures: %.1f a second, slowest 1%% %.1f; half within %.2f ms, 95%% %.2f, 99%% %.2f\n",
+               frame_stats_average_fps(&s_frame_stats), frame_stats_low_fps(&s_frame_stats),
+               frame_stats_ms(&s_frame_stats, 50), frame_stats_ms(&s_frame_stats, 95), frame_stats_ms(&s_frame_stats, 99));
+    if (s_pictures_skipped) printf("[nativetm] left out %d pictures to keep the game's speed\n", s_pictures_skipped);
+    if (s_audio) printf("[nativetm] sound: ran dry %d times, skipped ahead %d times\n", s_audio_gaps, s_audio_drops);
 }
 
 int window_poll(void) {
@@ -108,6 +128,9 @@ int window_poll(void) {
         if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) closed = 1;
         else if (e.type == SDL_EVENT_GAMEPAD_ADDED) add_gamepad(e.gdevice.which);
         else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) remove_gamepad(e.gdevice.which);
+        /* Speakers or headphones plugged in after a start without any. (SDL
+           itself moves an open stream when the default device changes.) */
+        else if (e.type == SDL_EVENT_AUDIO_DEVICE_ADDED && !e.adevice.recording && !s_audio) open_audio();
     }
     return closed;
 }
@@ -189,14 +212,25 @@ void window_wait_frame(uint64_t period_ns) {
     if (wait) SDL_DelayPrecise(wait);
 }
 
+int window_skip_picture(uint64_t period_ns) {
+    const int skip = pacer_skip(&s_pacer, SDL_GetTicksNS(), period_ns);
+    s_pictures_skipped += skip;
+    return skip;
+}
+
 double window_seconds(void) { return (double)(SDL_GetTicksNS() - s_opened_ns) / 1e9; }
 
 void window_audio_push(const int16_t* samples, int frames) {
     if (!s_audio || frames <= 0) return;
     int queued = SDL_GetAudioStreamQueued(s_audio) / 4;
-    if (audio_sync_should_drop(queued, AUDIO_TARGET_FRAMES)) return;
+    if (audio_sync_should_drop(queued, AUDIO_TARGET_FRAMES)) {
+        ++s_audio_drops;
+        return;
+    }
     static const int16_t silence[AUDIO_TARGET_FRAMES * 2];
     const int fill = audio_sync_silence(queued, AUDIO_TARGET_FRAMES);
+    if (fill && s_audio_pushes) ++s_audio_gaps;
+    ++s_audio_pushes;
     if (fill) SDL_PutAudioStreamData(s_audio, silence, fill * 4);
     queued += fill;
     SDL_SetAudioStreamFrequencyRatio(s_audio, audio_sync_ratio(queued, AUDIO_TARGET_FRAMES));

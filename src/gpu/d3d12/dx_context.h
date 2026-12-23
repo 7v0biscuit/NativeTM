@@ -20,6 +20,8 @@ struct DxCtx {
     UINT64 fence_value = 0;
     HANDLE event = nullptr;
     bool recording = false;
+    bool lost = false;   /* the graphics card stopped answering */
+    int lose_after = 0;  /* tests: submits until it is lost, 0 for never */
     char name[256] = {0};
 };
 

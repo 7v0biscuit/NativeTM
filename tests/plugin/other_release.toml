@@ -1,0 +1,9 @@
+# Settings made for another program than the one on the synthetic disc: what
+# they say about addresses must not be used (this entry would not build).
+[game]
+name = "Player test disc"
+program = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[functions]
+entries = [0x90000000]
+skip = []
