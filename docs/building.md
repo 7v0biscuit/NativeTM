@@ -18,7 +18,7 @@ instead. Set `NATIVETM_CC` to use a different compiler (`zig`,
 ### The menu
 
 The menu follows the XMB layout: categories along the top (Games, Settings,
-Controls, Saves, Online, System) and their items in a column below. Arrow keys, the
+Mods, Saves, Online, System) and their items in a column below. Arrow keys, the
 D-pad or the left stick move; Enter, Space, Cross or Start choose; Esc,
 Backspace, Circle or a right click go back. The mouse points and clicks, and
 the wheel scrolls. F11 or Alt+Enter switches full screen.
