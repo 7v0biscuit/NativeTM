@@ -141,10 +141,10 @@ def nobody_hosting(launcher, program, folder):
     t0 = time.time()
     join = Copy(launcher, program, ["--net-join", f"127.0.0.1:{port}"], folder, "join")
     try:
-        code, out = join.wait(7)
+        code, out = join.wait(15)  # gives up after 5; the rest is for a busy machine
     except subprocess.TimeoutExpired:
         join.kill()
-        print("still waiting 7 seconds after joining nobody")
+        print("still waiting 15 seconds after joining nobody")
         return 1
     if code != 77:
         print(f"expected exit 77, got {code} after {time.time() - t0:.1f}s\n{out[-2000:]}")

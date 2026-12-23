@@ -15,7 +15,10 @@ dir = "../../generated/tm3"
 # Extra function entry points, for code only reached through function pointers
 # that the recompiler could not find on its own. The runtime prints the address
 # of any such function it needs ("no recompiled function at ...").
-entries = [0x8005FC20, 0x8005FEC8, 0x800595A8, 0x800596BC, 0x80058EBC, 0x80059D1C, 0x8005EF84, 0x80060274, 0x8005D0E0, 0x8005F0BC, 0x8005D130, 0x800D8CD0]
+entries = [0x8005FC20, 0x8005FEC8, 0x800595A8, 0x800596BC, 0x80058EBC, 0x80059D1C, 0x8005EF84, 0x80060274, 0x8005D0E0, 0x8005F0BC, 0x8005D130, 0x800D8CD0, 0x800355D8,
+  0x8001A3F8, 0x8002C294, 0x8002C2DC, 0x800334B8, 0x80034E10, 0x80036268, 0x80037CD8, 0x800444C8, 0x8004540C, 0x8004F4BC,
+  0x8004F54C, 0x8004F5DC, 0x8004FDE4, 0x800508EC, 0x80050F3C, 0x80051224, 0x80051418, 0x800519E0, 0x800538BC, 0x80053FEC,
+  0x80054698, 0x8005471C, 0x80054818, 0x80054898, 0x80054A8C, 0x80056D80, 0x80056DE8, 0x8005704C, 0x80058DC4, 0x800595CC, 0x8005CDD8]
 # Functions replaced by a logging stub.
 skip = []
 
@@ -36,6 +39,13 @@ winner_2 = "u32 0x800D1C50 == 0"     # controller 1's car destroyed
 [online]
 split = "top-bottom"
 split_when = "u32 0x800D1CBC != 0"   # controller 2's car exists: in the arena
+
+# Ranked play: how NativeTM gets to the level the server drew; the players
+# only pick their cars (steps: src/runtime/menu_script.h).
+[ranked]
+levels = "Hollywood, Washington, Hangar 18, North Pole, London, Tokyo, Egypt, Blimp"
+menu = "wait 1300, cross, wait 860, cross, wait 60, down, cross, wait 70, right, down, right, wait 40, cross, wait 80, right xlevel, cross, wait 60, players left right cross until u32 0x800D1CBC != 0"
+unpacks = "yes"   # levels bring code of their own: each PC runs through all of them once first
 
 # Numbers a stats mod can change (docs/modding.md): an offset in a file on the
 # disc, or "set", the instruction that stores or loads one. Each vehicle file

@@ -34,6 +34,7 @@ bool parse_result_field(const std::string& text, bool want_value, uint32_t& byte
 struct OnlineView {
     uint32_t split = 0;  // 1 top-bottom, 2 left-right
     uint32_t when_bytes = 0, when_addr = 0, when_value = 0;
+    uint32_t other_bytes = 0, other_addr = 0, other_value = 0;  // split_other_when
 };
 // "top-bottom" -> 1, "left-right" -> 2, else 0.
 uint32_t parse_split(const std::string& s);
@@ -69,6 +70,14 @@ struct ImportCalls {
     uint32_t special = 0, special_computer = 0;
 };
 
+// [ranked]: how a ranked match gets through the game's menus to a level
+// (the steps are in src/runtime/menu_script.h). None: not in ranked play.
+struct RankedMenu {
+    std::vector<std::string> levels;  // in the game's order; "-" for one that is locked
+    std::string menu;
+    bool unpacks = false;  // levels bring code of their own: each PC runs every level once first
+};
+
 struct RecompConfig {
     std::string name;
     std::string extracted_dir;  // folder written by `nativetm-recomp extract`
@@ -82,6 +91,7 @@ struct RecompConfig {
     OnlineView online;
     std::vector<StatDef> stats;
     ImportCalls imports;
+    RankedMenu ranked;
 };
 
 // Reads a config file. Supported syntax: [section], key = "string" | integer |

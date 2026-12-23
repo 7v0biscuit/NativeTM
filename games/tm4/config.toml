@@ -15,7 +15,7 @@ dir = "../../generated/tm4"
 # Extra function entry points, for code only reached through function pointers
 # that the recompiler could not find on its own. The runtime prints the address
 # of any such function it needs ("no recompiled function at ...").
-entries = []
+entries = [0x80035068, 0x8003602C, 0x800377B0, 0x80037B5C, 0x8003B6A4, 0x8003BEAC]
 # Functions replaced by a logging stub.
 skip = []
 
@@ -30,6 +30,14 @@ winner_2 = "u32 0x8005A3DC == 0"     # controller 1's car destroyed
 [online]
 split = "top-bottom"
 split_when = "u32 0x8005A704 != 0"   # cars in the arena
+
+# Ranked play: how NativeTM gets to the level the server drew; the players
+# only pick their cars (steps: src/runtime/menu_script.h). The levels bring
+# code of their own, so each PC runs through all of them once first.
+[ranked]
+levels = "Construction Yard, Neon City, Road Rage, The Bedroom, Amazonia 3000 B.C., The Oil Rig, Minion's Maze, The Carnival"
+menu = "wait 1500, start, cross x12, wait 200, cross, wait 60, right, down, right, wait 20, cross, wait 80, right xlevel, cross, wait 80, players left right cross until u32 0x8005A704 != 0"
+unpacks = "yes"
 
 # Numbers a stats mod can change (docs/modding.md). They are kept in the
 # game's own files on the disc: an offset, then the file. A vehicle with

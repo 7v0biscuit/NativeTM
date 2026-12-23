@@ -10,3 +10,7 @@ skip = []
 [result]
 over = "u8 0x801F0000 == 1"
 winner = "u8 0x801F0001"
+
+[ranked]
+levels = "Dockyard, Old Town, Quarry"
+menu = "wait 5"

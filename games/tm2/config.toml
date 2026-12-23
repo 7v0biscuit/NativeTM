@@ -30,6 +30,13 @@ winner_2 = "s16 0x80187D00 <= 0"   # controller 1's car health
 [online]
 split = "top-bottom"               # controller 1 top, controller 2 bottom
 split_when = "u8 0x8017EBF8 == 3"  # in a match
+split_other_when = "u8 0x801809E4 == 1"  # side by side on some levels (Moscow, Paris, Hong Kong)
+
+# Ranked play: how NativeTM gets to the level the server drew; the players
+# only pick their cars (steps: src/runtime/menu_script.h).
+[ranked]
+levels = "Los Angeles, Moscow, Paris, Amazonia, New York, Antarctica, Holland, Hong Kong"
+menu = "wait 600, start, wait 260, cross, wait 260, cross, wait 210, right, cross, wait 260, cross, wait 200, right xlevel, cross, wait 60, players left right cross until u8 0x8017EBF8 == 3"
 
 # Where a match loads its vehicles, for giving a driver one from another game.
 [imports]

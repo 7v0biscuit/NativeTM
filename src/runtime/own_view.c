@@ -6,6 +6,11 @@ int own_view_active(const RecompOnlineView* v) {
     return rt_cond_holds(v->when_bytes, v->when_addr, v->when_value);
 }
 
+uint32_t own_view_split(const RecompOnlineView* v) {
+    if (!v->other_bytes || !rt_cond_holds(v->other_bytes, v->other_addr, v->other_value)) return v->split;
+    return v->split == 1 ? 2 : 1;
+}
+
 static int s_up, s_count;
 
 void own_view_hold_reset(void) { s_up = 0; s_count = 0; }

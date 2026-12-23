@@ -254,4 +254,20 @@ TEST(parses_the_online_view) {
                                     "split_when = \"u8 0x801F0000 == 1\"\n").string(), e, err));
 }
 
+TEST(parses_the_other_split_and_the_ranked_menu) {
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(write_config("ranked",
+        "[online]\nsplit = \"top-bottom\"\nsplit_when = \"u8 0x80100000 == 3\"\n"
+        "split_other_when = \"u8 0x80100004 == 1\"\n"
+        "[ranked]\nlevels = \"Dockyard, Old Town\"\nmenu = \"cross, right xlevel\"\n").string(), c, err));
+    CHECK_EQ(c.online.other_addr, 0x80100004u);
+    CHECK_EQ(c.ranked.levels.size(), size_t(2));
+    CHECK(c.ranked.levels[1] == "Old Town" && c.ranked.menu == "cross, right xlevel");
+    CHECK(!load_config(write_config("nomenu", "[ranked]\nlevels = \"A\"\n").string(), c, err));
+    CHECK(!load_config(write_config("nolevels", "[ranked]\nmenu = \"cross\"\n").string(), c, err));
+    CHECK(!load_config(write_config("gap", "[ranked]\nmenu = \"cross\"\nlevels = \"A,,B\"\n").string(), c, err));
+    CHECK(!load_config(write_config("otheronly", "[online]\nsplit_other_when = \"u8 0x80100000 == 3\"\n").string(), c, err));
+}
+
 int main() { return run_all_tests(); }

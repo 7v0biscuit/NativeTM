@@ -23,12 +23,11 @@ D-pad or the left stick move; Enter, Space, Cross or Start choose; Esc,
 Backspace, Circle or a right click go back. The mouse points and clicks, and
 the wheel scrolls. F11 or Alt+Enter switches full screen.
 
-**Online** signs in with Discord or GitHub, shows your profile, lists a
-ranked row for each game (closed for games NativeTM can't yet read the winner
-of) and opens the Level and ranked leaderboards, which anyone can view. A
-ranked row gets the game ready, joins its queue and shows the lobby, bracket
-and match lines as they come; each match opens the game window, and Back
-leaves the lobby. Builds without the NativeTM server set up show
+**Online** signs in with Discord or GitHub, shows your profile, finds a ranked
+match and opens the Level and Ranked leaderboards, which anyone can view.
+**Find a ranked match** gets every game you added a disc for ready, joins the
+queue and shows the lobby, bracket and each match's draw as they come; each
+match opens the game window, and Back leaves the lobby. Builds without the NativeTM server set up show
 "Online isn't available in this build". The menu runs the online commands
 below as copies of NativeTM and shows what they print.
 
@@ -224,20 +223,47 @@ answers when joining).
 
 ### Ranked play
 
-`NativeTM --ranked GAME "your disc.cue"` (or the per-game launcher with
-`--ranked GAME`) signs in with the saved sign-in (see `--sign-in`), joins that
-game's ranked queue on the NativeTM server and plays a whole lobby: up to 8
-players in a single-elimination bracket seeded by rating, one match at a
-time. Each match runs a fresh copy of the game from boot, and its controller
-input goes through the server to the opponent. The result comes from the
-game's `[result]` reader and counts only when both players' games agree; a
-match whose results disagree is replayed once, then doesn't count. A player
-who leaves loses the match they are in. When the lobby ends, the standings
-are printed and NativeTM exits.
+`NativeTM --ranked ["disc.cue" ...]` (the discs added in the menu when none are
+given) signs in with the saved sign-in (see `--sign-in`), joins the ranked
+queue on the NativeTM server and plays a whole lobby: up to 8 players in a
+single-elimination bracket seeded by rating, one match at a time.
 
-`--leaderboard ranked:GAME` prints that game's ranked board for the current
-season: players placed after 10 ranked matches, by rating, 20 a page
-(`--page N`; `--season N` for a past season's final board). `--leaderboard
+**Nobody chooses the game or the level.** For every match the server draws one
+of the games both players have the disc of, then one of its levels. NativeTM
+goes through that game's menus by itself on both PCs, as fast as it can, and
+hands over the controllers only to pick cars (30 seconds each, then the car
+shown is taken) and to play. Start does nothing in a ranked match, so it can't
+be paused or left through the game's menu. A match that is replayed keeps its
+game and level.
+
+Each match runs a fresh copy of the game from boot, and its controller input
+goes through the server to the opponent. The result comes from the game's
+`[result]` reader and counts only when both players' games agree; a match
+whose results disagree is replayed once, then doesn't count. A player who
+leaves loses the match they are in. When the lobby ends, the standings are
+printed and NativeTM exits.
+
+The levels of Twisted Metal III, 4 and Small Brawl bring code of their own,
+which NativeTM converts on your PC. So that this never stops a match, it runs
+through every level of those games once before their first ranked queue, which
+takes a while; later queues start at once.
+
+A game's config says how to get to its levels, under `[ranked]`:
+
+```toml
+[ranked]
+levels = "Warehouse, Freeway, -, Arena"   # in the game's order; "-" is a locked one
+menu = "wait 1500, down, cross, right xlevel, cross, players left right cross until u8 0x8017BA64 == 1"
+unpacks = "yes"                           # levels bring code of their own
+```
+
+`src/runtime/menu_script.h` lists the steps. To try one without going online:
+`--menu "STEPS" --level N` (from 0), and `--menu-check 300` to let it take any
+cars and stop after 300 frames in the match.
+
+`--leaderboard ranked` prints the ranked board for the current season: players placed after 10 ranked matches, by rating, 20 a page
+(`--page N`; `--season N` for a past season's final board; `ranked:GAME` for
+the boards from when each game had its own queue). `--leaderboard
 level` lists everyone by XP. `--profile NAME` shows anyone's profile;
 `--profile` alone shows your own. Neither needs signing in.
 
@@ -301,9 +327,9 @@ the other's doesn't (both at once is no result):
 
 ```toml
 [result]
-over = "u8 0x8017BA58 == 6"       # Twisted Metal: the winner screen is showing
-winner_1 = "u8 0x8019CB70 == 1"   # controller 2's car was destroyed
-winner_2 = "u8 0x8019CB30 == 1"   # controller 1's car was destroyed
+over = "u8 0x8018EBF0 == 1"       # Twisted Metal: in a battle
+winner_1 = "s16 0x801A1DB8 <= 0"   # controller 2's car health
+winner_2 = "s16 0x801A1914 <= 0"   # controller 1's car health
 ```
 
 Values can be `u8`, `u16` or `u32`, or signed as `s8`, `s16` or `s32`, at an
@@ -332,7 +358,7 @@ A result counts once the same winner has been read three frames in a row, so
 a value the game sets a frame later than another doesn't read as a result.
 The launcher prints `[nativetm] result: controller N won` the first time it
 sees one.
-A game without a `[result]` section has no ranked play.
+A game needs both `[result]` and `[ranked]` for ranked play.
 
 Online, each player sees only their own view, full screen. A game's config
 says how its two-player mode splits the screen, under `[online]`:
@@ -340,7 +366,7 @@ says how its two-player mode splits the screen, under `[online]`:
 ```toml
 [online]
 split = "top-bottom"               # or "left-right"; controller 1 top or left
-split_when = "u8 0x8017BA58 == 17" # Twisted Metal: the split view is up
+split_when = "u8 0x8018EBF0 == 1" # Twisted Metal: the split view is up
 ```
 
 While that value matches, the 3D maths chip squashes each view to half its
@@ -349,7 +375,8 @@ stretched back to the full picture. The split view comes up once that value
 has matched for 10 frames in a row and goes away after it has stopped matching
 for 60, so a value that flickers (memory the game hasn't filled yet at boot, a
 car being replaced after it's destroyed) never flips the picture. A game
-without `[online]` shows the whole picture online.
+without `[online]` shows the whole picture online. For a game that splits the
+other way on some levels, `split_other_when` is the condition for those.
 
 To find these for a game, save RAM with `--dump-ram` through a match that ends
 each way (`--input` scripts make the runs repeatable) and compare: look for a

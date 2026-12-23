@@ -337,24 +337,97 @@ static int sign_out(OnConn* conn, int delete_account) {
    passes them to the opponent's NativeTM; the copy writes the result to a
    file and exits when the game shows it. */
 
-/* Identifies the disc both players need: a hash of the file or folder named
-   on the command line (the program, or SYSTEM.CNF and the folder name). */
-static void disc_revision(const char* path, char* out, size_t cap) {
-    uint64_t h = 1469598103934665603ull;
-    char name[1200];
+/* The games this PC can be drawn into, from the file --ranked-pool names.
+   For each: how a match copy is started, and its way through the game's menus.
+     game tm1
+     title Twisted Metal
+     disc 0123456789abcdef     identifies the release both players need
+     levels Warehouse, Freeway
+     menu wait 100, cross, right xlevel, cross
+     arg /path/to/program      the whole command line, the disc last
+     arg ... */
+#define POOL_GAMES 16
+#define POOL_ARGS 64
+
+typedef struct PoolGame {
+    char *id, *title, *disc, *levels, *menu;
+    char* args[POOL_ARGS];
+    int arg_count;
+} PoolGame;
+
+typedef struct Pool {
+    char* text; /* what the entries point into */
+    PoolGame game[POOL_GAMES];
+    int count;
+} Pool;
+
+/* Walks a level list. "-" stands for one in the game's list that can't be
+   played (locked): it is never drawn, but the menu still passes it. Finds the
+   nth level that can (counted from 0): its place in the game's list, or -1. */
+static int find_level(const char* levels, uint32_t nth, char* name, size_t cap) {
+    for (int place = 0;; ++place) {
+        while (*levels == ' ') ++levels;
+        const int len = (int)strcspn(levels, ",");
+        if (!(len == 1 && *levels == '-') && nth-- == 0) {
+            if (name) snprintf(name, cap, "%.*s", len, levels);
+            return place;
+        }
+        levels += len;
+        if (*levels++ != ',') return -1;
+    }
+}
+
+static int level_count(const char* levels) {
+    int n = 0;
+    while (find_level(levels, (uint32_t)n, NULL, 0) >= 0) ++n;
+    return n;
+}
+
+static int pool_read(const char* path, Pool* p) {
+    memset(p, 0, sizeof *p);
     FILE* f = fopen(path, "rb");
-    if (!f) {
-        snprintf(name, sizeof name, "%s/SYSTEM.CNF", path);
-        f = fopen(name, "rb");
+    if (!f) return 0;
+    const size_t cap = 256 * 1024;
+    p->text = (char*)malloc(cap + 1);
+    const size_t n = p->text ? fread(p->text, 1, cap, f) : 0;
+    fclose(f);
+    if (n == 0) return 0;
+    p->text[n] = 0;
+    PoolGame* g = NULL;
+    for (char* line = p->text; line && *line;) {
+        char* next = strchr(line, '\n');
+        if (next) *next++ = 0;
+        const size_t len = strlen(line);
+        if (len && line[len - 1] == '\r') line[len - 1] = 0;
+        char* v = strchr(line, ' ');
+        if (v) {
+            *v++ = 0;
+            if (strcmp(line, "game") == 0) {
+                if (p->count == POOL_GAMES) return 0;
+                g = &p->game[p->count++];
+                g->id = g->title = v;
+            } else if (!g) {
+                return 0;
+            } else if (strcmp(line, "title") == 0) {
+                g->title = v;
+            } else if (strcmp(line, "disc") == 0) {
+                g->disc = v;
+            } else if (strcmp(line, "levels") == 0) {
+                g->levels = v;
+            } else if (strcmp(line, "menu") == 0) {
+                g->menu = v;
+            } else if (strcmp(line, "arg") == 0) {
+                if (g->arg_count == POOL_ARGS) return 0;
+                g->args[g->arg_count++] = v;
+            }
+        }
+        line = next;
     }
-    if (f) {
-        unsigned char buf[4096];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof buf, f)) > 0)
-            for (size_t i = 0; i < n; ++i) h = (h ^ buf[i]) * 1099511628211ull;
-        fclose(f);
+    for (int i = 0; i < p->count; ++i) {
+        const PoolGame* e = &p->game[i];
+        if (!e->disc || !e->levels || !e->menu || e->arg_count < 2) return 0;
     }
-    snprintf(out, cap, "%016llx", (unsigned long long)h);
+    return p->count > 0;
 }
 
 typedef struct Match {
@@ -363,19 +436,22 @@ typedef struct Match {
     int port;            /* 1 = controller 1 (hosts the copy's lockstep), 2 = controller 2 */
     UdpAddr copy;        /* where the copy's packets come from */
     int copy_known;
+    const PoolGame* game;
+    uint32_t level;
     char result_file[1200];
 } Match;
 
-static int is_ranked_option(const char* a) {
-    return strcmp(a, "--ranked") == 0 || strcmp(a, "--server") == 0 || strcmp(a, "--server-key") == 0 ||
-           strcmp(a, "--online-data") == 0;
-}
-
-static int start_copy(Match* m, int argc, char** argv, UdpSocket* local) {
-    char self[1200], net[64], port_text[16];
-    char** args = (char**)calloc((size_t)argc + 10, sizeof *args);
-    if (!args) return -1;
-    int n = on_self_args(argv[0], args, self, sizeof self);
+static int start_copy(Match* m, UdpSocket* local) {
+    char net[64], port_text[16], level_text[16];
+    char* args[POOL_ARGS + 12];
+    const PoolGame* g = m->game;
+    int n = 0;
+    for (int i = 0; i + 1 < g->arg_count; ++i) args[n++] = g->args[i];
+    snprintf(level_text, sizeof level_text, "%d", find_level(g->levels, m->level, NULL, 0));
+    args[n++] = (char*)"--menu";
+    args[n++] = g->menu;
+    args[n++] = (char*)"--level";
+    args[n++] = level_text;
     args[n++] = (char*)"--exit-on-result";
     args[n++] = (char*)"--result-file";
     args[n++] = m->result_file;
@@ -385,10 +461,7 @@ static int start_copy(Match* m, int argc, char** argv, UdpSocket* local) {
         /* The copy hosts on a free port; its packets are sent to it there. */
         char err[256];
         UdpSocket* probe = udp_open(0, err, sizeof err);
-        if (!probe) {
-            free(args);
-            return -1;
-        }
+        if (!probe) return -1;
         m->copy.port = udp_local_port(probe);
         udp_close(probe);
         m->copy_known = 1;
@@ -401,17 +474,10 @@ static int start_copy(Match* m, int argc, char** argv, UdpSocket* local) {
         args[n++] = (char*)"--net-join";
         args[n++] = net;
     }
-    for (int i = 1; i < argc; ++i) {
-        if (is_ranked_option(argv[i])) {
-            ++i;
-            continue;
-        }
-        args[n++] = argv[i];
-    }
+    args[n++] = g->args[g->arg_count - 1]; /* the disc */
     args[n] = NULL;
     remove(m->result_file);
     m->child = on_proc_start(args);
-    free(args);
     return m->child ? 0 : -1;
 }
 
@@ -435,13 +501,18 @@ static void print_rows_prefixed(const OnMsg* m) {
     fflush(stdout);
 }
 
-/* Signs in with the saved token and joins the game's ranked queue. */
-static int ranked_join(OnConn* conn, const char* game, const char* revision) {
+/* Signs in with the saved token and joins the ranked queue. */
+static int ranked_join(OnConn* conn, const Pool* pool) {
     if (online_server_auth(conn, 0) != 0) return 1;
     OnMsg req, reply;
+    char games[500] = "";
+    for (int i = 0; i < pool->count; ++i) {
+        const size_t used = strlen(games);
+        snprintf(games + used, sizeof games - used, "%s%s %s %d", i ? ";" : "", pool->game[i].id, pool->game[i].disc,
+                 level_count(pool->game[i].levels));
+    }
     on_msg_init(&req, ON_QUEUE_JOIN, 0);
-    on_put_str(&req, ON_F_GAME, game);
-    on_put_str(&req, ON_F_REVISION, revision);
+    on_put_str(&req, ON_F_POOL, games);
     on_put_str(&req, ON_F_BUILD, NATIVETM_VERSION);
     if (on_request(conn->client, &req, &reply, net_now_ms, net_sleep_ms) != 0) {
         fprintf(stderr, "[nativetm] online: the NativeTM server didn't answer\n");
@@ -462,10 +533,8 @@ static int ranked_join(OnConn* conn, const char* game, const char* revision) {
 #define RANKED_SERVER_LOST_MS 10000
 #define RANKED_RECONNECTS 5
 
-static int ranked(OnConn* conn, int argc, char** argv, const char* game) {
-    char revision[32];
-    disc_revision(argv[argc - 1], revision, sizeof revision);
-    if (ranked_join(conn, game, revision) != 0) return 1;
+static int ranked(OnConn* conn, int argc, char** argv, const Pool* pool) {
+    if (ranked_join(conn, pool) != 0) return 1;
     OnMsg req, reply, ev;
     int reconnects = 0;
     char err[256];
@@ -502,10 +571,18 @@ static int ranked(OnConn* conn, int argc, char** argv, const char* game) {
                 m.id = id;
                 m.attempt = attempt;
                 m.port = port == 1 ? 1 : 2;
+                char game[32] = "", level[64] = "";
+                on_get_str(&ev, ON_F_GAME, game, sizeof game);
+                on_get_u32(&ev, ON_F_LEVEL_DRAWN, &m.level);
+                m.game = NULL;
+                for (int i = 0; i < pool->count; ++i)
+                    if (strcmp(pool->game[i].id, game) == 0) m.game = &pool->game[i];
+                if (m.game && find_level(m.game->levels, m.level, level, sizeof level) < 0) m.game = NULL;
                 printf("[nativetm] ranked: match %u against %s (controller %d)%s\n", id, opponent, m.port,
                        attempt > 1 ? ", replayed" : "");
+                printf("[nativetm] ranked: the draw: %s, %s\n", m.game ? m.game->title : game, level);
                 fflush(stdout);
-                if (start_copy(&m, argc, argv, local) != 0) {
+                if (!m.game || start_copy(&m, local) != 0) {
                     fprintf(stderr, "[nativetm] online: couldn't start the game for the match\n");
                     rc = 1;
                 }
@@ -581,7 +658,7 @@ static int ranked(OnConn* conn, int argc, char** argv, const char* game) {
             fflush(stdout);
             online_server_close(conn);
             while (rc < 0) {
-                if (online_server_open(argc, argv, conn) == 0 && ranked_join(conn, game, revision) == 0) break;
+                if (online_server_open(argc, argv, conn) == 0 && ranked_join(conn, pool) == 0) break;
                 online_server_close(conn);
                 if (++reconnects > RANKED_RECONNECTS) {
                     fprintf(stderr, "[nativetm] online: lost the NativeTM server\n");
@@ -608,7 +685,7 @@ int online_cli(int argc, char** argv) {
     if ((i = has_arg(argc, argv, "--leaderboard"))) {
         cmd = BOARD;
         value = i + 1 < argc ? argv[i + 1] : "";
-    } else if ((i = has_arg(argc, argv, "--ranked"))) {
+    } else if ((i = has_arg(argc, argv, "--ranked-pool"))) {
         cmd = RANKED;
         value = i + 1 < argc ? argv[i + 1] : "";
     } else if ((i = has_arg(argc, argv, "--sign-in"))) {
@@ -632,8 +709,18 @@ int online_cli(int argc, char** argv) {
         return 0;
     }
     if (cmd == NONE) return -1;
+    Pool pool;
+    memset(&pool, 0, sizeof pool);
+    if (cmd == RANKED && !pool_read(value, &pool)) {
+        fprintf(stderr, "[nativetm] online: %s doesn't list any games for ranked play\n", value);
+        free(pool.text);
+        return 2;
+    }
     OnConn conn;
-    if (online_server_open(argc, argv, &conn) != 0) return 1;
+    if (online_server_open(argc, argv, &conn) != 0) {
+        free(pool.text);
+        return 1;
+    }
     int rc = 1;
     switch (cmd) {
         case SIGN_IN: rc = sign_in(&conn, value, arg_value(argc, argv, "--name")); break;
@@ -641,13 +728,14 @@ int online_cli(int argc, char** argv) {
         case PROFILE_SET: rc = profile_set(&conn, value); break;
         case SIGN_OUT: rc = sign_out(&conn, 0); break;
         case DELETE: rc = sign_out(&conn, 1); break;
-        case RANKED: rc = ranked(&conn, argc, argv, value); break;
+        case RANKED: rc = ranked(&conn, argc, argv, &pool); break;
         case BOARD:
             rc = leaderboard(&conn, value, arg_value(argc, argv, "--season"), arg_value(argc, argv, "--page"));
             break;
         default: break;
     }
     online_server_close(&conn);
+    free(pool.text);
     fflush(stdout);
     return rc;
 }

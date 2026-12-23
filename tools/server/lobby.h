@@ -1,4 +1,5 @@
-// Ranked play on the server: queues per game, lobbies of up to 8 players,
+// Ranked play on the server: one queue, a random game and level for every
+// match (players choose neither), lobbies of up to 8 players,
 // single-elimination brackets seeded by rating, match results, forfeits,
 // ratings, XP and standings.
 #pragma once
@@ -25,13 +26,24 @@ struct RankedHost {
     std::function<void()> save;
 };
 
+// The name ranked ratings and boards are kept under.
+constexpr const char* kRankedBoard = "ranked";
+
+// A game a player has the disc of, ready for ranked play.
+struct PoolGame {
+    std::string id, disc;  // disc: identifies the release both players need
+    uint32_t levels = 0;
+};
+// "id disc levels;..." as clients send it. False when it makes no sense.
+bool parse_pool(const std::string& text, std::vector<PoolGame>& out);
+
 class Ranked {
 public:
-    Ranked(Store& store, RankedHost host, int queue_wait_s);
+    // random(n): a number from 0 to n - 1; the default is the system's.
+    Ranked(Store& store, RankedHost host, int queue_wait_s, std::function<uint32_t(uint32_t)> random = {});
 
     // "" when queued, else why not.
-    std::string join(uint64_t account, const std::string& game, const std::string& revision,
-                     const std::string& build, uint64_t now_ms);
+    std::string join(uint64_t account, std::vector<PoolGame> pool, const std::string& build, uint64_t now_ms);
     void leave(uint64_t account);
     // A player's copy of the game says who won (1 or 2), or 0 for no result.
     std::string report(uint64_t account, uint32_t match, uint32_t attempt, uint32_t winner, uint64_t now_ms);
@@ -46,7 +58,8 @@ public:
 private:
     struct Waiting {
         uint64_t account;
-        std::string key, game;
+        std::string build;
+        std::vector<PoolGame> pool;
         uint64_t since, order;
     };
     struct Match {
@@ -55,11 +68,13 @@ private:
         int r1 = -1, r2 = -1;  // reports this attempt, -1 = none yet
         uint64_t first_report = 0;
         bool final_ = false;
+        std::string game;  // drawn for this match; a replay keeps it
+        uint32_t level = 0;
     };
     struct Lobby {
         uint32_t id;
-        std::string game;
         std::vector<uint64_t> players;  // by seed
+        std::map<uint64_t, std::vector<PoolGame>> pools;
         std::vector<uint64_t> alive;    // this round's bracket slots (0 = a bye)
         int round = 0;
         std::vector<uint32_t> matches;  // running
@@ -69,6 +84,7 @@ private:
 
     void start_lobby(std::vector<Waiting> who, uint64_t now_ms);
     void start_round(Lobby& l, uint64_t now_ms);
+    void draw(Match& m, const Lobby& l);  // the game and level
     void start_match(Match& m);
     void finish(Match& m, uint64_t winner, const char* how, uint64_t now_ms);  // how: "", "forfeit" or "void"
     void end_lobby(Lobby& l);
@@ -77,6 +93,7 @@ private:
 
     Store& store_;
     RankedHost host_;
+    std::function<uint32_t(uint32_t)> random_;
     int queue_wait_s_;
     std::vector<Waiting> queue_;
     std::map<uint32_t, Match> matches_;

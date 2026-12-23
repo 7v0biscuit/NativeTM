@@ -65,26 +65,25 @@ TEST(online_signed_out_offers_sign_in_and_leaderboards) {
     CHECK(boards[0].title == "Level");
     CHECK(boards[0].action == Action::online_leaderboard);
     CHECK_EQ(boards[0].arg, -1);
-    CHECK(boards[1].title == "Twisted Metal");
+    CHECK(boards[1].title == "Ranked");
     CHECK_EQ(boards[1].arg, 0);
 }
 
-TEST(online_signed_in_lists_ranked_games) {
+TEST(online_has_one_ranked_match_for_all_games) {
     Model m(false);
+    m.set_online(signed_in_state());  // open for the first and last game
+    CHECK_EQ(int(m.items(4).size()), 1);
+    CHECK(m.items(4)[0].action == Action::none);  // no disc yet
+    CHECK(m.items(4)[0].detail.rfind("Needs", 0) == 0);
+    m.games()[1].disc = "tm2.cue";
+    m.games()[1].disc_found = true;
+    CHECK(m.items(4)[0].action == Action::none);  // not one of the open games
     m.games()[0].disc = "tm1.cue";
     m.games()[0].disc_found = true;
-    m.set_online(signed_in_state());
-    // One row per game, in the Games order.
     const std::vector<Item> play = m.items(4);
-    CHECK_EQ(int(play.size()), 5);
-    CHECK(play[0].title == "Twisted Metal");
+    CHECK_EQ(int(play.size()), 1);  // nobody chooses the game
+    CHECK(play[0].title == "Find a ranked match");
     CHECK(play[0].action == Action::online_ranked);
-    CHECK_EQ(play[0].arg, 0);
-    CHECK(play[1].title == "Twisted Metal 2");
-    CHECK(play[1].action == Action::none);
-    CHECK(play[1].detail == "Ranked isn't open yet");
-    CHECK(play[4].action == Action::none);
-    CHECK(play[4].detail == "Needs your disc image");
     m.set_tab(Model::kOnline, 1);
     const std::vector<Item> me = m.items(4);
     CHECK(me[0].title == "Profile");
@@ -93,9 +92,8 @@ TEST(online_signed_in_lists_ranked_games) {
     CHECK(me[1].action == Action::online_sign_out);
     m.set_tab(Model::kOnline, 2);
     const std::vector<Item> boards = m.items(4);
-    CHECK_EQ(int(boards.size()), 3);
-    CHECK(boards[2].title == "Twisted Metal: Small Brawl");
-    CHECK_EQ(boards[2].arg, 4);
+    CHECK_EQ(int(boards.size()), 2);
+    CHECK(boards[1].title == "Ranked");
 }
 
 TEST(online_panels_show_what_the_app_fetched) {

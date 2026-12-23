@@ -273,17 +273,19 @@ std::vector<Item> Model::items(int category) const {
             break;
         }
         if (t == 0) {
+            int can = 0, all = 0;
             for (size_t g = 0; g < games_.size(); ++g) {
-                const GameSlot& s = games_[g];
-                Item it{Icon::play, s.title, "", Action::none, int(g)};
-                if (!open(g)) it.detail = "Ranked isn't open yet";
-                else if (s.disc.empty() || !s.disc_found) it.detail = "Needs your disc image";
-                else {
-                    it.detail = "Find a ranked match";
-                    it.action = Action::online_ranked;
-                }
-                out.push_back(it);
+                all += open(g);
+                can += open(g) && !games_[g].disc.empty() && games_[g].disc_found;
             }
+            Item it{Icon::play, "Find a ranked match", "", Action::none, 0};
+            if (!all) it.detail = "Ranked isn't open yet";
+            else if (!can) it.detail = "Needs the disc image of at least one game";
+            else {
+                it.detail = "A random game on a random level; you pick the car";
+                it.action = Action::online_ranked;
+            }
+            out.push_back(it);
         } else if (t == 1) {
             out.push_back({Icon::person, "Profile",
                            online_.summary.empty() ? std::string("Your level, ratings, badges and recent matches")
@@ -292,9 +294,7 @@ std::vector<Item> Model::items(int category) const {
             out.push_back({Icon::power, "Sign out", "Your account stays; sign in again any time", Action::online_sign_out, 0});
         } else {
             out.push_back({Icon::trophy, "Level", "Everyone by XP", Action::online_leaderboard, -1});
-            for (size_t g = 0; g < games_.size(); ++g)
-                if (open(g))
-                    out.push_back({Icon::trophy, games_[g].title, "This season's ratings", Action::online_leaderboard, int(g)});
+            out.push_back({Icon::trophy, "Ranked", "This season's ratings", Action::online_leaderboard, 0});
         }
         break;
     }
@@ -1110,16 +1110,21 @@ Model::Detail Model::detail() const {
         if (garage_.game == it.arg / 2) names(it.arg % 2 ? garage_.files : garage_.code);
         break;
     case Action::online_ranked:
-        d.about = "Press to join the queue. Each match opens the game, and the lobby comes back after it.";
-        d.lines = {{"Lobby", "Up to 8 players"}, {"Matches", "1v1 bracket, seeded by rating"},
-                   {"Screen", "Only your own view, full screen"}, {"Mods", "Off, so every match is fair"}};
+        d.about = "Press to join the queue. For every match the server draws one of the games both players have, and a level. "
+                  "NativeTM goes through the game's menus by itself; you pick your car and play.";
+        for (size_t g = 0; g < games_.size(); ++g)
+            if (g < online_.ranked_open.size() && online_.ranked_open[g])
+                d.lines.push_back({games_[g].title, !games_[g].disc.empty() && games_[g].disc_found ? "In your draw" : "Needs its disc"});
+        for (const InfoLine& l : std::vector<InfoLine>{{"Lobby", "Up to 8 players"}, {"Matches", "1v1 bracket, seeded by rating"},
+                   {"Screen", "Only your own view, full screen"}, {"Mods", "Off, so every match is fair"}})
+            d.lines.push_back(l);
         break;
     case Action::none:
         if (category_ == kOnline && online_.available)
-            d.about = it.detail + (it.detail.rfind("Needs", 0) == 0 ? ". Add it under Games first." : " for this game.");
+            d.about = it.detail + (it.detail.rfind("Needs", 0) == 0 ? ". Add it under Games first." : ".");
         break;
     case Action::online_sign_in:
-        d.lines = {{"Ranked", "A rating and tier for each game"}, {"Progress", "XP, levels, icons, colours and titles"},
+        d.lines = {{"Ranked", "One rating and tier across all the games"}, {"Progress", "XP, levels, icons, colours and titles"},
                    {"Seasons", "A new one every three months"}};
         break;
     case Action::online_leaderboard: d.about = it.detail + ". Open to everyone, signed in or not. Press to see it."; break;

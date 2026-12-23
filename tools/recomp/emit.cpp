@@ -879,7 +879,8 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
         }
         table << "};\n";
         table << "const RecompOnlineView recomp_online = {" << options.online[0] << "u, " << options.online[1] << "u, "
-              << hex(options.online[2]) << ", " << options.online[3] << "u};\n";
+              << hex(options.online[2]) << ", " << options.online[3] << "u, " << options.online[4] << "u, "
+              << hex(options.online[5]) << ", " << options.online[6] << "u};\n";
         table << "const RecompStat recomp_stats[] = {\n";
         for (const StatDef& d : options.stats)
             table << "    {\"" << d.name << "\", " << d.bytes << "u, " << hex(d.addr) << ", " << d.original << ", "

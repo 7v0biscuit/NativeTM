@@ -49,6 +49,18 @@ TEST(active_follows_memory) {
     CHECK(!own_view_active(nullptr));
 }
 
+TEST(some_levels_split_the_other_way) {
+    mem_reset();
+    RecompOnlineView v{1, 1, 0x801F0000u, 1, 1, 0x801F0004u, 1};
+    CHECK_EQ(own_view_split(&v), 1u);
+    mem_write8(0x801F0004, 1);
+    CHECK_EQ(own_view_split(&v), 2u);
+    v.split = 2;
+    CHECK_EQ(own_view_split(&v), 1u);
+    v.other_bytes = 0;
+    CHECK_EQ(own_view_split(&v), 2u);
+}
+
 TEST(view_comes_up_once_its_condition_holds_and_stays_up_a_second) {
     // Small Brawl's gate reads as "in the arena" for the first frames after
     // boot, before the game fills memory; TM3's drops for a moment when

@@ -59,9 +59,10 @@ struct LauncherHost {
     std::function<int(const std::vector<std::string>& args, const std::function<void(const std::string&)>& line,
                       std::string& err)>
         run_online;
-    // Gets a game ready as prepare does, then runs its ranked queue the way
-    // run_online runs a command. Runs on the worker thread.
-    std::function<int(const std::string& disc, const std::vector<std::string>& args,
+    // Gets every game among discs that ranked play is open for ready, then
+    // runs the ranked queue the way run_online runs a command. Runs on the
+    // worker thread.
+    std::function<int(const std::vector<std::string>& discs, const std::vector<std::string>& args,
                       const std::function<void(const std::string&)>& status,
                       const std::function<void(const std::string&)>& line, std::string& err)>
         run_ranked;

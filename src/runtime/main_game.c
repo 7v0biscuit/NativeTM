@@ -36,6 +36,9 @@
                          positions instead of whole pixels, which stops
                          polygons wobbling (default: on for Direct3D 12 and
                          Vulkan above 1x; not available in software)
+     --menu STEPS        go through the game's menus by itself (menu_script.h), turning
+                         to --level N, from 0; the players pick cars and play
+     --menu-check N      with --menu: take any cars, stop after N frames in the match
      --dump-audio FILE   save everything the game played as a WAV file
      --frame-limit on|off  in a window, run at the console's 60 frames a
                          second (default on); off runs as fast as it can
@@ -54,6 +57,7 @@
 #include "disc_c.h"
 #include "psx_runtime.h"
 #include "input_script.h"
+#include "menu_script.h"
 #include "wav.h"
 #include "cli.h"
 #include "own_view.h"
@@ -87,12 +91,13 @@ static int s_have_input;
 static int s_online;          /* 1 = hosting (controller 1), 2 = joined (controller 2) */
 static int s_own_view;        /* 0, or the controller whose view is shown (--own-view, online) */
 static const RecompOnlineView* s_view; /* the game's [online] split view */
+static uint32_t s_view_split;  /* which way it is split */
 static int s_view_up;         /* the split view is up this frame */
 
 /* The part of the display to show: all of it, or the own view's half. */
 static GpuDisplay shown_display(void) {
     GpuDisplay d = gpu_display();
-    return s_view_up ? own_view_area(d, s_view->split, s_own_view) : d;
+    return s_view_up ? own_view_area(d, s_view_split, s_own_view) : d;
 }
 
 /* Own view, once per frame: both copies of an online match do the same here
@@ -100,14 +105,15 @@ static GpuDisplay shown_display(void) {
 static void own_view_frame(void) {
     if (!s_own_view) return;
     const int up = own_view_hold(own_view_active(s_view));
+    if (!s_view_up || own_view_active(s_view)) s_view_split = own_view_split(s_view);
     if (up && !s_view_up) {
         static int told;
         if (!told) printf("[nativetm] own view: controller %d\n", s_own_view);
         told = 1;
     }
     s_view_up = up;
-    gte_set_split_squash(up ? (int)s_view->split : 0);
-    gpu_set_split_2d(up ? (int)s_view->split : 0, rt_vertex_from_gte);
+    gte_set_split_squash(up ? (int)s_view_split : 0);
+    gpu_set_split_2d(up ? (int)s_view_split : 0, rt_vertex_from_gte);
 }
 
 /* A half picture saved at the full size: each row (or column) twice. */
@@ -228,6 +234,47 @@ static void online_fail(NetStatus st) {
     stop(RT_EXIT_NET_LOST);
 }
 
+/* What each controller holds this frame. */
+static RtPad s_pad[2];
+
+static void give_pad(int port, const RtPad* p) {
+    s_pad[port] = *p;
+    rt_set_pad(port, p);
+}
+
+/* A ranked match goes through the game's menus by itself (--menu). */
+static MenuScript s_menu;
+static int s_have_menu;
+static long s_menu_check; /* --menu-check: frames to stay in the match, then stop */
+
+static void menu_frame(void) {
+    static int told_pick, told_match;
+    if (!s_have_menu) return;
+    uint16_t b[2] = {s_pad[0].buttons, s_pad[1].buttons};
+    if (menu_script_frame(&s_menu, b) != 0) {
+        fprintf(stderr, "[nativetm] the game's menus never got to the match\n");
+        stop(1);
+    }
+    for (int i = 0; i < 2; ++i) {
+        RtPad p = {1, b[i], 0x80, 0x80, 0x80, 0x80};
+        if (s_menu.at >= s_menu.steps) p = s_pad[i], p.connected = 1, p.buttons = b[i];
+        rt_set_pad(i, &p);
+    }
+    if (s_menu_check && s_menu.at >= s_menu.steps && --s_menu_check == 0) {
+        printf("[nativetm] menus: the level works\n");
+        stop(0);
+    }
+    if (!told_match && s_menu.at >= s_menu.steps) {
+        printf("[nativetm] menus: in the match (frame %ld)\n", s_frame);
+        fflush(stdout);
+        told_match = 1;
+    } else if (!told_pick && !menu_script_busy(&s_menu)) {
+        printf("[nativetm] menus: pick a car (frame %ld)\n", s_frame);
+        fflush(stdout);
+        told_pick = 1;
+    }
+}
+
 /* One frame online: send this player's buttons, wait for the other's, then
    set both controllers from the agreed input. */
 static void online_frame(void) {
@@ -244,7 +291,7 @@ static void online_frame(void) {
     }
     for (int port = 0; port < 2; ++port) {
         RtPad p = {1, lockstep_input(&s_ls, port, f), 0x80, 0x80, 0x80, 0x80};
-        rt_set_pad(port, &p);
+        give_pad(port, &p);
     }
     if (s_net_trace) {
         printf("[net] %ld %04x %04x\n", s_frame, lockstep_input(&s_ls, 0, f), lockstep_input(&s_ls, 1, f));
@@ -350,6 +397,10 @@ static int s_late_input;
 static void on_frame(void) {
     ++s_frame;
     gpu_predict_vblank();
+    /* While the menus go by themselves they go as fast as they can, silent
+       and with only a glimpse of the picture. */
+    const int skipping = s_have_menu && menu_script_busy(&s_menu);
+    (void)skipping;
     /* Everything the sound chip produced since the last frame. */
     static int16_t audio[4096 * 2];
     size_t got;
@@ -360,26 +411,26 @@ static void on_frame(void) {
             s_wav = NULL;
         }
 #ifdef NATIVETM_HAVE_WINDOW
-        if (s_window_open) window_audio_push(audio, (int)got);
+        if (s_window_open && !skipping) window_audio_push(audio, (int)got);
 #endif
     }
 #ifdef NATIVETM_HAVE_WINDOW
     if (s_window_open && s_late_input) window_frame_done();
     if (s_window_open) {
-        for (int k = 0; k < s_pictures; ++k) {
+        for (int k = 0; k < (skipping ? s_frame % 10 == 0 : s_pictures); ++k) {
             /* Picture k: the newest frame carried forward to its moment
                (frame smoothing), or the real frame. */
-            float t = gpu_predict_enabled() ? gpu_predict_t(k, s_pictures) : 0.0f;
+            float t = gpu_predict_enabled() && !skipping ? gpu_predict_t(k, s_pictures) : 0.0f;
             int ahead = t > 0.0f && gpu_predict_begin(t) == 0;
             int w = 0, h = 0;
             const uint8_t* rgb = window_frame(&w, &h);
             if (ahead) gpu_predict_end();
-            if (s_frame_limit_on) window_wait_frame(1000000000ull / 60 / (uint64_t)s_pictures);
+            if (s_frame_limit_on && !skipping) window_wait_frame(1000000000ull / 60 / (uint64_t)s_pictures);
             if (rgb) window_present(rgb, w, h);
         }
         /* Online play waits on the other player each frame, and an input
            script sets the pads itself: reading late gains nothing there. */
-        if (s_late_input && !s_online && !s_have_input) window_wait_for_input();
+        if (s_late_input && !s_online && !s_have_input && !skipping) window_wait_for_input();
         if (window_poll()) {
             printf("[nativetm] window closed\n");
             stop(0);
@@ -389,7 +440,7 @@ static void on_frame(void) {
         s_local_pad = pads[0].connected ? pads[0].buttons : 0;
         for (int i = 0; i < 2; ++i) {
             RtPad p = {pads[i].connected, pads[i].buttons, pads[i].rx, pads[i].ry, pads[i].lx, pads[i].ly};
-            rt_set_pad(i, &p);
+            give_pad(i, &p);
         }
     }
 #endif
@@ -397,10 +448,11 @@ static void on_frame(void) {
         /* A script drives both pads (overriding the window's) from this frame on. */
         for (int i = 0; i < 2; ++i) {
             RtPad p = {1, input_script_buttons(&s_input, i, (uint32_t)s_frame), 0x80, 0x80, 0x80, 0x80};
-            rt_set_pad(i, &p);
+            give_pad(i, &p);
         }
     }
     if (s_online) online_frame();
+    menu_frame();
     own_view_frame();
     const int verdict = rt_result_settle(rt_result_poll());
     if (!s_result && (s_result = verdict) != RT_RESULT_NONE) {
@@ -437,7 +489,7 @@ static void on_frame(void) {
         char path[4200];
         snprintf(path, sizeof(path), "%s/frame_%04ld.bmp", s_dump_dir, s_frame);
         int bad = gpu_frame_rgb_area(d, s_rgb, &w, &h) != 0;
-        if (!bad && s_view_up && !d.depth24 && d.enabled) double_half(s_rgb, &w, &h, s_view->split);
+        if (!bad && s_view_up && !d.depth24 && d.enabled) double_half(s_rgb, &w, &h, s_view_split);
         if (bad || bmp_write(path, s_rgb, w, h) != 0)
             fprintf(stderr, "[nativetm] cannot write %s\n", path);
     }
@@ -665,6 +717,8 @@ int main(int argc, char** argv) {
     uint16_t net_port = NET_DEFAULT_PORT;
     int net_delay = 2;
     const char* audio_path = NULL;
+    const char* menu_text = NULL;
+    unsigned long menu_level = 0;
     const char* file_mods = NULL;
     const char* stats_file = NULL;
     int vehicles = 0;
@@ -807,6 +861,12 @@ int main(int argc, char** argv) {
             vehicles = 1;
         } else if (strcmp(a, "--stats") == 0 && i + 1 < argc) {
             stats_file = argv[++i];
+        } else if (strcmp(a, "--menu") == 0 && i + 1 < argc) {
+            menu_text = argv[++i];
+        } else if (strcmp(a, "--menu-check") == 0 && i + 1 < argc) {
+            s_menu_check = strtol(argv[++i], NULL, 10);
+        } else if (strcmp(a, "--level") == 0 && i + 1 < argc) {
+            menu_level = strtoul(argv[++i], NULL, 10);
         } else if (strcmp(a, "--input") == 0 && i + 1 < argc) {
             char err[256];
             if (!input_script_load(argv[++i], &s_input, err, sizeof err)) {
@@ -874,6 +934,15 @@ int main(int argc, char** argv) {
     if (s_dump_dir && make_dirs(s_dump_dir) != 0) {
         fprintf(stderr, "[nativetm] cannot create %s\n", s_dump_dir);
         return 1;
+    }
+    if (menu_text) {
+        char err[300];
+        if (menu_level > 99 || !menu_script_parse(menu_text, (uint32_t)menu_level, &s_menu, err, sizeof err)) {
+            fprintf(stderr, "[nativetm] %s\n", menu_level > 99 ? "--level is too high" : err);
+            return 2;
+        }
+        if (s_menu_check > 0) s_menu.pick_frames = 60; /* no players: take the cars shown */
+        s_have_menu = 1;
     }
     if (audio_path) {
         s_wav = wav_open(audio_path, 44100, 2);

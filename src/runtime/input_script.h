@@ -9,6 +9,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     uint32_t frame;
     int port;
@@ -24,6 +28,12 @@ typedef struct {
 int input_script_load(const char* path, InputScript* s, char* err, size_t err_size);
 /* The buttons a port holds on a frame (RT_PAD_* bits). */
 uint16_t input_script_buttons(const InputScript* s, int port, uint32_t frame);
+/* A button by its name ("cross"), or 0. */
+uint16_t input_script_button(const char* name);
 void input_script_free(InputScript* s);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

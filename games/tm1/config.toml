@@ -30,15 +30,22 @@ code = []
 # A round is over while the winner/loser screen shows; each controller's
 # condition becomes true when the other player's car is destroyed.
 [result]
-over = "u8 0x8017BA58 == 6"       # game screen: 17 = in the arena, 6 = winner screen
-winner_1 = "u8 0x8019CB70 == 1"   # controller 2's car destroyed this round
-winner_2 = "u8 0x8019CB30 == 1"   # controller 1's car destroyed this round
+over = "u8 0x8018EBF0 == 1"       # in a battle, on any level
+winner_1 = "s16 0x801A1DB8 <= 0"   # controller 2's car health
+winner_2 = "s16 0x801A1914 <= 0"   # controller 1's car health
 
 # How Two Player Duel splits the screen, for online play: each player sees
 # only their own view, full screen, while the split view is up.
 [online]
 split = "top-bottom"               # controller 1 top, controller 2 bottom
-split_when = "u8 0x8017BA58 == 17" # game screen 17: in the arena
+split_when = "u8 0x8018EBF0 == 1"  # in a battle, on any level
+
+# Ranked play: the level is drawn by the server and NativeTM goes through the
+# menus to it; the players only pick their cars. src/runtime/menu_script.h
+# lists the steps. The level list starts at Warehouse.
+[ranked]
+levels = "Warehouse, Freeway, City Park, Canal, Roof Top, Arena"
+menu = "wait 1500, down, cross, wait 130, p2 cross, wait 100, players left right cross until u8 0x8017BA64 == 1, wait 120, down, wait 30, cross, wait 60, down, wait 30, right, wait 40, right xlevel, select, wait 40, down, wait 30, cross, wait 80, cross, until u8 0x8018EBF0 == 1"
 
 # Numbers a stats mod can change (docs/modding.md): "set" is the instruction
 # that stores one when a car is set up, "s32" one in the program's data.

@@ -18,6 +18,12 @@ static const struct {
     {"cross", RT_PAD_CROSS},   {"square", RT_PAD_SQUARE},
 };
 
+uint16_t input_script_button(const char* name) {
+    for (size_t i = 0; i < sizeof k_buttons / sizeof k_buttons[0]; ++i)
+        if (strcmp(name, k_buttons[i].name) == 0) return k_buttons[i].bit;
+    return 0;
+}
+
 static int fail(char* err, size_t n, FILE* f, InputScript* s, const char* msg, int line, const char* word) {
     snprintf(err, n, "input script line %d: %s%s%s", line, msg, word ? " " : "", word ? word : "");
     if (f) fclose(f);
@@ -48,10 +54,9 @@ int input_script_load(const char* path, InputScript* s, char* err, size_t n) {
             if (strcmp(tok, "p1") == 0) { st.port = 0; continue; }
             if (strcmp(tok, "p2") == 0) { st.port = 1; continue; }
             if (strcmp(tok, "none") == 0) continue;
-            size_t i = 0;
-            while (i < sizeof k_buttons / sizeof k_buttons[0] && strcmp(tok, k_buttons[i].name) != 0) ++i;
-            if (i == sizeof k_buttons / sizeof k_buttons[0]) return fail(err, n, f, s, "unknown button", line, tok);
-            st.buttons |= k_buttons[i].bit;
+            const uint16_t b = input_script_button(tok);
+            if (!b) return fail(err, n, f, s, "unknown button", line, tok);
+            st.buttons |= b;
         }
         if (s->count == cap) {
             cap = cap ? cap * 2 : 16;

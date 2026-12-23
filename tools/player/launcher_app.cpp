@@ -871,9 +871,8 @@ int run_launcher(const LauncherHost& host) {
             } else if (a == Action::online_leaderboard) {
                 page = InfoKind::leaderboard;
                 const bool level = r.arg < 0;
-                args = {"--leaderboard", level ? std::string("level")
-                                               : "ranked:" + std::string(model.games()[size_t(r.arg)].id)};
-                title = std::string("Leaderboard: ") + (level ? "Level" : model.games()[size_t(r.arg)].title);
+                args = {"--leaderboard", level ? "level" : "ranked"};
+                title = std::string("Leaderboard: ") + (level ? "Level" : "Ranked");
                 doing = "Getting the leaderboard";
             } else {
                 args = {"--sign-out"};
@@ -938,8 +937,10 @@ int run_launcher(const LauncherHost& host) {
         }
         case Action::online_ranked: {
             if (!host.run_ranked) break;
-            const GameSlot& slot = model.games()[size_t(r.arg)];
-            const std::string disc = slot.disc, title = std::string("Ranked: ") + slot.title;
+            std::vector<std::string> discs;
+            for (const GameSlot& g : model.games())
+                if (!g.disc.empty() && g.disc_found) discs.push_back(g.disc);
+            const std::string title = "Ranked";
             const std::vector<std::string> args = model.game_args();
             {
                 std::lock_guard<std::mutex> lock(feed->mutex);
@@ -948,17 +949,17 @@ int run_launcher(const LauncherHost& host) {
                 feed->lobby_changed = true;
             }
             lobby_title = title;
-            model.set_online_page(InfoKind::lobby, title, {{"", "Getting the game ready"}});
+            model.set_online_page(InfoKind::lobby, title, {{"", "Getting your games ready"}});
             model.open_info(InfoKind::lobby);
             st.busy = true;
             st.busy_title = title;
             st.busy_since = st.time;
-            set_status("Getting " + std::string(slot.title) + " ready", false, 0);
+            set_status("Getting your games ready", false, 0);
             worker.set_status("");
             worker.start(
-                [&host, &worker, feed, disc, args](std::string& err) {
+                [&host, &worker, feed, discs, args](std::string& err) {
                     const int code = host.run_ranked(
-                        disc, args, [&worker](const std::string& l) { worker.set_status(l); },
+                        discs, args, [&worker](const std::string& l) { worker.set_status(l); },
                         [feed](const std::string& l) {
                             std::lock_guard<std::mutex> lock(feed->mutex);
                             if (const std::string t = ranked_text(l); !t.empty()) {

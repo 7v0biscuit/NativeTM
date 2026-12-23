@@ -30,8 +30,8 @@ enum class Action {
     update,          // download the newer NativeTM release and restart into it
     online_sign_in,      // arg 0: Discord, 1: GitHub
     online_profile,      // fetch and show the player's own profile
-    online_ranked,       // join the ranked queue for game arg
-    online_leaderboard,  // arg -1: Level, else the ranked board of game arg
+    online_ranked,       // join the ranked queue
+    online_leaderboard,  // arg -1: Level, 0: Ranked
     online_sign_out,
     online_leave,        // Back on the lobby: leave the queue or lobby
     open_mods,           // open a mods folder: game * 2, plus 1 for its files folder
@@ -75,7 +75,7 @@ struct OnlineState {
     bool available = false;  // this build has a NativeTM server set up
     bool signed_in = false;
     std::string summary;           // the Profile row's detail: name, level
-    std::vector<bool> ranked_open;  // per game: its settings can read who won
+    std::vector<bool> ranked_open;  // per game: it can be drawn in ranked play
 };
 // The Mods page: one game's mods and vehicles, kept up to date by the app.
 struct GarageRow {

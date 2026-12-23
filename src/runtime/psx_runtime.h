@@ -58,6 +58,8 @@ extern const RecompResultReader recomp_result;
    the when_bytes value at when_addr equals when_value. */
 typedef struct RecompOnlineView {
     uint32_t split, when_bytes, when_addr, when_value;
+    /* Some games split the other way on some levels: when this holds too. */
+    uint32_t other_bytes, other_addr, other_value;
 } RecompOnlineView;
 extern const RecompOnlineView recomp_online;
 /* A number of the game's a stats mod can change (stats.h), from the [stats]
@@ -136,6 +138,8 @@ void rt_call_indirect(CPUContext* ctx, uint32_t target);
    calls the target if it is a known function or BIOS vector, otherwise treats
    the jump as a return (compilers sometimes return through a copy of $ra). */
 void rt_jr_external(CPUContext* ctx, uint32_t target);
+/* Whether a jump to target returns to a call in progress. */
+int rt_jr_is_return(const CPUContext* ctx, uint32_t target);
 /* Saves the filled block of RAM around target (code the game unpacked at run
    time, which the recompiler never saw) as dir/ovl_<target>.bin, for the
    player to recompile. Returns 0 on success. */

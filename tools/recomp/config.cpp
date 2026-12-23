@@ -125,6 +125,22 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
             ok = parse_string(value, s) &&
                  parse_result_field(s, true, out.online.when_bytes, out.online.when_addr, out.online.when_value);
         }
+        else if (key == "online.split_other_when") {
+            ok = parse_string(value, s) &&
+                 parse_result_field(s, true, out.online.other_bytes, out.online.other_addr, out.online.other_value);
+        }
+        else if (key == "ranked.menu") ok = parse_string(value, out.ranked.menu);
+        else if (key == "ranked.unpacks") ok = parse_string(value, s) && (s == "yes" || s == "no") && (out.ranked.unpacks = s == "yes", true);
+        else if (key == "ranked.levels") {
+            ok = parse_string(value, s);
+            std::istringstream names(s);
+            for (std::string name; std::getline(names, name, ',');) {
+                name = trim(name);
+                ok = ok && !name.empty();
+                out.ranked.levels.push_back(name);
+            }
+            ok = ok && !out.ranked.levels.empty() && out.ranked.levels.size() <= 32;
+        }
         else if (key == "imports.load") ok = parse_int(value, out.imports.load);
         else if (key == "imports.textures") ok = parse_int(value, out.imports.textures);
         else if (key == "imports.computer_textures") ok = parse_int(value, out.imports.computer_textures);
@@ -164,6 +180,14 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
     }
     if ((out.online.split != 0) != (out.online.when_bytes != 0)) {
         err = path + ": [online] needs both split and split_when";
+        return false;
+    }
+    if (out.online.other_bytes != 0 && out.online.split == 0) {
+        err = path + ": [online] split_other_when needs split";
+        return false;
+    }
+    if (out.ranked.menu.empty() != out.ranked.levels.empty()) {
+        err = path + ": [ranked] needs both levels and menu";
         return false;
     }
     if (!result_reader_empty(out.result) && !result_reader_complete(out.result)) {

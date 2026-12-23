@@ -227,6 +227,23 @@ TEST(external_jr_calls_known_targets_and_returns_otherwise) {
     CHECK_EQ(c.r[2], 0u);
 }
 
+// A switch case the recompiler missed is not a return: the code is saved so
+// the player can recompile it, unless the target is a call in progress.
+TEST(external_jr_to_an_unknown_switch_case_is_captured) {
+    mem_reset();
+    mem_write32(0x80123450, 0x24020001);
+    CPUContext c{};
+    rt_calls->depth = rt_calls->base = 0;
+    CHECK_EQ(rt_jr_is_return(&c, 0x80123450), 0);
+    rt_push(0x80123450);
+    rt_push(0x80100000);
+    CHECK_EQ(rt_jr_is_return(&c, 0x80123450), 1);
+    CHECK_EQ(rt_jr_is_return(&c, 0x80123454), 0);
+    c.ra = 0x80123454;
+    CHECK_EQ(rt_jr_is_return(&c, 0x80123454), 1);
+    rt_calls->depth = 0;
+}
+
 TEST(coprocessor_registers_round_trip) {
     CPUContext c{};
     rt_mtc0(&c, 12, 0x40000401);

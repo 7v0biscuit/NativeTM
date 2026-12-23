@@ -94,11 +94,6 @@ void on_proc_free(OnProc* p) {
     free(p);
 }
 
-void on_self_path(const char* argv0, char* out, size_t cap) {
-    DWORD n = GetModuleFileNameA(NULL, out, (DWORD)cap);
-    if (n == 0 || n >= cap) snprintf(out, cap, "%s", argv0);
-}
-
 #else
 #include <signal.h>
 #include <sys/types.h>
@@ -157,36 +152,4 @@ void on_proc_free(OnProc* p) {
     on_proc_kill(p);
     free(p);
 }
-
-void on_self_path(const char* argv0, char* out, size_t cap) {
-#if defined(__APPLE__)
-    uint32_t size = (uint32_t)cap;
-    if (_NSGetExecutablePath(out, &size) == 0) return;
-#elif defined(__linux__)
-    ssize_t n = readlink("/proc/self/exe", out, cap - 1);
-    if (n > 0) {
-        out[n] = 0;
-        return;
-    }
 #endif
-    snprintf(out, cap, "%s", argv0);
-}
-#endif
-
-int on_self_args(const char* argv0, char** out, char* self, size_t cap) {
-    on_self_path(argv0, self, cap);
-    out[0] = self;
-#ifdef _WIN32
-    /* The player sets it through the system, which the C library's getenv
-       doesn't always see on Windows. */
-    static char value[1200];
-    const DWORD n = GetEnvironmentVariableA("NATIVETM_PLAY_PLUGIN", value, (DWORD)sizeof value);
-    char* plugin = n > 0 && n < sizeof value ? value : getenv("NATIVETM_PLAY_PLUGIN");
-#else
-    char* plugin = getenv("NATIVETM_PLAY_PLUGIN");
-#endif
-    if (!plugin || !*plugin) return 1;
-    out[1] = (char*)"--play-plugin";
-    out[2] = plugin;
-    return 3;
-}

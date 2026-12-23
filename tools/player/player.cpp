@@ -22,8 +22,10 @@
 #include <mutex>
 #include <fstream>
 #include <functional>
+#include <set>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "build_game.h"
@@ -228,17 +230,10 @@ int play_plugin(int argc, char** argv) {
         std::fprintf(stderr, "[nativetm] %s\n", lerr);
         return 1;
     }
-    // A ranked match starts another copy of the game; it needs the game too.
-    std::error_code ec;
-    const std::string plugin = fs::absolute(argv[2], ec).string();
-    SDL_setenv_unsafe("NATIVETM_PLAY_PLUGIN", plugin.c_str(), 1);
-    std::string online_dir;
+    // Code it unpacks that isn't recompiled yet is kept next to it.
+    const std::string captures = (fs::absolute(argv[2]).parent_path() / "captures").string();
+    SDL_setenv_unsafe("NATIVETM_CAPTURE_DIR", captures.c_str(), 1);
     std::vector<char*> args{argv[0]};
-    if (has_option(argc, argv, "--ranked") && !has_option(argc, argv, "--online-data")) {
-        online_dir = online_data_dir();
-        args.push_back(const_cast<char*>("--online-data"));
-        args.push_back(online_dir.data());
-    }
     for (int i = 3; i < argc; ++i) args.push_back(argv[i]);
     args.push_back(nullptr);
     return nativetm_main(static_cast<int>(args.size()) - 1, args.data());
@@ -247,7 +242,7 @@ int play_plugin(int argc, char** argv) {
 // Signing in, profiles and leaderboards need no game, so they run without a disc.
 static int online_command(int argc, char** argv) {
     static const char* const commands[] = {"--sign-in", "--sign-out", "--delete-account",
-                                           "--profile", "--profile-set", "--leaderboard"};
+                                           "--profile", "--profile-set", "--leaderboard", "--ranked-pool"};
     bool any = false;
     for (const char* c : commands) any = any || has_option(argc, argv, c);
     if (!any) return -1;
@@ -360,6 +355,8 @@ std::vector<nativetm::vehicles::NamedNumber> stat_numbers(const std::string& id,
     return out;
 }
 
+fs::path config_of(const std::string& id);
+
 // Reads the game from the disc and works out its build and options.
 bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std::string> passthrough, Session& s,
                      std::string& err) {
@@ -383,7 +380,7 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
         return true;
     };
     bool online = take("--unmodded", false);
-    for (const char* option : {"--ranked", "--net-host", "--net-join"})
+    for (const char* option : {"--net-host", "--net-join"})
         online = online || std::find(passthrough.begin(), passthrough.end(), option) != passthrough.end();
     const fs::path mods_dir = data_dir() / "mods" / s.game->id;
     if (online) {
@@ -411,10 +408,7 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
         s.req.own_program = s.req.exe != original;
     }
     disc.reset();
-    const char* test_config = SDL_getenv("NATIVETM_TEST_GAME");
-    fs::path config_path = std::strcmp(s.game->id, "test") == 0 && test_config
-                               ? fs::path(test_config)
-                               : base_dir() / "games" / s.game->id / "config.toml";
+    const fs::path config_path = config_of(s.game->id);
     RecompConfig cfg;
     if (!load_config(config_path.string(), cfg, err)) return false;
     s.req.entries = cfg.entries;
@@ -574,12 +568,162 @@ void cancel_printing() {
     if (g_online_process) SDL_KillProcess(g_online_process, true);
 }
 
-// A game can be played ranked once its settings say how to read who won.
+// The settings of a supported game; the tests' game has its own file.
+fs::path config_of(const std::string& id) {
+    const char* test_config = SDL_getenv("NATIVETM_TEST_GAME");
+    return id == "test" && test_config ? fs::path(test_config) : base_dir() / "games" / id / "config.toml";
+}
+
+// A game can be drawn in ranked play once its settings say how to get to its
+// levels and how to read who won.
+bool ranked_settings(const std::string& id, RecompConfig& cfg) {
+    std::string err;
+    return load_config(config_of(id).string(), cfg, err) && !cfg.ranked.menu.empty() &&
+           !result_reader_empty(cfg.result) && result_reader_complete(cfg.result);
+}
+
 bool game_ranked_open(const std::string& id) {
     RecompConfig cfg;
-    std::string err;
-    if (!load_config((base_dir() / "games" / id / "config.toml").string(), cfg, err)) return false;
-    return !result_reader_empty(cfg.result) && result_reader_complete(cfg.result);
+    return ranked_settings(id, cfg);
+}
+
+std::string hash_text(const std::string& bytes) {
+    uint64_t h = 1469598103934665603ull;
+    for (unsigned char c : bytes) h = (h ^ c) * 1099511628211ull;
+    char out[20];
+    std::snprintf(out, sizeof out, "%016llx", static_cast<unsigned long long>(h));
+    return out;
+}
+
+// Some games' levels bring code of their own, which NativeTM converts the
+// first time it runs. That can't happen in the middle of a match, so every
+// level is run once beforehand, several at a time.
+bool levels_ready(const std::string& self, Session& s, const RankedMenu& ranked,
+                  const std::function<void(const std::string&)>& status, std::string& err) {
+    const fs::path captures(s.req.captures_dir), marker = fs::path(s.req.cache_dir) / "ranked-levels.txt";
+    std::error_code ec;
+    const auto blocks = [&] {
+        int n = 0;
+        if (fs::is_directory(captures, ec))
+            for (const auto& f : fs::directory_iterator(captures, ec)) n += f.path().extension() == ".bin";
+        return n;
+    };
+    const std::string key = hash_text(std::string(s.req.exe.begin(), s.req.exe.end()) + ranked.menu);
+    {
+        std::istringstream in(read_text(marker));
+        std::string k;
+        int n = 0;
+        if (in >> k >> n && k == key && blocks() >= n) return true;
+    }
+    std::vector<int> left;
+    for (int l = 0; l < int(ranked.levels.size()); ++l)
+        if (ranked.levels[size_t(l)] != "-") left.push_back(l);
+    const size_t at_once = std::clamp<size_t>(std::thread::hardware_concurrency() / 2, 1, 4);
+    const size_t total = left.size();
+    for (int round = 0; round < 64 && !left.empty(); ++round) {
+        status("Getting its levels ready for ranked play, once: " + std::to_string(total - left.size()) + " of " +
+               std::to_string(total));
+        const int before = blocks();
+        std::vector<int> again;
+        for (size_t i = 0; i < left.size(); i += at_once) {
+            std::vector<std::pair<int, SDL_Process*>> running;
+            for (size_t k = i; k < std::min(i + at_once, left.size()); ++k) {
+                const std::string level = std::to_string(left[k]);
+                const std::vector<std::string> args{self, "--play-plugin", s.plugin, "--headless", "--renderer", "software",
+                                                    "--frame-limit", "off", "--memcard1", "none", "--memcard2", "none",
+                                                    "--menu", ranked.menu, "--level", level, "--menu-check", "300",
+                                                    s.game_args.back()};
+                std::vector<const char*> argv;
+                for (const std::string& a : args) argv.push_back(a.c_str());
+                argv.push_back(nullptr);
+                running.push_back({left[k], SDL_CreateProcess(argv.data(), false)});
+            }
+            bool failed = false;
+            for (auto& [level, p] : running) {
+                int code = 1;
+                if (p) SDL_WaitProcess(p, true, &code);
+                if (p) SDL_DestroyProcess(p);
+                if (code == RT_EXIT_CAPTURED) {
+                    again.push_back(level);
+                } else if (code != 0) {
+                    err = ranked.levels[size_t(level)] + " didn't start";
+                    failed = true;
+                }
+            }
+            if (failed) return false;
+        }
+        if (!again.empty() && (blocks() == before || !build_session(s, err, status))) {
+            if (err.empty()) err = "its levels kept unpacking new code";
+            return false;
+        }
+        left = again;
+    }
+    if (!left.empty()) {
+        err = "its levels kept unpacking new code";
+        return false;
+    }
+    std::ofstream(marker, std::ios::binary) << key << ' ' << blocks() << '\n';
+    return true;
+}
+
+// Gets every game a player has the disc of ready for the ranked draw and
+// writes the list the ranked client reads. False when there is none.
+bool prepare_ranked(const std::string& self, const std::vector<std::string>& discs, const std::vector<std::string>& options,
+                    const std::function<void(const std::string&)>& status, fs::path& pool_file, std::string& err) {
+    const std::string last = read_text(last_disc_file());
+    std::ostringstream pool;
+    std::set<std::string> have;
+    std::string why;
+    for (const std::string& disc : discs) {
+        std::string boot, e;
+        const KnownGame* game = identify_disc(disc, boot, e);
+        RecompConfig cfg;
+        if (!game || have.count(game->id) || !ranked_settings(game->id, cfg)) {
+            if (!game) why = e;
+            continue;
+        }
+        const std::string title = game->title;
+        const auto say = [&](const std::string& t) { status(title + ": " + t); };
+        std::vector<std::string> args = options;
+        args.push_back("--unmodded");
+        Session s;
+        say("Getting ready");
+        if (!prepare_session(disc, false, args, s, e) || !build_session(s, e, say) ||
+            (cfg.ranked.unpacks && !levels_ready(self, s, cfg.ranked, say, e))) {
+            why = title + " can't join ranked play: " + e;
+            status(why);
+            continue;
+        }
+        have.insert(game->id);
+        pool << "game " << game->id << "\ntitle " << title << "\ndisc "
+             << hash_text(std::string(s.req.exe.begin(), s.req.exe.end())) << "\nlevels ";
+        for (size_t i = 0; i < cfg.ranked.levels.size(); ++i) pool << (i ? ", " : "") << cfg.ranked.levels[i];
+        pool << "\nmenu " << cfg.ranked.menu << "\narg " << self << "\narg --play-plugin\narg " << s.plugin << '\n';
+        for (const std::string& a : s.game_args) pool << "arg " << a << '\n';
+    }
+    if (!last.empty()) std::ofstream(last_disc_file(), std::ios::binary) << last;
+    if (have.empty()) {
+        err = why.empty() ? "Ranked play needs the disc of at least one game it is open for" : why;
+        return false;
+    }
+    pool_file = fs::path(online_data_dir()) / ("ranked-pool-" + std::to_string(uint64_t(SDL_GetCurrentThreadID())) +
+                                               "-" + std::to_string(SDL_GetTicksNS()) + ".txt");
+    std::ofstream(pool_file, std::ios::binary) << pool.str();
+    return true;
+}
+
+// The discs added in the menu.
+std::vector<std::string> added_discs() {
+    std::vector<std::string> discs;
+    std::istringstream ini(read_text(data_dir() / "launcher.ini"));
+    for (std::string line; std::getline(ini, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t eq = line.find('=');
+        std::error_code ec;
+        if (line.rfind("disc.", 0) == 0 && eq != std::string::npos && fs::exists(line.substr(eq + 1), ec))
+            discs.push_back(line.substr(eq + 1));
+    }
+    return discs;
 }
 
 std::string last_disc() {
@@ -627,7 +771,8 @@ int main(int argc, char** argv) {
     if (const int rc = online_command(argc, argv); rc >= 0) return rc;
     std::vector<std::string> passthrough;
     std::string disc_path;
-    bool rebuild = false;
+    bool rebuild = false, ranked = false;
+    std::vector<std::string> discs;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--self-test") return self_test();
@@ -642,7 +787,9 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "usage: NativeTM --extract <folder> <disc image>\n");
             return 2;
         }
-        if (a == "--rebuild") {
+        if (a == "--ranked") {
+            ranked = true;
+        } else if (a == "--rebuild") {
             rebuild = true;
         } else if (a == "--headless") {
             s_quiet_dialogs = true;
@@ -655,18 +802,47 @@ int main(int argc, char** argv) {
                                                "--widescreen", "--frame-limit", "--smoothing", "--refresh-rate", "--late-input",
                                                "--cpu-speed", "--input",
                                                "--dump", "--dump-every", "--memcard1", "--memcard2",
-                                               "--dump-audio", "--ranked", "--server", "--server-key",
+                                               "--dump-audio", "--server", "--server-key",
                                                "--online-data", "--name", "--dump-ram", "--own-view",
                                                "--net-host", "--net-join", "--file-mods", "--stats", "--vehicle"};
             for (const char* w : with_value)
                 if (a == w && i + 1 < argc) passthrough.push_back(argv[++i]);
         } else {
             disc_path = a;
+            discs.push_back(a);
         }
     }
 
     if (!SDL_Init(SDL_INIT_VIDEO)) std::fprintf(stderr, "[nativetm] %s\n", SDL_GetError());
     const std::string self = self_path(argv[0]);
+
+    // Ranked play: --ranked, then any number of discs (or those added in the menu).
+    if (ranked) {
+        std::vector<std::string> online{self, "--ranked-pool", ""}, options;
+        for (size_t i = 0; i < passthrough.size(); ++i) {
+            const std::string& o = passthrough[i];
+            if ((o == "--server" || o == "--server-key" || o == "--online-data") && i + 1 < passthrough.size()) {
+                online.push_back(o);
+                online.push_back(passthrough[++i]);
+            } else {
+                options.push_back(o);
+            }
+        }
+        fs::path pool;
+        std::string err;
+        if (!prepare_ranked(self, discs.empty() ? added_discs() : discs, options, print_progress, pool, err)) {
+            fail(err);
+            return 1;
+        }
+        online[2] = pool.string();
+        std::vector<char*> args;
+        for (std::string& o : online) args.push_back(o.data());
+        args.push_back(nullptr);
+        const int code = online_command(int(args.size()) - 1, args.data());
+        std::error_code ec;
+        fs::remove(pool, ec);
+        return code;
+    }
 
     // No disc given: the menu, unless running unattended.
     if (disc_path.empty() && !s_quiet_dialogs && !SDL_getenv("NATIVETM_NO_LAUNCHER")) {
@@ -724,18 +900,19 @@ int main(int argc, char** argv) {
             all.insert(all.end(), args.begin(), args.end());
             return run_printing(all, line, err);
         };
-        host.run_ranked = [&](const std::string& disc, const std::vector<std::string>& args,
-                              const std::function<void(const std::string&)>& status,
-                              const std::function<void(const std::string&)>& line, std::string& err) {
-            std::vector<std::string> unmodded = args;
-            unmodded.push_back("--unmodded");
-            if (!host.prepare(disc, false, unmodded, status, err)) return -1;
-            const Session& s = *session;
-            // The ranked client takes the game's options and ends with the disc.
-            std::vector<std::string> all{self, "--play-plugin", s.plugin};
-            all.insert(all.end(), s.game_args.begin(), s.game_args.end() - 1);
-            all.insert(all.end(), {"--ranked", s.game->id, s.game_args.back()});
-            return run_printing(all, line, err);
+        host.run_ranked = [self](const std::vector<std::string>& discs, const std::vector<std::string>& args,
+                                 const std::function<void(const std::string&)>& status,
+                                 const std::function<void(const std::string&)>& line, std::string& err) {
+            fs::path pool;
+            const auto say = [&](const std::string& t) {
+                print_progress(t);
+                status(t);
+            };
+            if (!prepare_ranked(self, discs, args, say, pool, err)) return -1;
+            const int code = run_printing({self, "--ranked-pool", pool.string()}, line, err);
+            std::error_code ec;
+            fs::remove(pool, ec);
+            return code;
         };
         host.cancel_online = cancel_printing;
         // The auto updater: replaces this copy with the newest release.

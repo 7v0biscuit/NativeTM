@@ -110,6 +110,47 @@ private:
         return ends_.count(s) && ends_.at(s) > a && !switches_.count(s);
     }
 
+    // The cases of the switches in [s, n): the words of the table each
+    // `jr` loads its target from (lui b, hi; ... lw r, lo(b); jr r), as many
+    // as the bound check before it allows (which may sit before the cut at s).
+    std::vector<uint32_t> switch_targets(uint32_t s, uint32_t n) const {
+        std::vector<uint32_t> out;
+        for (uint32_t a = s; a < n; a += 4) {
+            Insn jr = decode(exe_.word_at(a), a);
+            if (jr.op != Op::JR || jr.rs == 31) continue;
+            uint32_t offset = 0, base = 0, count = 0;
+            bool load = false, high = false;
+            for (uint32_t b = a - 4, k = 0; exe_.contains(b) && k < 20 && !count; b -= 4, ++k) {
+                Insn i = decode(exe_.word_at(b), b);
+                if (!load) {
+                    if (i.op == Op::LW && i.rt == jr.rs) {
+                        load = true;
+                        offset = static_cast<uint32_t>(i.simm);
+                    }
+                } else if (!high && i.op == Op::ADDIU && i.rs == i.rt && i.rs != 29) {
+                    offset += static_cast<uint32_t>(i.simm);
+                } else if (!high && i.op == Op::LUI) {
+                    high = true;
+                    base = i.uimm << 16;
+                } else if (i.op == Op::SLTIU) {
+                    count = static_cast<uint32_t>(i.simm);
+                }
+            }
+            if (!load || !high || count == 0 || count > 1024) continue;
+            for (uint32_t k = 0; k < count; ++k) {
+                const uint32_t at = base + offset + 4 * k;
+                if ((at & 3) || !exe_.contains(at)) break;
+                const uint32_t t = exe_.word_at(at);
+                // A case is code of this function: nearby, and it decodes.
+                if ((t & 3) || t + 0x10000 < s || t >= s + 0x10000 || !exe_.contains(t) ||
+                    decode(exe_.word_at(t), t).op == Op::INVALID)
+                    break;
+                out.push_back(t);
+            }
+        }
+        return out;
+    }
+
     // A function cut short by the next one's start: where it branched or
     // jumped past that start becomes a function too, so the tail call the
     // branch turns into lands on one.
@@ -126,6 +167,9 @@ private:
                 if (!((is_branch(i.op) && !links) || i.op == Op::J)) continue;
                 if (i.target >= n && exe_.contains(i.target) && !starts_.count(i.target)) targets.push_back(i.target);
             }
+            if (switches_.count(s))
+                for (uint32_t t : switch_targets(s, n))
+                    if (t >= n && !starts_.count(t)) targets.push_back(t);
         }
         for (uint32_t t : targets) add(t);
         return !pending_.empty();

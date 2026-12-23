@@ -258,6 +258,39 @@ TEST(jump_table_cases_after_register_jump_stay_in_function) {
     CHECK(has(fs, kBase, kBase + 16));
 }
 
+TEST(switch_cases_past_a_split_become_functions) {
+    // The function is cut in two at kBase + 40 (an entry of its own), and one
+    // of its switch's cases lies after the cut.
+    Asm a(kBase);
+    a.sltiu(T1, A0, 2);         // 00
+    a.beq(T1, ZERO, "out");     // 04
+    a.sll(T2, A0, 2);           // 08
+    a.lui(T3, kBase >> 16);     // 0C
+    a.addu(T3, T3, T2);         // 10
+    a.lw(T0, 64, T3);           // 14
+    a.nop();                    // 18
+    a.jr(T0);                   // 1C
+    a.nop();                    // 20
+    a.nop();                    // 24: case 0
+    a.nop();                    // 28: the cut
+    a.nop();                    // 2C
+    a.addiu(V0, ZERO, 7);       // 30: case 1
+    a.label("out");
+    a.jr(RA);                   // 34
+    a.nop();                    // 38
+    a.nop();                    // 3C
+    a.word(kBase + 0x24);       // 40: the table
+    a.word(kBase + 0x30);
+    PsxExe exe = make_exe(a);
+    // Cut after the jump, and between the bound check and the jump.
+    for (uint32_t cut : {0x28u, 0x14u}) {
+        auto fs = discover_functions(exe, {kBase + cut, kBase + 0x28});
+        bool found = false;
+        for (auto& f : fs) found = found || f.start == kBase + 0x30;
+        CHECK(found);
+    }
+}
+
 TEST(stops_at_invalid_instructions) {
     Asm a(kBase);
     a.addiu(V0, ZERO, 1);

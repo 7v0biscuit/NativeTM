@@ -54,7 +54,7 @@ enum {
     ON_F_MATCH = 20,    /* u32 */
     ON_F_WINNER = 21,   /* u32: 1 or 2 */
     ON_F_PORT = 22,     /* u32: 1 = controller 1 */
-    ON_F_BOARD = 23,    /* str: ranked:<game> or level */
+    ON_F_BOARD = 23,    /* str: ranked, ranked:<game> (older seasons) or level */
     ON_F_PAGE = 24,     /* u32 */
     ON_F_ROW = 25,      /* str, repeated: one leaderboard or profile line */
     ON_F_OPPONENT = 26, /* str: name */
@@ -66,7 +66,9 @@ enum {
     ON_F_NEED_NAME = 32,    /* u32 1: a new account; send ON_SIGN_IN again with a name */
     ON_F_ATTEMPT = 33,      /* u32: 1, or 2 for a match replayed after the results disagreed */
     ON_F_ROUND = 34,        /* u32: bracket round, from 1 */
-    ON_F_BUILD = 35         /* str: the NativeTM version (dev for builds from source) */
+    ON_F_BUILD = 35,        /* str: the NativeTM version (dev for builds from source) */
+    ON_F_POOL = 36,         /* str: the games a player can be drawn into: "id disc levels;..." */
+    ON_F_LEVEL_DRAWN = 37   /* u32: the match's level, from 0 (ON_F_GAME is its game) */
 };
 
 #endif

@@ -108,6 +108,27 @@ std::vector<std::string> compiler_command(const BuildRequest& req) {
     return cmd;
 }
 
+// Every header under a folder, as one hash.
+uint64_t headers_hash(const fs::path& dir, bool recursive, uint64_t h) {
+    std::vector<fs::path> files;
+    std::error_code ec;
+    const auto add = [&](const fs::path& f) {
+        if (f.extension() == ".h") files.push_back(f);
+    };
+    if (recursive)
+        for (const auto& e : fs::recursive_directory_iterator(dir, ec)) add(e.path());
+    else
+        for (const auto& e : fs::directory_iterator(dir, ec)) add(e.path());
+    std::sort(files.begin(), files.end());
+    for (const fs::path& f : files) {
+        const std::string text = f.filename().string() + read_text(f);
+        h = fnv1a(h, text.data(), text.size());
+    }
+    return h;
+}
+
+// Compiles what changed: a part is named by its source, the headers it can
+// see and the compiler, so one from the last build is used again.
 bool compile_all(const BuildRequest& req, const fs::path& src, const fs::path& obj,
                  std::vector<fs::path>& objects, std::string& err,
                  const std::function<void(const std::string&)>& progress) {
@@ -120,7 +141,22 @@ bool compile_all(const BuildRequest& req, const fs::path& src, const fs::path& o
     }
     std::sort(sources.begin(), sources.end());
     sources.push_back(fs::path(req.sdk_dir) / "plugin_stub.c");
-    for (size_t i = 0; i < sources.size(); ++i) objects.push_back(obj / ("part" + std::to_string(i) + ".o"));
+    uint64_t base = fnv1a(1469598103934665603ull, kBuildVersion, std::strlen(kBuildVersion));
+    base = fnv1a(base, req.compiler.data(), req.compiler.size());
+    base = headers_hash(req.sdk_dir, true, base);
+    base = headers_hash(src, false, base);
+    std::map<fs::path, uint64_t> folder;
+    std::vector<bool> reuse;
+    for (const fs::path& f : sources) {
+        const fs::path dir = f.parent_path();
+        if (!folder.count(dir)) folder[dir] = headers_hash(dir, false, base);
+        const std::string text = fs::relative(f, src).generic_string() + read_text(f);
+        std::ostringstream name;
+        name << std::hex << fnv1a(folder[dir], text.data(), text.size()) << ".o";
+        objects.push_back(obj / name.str());
+        // A mod can include anything, so it is always compiled.
+        reuse.push_back(f.filename().string().rfind("mod_", 0) != 0 && !req.force && fs::exists(objects.back()));
+    }
 
     std::atomic<size_t> next{0}, done{0};
     std::mutex lock;
@@ -129,6 +165,12 @@ bool compile_all(const BuildRequest& req, const fs::path& src, const fs::path& o
         for (;;) {
             size_t i = next++;
             if (i >= sources.size()) return;
+            if (reuse[i]) {
+                std::lock_guard<std::mutex> g(lock);
+                ++done;
+                continue;
+            }
+            const fs::path part = objects[i].string() + ".part";
             std::vector<std::string> cmd = compiler_command(req);
             for (const char* a : {"-c", "-O2", "-w", "-fwrapv", "-fno-strict-aliasing", "-DNATIVETM_PLUGIN=1"})
                 cmd.push_back(a);
@@ -139,9 +181,17 @@ bool compile_all(const BuildRequest& req, const fs::path& src, const fs::path& o
             cmd.push_back("-I" + src.string());
             cmd.push_back(sources[i].string());
             cmd.push_back("-o");
-            cmd.push_back(objects[i].string());
+            cmd.push_back(part.string());
             std::string out;
             int code = run(cmd, out);
+            std::error_code moved;
+            if (code == 0) {
+                fs::rename(part, objects[i], moved);
+                if (moved) {
+                    code = -1;
+                    out = moved.message();
+                }
+            }
             std::lock_guard<std::mutex> g(lock);
             if (code != 0 && first_error.empty())
                 first_error = "compiling " + sources[i].filename().string() + " failed:\n" + out;
@@ -190,7 +240,6 @@ bool build_game_plugin(const BuildRequest& req, std::string& plugin_path, std::s
     if (!apply_code_patches(exe, req.code_patches, err)) return false;
     fs::path src = cache / "src", obj = cache / "obj";
     fs::remove_all(src, ec);
-    fs::remove_all(obj, ec);
     fs::create_directories(obj, ec);
     RecompileResult result;
     // In a program a mod replaced, some stats may have moved: leave those out.
@@ -233,7 +282,12 @@ bool build_game_plugin(const BuildRequest& req, std::string& plugin_path, std::s
         return false;
     }
     std::ofstream(key_file, std::ios::binary) << key;
-    fs::remove_all(obj, ec);
+    // Keep this build's parts for the next one, and nothing older.
+    const std::set<fs::path> used(objects.begin(), objects.end());
+    std::vector<fs::path> old;
+    for (const auto& e : fs::directory_iterator(obj, ec))
+        if (!used.count(e.path())) old.push_back(e.path());
+    for (const fs::path& f : old) fs::remove(f, ec);
     progress("Built " + plugin.string());
     return true;
 }

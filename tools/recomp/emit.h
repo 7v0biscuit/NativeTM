@@ -36,7 +36,7 @@ struct EmitOptions {
     // setup, setup_player, setup_computer, drivers, special, special_computer.
     uint32_t imports[11] = {};
     // For the main program: the [online] split view, written as recomp_online.
-    uint32_t online[4] = {};  // split, when_bytes, when_addr, when_value
+    uint32_t online[7] = {};  // split, when_bytes, when_addr, when_value, other_bytes, other_addr, other_value
     // For the main program: what a stats mod can change, resolved, written as
     // recomp_stats. The stores that set one go through rt_stat().
     std::vector<StatDef> stats;

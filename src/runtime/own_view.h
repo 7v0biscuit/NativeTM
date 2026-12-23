@@ -13,6 +13,9 @@ extern "C" {
 
 /* 1 when the game has a split view and it is up now (read from memory). */
 int own_view_active(const RecompOnlineView* v);
+/* How the screen is split now: v->split, or the other way while the game
+   says so. */
+uint32_t own_view_split(const RecompOnlineView* v);
 /* Smooths own_view_active() over time: the split view comes up once its
    condition has held OWN_VIEW_RISE_FRAMES frames in a row and goes back to
    the whole picture only after it has been false for OWN_VIEW_HOLD_FRAMES,

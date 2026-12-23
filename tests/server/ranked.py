@@ -24,6 +24,7 @@ import fake_oauth  # noqa: E402
 from hello import start_server  # noqa: E402
 from signin import run as run_cmd  # noqa: E402
 
+LEVELS = ["Dockyard", "-", "Old Town", "Quarry"]  # the second is locked
 NAMES = ["Road Warden", "Kestrel", "Rivet", "Mr_Blaze-2", "Gravel", "Sparkplug", "Tin Lizzie", "Nightjar"]
 
 
@@ -48,6 +49,20 @@ def level(xp):
         lv += 1
         need = 500 + 100 * lv
     return lv
+
+
+def ranked_command(launcher, common, pc, duel_exe):
+    """The ranked queue: through the player with the disc, or straight with a
+    list of two games (both the test program), so the draw has a choice."""
+    options = ["--headless", "--input", os.path.join(pc, "input.txt")]
+    if duel_exe.endswith(".cue"):
+        return [launcher] + common + ["--online-data", pc, "--ranked"] + options + [duel_exe]
+    pool = os.path.join(pc, "pool.txt")
+    with open(pool, "w") as f:
+        for game in ("duel", "duel2"):
+            f.write(f"game {game}\ntitle Test {game}\ndisc d1\nlevels {', '.join(LEVELS)}\nmenu wait 5\n")
+            f.writelines(f"arg {a}\n" for a in [launcher] + options + [duel_exe])
+    return [launcher] + common + ["--online-data", pc, "--ranked-pool", pool]
 
 
 def kill(proc):
@@ -96,8 +111,7 @@ def main():
                 env = dict(os.environ)
                 if mode == "disagree" and i == 0:
                     env["NATIVETM_TEST_FLIP_RESULT"] = "1"
-                p = subprocess.Popen([launcher] + common + ["--online-data", pc, "--ranked", "duel", "--headless",
-                                                            "--input", os.path.join(pc, "input.txt"), duel_exe],
+                p = subprocess.Popen(ranked_command(launcher, common, pc, duel_exe),
                                      stdout=log, stderr=subprocess.STDOUT, env=env,
                                      start_new_session=(os.name == "posix"))
                 players.append(p)
@@ -172,6 +186,22 @@ def main():
                 if voids:
                     print(f"unexpected void\n{slog}")
                     return 1
+            # Both players of a match got the same draw, from the games and levels there are.
+            draws = {}
+            for i, text in enumerate(logs):
+                for m, draw in re.findall(r"ranked: match (\d+) against .*\n\[nativetm\] ranked: the draw: (.+)", text):
+                    draws.setdefault(m, set()).add(draw.strip())
+            for m, seen in draws.items():
+                if len(seen) != 1 or not re.search(r", (%s)$" % "|".join(n for n in LEVELS if n != "-"), list(seen)[0]):
+                    print(f"match {m}: the players' draws were {seen}\n{slog}")
+                    return 1
+            if len(draws) != expected_matches:
+                print(f"expected a draw for each of {expected_matches} matches, saw {draws}")
+                return 1
+            # The copies' progress reaches the player as it happens.
+            if not duel_exe.endswith(".cue") and not any("menus: in the match" in t for t in logs):
+                print(f"no copy said it got to the match:\n{logs[0]}")
+                return 1
             # Ratings, XP, levels and match counts follow the rules, replayed in order.
             rating = {n: 1000 for n in NAMES[:count]}
             xp = {n: 0 for n in NAMES[:count]}
@@ -190,7 +220,7 @@ def main():
                     continue
                 code, out = run_cmd(launcher, common + ["--online-data", os.path.join(folder, f"pc{i}"), "--profile"],
                                     folder, f"profile{i}", follow_url=False)
-                want_row = f"duel: rating {rating[n]},"
+                want_row = f"ranked: rating {rating[n]},"
                 want_level = f"level {level(xp[n])}  ({xp[n]} XP)"
                 if played[n] and (want_row not in out or f"{played[n]} ranked matches" not in out):
                     print(f"{n}: expected '{want_row}' and {played[n]} matches:\n{out}\n{slog}")

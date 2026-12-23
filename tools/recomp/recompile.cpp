@@ -323,6 +323,9 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
     main_options.online[1] = online.when_bytes;
     main_options.online[2] = online.when_addr;
     main_options.online[3] = online.when_value;
+    main_options.online[4] = online.other_bytes;
+    main_options.online[5] = online.other_addr;
+    main_options.online[6] = online.other_value;
     main_options.stats = stats;
     main_options.imports[0] = imports.load;
     main_options.imports[1] = imports.textures;

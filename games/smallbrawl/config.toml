@@ -31,6 +31,14 @@ winner_2 = "s16 0x801504A0 <= 0"     # controller 1's car destroyed
 split = "top-bottom"
 split_when = "u8 0x8011692F == 0"    # 0 while the arena is up, 255 in menus and loading
 
+# Ranked play: how NativeTM gets to the level the server drew; the players
+# only pick their cars (steps: src/runtime/menu_script.h). The levels bring
+# code of their own, so each PC runs through all of them once first.
+[ranked]
+levels = "Gridiron Gore, Carn-O-Maul, Minigolf Mayhem, Easy Death Oven, -, Meat Your Maker, Now Slaying, Playground Peril, Tree Top Rumble"
+menu = "wait 4300, triangle, wait 360, triangle, wait 860, start, wait 560, start, wait 260, start, wait 1260, start, wait 1140, right, wait 20, cross, wait 180, cross, wait 60, right xlevel, cross, wait 60, players left right cross until u8 0x8011692F == 0"
+unpacks = "yes"
+
 # Numbers a stats mod can change (docs/modding.md). The code that sets them is
 # loaded from the disc: the address of the instruction, then where the disc
 # file has the number.

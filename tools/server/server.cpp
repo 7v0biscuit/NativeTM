@@ -291,12 +291,21 @@ Server::Client* Server::client_of(uint64_t account) {
 void Server::queue_join(Client& c, const OnMsg& req) {
     Account* a = signed_in(c, req);
     if (!a) return;
-    const std::string game = field_str(req, ON_F_GAME);
-    if (std::find(config_.ranked_games.begin(), config_.ranked_games.end(), game) == config_.ranked_games.end()) {
-        reply_error(c, req, "ranked play isn't open for this game yet");
+    std::vector<PoolGame> pool;
+    const std::string games = field_str(req, ON_F_POOL);
+    if (games.empty()) {
+        reply_error(c, req, "this NativeTM is too old for ranked play; update it from the menu");
         return;
     }
-    const std::string why = ranked_.join(a->id, game, field_str(req, ON_F_REVISION), field_str(req, ON_F_BUILD), now_ms());
+    if (!parse_pool(games, pool)) {
+        reply_error(c, req, "the server couldn't read your list of games");
+        return;
+    }
+    // Only the games this server has open.
+    pool.erase(std::remove_if(pool.begin(), pool.end(), [&](const PoolGame& g) {
+        return std::find(config_.ranked_games.begin(), config_.ranked_games.end(), g.id) == config_.ranked_games.end();
+    }), pool.end());
+    const std::string why = ranked_.join(a->id, std::move(pool), field_str(req, ON_F_BUILD), now_ms());
     if (!why.empty()) {
         reply_error(c, req, why);
         return;
@@ -379,9 +388,10 @@ void Server::leaderboard(Client& c, const OnMsg& req) {
                           unlock_name(UnlockKind::Title, a->title));
             lines.push_back({a->name, a->xp, text});
         }
-    } else if (board.rfind("ranked:", 0) == 0) {
-        const std::string game = board.substr(7);
-        if (std::find(config_.ranked_games.begin(), config_.ranked_games.end(), game) == config_.ranked_games.end()) {
+    } else if (board == kRankedBoard || board.rfind("ranked:", 0) == 0) {
+        // Ratings from when each game had its own ranked queue stay readable.
+        const std::string game = board == kRankedBoard ? board : board.substr(7);
+        if (game != kRankedBoard && std::find(config_.ranked_games.begin(), config_.ranked_games.end(), game) == config_.ranked_games.end()) {
             bool known = false;  // a game whose ranked play has closed keeps its old boards
             for (const PastRow& r : store_.past) known = known || r.game == game;
             if (!known) {
@@ -407,7 +417,7 @@ void Server::leaderboard(Client& c, const OnMsg& req) {
             }
         }
     } else {
-        reply_error(c, req, "boards are ranked:<game> or level");
+        reply_error(c, req, "boards are ranked or level");
         return;
     }
     // Highest first; equal by name, so every page is the same each time.

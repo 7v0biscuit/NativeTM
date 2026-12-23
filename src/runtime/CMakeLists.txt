@@ -19,6 +19,7 @@ add_library(nativetm_runtime STATIC
   mdec.c
   wav.c
   input_script.c
+  menu_script.c
   dispatch.c
   capture.c
   resample.c

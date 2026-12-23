@@ -23,7 +23,7 @@ def start_server(server, folder, extra=""):
     conf = os.path.join(folder, "server.conf")
     with open(conf, "w") as f:
         f.write(f"port = {port}\ndata = {folder}/server.dat\nkey = {folder}/server.key\n"
-                f"ranked_games = duel\n{extra}")
+                f"ranked_games = duel, duel2, test\n{extra}")
     log = open(os.path.join(folder, "server.log"), "w")
     proc = subprocess.Popen([server, "--config", conf, "--now", "1798761600"], stdout=log, stderr=subprocess.STDOUT)
     key = None

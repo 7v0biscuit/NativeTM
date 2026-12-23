@@ -170,6 +170,13 @@ closed.
   The unlock list is data on the Worker, so new ones can be added without
   a release.
 
+**Changed on 2026-12-23: one ranked queue, a random game and level.** Players
+no longer queue for a game. The server draws a game both players have and one
+of its levels for every match, NativeTM goes through the menus by itself, and
+players choose only their car. Ranked has one rating and one board; ratings
+from the per-game queues stay readable (`ranked:<game>`). A lobby forms from
+players who share at least one game.
+
 ## Ranked seasons
 
 - **Seasons** of three months. Ratings stay Elo (K = 32, start 1000).

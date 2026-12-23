@@ -37,7 +37,6 @@ and the frame-rate work also need changes per game.
 10. Online play
     - Matches in step, own view for each player, ranked 8-player lobbies,
       ratings, progression and leaderboards (done, for all five games)
-    - Ranked on a random game and level: players choose only their car
     - Sharing a lobby by code, and watching matches
 
 ## Game speed

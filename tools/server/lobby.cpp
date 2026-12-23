@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <random>
+#include <sstream>
 
 #include "rank.h"
 
@@ -9,8 +12,38 @@ extern "C" {
 #include "protocol.h"
 }
 
-Ranked::Ranked(Store& store, RankedHost host, int queue_wait_s)
-    : store_(store), host_(std::move(host)), queue_wait_s_(queue_wait_s) {}
+bool parse_pool(const std::string& text, std::vector<PoolGame>& out) {
+    out.clear();
+    std::istringstream games(text);
+    for (std::string part; std::getline(games, part, ';');) {
+        std::istringstream words(part);
+        PoolGame g;
+        std::string extra;
+        if (!(words >> g.id >> g.disc >> g.levels) || words >> extra || g.levels < 1 || g.levels > 32) return false;
+        for (const PoolGame& o : out)
+            if (o.id == g.id) return false;
+        out.push_back(g);
+    }
+    return !out.empty() && out.size() <= 16;
+}
+
+Ranked::Ranked(Store& store, RankedHost host, int queue_wait_s, std::function<uint32_t(uint32_t)> random)
+    : store_(store), host_(std::move(host)), random_(std::move(random)), queue_wait_s_(queue_wait_s) {
+    if (!random_)
+        random_ = [](uint32_t n) {
+            static std::mt19937_64 engine{std::random_device{}()};
+            return std::uniform_int_distribution<uint32_t>(0, n - 1)(engine);
+        };
+}
+
+// The games two players both have, with the levels both know.
+static std::vector<PoolGame> shared(const std::vector<PoolGame>& a, const std::vector<PoolGame>& b) {
+    std::vector<PoolGame> out;
+    for (const PoolGame& g : a)
+        for (const PoolGame& h : b)
+            if (g.id == h.id && g.disc == h.disc) out.push_back({g.id, g.disc, std::min(g.levels, h.levels)});
+    return out;
+}
 
 std::string Ranked::name(uint64_t account) {
     Account* a = store_.by_id(account);
@@ -24,13 +57,12 @@ static int rating_of(Store& s, uint64_t account, const std::string& game) {
     return it == a->games.end() ? 1000 : it->second.rating;
 }
 
-std::string Ranked::join(uint64_t account, const std::string& game, const std::string& revision,
-                         const std::string& build, uint64_t now_ms) {
+std::string Ranked::join(uint64_t account, std::vector<PoolGame> pool, const std::string& build, uint64_t now_ms) {
+    if (pool.empty()) return "you need the disc of a game that is open for ranked play";
     if (in_lobby_.count(account)) return "you're already in a ranked lobby";
     for (const Waiting& w : queue_)
         if (w.account == account) return "";
-    // Players must have the same disc and the same NativeTM to play each other.
-    queue_.push_back({account, game + "|" + revision + "|" + build, game, now_ms, order_++});
+    queue_.push_back({account, build, std::move(pool), now_ms, order_++});
     return "";
 }
 
@@ -71,14 +103,14 @@ static std::vector<int> seed_order(size_t size) {
 void Ranked::start_lobby(std::vector<Waiting> who, uint64_t now_ms) {
     Lobby l;
     l.id = next_id_++;
-    l.game = who.front().game;
     // Seeded by rating; equal ratings by who queued first.
     std::stable_sort(who.begin(), who.end(), [&](const Waiting& a, const Waiting& b) {
-        const int ra = rating_of(store_, a.account, l.game), rb = rating_of(store_, b.account, l.game);
+        const int ra = rating_of(store_, a.account, kRankedBoard), rb = rating_of(store_, b.account, kRankedBoard);
         return ra != rb ? ra > rb : a.order < b.order;
     });
     for (const Waiting& w : who) {
         l.players.push_back(w.account);
+        l.pools[w.account] = w.pool;
         in_lobby_[w.account] = l.id;
     }
     size_t size = 1;
@@ -87,15 +119,15 @@ void Ranked::start_lobby(std::vector<Waiting> who, uint64_t now_ms) {
     OnMsg ev;
     on_msg_init(&ev, ON_EV_LOBBY, 0);
     char row[128];
-    std::snprintf(row, sizeof row, "lobby of %zu players for %s:", l.players.size(), l.game.c_str());
+    std::snprintf(row, sizeof row, "lobby of %zu players:", l.players.size());
     on_put_str(&ev, ON_F_ROW, row);
     for (size_t i = 0; i < l.players.size(); ++i) {
         std::snprintf(row, sizeof row, "  seed %zu: %s (rating %d)", i + 1, name(l.players[i]).c_str(),
-                      rating_of(store_, l.players[i], l.game));
+                      rating_of(store_, l.players[i], kRankedBoard));
         on_put_str(&ev, ON_F_ROW, row);
     }
     for (uint64_t p : l.players) host_.push(p, ev);
-    host_.log("[server] ranked: lobby " + std::to_string(l.id) + " for " + l.game + " with " +
+    host_.log("[server] ranked: lobby " + std::to_string(l.id) + " with " +
               std::to_string(l.players.size()) + " players");
     Lobby& ref = lobbies_[l.id] = std::move(l);
     start_round(ref, now_ms);
@@ -119,6 +151,7 @@ void Ranked::start_round(Lobby& l, uint64_t now_ms) {
         m.p1 = seed(a) < seed(b) ? a : b;
         m.p2 = m.p1 == a ? b : a;
         m.final_ = l.alive.size() == 2;
+        draw(m, l);
         l.matches.push_back(m.id);
         Match& ref = matches_[m.id] = m;
         start_match(ref);
@@ -131,7 +164,16 @@ void Ranked::start_round(Lobby& l, uint64_t now_ms) {
     }
 }
 
+void Ranked::draw(Match& m, const Lobby& l) {
+    // Everyone in a lobby shares a game, so there is always one to draw.
+    const std::vector<PoolGame> games = shared(l.pools.at(m.p1), l.pools.at(m.p2));
+    const PoolGame& g = games[random_(uint32_t(games.size()))];
+    m.game = g.id;
+    m.level = random_(g.levels);
+}
+
 void Ranked::start_match(Match& m) {
+    host_.log("[server] ranked: match " + std::to_string(m.id) + " drew " + m.game + " level " + std::to_string(m.level));
     for (int side = 1; side <= 2; ++side) {
         OnMsg ev;
         on_msg_init(&ev, ON_EV_MATCH, 0);
@@ -140,6 +182,8 @@ void Ranked::start_match(Match& m) {
         on_put_u32(&ev, ON_F_PORT, uint32_t(side));
         on_put_str(&ev, ON_F_OPPONENT, name(side == 1 ? m.p2 : m.p1).c_str());
         on_put_u32(&ev, ON_F_ROUND, uint32_t(lobbies_[m.lobby].round));
+        on_put_str(&ev, ON_F_GAME, m.game.c_str());
+        on_put_u32(&ev, ON_F_LEVEL_DRAWN, m.level);
         host_.push(side == 1 ? m.p1 : m.p2, ev);
     }
     m.r1 = m.r2 = -1;
@@ -172,8 +216,8 @@ void Ranked::finish(Match& m, uint64_t winner, const char* how, uint64_t now_ms)
         Account* w = store_.by_id(winner);
         Account* lo = store_.by_id(loser);
         GameStats none_w, none_l;  // a deleted account keeps nothing
-        GameStats& ws = w ? w->games[l.game] : none_w;
-        GameStats& ls = lo ? lo->games[l.game] : none_l;
+        GameStats& ws = w ? w->games[kRankedBoard] : none_w;
+        GameStats& ls = lo ? lo->games[kRankedBoard] : none_l;
         const EloChange e = elo(ws.rating, ls.rating);
         ws.rating = e.winner;
         ls.rating = e.loser;
@@ -186,12 +230,12 @@ void Ranked::finish(Match& m, uint64_t winner, const char* how, uint64_t now_ms)
         const int64_t when = int64_t(now_ms / 1000);
         if (w) {
             w->xp += xp_for_match(true, m.final_ ? 1 : 0);
-            w->history.push_back({when, l.game, loser, true, ws.rating});
+            w->history.push_back({when, m.game, loser, true, ws.rating});
             while (w->history.size() > 20) w->history.pop_front();
         }
         if (lo) {
             lo->xp += xp_for_match(false, m.final_ ? 2 : 0);
-            lo->history.push_back({when, l.game, winner, false, ls.rating});
+            lo->history.push_back({when, m.game, winner, false, ls.rating});
             while (lo->history.size() > 20) lo->history.pop_front();
         }
         std::snprintf(row, sizeof row, "match %u: %s beat %s%s (ratings %d and %d)", m.id, name(winner).c_str(),
@@ -244,18 +288,26 @@ void Ranked::end_lobby(Lobby& l) {
 }
 
 void Ranked::tick(uint64_t now_ms) {
-    // Lobbies: 8 waiting for the same disc, or 4+ after the wait.
-    std::map<std::string, std::vector<Waiting>> by_key;
-    for (const Waiting& w : queue_) by_key[w.key].push_back(w);
-    for (auto& [key, list] : by_key) {
-        std::sort(list.begin(), list.end(), [](const Waiting& a, const Waiting& b) { return a.order < b.order; });
-        while (list.size() >= 8 ||
-               (list.size() >= 4 && now_ms - list.front().since >= uint64_t(queue_wait_s_) * 1000)) {
-            std::vector<Waiting> who(list.begin(), list.begin() + std::min<size_t>(8, list.size()));
-            list.erase(list.begin(), list.begin() + std::ptrdiff_t(who.size()));
-            for (const Waiting& w : who) leave(w.account);
-            start_lobby(who, now_ms);
+    // Lobbies: 8 waiting who share a game, or 4+ after the wait. The game
+    // that brings most players together forms the lobby; its matches draw from
+    // every game the two players share.
+    for (;;) {
+        std::map<std::string, std::vector<Waiting>> by_game;
+        for (const Waiting& w : queue_)
+            for (const PoolGame& g : w.pool) by_game[w.build + "|" + g.id + "|" + g.disc].push_back(w);
+        std::vector<Waiting>* best = nullptr;
+        for (auto& [key, list] : by_game) {
+            if (list.size() < 8 &&
+                (list.size() < 4 || now_ms - list.front().since < uint64_t(queue_wait_s_) * 1000)) continue;
+            if (!best || std::min<size_t>(list.size(), 8) > std::min<size_t>(best->size(), 8) ||
+                (std::min<size_t>(list.size(), 8) == std::min<size_t>(best->size(), 8) &&
+                 list.front().order < best->front().order))
+                best = &list;
         }
+        if (!best) break;
+        std::vector<Waiting> who(best->begin(), best->begin() + std::ptrdiff_t(std::min<size_t>(8, best->size())));
+        for (const Waiting& w : who) leave(w.account);
+        start_lobby(who, now_ms);
     }
     // Waiting players who left stop waiting.
     queue_.erase(std::remove_if(queue_.begin(), queue_.end(),

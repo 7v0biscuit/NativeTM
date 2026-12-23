@@ -19,7 +19,7 @@ Make a folder for the server, put `nativetm-server` in it, and write
 port = 47631
 data = nativetm-server.dat       # accounts, ratings, seasons (saved after every change)
 key = nativetm-server.key        # the server's secret key, made on first run
-ranked_games =                   # games whose ranked queue is open, comma-separated
+ranked_games = tm1, tm2, tm3, tm4, smallbrawl   # games ranked matches can be drawn from
 discord_client_id = ...
 discord_client_secret = ...
 github_client_id = ...
@@ -29,9 +29,10 @@ queue_wait = 60                  # seconds before a lobby starts with 4 to 7 pla
 ```
 
 `ranked_games` uses the game folder names: `tm1`, `tm2`, `tm3`, `tm4`,
-`smallbrawl`. Add a game only once its config has a `[result]` reader (see
-[building.md](building.md)): ranked results come from the game's memory, never
-from the players. Twisted Metal (`tm1`) has one; the others don't yet.
+`smallbrawl`. There is one ranked queue: for every match the server draws one
+of these games that both players have the disc of, then a level. Leave a game
+out to keep it from being drawn. Ranked results come from the game's memory,
+never from the players.
 
 Start it:
 
