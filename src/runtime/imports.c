@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "gpu.h"
+#include "spu_internal.h"
 
 /* Half a megabyte of the imports' memory for each driver, names before it. */
 #define MODELS_AT  0x80840000u
@@ -64,6 +65,41 @@ static int s_boss_loaded = -1; /* whose car is in the bosses' memory, this match
 /* A player drives one of the bosses' own cars, so its file stays as it is. */
 static int s_boss_taken;
 
+/* Their engine sounds: the drivers', then the bosses'. */
+static int16_t* s_engine[DRIVERS + IMPORT_BOSSES];
+
+static uint32_t word_in(const uint8_t* b) { return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24; }
+
+static void read_engine(int which, const char* folder) {
+    char path[1024];
+    uint8_t head[28];
+    snprintf(path, sizeof(path), "%.900s/engine.bin", folder);
+    free(s_engine[which]);
+    s_engine[which] = NULL;
+    spu_own_sound(which, NULL, 4, 0, 0, NULL);
+    FILE* f = fopen(path, "rb");
+    if (!f) return;
+    if (fread(head, 1, sizeof(head), f) == sizeof(head) && word_in(head) == 0x454D544Eu) {
+        const uint32_t count = word_in(head + 8), loop = word_in(head + 12);
+        uint8_t* bytes = count >= 4 && count < 0x400000u && loop < count ? (uint8_t*)malloc(count * 2u) : NULL;
+        int16_t* samples = bytes && fread(bytes, 2, count, f) == count ? (int16_t*)malloc(count * sizeof(int16_t)) : NULL;
+        if (samples) {
+            for (uint32_t i = 0; i < count; ++i) samples[i] = (int16_t)(bytes[i * 2] | bytes[i * 2 + 1] << 8);
+            s_engine[which] = samples;
+            spu_own_sound(which, samples, count, loop, word_in(head + 4), head[16] ? head + 16 : NULL);
+        }
+        free(bytes);
+    }
+    fclose(f);
+}
+
+void rt_import_engine(uint32_t car) {
+    int who = -1;
+    for (int k = 0; car && k < CARS && s_car[k].at; ++k)
+        if (s_car[k].at == car) who = s_car[k].who;
+    spu_play_own(who);
+}
+
 static int is_boss(uint32_t kind) { return kind < 32 && (s_boss_kinds >> kind & 1); }
 
 /* The boss whose file this is, or -1; *file says which of theirs. */
@@ -78,6 +114,7 @@ static int boss_with(const char* name, int* file) {
 }
 
 static const int32_t* number_of(int who, const char* name);
+static void read_engine(int which, const char* folder);
 static uint32_t load_file(const char* path, uint32_t to, uint32_t room);
 static const RecompStat* s_stats;
 static uint32_t s_stat_count;
@@ -418,6 +455,7 @@ void rt_import_loaded(CPUContext* ctx, uint32_t table, uint32_t count) {
 
 void rt_import_driver(CPUContext* ctx) {
     s_making = who_is(mem_read32(ctx->a1 + 8));
+    note_car(ctx->a0, s_making);
     if (s_making >= 0) mem_write32(ctx->a1, kind_for(s_making, mem_read32(ctx->a1)));
 }
 
@@ -552,6 +590,7 @@ void rt_import_take(CPUContext* ctx, uint32_t first, uint32_t size, uint32_t cop
 void rt_import_numbers(CPUContext* ctx, uint32_t first, uint32_t size) {
     const uint32_t n = ctx->a0 >= first ? (ctx->a0 - first) / size : s_ordered;
     s_setting_up = n < s_ordered ? s_order[n] : -1;
+    note_car(ctx->a0, s_setting_up);
 }
 
 void imports_use_disc(PsxDisc* disc) {
@@ -598,6 +637,7 @@ static void add_bosses(const char* which) {
 static void add_boss(int b, const char* folder) {
     memset(&s_boss[b], 0, sizeof(s_boss[b]));
     snprintf(s_boss[b].folder, sizeof(s_boss[b].folder), "%s", folder);
+    read_engine(DRIVERS + b, folder);
     char path[1024], line[128];
     snprintf(path, sizeof(path), "%s/numbers.txt", folder);
     FILE* f = fopen(path, "r");
@@ -633,11 +673,14 @@ int imports_add(const char* text, char* err, int err_len) {
     const int who = (int)n - 1 + (computer ? IMPORT_PLAYERS : 0);
     snprintf(s_folder[who], sizeof(s_folder[0]), "%s", eq + 1);
     read_numbers(who);
+    read_engine(who, s_folder[who]);
     mem_use_imports(1);
     return 0;
 }
 
 void imports_clear(void) {
+    spu_forget_own();
+    for (int k = 0; k < DRIVERS + IMPORT_BOSSES; ++k) free(s_engine[k]), s_engine[k] = NULL;
     memset(s_folder, 0, sizeof(s_folder));
     memset(s_number, 0, sizeof(s_number));
     s_setting_up = s_firing = -1;

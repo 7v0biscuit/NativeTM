@@ -21,6 +21,15 @@ SpuEnvelopeStep spu_envelope_step(int rate, int decrease, int exponential, int l
 
 uint16_t spu_ram_read16(uint32_t addr);
 
+/* Sounds from outside the chip's memory. The next voices that get a start
+   address play own sound `which` instead (-1: what is there), with the pitch,
+   volume and envelope the game gives them. One with a tag plays instead of any
+   sound that has those 12 bytes in its second block. The samples must stay. */
+#define SPU_OWN_SOUNDS 18
+void spu_own_sound(int which, const int16_t* samples, uint32_t count, uint32_t loop, uint32_t pitch_16_16, const uint8_t tag[12]);
+void spu_play_own(int which);
+void spu_forget_own(void);
+
 /* CD audio input: a CD audio sector (588 stereo frames at 44 100 Hz), or an
    XA-ADPCM sector (returns the number of 44 100 Hz frames it produced). */
 void spu_cd_flush(void); /* forget sound not played yet: the drive stopped or moved */

@@ -8,6 +8,7 @@
 
 #include "car.h"
 #include "dmd.h"
+#include "engine.h"
 #include "imported.h"
 #include "mr.h"
 #include "painted.h"
@@ -615,6 +616,76 @@ TEST(sound_banks_are_read) {
     for (size_t n = 0; n < vab.b.size(); n += 7) read_vab(Bytes(vab.b.begin(), vab.b.begin() + long(n)), 0, s);
     const Bytes wav = wav_file(Sound{8000, false, {1, -1}});
     CHECK(wav.size() == 48 && wav[44] == 1 && wav[46] == 0xFF);
+}
+
+Bytes whole_mr_file();
+
+// A looped sound of so many blocks, each nibble the same.
+Bytes looped(int blocks, uint8_t nibbles) {
+    Bytes b;
+    for (int i = 0; i < blocks; ++i) {
+        b.push_back(0x02), b.push_back(i == 0 ? 4 : i + 1 == blocks ? 3 : 0);
+        b.insert(b.end(), 14, nibbles);
+    }
+    return b;
+}
+
+// A bank with these sounds, each a program of its own, made for note 84.
+Bytes bank_of(const std::vector<Bytes>& sounds) {
+    Bytes b(0x820 + sounds.size() * 512 + 512, 0);
+    b[0] = 'p', b[1] = 'B', b[2] = 'A', b[3] = 'V';
+    b[18] = b[20] = b[22] = uint8_t(sounds.size());
+    for (size_t i = 0; i < sounds.size(); ++i) {
+        b[32 + i * 16] = 1;
+        b[0x820 + i * 512 + 4] = 84, b[0x820 + i * 512 + 22] = uint8_t(i + 1);
+        b[0x820 + sounds.size() * 512 + 2 * (i + 1)] = uint8_t(sounds[i].size() / 8);
+    }
+    for (const Bytes& s : sounds) b.insert(b.end(), s.begin(), s.end());
+    return b;
+}
+
+TEST(a_vehicle_takes_its_engine_along) {
+    MrTree t;
+    t.name = "Root";
+    t.set("car.vab", 3, bank_of({looped(20, 0x33), looped(9, 0)}));
+    const Bytes four = write_mr_tree(t), three = bank_of({looped(9, 1), looped(9, 1), looped(30, 0x11), looped(40, 0x22), looped(50, 0x11)});
+    const auto disc = [&](const std::string& path, Bytes& out) {
+        out = path == "TM3.VAB" ? three : four;
+        return true;
+    };
+    Engine car, other;
+    CHECK(read_engine("tm4", "axel", disc, car) || read_engine("tm4", "super_axel", disc, car));
+    CHECK_EQ(int(car.samples.size()), 20 * 28);
+    CHECK(std::fabs(car.rate - 11025) < 1);  // note 60, two octaves under the one it is made for
+    CHECK(read_engine("tm3", "axel", disc, other) && other.samples.size() == 30 * 28);
+    CHECK(read_engine("tm3", "mr_grimm", disc, other) && other.samples.size() == 40 * 28);
+    CHECK(read_engine("tm3", "auger", disc, other) && other.samples.size() == 50 * 28);
+    CHECK(!read_engine("tm2", "axel", disc, other));  // that game plays none
+    CHECK(read_engine("tm3", "axel", disc, other));
+
+    // As loud as the one it plays instead of, and at its own speed.
+    const Bytes file = engine_file(car, other, "");
+    CHECK_EQ(int(file.size()), 28 + 20 * 28 * 2);
+    const uint32_t pitch = file[4] | file[5] << 8 | file[6] << 16 | uint32_t(file[7]) << 24;
+    CHECK(std::fabs(pitch / 65536.0 - 11025.0 / 16900.0) < 0.001);
+    CHECK(int16_t(file[28 + 200] | file[29 + 200] << 8) == other.samples[100]);
+
+    Bytes tagged = four;
+    CHECK(tag_engine(tagged, "NTMENG000007"));
+    MrTree back;
+    CHECK(read_mr_tree(tagged, back));
+    const Bytes bank = back.contents("car.vab");
+    const std::string all(bank.begin(), bank.end());
+    CHECK_EQ(int(all.find("NTMENG000007")), int(bank.size()) - 29 * 16 + 18);
+    CHECK(!tag_engine(tagged, "short"));
+    Bytes without = whole_mr_file();
+    CHECK(!tag_engine(without, "NTMENG000007"));
+    for (size_t n = 0; n < four.size(); n += 97) {
+        const auto cut = [&](const std::string&, Bytes& out) { return out.assign(four.begin(), four.begin() + long(n)), true; };
+        read_engine("tm4", "super_axel", cut, other);
+        read_engine("tm3", "axel", cut, other);
+        read_engine("smallbrawl", "axel", cut, other);
+    }
 }
 
 TEST(a_vehicle_can_be_saved_for_other_programs) {

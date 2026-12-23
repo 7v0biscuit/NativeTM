@@ -264,8 +264,11 @@ whirlwind have no such number, and in Twisted Metal III and Small Brawl every ca
 same damage with it. The specials of Hammerhead, Mr. Slam and Shadow in Twisted Metal 2 only
 work from their own cars.
 
-For now it doesn't bring its own sounds, and car select still shows the car you
-picked.
+In Twisted Metal III, 4 and Small Brawl it also brings its own engine sound, if it
+comes from one of those three. The first two games play no engine sounds during a
+match, so their vehicles have none to bring. The special it fires keeps the sound
+it has in the game it drives in, and so do the engines of imported bosses in
+Twisted Metal III and Small Brawl. Car select still shows the car you picked.
 
 The lists are `mods/tm1/imports.txt`, `mods/tm2/imports.txt`, `mods/tm3/imports.txt`,
 `mods/tm4/imports.txt` and `mods/smallbrawl/imports.txt` in NativeTM's data folder. The line

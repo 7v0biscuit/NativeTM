@@ -109,7 +109,7 @@ There are no dates here. This is what's being worked on and what comes after it.
 | --- | --- | --- |
 | **The games** | All five reach matches | Long play sessions of the last four |
 | **Online** | Whole lobbies, friendly matches and messages on one machine | Real matches over the internet |
-| **Imported vehicles** | All five games, for you and the computer | Their own sounds and car select picture |
+| **Imported vehicles** | All five games, for you and the computer | Their own car select picture |
 | **Full-screen view online** | All five games | Small Brawl's HUD is spread too far apart |
 | **Direct3D 12** | Passes every test on Microsoft's software device | Testing on real graphics cards |
 | **macOS** | Builds and passes the tests | A signed download, and people to try it |

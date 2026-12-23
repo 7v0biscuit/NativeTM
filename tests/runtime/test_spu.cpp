@@ -1,6 +1,8 @@
 // The sound chip (SPU): decoding, envelopes, transfers, voices, interrupts,
 // reverb and the CD audio input, all on synthetic data.
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -172,6 +174,47 @@ TEST(voice_plays_and_sets_end_flag) {
     int tail = 0;
     for (size_t i = out.size() - 20; i < out.size(); ++i) tail = std::max(tail, std::abs(int(out[i])));
     CHECK_EQ(tail, 0);
+}
+
+TEST(a_voice_can_play_a_sound_from_outside_the_chip) {
+    start();
+    int quiet[28] = {}, loud[28];
+    for (int& n : loud) n = 7;
+    std::vector<uint16_t> data = block(12, 4, quiet), second = block(0, 3, loud);
+    data.insert(data.end(), second.begin(), second.end());
+    upload(0x1000, data);
+    std::vector<int16_t> own(3000);
+    for (size_t i = 0; i < own.size(); ++i) own[i] = i < 1500 ? 0 : 8000;  // goes round from there on
+    const auto level = [&](int from, int n) {
+        const std::vector<int16_t> out = run(n);
+        int most = 0;
+        for (size_t i = size_t(from) * 2; i < out.size(); i += 2) most = std::max(most, std::abs(int(out[i])));
+        return most;
+    };
+    spu_own_sound(3, own.data(), 3000, 1500, 0x20000, nullptr);
+    spu_play_own(3);
+    voice_setup(0, 0x1000, 0x800, 0x000F, 0x0000);  // twice the pitch: one sample at a time
+    spu_play_own(-1);
+    key_on(0);
+    CHECK(level(0, 150) == 0);  // still in the quiet start, where the chip's own is loud
+    const int plays = level(200, 5000);
+    CHECK(plays > 1000 && plays < 8000);
+    const std::vector<int16_t> later = run(500);  // no gap where it goes round
+    for (size_t i = 0; i < later.size(); i += 2) CHECK(std::abs(later[i] - plays) < 40);
+    key_off(0);
+    CHECK(run(3000).back() == 0);
+
+    // One with a tag plays instead of the sound that has it.
+    const uint8_t tag[12] = {0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77};
+    std::vector<int16_t> silent(1000);
+    spu_own_sound(5, silent.data(), 1000, 0, 0x10000, tag);
+    voice_setup(1, 0x1000, 0x1000, 0x000F, 0x0000);
+    key_on(1);
+    CHECK(level(0, 500) < 3);
+    spu_forget_own();
+    voice_setup(1, 0x1000, 0x1000, 0x000F, 0x0000);
+    key_on(1);
+    CHECK(level(0, 500) > 1000);
 }
 
 TEST(looping_voice_keeps_playing_and_key_off_releases) {

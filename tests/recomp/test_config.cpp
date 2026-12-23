@@ -284,11 +284,12 @@ TEST(parses_modules_and_named_cars) {
     CHECK(c.imports.car_count == 0x80050030u && c.imports.find == 0x80010030u);
     CHECK(load_config(write_config("matches",
         "[imports]\nmatch = 0x80010040\nfirst_player = 0x80050040\ncomputers = 0x80050050\ncomputer_count = 0x80050060\nfirst_boss = 16\n"
-        "numbers = 0x80010050\nfirst_car = 0x80060000\ncar_size = 0x2000\nfind = 0x80010030\nfind_name = 1\nunpacked = 1\ntake = 0x80010060\ntake_computer = 0x80010070\ncar_copy = 0x82\n").string(), c, err));
+        "numbers = 0x80010050\nfirst_car = 0x80060000\ncar_size = 0x2000\nfind = 0x80010030\nfind_name = 1\nunpacked = 1\ntake = 0x80010060\ntake_computer = 0x80010070\ncar_copy = 0x82\nengine = 0x80010074\nengine_from = 0x80010078\nengine_kinds = 3\n").string(), c, err));
     CHECK(c.imports.match == 0x80010040u && c.imports.first_player == 0x80050040u && c.imports.computers == 0x80050050u);
     CHECK(c.imports.first_boss == 16u && c.imports.computer_count == 0x80050060u && c.imports.numbers == 0x80010050u && c.imports.first_car == 0x80060000u);
     CHECK(c.imports.car_size == 0x2000u && c.imports.find_name == 1u && c.imports.unpacked == 1u);
     CHECK(c.imports.take == 0x80010060u && c.imports.take_computer == 0x80010070u && c.imports.car_copy == 0x82u);
+    CHECK(c.imports.engine == 0x80010074u && c.imports.engine_from == 0x80010078u && c.imports.engine_kinds == 3u);
     CHECK(load_config(write_config("bodies",
         "[imports]\nbody = 0x80010080\nbody_player = 0x80010090\nbody_computer = 0x800100A0\nlevel = 0x80018000\ncomputers = 0x80050050\ncomputer_size = 0x560\n").string(), c, err));
     CHECK(c.imports.body == 0x80010080u && c.imports.body_player == 0x80010090u && c.imports.body_computer == 0x800100A0u);

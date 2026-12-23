@@ -132,6 +132,11 @@ TEST(the_games_loader_asks_for_imported_vehicles_first) {
     CHECK(contains(emit(a, list, "take").code, "rt_import_take(ctx, 0x80012370u, 0x00002000u, 0x00000082u, 0);"));
     list.imports.take_computer = kBase, list.imports.take = 0;
     CHECK(contains(emit(a, list, "takecomputer").code, "0x00000082u, 1);"));
+    EmitOptions engines;
+    engines.imports.engine = kBase, engines.imports.engine_kinds = 3;
+    CHECK(contains(emit(a, engines, "engines").code, "rt_import_engine(ctx->a0 - 1u < 0x00000003u ? mem_read32(ctx->s1 + 4) : 0);"));
+    engines.imports.engine_from = 0x80012344;
+    CHECK(contains(emit(a, engines, "enginesfrom").code, "rt_import_engine(ctx->ra == 0x80012344u ? ctx->s3 : 0);"));
     list.imports.find_name = 1;
     CHECK(contains(emit(a, list, "matchnames").code, "if (rt_import_find(ctx, ctx->a1, ctx->a0)) {"));
     EmitOptions body;

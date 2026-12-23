@@ -40,6 +40,9 @@ typedef struct {
     int phase;          /* 0 off, 1 attack, 2 decay, 3 sustain, 4 release */
     int32_t env;
     int env_wait;
+    int own;            /* the own sound it starts, + 1; 0: none */
+    int playing_own;    /* the one it is playing, + 1 */
+    uint32_t own_at, own_frac;
     int16_t out;        /* last output, for the next voice's pitch modulation */
 } Voice;
 
@@ -190,6 +193,63 @@ static int16_t volume(uint16_t reg, Sweep* s) {
     return s->level;
 }
 
+/* ---- sounds from outside ---------------------------------------------- */
+
+static struct {
+    const int16_t* samples;
+    uint32_t count, loop, pitch;
+    int tagged;
+    uint8_t tag[12];
+} s_own[SPU_OWN_SOUNDS];
+static int s_next_own; /* + 1 */
+static int s_tags;
+
+void spu_own_sound(int which, const int16_t* samples, uint32_t count, uint32_t loop, uint32_t pitch_16_16, const uint8_t tag[12]) {
+    if (which < 0 || which >= SPU_OWN_SOUNDS || count < 4 || loop >= count) return;
+    s_own[which].samples = samples;
+    s_own[which].count = count;
+    s_own[which].loop = loop;
+    s_own[which].pitch = pitch_16_16;
+    s_own[which].tagged = tag != NULL;
+    if (tag) memcpy(s_own[which].tag, tag, 12);
+    s_tags |= tag != NULL;
+}
+
+void spu_play_own(int which) { s_next_own = which >= 0 && which < SPU_OWN_SOUNDS && s_own[which].samples ? which + 1 : 0; }
+
+void spu_forget_own(void) {
+    memset(s_own, 0, sizeof(s_own));
+    s_next_own = s_tags = 0;
+    for (int i = 0; i < 24; ++i) s_v[i].own = s_v[i].playing_own = 0;
+}
+
+static int own_for(uint16_t start) {
+    if (s_next_own || !s_tags) return s_next_own;
+    const uint32_t at = ((uint32_t)start * 8 + 18) & (RAM_SIZE - 1);
+    if (at > RAM_SIZE - 12) return 0;
+    for (int k = 0; k < SPU_OWN_SOUNDS; ++k)
+        if (s_own[k].tagged && memcmp(s_ram + at, s_own[k].tag, 12) == 0) return k + 1;
+    return 0;
+}
+
+/* The next sample of an own sound; step is the voice's pitch. */
+static int32_t own_sample(Voice* v, uint32_t step) {
+    const int k = v->playing_own - 1;
+    const int16_t* from = s_own[k].samples;
+    const uint32_t count = s_own[k].count, round = count - s_own[k].loop;
+    const int16_t* g = s_gauss[v->own_frac >> 4 & 0xFF];
+    int32_t s = 0;
+    for (uint32_t i = 0; i < 4; ++i) {
+        const uint32_t at = v->own_at + i;
+        s += from[at < count ? at : at - round] * g[i];
+    }
+    v->own_frac += (uint32_t)((uint64_t)step * s_own[k].pitch >> 16);
+    v->own_at += v->own_frac >> 12;
+    v->own_frac &= 0xFFF;
+    while (v->own_at >= count) v->own_at -= round;
+    return s >> 15;
+}
+
 /* ---- voices ----------------------------------------------------------- */
 
 static void load_block(Voice* v) {
@@ -213,6 +273,8 @@ static void key_on(int i) {
     v->env_wait = 0;
     v->first_block = 1;
     v->repeat_set = 0;
+    v->playing_own = v->own;
+    v->own_at = v->own_frac = 0;
     s_endx &= ~(1u << i);
     load_block(v);
 }
@@ -249,11 +311,12 @@ static int16_t voice_sample(Voice* v, int i) {
     int idx = (int)(v->counter >> 12), frac = (int)((v->counter >> 4) & 0xFF);
     const int16_t* g = s_gauss[frac];
     int32_t s = (v->buf[idx] * g[0] + v->buf[idx + 1] * g[1] + v->buf[idx + 2] * g[2] + v->buf[idx + 3] * g[3]) >> 15;
-    if (s_non & (1u << i)) s = (int16_t)s_noise_level;
-    s = s * v->env >> 15;
     uint32_t step = v->pitch;
     if (i > 0 && (s_pmon & (1u << i))) step = (uint32_t)(((int32_t)step * (s_v[i - 1].out + 0x8000)) >> 15);
     if (step > 0x3FFF) step = 0x3FFF;
+    if (v->playing_own) s = own_sample(v, step);
+    if (s_non & (1u << i)) s = (int16_t)s_noise_level;
+    s = s * v->env >> 15;
     v->counter += step;
     while ((v->counter >> 12) >= 28) {
         v->counter -= 28u << 12;
@@ -632,7 +695,10 @@ void spu_write16(uint32_t off, uint16_t v) {
             case 0x0: vo->vol_l = v; break;
             case 0x2: vo->vol_r = v; break;
             case 0x4: vo->pitch = v; break;
-            case 0x6: vo->start = v; break;
+            case 0x6:
+                vo->start = v;
+                vo->own = own_for(v);
+                break;
             case 0x8: vo->adsr1 = v; break;
             case 0xA: vo->adsr2 = v; break;
             case 0xC: vo->env = (int16_t)v; break;

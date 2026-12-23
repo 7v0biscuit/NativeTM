@@ -154,6 +154,10 @@ void rt_import_numbers(CPUContext* ctx, uint32_t first, uint32_t size);
    computer: 1 when a1 counts the computer's drivers. */
 void rt_import_take(CPUContext* ctx, uint32_t first, uint32_t size, uint32_t copy, int computer);
 
+/* Before a sound starts: car is the address of the car whose engine it is, or 0
+   for any other sound. An imported vehicle has an engine of its own. */
+void rt_import_engine(uint32_t car);
+
 /* The first game has its cars in the level's own file. First thing in the
    function that gives a car (a0) its numbers by its number in the level (a1):
    puts the driver's imported body and paint over that car's. player and

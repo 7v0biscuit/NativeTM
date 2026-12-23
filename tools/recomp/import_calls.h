@@ -62,6 +62,10 @@ struct ImportCalls {
     // The functions that give a player and a computer driver (a1) the car of
     // their kind and copy (a3), and where in a car its copy is.
     uint32_t take = 0, take_computer = 0, car_copy = 0;
+    // The function that starts a sound. The car whose engine it is: when
+    // engine_from is where its call returns to, the one in s3; else, when a0 is
+    // 1 to engine_kinds, the one named by the sound's record in s1.
+    uint32_t engine = 0, engine_from = 0, engine_kinds = 0;
     // 1 when all this is in code the game unpacks while it runs.
     uint32_t unpacked = 0;
 };

@@ -1,5 +1,7 @@
 // Imported vehicles: files handed to the game in place of its own.
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -520,6 +522,59 @@ TEST(a_body_goes_over_a_car_of_the_level) {
         CHECK_EQ(mem_read32(again.bodies[0] + 4), was);
     }
     imports_clear();
+    mem_use_imports(0);
+}
+
+TEST(an_imported_car_has_its_own_engine) {
+    mem_reset();
+    imports_clear();
+    const std::string two = made("engine", "MODEL", "PAINT!");
+    std::ofstream(two + "/numbers.txt") << "armor = 70\n";
+    {
+        // Its engine: silence, where the game's own sound is loud.
+        std::ofstream f(two + "/engine.bin", std::ios::binary);
+        const auto w = [&](uint32_t v) {
+            for (int i = 0; i < 4; ++i) f.put(char(v >> (8 * i)));
+        };
+        w(0x454D544E), w(0x10000), w(500), w(0), w(0), w(0), w(0);
+        f << std::string(1000, '\0');
+    }
+    char err[1200] = "";
+    CHECK(imports_add(("2=" + two).c_str(), err, sizeof(err)) == 0);
+    constexpr uint32_t kRoster = 0x80060000u, kPlayers = 0x80060100u, kMenu = 0x80060200u, kSetup = 0x80060300u, kCarAt = 0x80100000u;
+    mem_write32(kPlayers, 2);
+    rt_import_list(kRoster, kPlayers, 14, kMenu, 2);
+    CPUContext c{};
+    rt_set_context(&c);
+    for (uint32_t driver = 0; driver < 2; ++driver) {
+        mem_write32(kSetup, 1), mem_write32(kSetup + 8, driver);
+        c.a0 = kCarAt + driver * 0x1000, c.a1 = kSetup;
+        rt_import_driver(&c);
+    }
+    const auto reg = [](uint32_t off, uint32_t v) { mem_write16(0x1F801C00u + off, uint16_t(v)); };
+    reg(0x1AA, 0xC000), reg(0x180, 0x3FFF), reg(0x182, 0x3FFF);
+    reg(0x1A6, 0x1000 / 8);
+    for (int i = 0; i < 8; ++i) reg(0x1A8, i ? 0x7777 : 0x0700);  // one loud block, over and over
+    reg(0x1AA, 0xC010), reg(0x1AA, 0xC000);
+    const auto loudest = [&](uint32_t car) {
+        rt_import_engine(car);
+        reg(0x0, 0x3FFF), reg(0x2, 0x3FFF), reg(0x4, 0x1000), reg(0x6, 0x1000 / 8), reg(0x8, 0x000F), reg(0xA, 0);
+        rt_import_engine(0);
+        reg(0x188, 1);
+        int16_t buf[4096 * 2];
+        while (rt_audio_read(buf, 4096) > 0) {}
+        for (const uint64_t end = rt_cycles() + 768 * 2000; rt_cycles() < end;) rt_safe_point();
+        int most = 0;
+        for (size_t n; (n = rt_audio_read(buf, 4096)) > 0;)
+            for (size_t i = 0; i < n * 2; ++i) most = std::max(most, std::abs(int(buf[i])));
+        return most;
+    };
+    CHECK(loudest(kCarAt) > 1000);           // player 1's is the game's own
+    CHECK(loudest(kCarAt + 0x1000) == 0);    // player 2's isn't
+    CHECK(loudest(kCarAt + 0x5000) > 1000);  // some other car
+    CHECK(loudest(0) > 1000);                // some other sound
+    imports_clear();
+    CHECK(loudest(kCarAt + 0x1000) > 1000);
     mem_use_imports(0);
 }
 

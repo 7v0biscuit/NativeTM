@@ -56,6 +56,8 @@ take_computer = 0x80171D28
 car_copy = 0x1F82
 find = 0x801BE028            # looks a file up on the disc
 find_name = 1                # its name is a1
+engine = 0x8019D820          # starts a sound; from here it is a car's engine
+engine_from = 0x8019E564
 unpacked = 1
 
 # Numbers a stats mod can change (docs/modding.md). The code that sets them is

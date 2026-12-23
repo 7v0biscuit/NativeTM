@@ -192,6 +192,9 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
         else if (key == "imports.take") ok = parse_int(value, out.imports.take);
         else if (key == "imports.take_computer") ok = parse_int(value, out.imports.take_computer);
         else if (key == "imports.car_copy") ok = parse_int(value, out.imports.car_copy);
+        else if (key == "imports.engine") ok = parse_int(value, out.imports.engine);
+        else if (key == "imports.engine_from") ok = parse_int(value, out.imports.engine_from);
+        else if (key == "imports.engine_kinds") ok = parse_int(value, out.imports.engine_kinds);
         else if (key == "imports.unpacked") ok = parse_int(value, out.imports.unpacked);
         else if (key == "imports.players") ok = parse_int(value, out.imports.players);
         else if (key == "imports.kinds") ok = parse_int(value, out.imports.kinds);

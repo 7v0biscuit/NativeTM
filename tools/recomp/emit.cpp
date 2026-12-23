@@ -354,6 +354,10 @@ private:
         if (g.body && at == g.body)
             out_ << "    rt_import_body(ctx, " << hex(g.body_player) << ", " << hex(g.body_computer) << ", " << hex(g.level) << ", " << hex(g.computers) << ", " << hex(g.computer_size) << ");\n";
         if (g.numbers && at == g.numbers) out_ << "    rt_import_numbers(ctx, " << hex(g.first_car) << ", " << hex(g.car_size) << ");\n";
+        if (g.engine && at == g.engine) {
+            if (g.engine_from) out_ << "    rt_import_engine(ctx->ra == " << hex(g.engine_from) << " ? ctx->s3 : 0);\n";
+            else out_ << "    rt_import_engine(ctx->a0 - 1u < " << hex(g.engine_kinds) << " ? mem_read32(ctx->s1 + 4) : 0);\n";
+        }
         if (g.driver && at == g.driver) out_ << "    rt_import_driver(ctx);\n";
         if (g.lookup && at == g.lookup) out_ << "    rt_import_lookup(ctx);\n";
     }

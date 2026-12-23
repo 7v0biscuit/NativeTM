@@ -1,6 +1,10 @@
 #include "imported.h"
 
+#include "engine.h"
+
 #include <algorithm>
+#include <cstdio>
+#include <iterator>
 #include <cstdlib>
 #include <fstream>
 #include <map>
@@ -569,6 +573,32 @@ bool make_small(const Import& i, const Vehicle& car, const Boss* boss, const Rea
     return true;
 }
 
+// Its engine sound, in place of that of the game's own car it counts as. A
+// vehicle whose game plays no engines keeps that one.
+void make_engine(const Import& i, const Boss* boss, const std::string& game, uint32_t skin, const ReadGameFile& read,
+                 const std::filesystem::path& folder) {
+    std::error_code ec;
+    std::filesystem::remove(folder / "engine.bin", ec);
+    if (boss && game != "tm4") return;  // nothing tells which boss an engine is for
+    const Special* special = special_of(i, game);
+    const std::string counts_as = boss ? boss->id : special ? special->id : "";
+    Engine own, host;
+    const auto from = [&](const std::string& g) { return [&read, g](const std::string& p, std::vector<uint8_t>& o) { return read(g, p, o); }; };
+    if (!read_engine(i.game, i.vehicle, from(i.game), own) || !read_engine(game, counts_as, from(game), host)) return;
+    std::string tag;
+    if (game == "tm4") {  // each car has its own there, so it is told by its file
+        char text[16];
+        std::snprintf(text, sizeof text, "NTMENG%06u", unsigned(skin % 1000000));
+        tag = text;
+        const std::filesystem::path path = folder / (boss ? boss->files[0] : "car.bin");
+        std::ifstream f(path, std::ios::binary);
+        std::vector<uint8_t> car((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        f.close();
+        if (!tag_engine(car, tag) || !write(path, car)) return;
+    }
+    write(folder / "engine.bin", engine_file(own, host, tag));
+}
+
 // Twisted Metal 4's own drivers, as its list has them.
 std::vector<std::string> own_drivers(const ReadGameFile& read) {
     std::vector<uint8_t> file;
@@ -651,6 +681,7 @@ std::vector<std::string> make_imports(const std::vector<Import>& list, const std
             log(which.name + " can't be imported: " + (err.empty() ? "its files can't be written" : err));
             return {};
         }
+        make_engine(i, boss, game, skin, read, folder);
         std::string own;
         if (boss) {
             for (const std::string& f : boss->files) own += "replaces = " + f + "\n";

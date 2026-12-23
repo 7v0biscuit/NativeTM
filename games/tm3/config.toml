@@ -69,6 +69,8 @@ driver = 0x80017C30
 lookup = 0x80026C40
 record = 0x80026934
 names = 0x8007FE54
+engine = 0x800404D4        # starts a sound; the first three are engines
+engine_kinds = 3
 named = [0x800180F0, 0x800225F4, 0x800235F4, 0x80026FC0, 0x80042B68, 0x800433F0]
 
 # Numbers a stats mod can change (docs/modding.md): an offset in a file on the
