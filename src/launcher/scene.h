@@ -2,6 +2,7 @@
 // red ribbons in place of the XMB's waves, low fog and falling ash, with the
 // category row and item column on top.
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -21,21 +22,50 @@ struct Hit {
     int tab = -1;       // a tab of the category
     int number = -1;    // one of the vehicle's numbers
     int steps = 0;      // how far a click there moves it
+    bool tile = false;  // the item's picture beside the list, not its row
 };
 
 // The picked vehicle: its turning picture and its numbers.
+// The ground under a vehicle's picture: it turns with the vehicle and passes
+// under it as its wheels roll.
+struct Ground {
+    float turn = 0;     // the picture's, in radians
+    float rolled = 0;   // the wheels', in radians
+    float at = 0.74f;   // how far down the picture it is
+};
+// Where a point on the ground is, seen from the vehicle: across it and along
+// it. right and near: from the middle, as drawn, both from -1 to 1.
+struct GroundPoint {
+    float across, along;
+};
+inline GroundPoint ground_point(float right, float near, float turn) {
+    const float c = std::cos(turn), s = std::sin(turn);
+    return {right * c - near * s, -right * s - near * c};
+}
+
 struct VehicleCard {
     std::string name, note;  // note: shown instead of a picture that isn't there
     int game = 0;            // which game it is from: its name, colours and stage
     int width = 0, height = 0;
     std::vector<uint32_t> pixels;  // 0xAABBGGRR
+    Ground ground;
     struct Stat {
         std::string label, value;
         float share = 0;
         bool changed = false;
     };
     std::vector<Stat> stats;
+    std::vector<InfoLine> facts;  // what else there is to know, in a few words each
     bool page = false;  // the picture is a bio page and takes the whole card
+};
+
+// A vehicle of the picked game, turning on the Games page.
+struct Hero {
+    int game = -1, width = 0, height = 0;
+    const std::vector<uint32_t>* pixels = nullptr;  // 0xAABBGGRR
+    std::string name;
+    Ground ground;
+    float shown = 0;  // 0 to 1: how far it has faded in
 };
 
 struct SceneState {
@@ -58,6 +88,12 @@ struct SceneState {
     unsigned held = 0;
     // Beside the Mods list while a vehicle is picked; null: nothing to show.
     const VehicleCard* vehicle = nullptr;
+    const Hero* hero = nullptr;
+    // Small pictures of the vehicles on the Mods list, by row (an empty one: not
+    // drawn yet), and how wide each is.
+    const std::vector<std::vector<uint32_t>>* thumbs = nullptr;
+    int thumb_size = 0;
+    std::string profile_note;  // why the profile isn't there, once that is known
     // A file is being dragged over the window: the edges light up to show
     // that letting go here adds it.
     bool drop_hover = false;
@@ -70,6 +106,10 @@ public:
     // pixels there as soon as it is drawn, while it is still in the cache.
     void draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out = nullptr, int stride = 0);
     const std::vector<Hit>& hits() const { return hits_; }
+    // How many pixels across a vehicle's picture is, in a window this size:
+    // on the Mods page, and on the Games page.
+    static int vehicle_size(int w, int h);
+    static int hero_size(int w, int h);
 
 private:
     void add_hit(const Hit& hit);
@@ -82,11 +122,40 @@ private:
     void draw_fog(Canvas& c, double t, bool still);
     void draw_header(Canvas& c, const SceneState& s, float enter);
     void draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter);
-    void draw_panel(Canvas& c, const Model& m, const SceneState& s, float enter);
-    void draw_detail(Canvas& c, const Model& m, float shown);
-    void draw_stage(Canvas& c, Rect floor, int game, float time, float alpha);
+    void draw_heading(Canvas& c, const Model& m, int shown, float alpha);
+    void draw_list(Canvas& c, const Model& m, const SceneState& s, int shown, float slide, float alpha);
+    void draw_menu(Canvas& c, const Model& m, const SceneState& s, float enter);
+    // The card beside the list, and what it can have on it (stage.cpp).
+    void draw_stage(Canvas& c, const Model& m, const SceneState& s, float shown);
+    void stage_plain(Canvas& c, const Model& m, const SceneState& s, const Item& it, const Model::Detail& d, Rect card, float alpha);
+    void stage_game(Canvas& c, const Model& m, const SceneState& s, int game, const Model::Detail& d, Rect card, float alpha);
+    void stage_setting(Canvas& c, const Model& m, const SceneState& s, const Option& o, Rect card, float alpha);
+    void stage_info(Canvas& c, const Model& m, const SceneState& s, InfoKind kind, Rect card, float alpha);
+    void stage_vehicle(Canvas& c, const Model& m, const SceneState& s, Rect card, float alpha);
+    void stage_profile(Canvas& c, const Model& m, const SceneState& s, Rect card, float alpha);
+    void stage_board(Canvas& c, const Model& m, const SceneState& s, Rect card, float alpha);
+    void stage_lobby(Canvas& c, const Model& m, const SceneState& s, Rect card, float alpha);
+    void stage_text(Canvas& c, const Model& m, const SceneState& s, Rect card, float alpha);
+    // Its pieces. order: when a piece comes in, after the ones before it.
+    float arrive(int order) const;
+    float stage_title(Canvas& c, Rect r, const std::string& title, float px, float alpha, float room);
+    float stage_words(Canvas& c, const std::string& text, float x, float y, float room, int order, float alpha, int most);
+    void stage_tile(Canvas& c, Rect r, const std::string& label, const std::string& value, int order, float alpha, Color edge);
+    float stage_lines(Canvas& c, const std::vector<InfoLine>& lines, float x, float y, float room, float end, int order, float alpha);
+    // Every vehicle in a grid; pressing one picks its row.
+    void stage_wall(Canvas& c, const Model& m, const SceneState& s, Rect area, bool imported, int order, float alpha);
+    // Who drives which import: a slot each for the two players and the computer.
+    void stage_slots(Canvas& c, const Model& m, const SceneState& s, Rect area, int order, float alpha);
+    void stage_ranked(Canvas& c, const Model& m, Rect card, float alpha);
+    // What the last match earned: XP, the level filling, and the rating moving.
+    void stage_earned(Canvas& c, const Model& m, const SceneState& s, Rect area, float alpha);
+    void stage_wait(Canvas& c, const SceneState& s, const std::string& text, bool turning, float x, float y, float room, float alpha);
+    void draw_setting_art(Canvas& c, Rect r, const Option& o, float at, double time, float alpha);
+    void draw_pad(Canvas& c, Rect r, float alpha);
+    void draw_tier(Canvas& c, const std::string& tier, float cx, float cy, float r, float alpha);
+    void draw_picture(Canvas& c, const std::vector<uint32_t>* pixels, int w, int h, Rect box, float alpha);
+    void draw_floor(Canvas& c, Rect floor, int game, const Ground& ground, float alpha);
     void draw_meter(Canvas& c, Rect bar, int game, float share, bool changed, float alpha);
-    void draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_footer(Canvas& c, const Model& m, const SceneState& s, float enter);
     void draw_busy_card(Canvas& c, const SceneState& s);
     void draw_launch(Canvas& c, const SceneState& s);
@@ -172,6 +241,12 @@ private:
     static thread_local Color accent_;  // the Mods page changes it while drawing its rows
     double busy_last_ = 0;
     float busy_open_ = 0;
+    // What the stage is about, and since when; the choice its picture shows;
+    // and where the bar under the tabs is.
+    std::string subject_;
+    double stage_at_ = -10;
+    float art_at_ = -1, tab_at_ = 0;
+    int tab_of_ = -1;
     // The footer's main hint rolls to its new word when it changes.
     const char* main_action(const Model& m) const;
     // The progress card's line and count, read from the status line, and
@@ -180,6 +255,8 @@ private:
     float busy_shown_ = -1;
     std::string act_, old_act_;
     double act_at_ = -10;
+    long long earned_xp_ = -1;  // the total last reported, and when: its numbers count up
+    double earned_at_ = -10;
     float mood_amount_ = 0;
     // The selected title's letters arrive one after another, just after a move.
     void cascade_text(Canvas& c, const Font& f, const std::string& text, float px, float x, float y, float tracking,
@@ -188,6 +265,8 @@ private:
 
 // Draws one of the launcher's line icons centred on (cx, cy).
 void draw_icon(Canvas& c, Icon icon, float cx, float cy, float size, Color col, float alpha);
+
+bool has_setting_art(const std::string& key);
 
 // Text helpers used by the scene.
 std::string ellipsize(const Font& f, const std::string& text, float px, float max_width);

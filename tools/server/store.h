@@ -39,6 +39,9 @@ struct Account {
     int icon = 0, colour = 0, title = 0;
     long long xp = 0;
     int name_season = -1;  // the season the name was last changed in
+    int64_t last_win_day = -1;  // days since 1970, UTC: the day's first win earns more
+    int streak = 0, best_streak = 0;  // ranked wins in a row, now and ever
+    int peak = 0;  // the highest rating held once placed; 0 before that
     std::map<std::string, GameStats> games;
     std::vector<Badge> badges;
     std::deque<MatchRecord> history;  // newest last, at most 20

@@ -37,6 +37,7 @@ struct Face {
     Blend blend = Blend::solid;
     bool lit = false;
     bool one_sided = false;  // not drawn from behind
+    bool facing = false;     // a flat picture that always turns to the viewer
 };
 
 struct Part {
@@ -54,6 +55,8 @@ struct Vehicle {
     Vec3 low, high;
     void measure();
     void find_wheels();
+    void sink_backings();
+    void seat_aerial();
     size_t face_count() const;
 };
 

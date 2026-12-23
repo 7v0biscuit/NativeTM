@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "garage.h"
+#include "model.h"
 #include "update.h"
 
 struct LauncherHost {
@@ -54,10 +55,10 @@ struct LauncherHost {
     std::function<bool()> online_signed_in;
     std::function<bool(const std::string& game_id)> ranked_open;
     // Runs an online command (NativeTM with these options) and passes each
-    // line it prints to line. Runs on the worker thread. Returns its exit
-    // code, or -1 with err set.
+    // line it prints to line. Runs on a worker thread. Returns its exit
+    // code, or -1 with err set. quiet: in the background, beside another one.
     std::function<int(const std::vector<std::string>& args, const std::function<void(const std::string&)>& line,
-                      std::string& err)>
+                      bool quiet, std::string& err)>
         run_online;
     // Gets every game among discs that ranked play is open for ready, then
     // runs the ranked queue the way run_online runs a command. Runs on the
@@ -66,8 +67,15 @@ struct LauncherHost {
                       const std::function<void(const std::string&)>& status,
                       const std::function<void(const std::string&)>& line, std::string& err)>
         run_ranked;
-    // Stops the online command that is running (leaving a lobby).
-    std::function<void()> cancel_online;
+    // Before each online command that isn't quiet, from the menu's thread, so
+    // stopping it counts from then on.
+    std::function<void()> begin_online;
+    // Stops the online command that is running, or being got ready.
+    std::function<void(bool quiet)> cancel_online;
+    // Answers the running command's question (the new account's name).
+    std::function<void(const std::string& text)> answer_online;
+    // What each level gives a profile, lowest first.
+    std::vector<nativetm::launcher::OnlineState::Unlock> unlocks;
 };
 
 // Shows the menu until the player quits. Returns the exit code, or -1 when the

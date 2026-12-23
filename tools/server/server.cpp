@@ -118,6 +118,10 @@ void Server::put_profile(OnMsg& r, Account& a) {
                       g.wins, g.losses);
         on_put_str(&r, ON_F_ROW, row);
     }
+    if (a.best_streak || a.peak) {
+        std::snprintf(row, sizeof row, "form: %d wins in a row, best %d, highest rating %d", a.streak, a.best_streak, a.peak);
+        on_put_str(&r, ON_F_ROW, row);
+    }
     for (auto& b : a.badges) {
         std::snprintf(row, sizeof row, "badge: season %d, %s, %s", b.season, b.game.c_str(), tier_name(Tier(b.tier)));
         on_put_str(&r, ON_F_ROW, row);

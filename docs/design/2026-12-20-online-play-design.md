@@ -134,7 +134,7 @@ closed.
 - **Queue** per game, disc revision and NativeTM version. The Worker fills a
   lobby when 8 players are waiting, or starts one with 4 or more after 60
   seconds, preferring players with close ratings.
-- **Rating** per game: Elo with K = 32, start 1000, updated after every
+- **Rating:** Elo, starting at 1000 (see Ranked seasons), updated after every
   agreed ranked 1v1. Leaderboard of the top 100 per game.
 - **Modes:** for now, **Ranked** only: public matchmaking into lobbies of
   up to 8, with ratings, seasons, XP and unlocks. Casual matchmaking and
@@ -161,9 +161,11 @@ closed.
 
 ## Progression
 
-- **XP** for every finished online match: 100, plus 50 for a win, plus 200
-  for winning a lobby's bracket or 100 for reaching its final. Matches that
-  end in a desync or a lost player give XP to nobody.
+- **XP** for every finished ranked match: 100 for playing it and 50 for
+  winning. Reaching the bracket's final adds 100, winning it 200. The day's
+  first win (UTC) adds 150, each further win in a row 25 up to 100, and
+  beating someone rated 100 or more higher 50. Leaving a match earns nothing,
+  and a match with no agreed result counts for nobody.
 - **Levels:** level n to n+1 takes 500 + 100 × n XP. No cap.
 - **Unlocks:** every level unlocks something cosmetic: profile icons,
   colours, titles, and frames around the name in lobbies and leaderboards.
@@ -179,7 +181,12 @@ players who share at least one game.
 
 ## Ranked seasons
 
-- **Seasons** of three months. Ratings stay Elo (K = 32, start 1000).
+- **Seasons** of three months. Ratings are Elo, starting at 1000. K is 48 for
+  a player's first ten matches of the season, then 32, and 24 from 1700 up;
+  each side moves by their own. Against someone a player has already beaten
+  three times in the last day it is halved, and after five wins quartered, so
+  friends can't trade a rating upwards. Every win is worth at least 1, and
+  nobody falls below 100.
 - **Tiers** from rating: Bronze below 900, Silver 900, Gold 1100, Platinum
   1300, Diamond 1500, Champion 1700 and up. A player is placed (shown with a
   tier and on the ranked board) after 10 ranked matches in the season.

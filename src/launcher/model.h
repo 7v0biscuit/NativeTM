@@ -5,8 +5,9 @@
 #include <map>
 #include <string>
 #include <utility>
-#include <utility>
 #include <vector>
+
+#include "online_data.h"
 
 namespace nativetm::launcher {
 
@@ -17,6 +18,8 @@ enum class Icon {
     remove, reset, more, back,
     dice,  // "Surprise me"
     globe, trophy, person,  // Online: the category, leaderboards, a profile
+    target, bolt, pencil,   // finding a match, quick input, a name
+    car, tools, stats, files, code, import, save, card, sound, burst,  // the mod tools
 };
 
 enum class Action {
@@ -34,6 +37,11 @@ enum class Action {
     online_leaderboard,  // arg -1: Level, 0: Ranked
     online_sign_out,
     online_leave,        // Back on the lobby: leave the queue or lobby
+    online_name,         // the name typed in text() is the player's new one
+    online_look,         // use unlock arg: kind * 1000 + id
+    choose_look,         // list the unlocks of kind arg (handled in the model)
+    choose_name,         // type a new name (handled in the model)
+    text_cancelled,      // the text screen was closed without an answer
     open_mods,           // open a mods folder: game * 2, plus 1 for its files folder
     edit_stats,          // open the stats file of game arg
     vehicle,             // a vehicle's row: opens its menu (handled in the model)
@@ -64,18 +72,17 @@ enum : unsigned {
 // The buttons an info line on the Keyboard or Gamepad page is about, in the
 // order its keys are listed ("L1  /  R1" gives l1 then r1). Empty for others.
 std::vector<unsigned> line_buttons(const std::string& label);
-enum class InfoKind { keyboard, gamepad, about, profile, leaderboard, lobby };
-// The online pages are filled in by the app from what the server sent.
-inline bool online_page(InfoKind k) {
-    return k == InfoKind::profile || k == InfoKind::leaderboard || k == InfoKind::lobby;
-}
-
+enum class InfoKind { keyboard, gamepad, about, leaderboard, lobby };
 // What the Online category knows, kept up to date by the app.
 struct OnlineState {
     bool available = false;  // this build has a NativeTM server set up
     bool signed_in = false;
-    std::string summary;           // the Profile row's detail: name, level
     std::vector<bool> ranked_open;  // per game: it can be drawn in ranked play
+    struct Unlock {
+        int kind = 0, id = 0, level = 1;  // kind: 0 icon, 1 colour, 2 title
+        std::string name;
+    };
+    std::vector<Unlock> unlocks;  // what the levels give, in level order
 };
 // The Mods page: one game's mods and vehicles, kept up to date by the app.
 struct GarageRow {
@@ -84,9 +91,9 @@ struct GarageRow {
     bool bio = false;
     int numbers = 0;  // how many it has
     bool sounds = false;
-    std::string from;  // brought in from this game; empty: the game's own
+    std::string from = {};  // brought in from this game; empty: the game's own
     int driver = 0;    // who drives one brought in: 0 nobody, 1, 2, 3 the computer
-    std::string special;    // what one brought in fires
+    std::string special = {};    // what one brought in fires
     bool special_chosen = false;  // by the player
 };
 struct Garage {
@@ -105,6 +112,8 @@ struct Item {
     std::string title, detail;
     Action action = Action::none;
     int arg = 0;  // game, option or info index, depending on the action
+    std::string value = {};    // short, at the right of the row: a setting's choice, how many
+    std::string section = {};  // the group it is in; the first of each shows its name
 };
 
 struct Category {
@@ -148,21 +157,15 @@ struct InfoLine {
     std::string label, value;
 };
 
-// What NativeTM prints for an online command, turned into panel lines: each
-// row it printed ("  text") becomes a line, "label: value" when the part
-// before the first ": " is short. Other output is left out.
-std::vector<InfoLine> online_lines(const std::vector<std::string>& printed);
-// A ranked line's text ("[nativetm] ranked: ..."), or "" for other output.
-std::string ranked_text(const std::string& printed);
-// An online error ("[nativetm] online: ..."), capitalised, or "".
-std::string online_error(const std::string& printed);
-
 // One line of an item's options menu (the XMB's triangle menu).
 struct MenuEntry {
     Icon icon;
     std::string label;
     Request request;
     bool danger = false;  // drawn in red: it removes or resets something
+    std::string value = {};  // at the right: the level that unlocks it
+    bool locked = false;
+    int look = -1;  // drawn as itself: 0 an emblem, 1 a colour
 };
 
 class Model {
@@ -214,7 +217,7 @@ public:
     // welcome first, then a few small facts about the player's games.
     std::vector<std::string> footer_lines(float hour) const;
 
-    enum class Panel { none, options, info, menu, tune };
+    enum class Panel { none, options, info, menu, tune, text };
     Panel panel() const { return panel_; }
     int panel_option() const { return panel_option_; }
     int panel_choice() const { return panel_choice_; }
@@ -242,7 +245,37 @@ public:
     // Online: what the category shows, and the pages the app fetched.
     void set_online(const OnlineState& o);
     const OnlineState& online() const { return online_; }
-    void set_online_page(InfoKind kind, const std::string& title, std::vector<InfoLine> lines);
+    void set_profile(const OnlineProfile* p);  // nullptr: not known (yet)
+    const OnlineProfile* profile() const { return profile_known_ ? &profile_ : nullptr; }
+    struct BoardPage {
+        bool known = false, loading = false;
+        std::string note;  // why there is nothing to show
+        Board board;
+    };
+    // The leaderboards: 0 is Level, 1 is Ranked.
+    void set_board(int which, const BoardPage& page);
+    const BoardPage& board(int which) const { return boards_[which == 1]; }
+    int board_shown() const;  // the one the picked row is about, or -1
+    int board_row() const { return board_row_; }
+    float board_row_at() const { return board_row_at_; }
+    void set_lobby(const Lobby& l) { lobby_ = l; }
+    const Lobby& lobby() const { return lobby_; }
+
+    // Typing a line of text, on the keyboard or on keys on the screen. The
+    // app gets the action once the text is long enough and Done is pressed.
+    void ask_text(const std::string& title, const std::string& about, const std::string& start, int at_least, int at_most,
+                  Action done);
+    const std::string& text() const { return text_; }
+    const std::string& text_title() const { return text_title_; }
+    const std::string& text_about() const { return text_about_; }
+    const std::string& text_note() const { return text_note_; }
+    void set_text_note(const std::string& n) { text_note_ = n; }
+    int text_limit() const { return text_most_; }
+    static constexpr int kTextKeys = 43;  // four rows of ten, then three wide ones
+    int text_key() const { return text_key_; }
+    std::string key_label(int key) const;
+    void type_text(const std::string& utf8);
+    Request finish_text();
 
     // Some categories are split into tabs; items() lists the open tab's rows.
     static constexpr int kGames = 0, kSettings = 1, kMods = 2, kSaves = 3, kOnline = 4, kSystem = 5;
@@ -268,7 +301,7 @@ public:
     int garage_vehicle() const;  // the vehicle pointed at or picked, or -1
     // The mouse is over this item of the Mods page (-1: over none). It
     // shows that vehicle without moving the list.
-    void hover_vehicle(int item) { garage_hover_ = panel_ == Panel::tune ? -1 : item; }
+    void hover_vehicle(int item) { garage_hover_ = panel_ == Panel::tune || item < mod_rows() ? -1 : item; }
     // Changing a vehicle's numbers: which one is picked, or -1 when not.
     int tune_row() const { return panel_ == Panel::tune ? tune_row_ : -1; }
     // A click on a number: starts changing them with it picked, or once it is
@@ -338,6 +371,8 @@ private:
     void open_menu(const Item& it);
     void open_reset_menu();
     Request menu_confirm();
+    void text_input(Input in);
+    Request press_key(int key);
     void clamp_items();
 
     std::vector<Category> categories_;
@@ -370,8 +405,16 @@ private:
     std::map<std::pair<int, int>, int> tab_item_;  // the row each tab was left on
     bool mods_tab_set_ = false;  // until then it opens on the first game with a disc
     OnlineState online_;
-    std::string page_title_[3];
-    std::vector<InfoLine> page_lines_[3];
+    OnlineProfile profile_;
+    bool profile_known_ = false;
+    BoardPage boards_[2];
+    int board_row_ = 0;
+    float board_row_at_ = 0, board_row_vel_ = 0, board_row_aim_ = 0;
+    Lobby lobby_;
+    std::string text_, text_title_, text_about_, text_note_;
+    int text_least_ = 0, text_most_ = 16, text_key_ = 10;
+    bool text_shift_ = true;
+    Action text_done_ = Action::none;
     long long update_bytes_ = 0;
 };
 

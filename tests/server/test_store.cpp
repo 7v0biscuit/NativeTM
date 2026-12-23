@@ -28,6 +28,10 @@ TEST(save_and_load_round_trip) {
         CHECK(a != nullptr);
         a->xp = 4321;
         a->icon = 3;
+        a->last_win_day = 20819;
+        a->streak = 2;
+        a->best_streak = 6;
+        a->peak = 1310;
         GameStats& g = a->games["tm1"];
         g.rating = 1077;
         g.season_matches = 12;
@@ -46,6 +50,8 @@ TEST(save_and_load_round_trip) {
         CHECK(b->name == "Road Warden");
         CHECK_EQ(b->xp, 4321LL);
         CHECK_EQ(b->icon, 3);
+        CHECK_EQ(b->last_win_day, int64_t(20819));
+        CHECK(b->streak == 2 && b->best_streak == 6 && b->peak == 1310);
         CHECK_EQ(b->games["tm1"].rating, 1077);
         CHECK_EQ(b->games["tm1"].wins, 8);
         CHECK_EQ(int(b->badges.size()), 1);

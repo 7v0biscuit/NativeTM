@@ -32,6 +32,7 @@
 #include "emit.h"
 #include "exe.h"
 #include "launcher_app.h"
+#include "unlocks.h"
 #include "imported.h"
 #include "updater.h"
 #include "config.h"
@@ -504,30 +505,35 @@ int play_session(const std::string& self, Session& s, std::string& err) {
     return -1;
 }
 
-// An online command runs as a copy of NativeTM; the menu reads what it prints.
-std::mutex g_online_mutex;
-SDL_Process* g_online_process = nullptr;
-bool g_online_cancelled = false;
+// An online command runs as a copy of NativeTM; the menu reads what it prints
+// and can answer it. One the player waits for and one in the background can
+// run at once.
+struct OnlineRun {
+    std::mutex mutex;
+    SDL_Process* process = nullptr;
+    bool cancelled = false;
+};
+OnlineRun g_online_runs[2];  // 0: the player's, 1: in the background
 
-int run_printing(const std::vector<std::string>& args, const std::function<void(const std::string&)>& line,
-                 std::string& err) {
+int run_printing(OnlineRun& run, const std::vector<std::string>& args,
+                 const std::function<void(const std::string&)>& line, std::string& err) {
     std::vector<const char*> argv;
     for (const std::string& a : args) argv.push_back(a.c_str());
     argv.push_back(nullptr);
     SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, argv.data());
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_APP);
     SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
     SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
-    SDL_Process* p = SDL_CreateProcessWithProperties(props);
+    SDL_Process* p = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(run.mutex);
+        if (!run.cancelled) run.process = p = SDL_CreateProcessWithProperties(props);
+    }
     SDL_DestroyProperties(props);
     if (!p) {
-        err = std::string("cannot start NativeTM's online client: ") + SDL_GetError();
+        if (!run.cancelled) err = std::string("cannot start NativeTM's online client: ") + SDL_GetError();
         return -1;
-    }
-    {
-        std::lock_guard<std::mutex> lock(g_online_mutex);
-        g_online_process = p;
-        if (g_online_cancelled) SDL_KillProcess(p, true);
     }
     SDL_IOStream* out = SDL_GetProcessOutput(p);
     std::string pending;
@@ -546,26 +552,28 @@ int run_printing(const std::vector<std::string>& args, const std::function<void(
             std::string l = pending.substr(0, nl);
             pending.erase(0, nl + 1);
             if (!l.empty() && l.back() == '\r') l.pop_back();
-            std::fputs((l + "\n").c_str(), stdout);
+            if (&run == &g_online_runs[0]) std::fputs((l + "\n").c_str(), stdout);
             line(l);
         }
     }
     if (!pending.empty()) line(pending);
     int code = 1;
     SDL_WaitProcess(p, true, &code);
-    {
-        std::lock_guard<std::mutex> lock(g_online_mutex);
-        g_online_process = nullptr;
-        g_online_cancelled = false;
-    }
+    std::lock_guard<std::mutex> lock(run.mutex);
+    run.process = nullptr;
     SDL_DestroyProcess(p);
     return code;
 }
 
-void cancel_printing() {
-    std::lock_guard<std::mutex> lock(g_online_mutex);
-    g_online_cancelled = true;
-    if (g_online_process) SDL_KillProcess(g_online_process, true);
+void cancel_printing(OnlineRun& run) {
+    std::lock_guard<std::mutex> lock(run.mutex);
+    run.cancelled = true;
+    if (run.process) SDL_KillProcess(run.process, true);
+}
+
+bool online_cancelled() {
+    std::lock_guard<std::mutex> lock(g_online_runs[0].mutex);
+    return g_online_runs[0].cancelled;
 }
 
 // The settings of a supported game; the tests' game has its own file.
@@ -626,6 +634,7 @@ bool levels_ready(const std::string& self, Session& s, const RankedMenu& ranked,
         const int before = blocks();
         std::vector<int> again;
         for (size_t i = 0; i < left.size(); i += at_once) {
+            if (online_cancelled()) return false;
             std::vector<std::pair<int, SDL_Process*>> running;
             for (size_t k = i; k < std::min(i + at_once, left.size()); ++k) {
                 const std::string level = std::to_string(left[k]);
@@ -675,6 +684,7 @@ bool prepare_ranked(const std::string& self, const std::vector<std::string>& dis
     std::set<std::string> have;
     std::string why;
     for (const std::string& disc : discs) {
+        if (online_cancelled()) return false;
         std::string boot, e;
         const KnownGame* game = identify_disc(disc, boot, e);
         RecompConfig cfg;
@@ -690,6 +700,7 @@ bool prepare_ranked(const std::string& self, const std::vector<std::string>& dis
         say("Getting ready");
         if (!prepare_session(disc, false, args, s, e) || !build_session(s, e, say) ||
             (cfg.ranked.unpacks && !levels_ready(self, s, cfg.ranked, say, e))) {
+            if (online_cancelled()) return false;
             why = title + " can't join ranked play: " + e;
             status(why);
             continue;
@@ -895,10 +906,10 @@ int main(int argc, char** argv) {
         };
         host.ranked_open = game_ranked_open;
         host.run_online = [self](const std::vector<std::string>& args,
-                                 const std::function<void(const std::string&)>& line, std::string& err) {
+                                 const std::function<void(const std::string&)>& line, bool quiet, std::string& err) {
             std::vector<std::string> all{self};
             all.insert(all.end(), args.begin(), args.end());
-            return run_printing(all, line, err);
+            return run_printing(g_online_runs[quiet], all, line, err);
         };
         host.run_ranked = [self](const std::vector<std::string>& discs, const std::vector<std::string>& args,
                                  const std::function<void(const std::string&)>& status,
@@ -909,12 +920,27 @@ int main(int argc, char** argv) {
                 status(t);
             };
             if (!prepare_ranked(self, discs, args, say, pool, err)) return -1;
-            const int code = run_printing({self, "--ranked-pool", pool.string()}, line, err);
+            const int code = run_printing(g_online_runs[0], {self, "--ranked-pool", pool.string()}, line, err);
             std::error_code ec;
             fs::remove(pool, ec);
             return code;
         };
-        host.cancel_online = cancel_printing;
+        host.begin_online = [] {
+            std::lock_guard<std::mutex> lock(g_online_runs[0].mutex);
+            g_online_runs[0].cancelled = false;
+        };
+        host.cancel_online = [](bool quiet) { cancel_printing(g_online_runs[quiet]); };
+        host.answer_online = [](const std::string& text) {
+            std::lock_guard<std::mutex> lock(g_online_runs[0].mutex);
+            SDL_IOStream* in = g_online_runs[0].process ? SDL_GetProcessInput(g_online_runs[0].process) : nullptr;
+            const std::string l = text + "\n";
+            if (in && SDL_WriteIO(in, l.data(), l.size()) == l.size()) SDL_FlushIO(in);
+        };
+        for (int kind = 0; kind < 3; ++kind)
+            for (int id = 0; id < 256; ++id)
+                if (const int level = unlock_level(UnlockKind(kind), id); level >= 0)
+                    host.unlocks.push_back({kind, id, level, unlock_name(UnlockKind(kind), id)});
+        std::stable_sort(host.unlocks.begin(), host.unlocks.end(), [](const auto& a, const auto& b) { return a.level < b.level; });
         // The auto updater: replaces this copy with the newest release.
         const fs::path install_dir = base_dir(), update_dir = host.data_dir / "update";
         nativetm::player::tidy_after_update(install_dir, update_dir);

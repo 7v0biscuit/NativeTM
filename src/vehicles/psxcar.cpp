@@ -42,6 +42,7 @@ public:
         }
         v_.measure();
         v_.find_wheels();
+        v_.seat_aerial();
         return true;
     }
 

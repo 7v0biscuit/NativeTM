@@ -49,11 +49,12 @@ struct File {
             h(k & 1 ? 2 : -2), h(int(std::lround(r * std::cos(k * 0.785398)))), h(int(std::lround(r * std::sin(k * 0.785398)))), h(0);
         return at;
     }
-    size_t textured(int a, int c, int d, int e, uint32_t page, uint32_t command = 0x2C, uint32_t window = 0) {
+    size_t textured(int a, int c, int d, int e, uint32_t page, uint32_t command = 0x2C, uint32_t window = 0,
+                    uint32_t kind = 0x158C0000u) {
         const size_t at = b.size();
         w(window ? 0x090A0184u : 0x09090104u);
         h(a), h(c), h(d), h(e);
-        w(0);
+        w(kind);
         w(command << 24 | 0x808080u);
         w(0x0000), w(page << 16 | 0x0003), w(0x0300), w(0x0303);
         if (window) w(window);
@@ -63,7 +64,7 @@ struct File {
         const size_t at = b.size();
         w(0x04050100u);
         h(a), h(c), h(d), h(0);
-        w(0);
+        w(0x148B0000u);
         w(0x20000000u | colour);
         return at;
     }
@@ -159,6 +160,115 @@ TEST(parts_are_put_in_their_place) {
     CHECK_EQ(int(v.parts[2].place.t.z), 30);
     CHECK_EQ(int(v.high.z), 35);  // the flag's top
     CHECK_EQ(int(v.low.x), -50);
+}
+
+TEST(a_picture_that_faces_you_is_read_and_drawn) {
+    // One corner number is its middle; the next two are half its size.
+    File f;
+    f.w(0x50535844), f.w(0x43), f.w(1), f.w(kBase + 0x10), f.w(3), f.w(kBase + 0x28), f.w(1), f.w(0);
+    const size_t body = f.square(50, 20);
+    const size_t faces = f.textured(0, 1, 2, 3, 0x0080);
+    f.textured(1, 6, 8, 2, 0x0080, 0x2C, 0, 0x15880000u);
+    const size_t mesh = f.mesh(body, faces, 2);
+    const size_t car = f.node(0x701, 0, 0, 0, {0, 1, f.address(mesh)});
+    f.set(28, f.address(f.node(0xB00701, 0, 0, 0, {0, 1, f.address(car)})));
+    Vehicle v;
+    std::string err;
+    CHECK(read_dmd(f.b, textures(), 0, v, err));
+    CHECK(v.parts.size() == 1 && v.parts[0].faces.size() == 2);
+    if (v.parts.size() != 1 || v.parts[0].faces.size() != 2) return;
+    CHECK(!v.parts[0].faces[0].facing);
+    const Face& face = v.parts[0].faces[1];
+    CHECK(face.facing);
+    float low = 1e9f, high = -1e9f, left = 1e9f, right = -1e9f;
+    for (uint16_t k : face.vertex) {
+        const Vec3 p = v.parts[0].vertices[k];
+        low = std::min(low, p.z), high = std::max(high, p.z), left = std::min(left, p.x), right = std::max(right, p.x);
+    }
+    // About corner 1, at 50, 20.
+    CHECK_EQ(int(left), 44);
+    CHECK_EQ(int(right), 56);
+    CHECK_EQ(int(low), 12);
+    CHECK_EQ(int(high), 28);
+    // From the side the body is a line, and the picture as wide as ever.
+    v.parts[0].faces.erase(v.parts[0].faces.begin());
+    const auto drawn = [&](float turn) {
+        Image out;
+        draw_preview(v, {turn, 0, 0}, 80, 60, out);
+        int n = 0;
+        for (uint32_t c : out.pixels) n += (c >> 24) > 128;
+        return n;
+    };
+    CHECK(drawn(0) > 20);
+    CHECK(std::abs(drawn(0) - drawn(1.57f)) <= drawn(0) / 5);
+    // It stays one when its car goes to another game.
+    Bytes dmd, tms;
+    Vehicle back;
+    CHECK(port_to_tm2(v, 1, 77, model(), textures(), dmd, tms, err));
+    CHECK(read_dmd(dmd, tms, 0, back, err));
+    CHECK(!back.parts.empty() && !back.parts[0].faces.empty());
+    if (back.parts.empty() || back.parts[0].faces.empty()) return;
+    CHECK(back.parts[0].faces[0].facing);
+}
+
+TEST(a_dark_backing_goes_behind_its_panel) {
+    // Paint with holes for the wheels, and a black sheet in the very same place.
+    Vehicle v;
+    v.textures = {{16, 16, std::vector<uint32_t>(256, 0xFF0000FFu)}, {16, 16, std::vector<uint32_t>(256, 0xFF050505u)}};
+    Part p;
+    for (float x : {-20.f, 20.f})
+        for (int k = 0; k < 4; ++k) p.vertices.push_back({x, k & 1 ? 50.f : -50.f, k & 2 ? 0.f : 20.f});
+    const auto face = [](uint16_t from, int texture, float size) {
+        Face f;
+        f.corners = 4, f.texture = texture;
+        for (uint16_t k = 0; k < 4; ++k) f.vertex[k] = uint16_t(from + k), f.uv[k] = {k & 1 ? size : 0, k & 2 ? size : 0};
+        return f;
+    };
+    p.faces = {face(0, 0, 15), face(0, 1, 6), face(4, 1, 6)};
+    v.parts = {p};
+    v.measure();
+    v.sink_backings();
+    const Part& q = v.parts[0];
+    CHECK_EQ(int(q.vertices[q.faces[0].vertex[0]].x), -20);
+    CHECK_EQ(int(q.vertices[q.faces[1].vertex[0]].x), -18);  // toward the middle
+    CHECK_EQ(int(q.vertices[q.faces[2].vertex[0]].x), 20);  // a black panel with nothing over it stays
+}
+
+TEST(a_dark_backing_of_a_bent_panel_goes_behind_it) {
+    Vehicle v;
+    v.textures = {{16, 16, std::vector<uint32_t>(256, 0xFF0000FFu)}, {16, 16, std::vector<uint32_t>(256, 0xFF050505u)}};
+    Part p;
+    p.vertices = {{-20, -50, 20}, {-20, 50, 20}, {-20, -50, 0}, {-8, 50, 0}, {20, 0, 0}};
+    Face paint, black;
+    paint.corners = black.corners = 4;
+    paint.vertex = {3, 1, 2, 0}, black.vertex = {0, 1, 2, 3};  // listed from another corner
+    for (size_t k = 0; k < 4; ++k) paint.uv[k] = {k & 1 ? 15.f : 0.f, k & 2 ? 15.f : 0.f}, black.uv[k] = {0, 0};
+    paint.texture = 0, black.texture = 1;
+    p.faces = {paint, black};
+    v.parts = {p};
+    v.measure();
+    v.sink_backings();
+    CHECK_EQ(int(v.parts[0].vertices[v.parts[0].faces[1].vertex[0]].x), -18);
+    CHECK_EQ(int(v.parts[0].vertices[v.parts[0].faces[0].vertex[1]].x), -20);
+}
+
+TEST(an_aerial_stands_on_its_car) {
+    Vehicle v;
+    const auto box = [](float x, float y, float low, float high) {
+        Part p;
+        for (int k = 0; k < 8; ++k) p.vertices.push_back({k & 1 ? x : -x, k & 2 ? y : -y, k & 4 ? high : low});
+        p.faces.resize(size_t(6 * x));
+        return p;
+    };
+    v.parts = {box(1, 1, 80, 120), box(1, 1, 120, 160), box(20, 40, 0, 30)};
+    v.measure();
+    v.seat_aerial();
+    CHECK_EQ(int(v.parts[0].place.t.z), -50);
+    CHECK_EQ(int(v.parts[1].place.t.z), -50);  // all of it moves
+    CHECK_EQ(int(v.parts[2].place.t.z), 0);
+    CHECK_EQ(int(v.high.z), 110);
+    v.seat_aerial();  // on it already
+    CHECK_EQ(int(v.parts[0].place.t.z), -50);
 }
 
 TEST(textures_become_colours) {

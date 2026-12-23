@@ -11,6 +11,7 @@
 #include "pointer.h"
 #include "scene.h"
 #include "text.h"
+#include "preview.h"
 
 using namespace nativetm::launcher;
 
@@ -22,7 +23,7 @@ static OnlineState signed_in_state() {
     OnlineState o;
     o.available = true;
     o.signed_in = true;
-    o.summary = "Rook  \xC2\xB7  Level 3";
+    o.unlocks = {{0, 0, 1, "Wheel"}, {1, 0, 1, "White"}, {2, 0, 1, "Rookie"}, {0, 1, 2, "Flame"}, {0, 2, 5, "Skull"}, {1, 1, 3, "Red"}, {1, 2, 6, "Orange"}};
     o.ranked_open = {true, false, false, false, true};
     return o;
 }
@@ -87,35 +88,147 @@ TEST(online_has_one_ranked_match_for_all_games) {
     m.set_tab(Model::kOnline, 1);
     const std::vector<Item> me = m.items(4);
     CHECK(me[0].title == "Profile");
-    CHECK(me[0].detail == "Rook  \xC2\xB7  Level 3");
     CHECK(me[0].action == Action::online_profile);
-    CHECK(me[1].action == Action::online_sign_out);
+    CHECK(me.back().action == Action::online_sign_out);
     m.set_tab(Model::kOnline, 2);
     const std::vector<Item> boards = m.items(4);
     CHECK_EQ(int(boards.size()), 2);
     CHECK(boards[1].title == "Ranked");
 }
 
-TEST(online_panels_show_what_the_app_fetched) {
+static OnlineProfile rook() {
+    OnlineProfile p;
+    p.name = "Rook";
+    p.level = 3;
+    p.xp = 1400;
+    p.colour = "Red";
+    p.icon = "Flame";
+    p.title = "Rookie";
+    return p;
+}
+
+TEST(the_profile_page_shows_the_player_and_changes_their_look) {
     Model m(false);
     m.set_online(signed_in_state());
-    m.set_online_page(InfoKind::profile, "Profile", {{"Level", "3"}, {"Twisted Metal", "1520  Silver"}});
-    m.open_info(InfoKind::profile);
-    CHECK(m.panel() == Model::Panel::info);
-    CHECK(m.panel_info() == InfoKind::profile);
-    CHECK(std::string(m.info_heading()) == "Profile");
-    const std::vector<InfoLine> lines = m.info(InfoKind::profile);
-    CHECK_EQ(int(lines.size()), 2);
-    CHECK(lines[1].value == "1520  Silver");
+    m.set_tab(Model::kOnline, 1);
+    m.point(Model::kOnline, 0);
+    CHECK(m.profile() == nullptr);
+    const OnlineProfile p = rook();
+    m.set_profile(&p);
+    CHECK(m.profile() && m.profile()->name == "Rook");
+    const std::vector<Item> me = m.items(Model::kOnline);
+    CHECK_EQ(int(me.size()), 5);
+    CHECK(me[0].value == "Level 3");
+    CHECK(me[1].title == "Name" && me[1].value == "Rook");
+    CHECK(me[2].title == "Colour" && me[2].value == "Red");
+    CHECK(me[3].title == "Title" && me[3].value == "Rookie");
+    // The colours: those the level has reached can be picked, the next ones say when.
+    m.point(Model::kOnline, 2);
+    m.press(Model::kOnline, 2);
+    CHECK(m.panel() == Model::Panel::menu);
+    CHECK_EQ(int(m.menu().size()), 3);
+    CHECK(m.menu()[2].label == "Orange" && m.menu()[2].value == "Level 6");
+    CHECK_EQ(m.menu_choice(), 1);  // on the one in use
+    CHECK(m.press_menu(2).action == Action::none);  // locked: nothing happens
+    CHECK(m.panel() == Model::Panel::menu);
+    const Request r = m.press_menu(0);
+    CHECK(r.action == Action::online_look);
+    CHECK_EQ(r.arg, 1000);  // colour 0
+    m.point(Model::kOnline, 3);
+    m.press(Model::kOnline, 3);
+    CHECK_EQ(m.press_menu(0).arg, 2000);  // title 0
+    m.set_profile(nullptr);
+    CHECK(m.profile() == nullptr);
+}
+
+TEST(a_name_is_typed_on_keys_or_on_the_screen) {
+    Model m(false);
+    m.ask_text("Your name", "3 to 16 letters", "", 3, 16, Action::online_name);
+    CHECK(m.panel() == Model::Panel::text);
+    // On the pad: the keys on the screen, starting with a capital.
+    CHECK(m.key_label(m.text_key()) == "Q");
     m.input(Input::confirm);
+    CHECK(m.text() == "Q");
+    CHECK(m.key_label(m.text_key()) == "q");  // capitals only for the first
+    m.input(Input::right);
+    m.input(Input::confirm);
+    CHECK(m.text() == "Qw");
+    CHECK(m.finish_text().action == Action::none);  // too short
+    CHECK(m.panel() == Model::Panel::text);
+    CHECK(!m.text_note().empty());
+    // On the keyboard.
+    m.type_text("oo-d 4!\xC3\xA9");  // what a name can't have is left out
+    CHECK(m.text() == "Qwoo-d 4");
+    m.input(Input::options);  // takes the last away
+    CHECK(m.text() == "Qwoo-d ");
+    m.type_text("abcdefghijklmnop");
+    CHECK_EQ(int(m.text().size()), 16);
+    const Request r = m.finish_text();
+    CHECK(r.action == Action::online_name);
     CHECK(m.panel() == Model::Panel::none);
+    CHECK_EQ(int(m.text().size()), 16);  // still there for the app
+    // The wide keys along the bottom, and Back.
+    m.ask_text("Your name", "", "Rook", 3, 16, Action::online_name);
+    for (int i = 0; i < 6; ++i) m.input(Input::down);
+    CHECK(m.key_label(m.text_key()) == "Shift");
+    m.input(Input::confirm);
+    CHECK(m.key_label(10) == "Q");
+    m.input(Input::right);
+    CHECK(m.key_label(m.text_key()) == "Delete");
+    m.input(Input::confirm);
+    CHECK(m.text() == "Roo");
+    m.input(Input::right);
+    CHECK(m.key_label(m.text_key()) == "Done");
+    CHECK(m.input(Input::confirm).action == Action::online_name);
+    m.ask_text("Your name", "", "Rook", 3, 16, Action::online_name);
+    const Request gone = m.input(Input::back);
+    CHECK(gone.action == Action::text_cancelled);
+    CHECK(m.panel() == Model::Panel::none);
+    // The mouse presses a key at once.
+    m.ask_text("Your name", "", "", 3, 16, Action::online_name);
+    CHECK(m.press_choice(11).action == Action::none);
+    CHECK(m.text() == "W");
+}
+
+TEST(leaderboards_open_to_scroll) {
+    Model m(false);
+    m.set_online(signed_in_state());
+    m.set_tab(Model::kOnline, 2);
+    m.point(Model::kOnline, 1);
+    CHECK_EQ(m.board_shown(), 1);
+    CHECK(m.input(Input::confirm).action == Action::online_leaderboard);
+    CHECK(m.panel() == Model::Panel::none);  // nothing to scroll yet
+    Model::BoardPage page;
+    page.known = true;
+    page.board.season = "Season 1";
+    for (int i = 1; i <= 20; ++i) page.board.rows.push_back({i, "P" + std::to_string(i), 1500, "Gold", ""});
+    m.set_board(1, page);
+    m.input(Input::confirm);
+    CHECK(m.panel() == Model::Panel::info && m.panel_info() == InfoKind::leaderboard);
+    CHECK_EQ(m.board_row(), 0);
+    m.input(Input::down);
+    m.input(Input::page_down);
+    CHECK_EQ(m.board_row(), 6);
+    m.input(Input::last);
+    m.input(Input::down);
+    CHECK_EQ(m.board_row(), 19);
+    m.input(Input::back);
+    CHECK(m.panel() == Model::Panel::none);
+    m.point(Model::kOnline, 0);
+    CHECK_EQ(m.board_shown(), 0);
+    CHECK(!m.board(0).known);
+    m.set_tab(Model::kOnline, 0);
+    CHECK_EQ(m.board_shown(), -1);
 }
 
 TEST(leaving_the_lobby_goes_to_the_app) {
     Model m(false);
     m.set_online(signed_in_state());
-    m.set_online_page(InfoKind::lobby, "Ranked: Twisted Metal", {{"Lobby", "Waiting for players"}});
+    Lobby l;
+    l.me = "Rook";
+    m.set_lobby(l);
     m.open_info(InfoKind::lobby);
+    CHECK(m.lobby().me == "Rook");
     CHECK(m.input(Input::confirm).action == Action::none);  // only Back leaves
     CHECK(m.panel() == Model::Panel::info);
     const Request r = m.input(Input::back);
@@ -123,28 +236,54 @@ TEST(leaving_the_lobby_goes_to_the_app) {
     CHECK(m.panel() == Model::Panel::none);
 }
 
-TEST(online_rows_become_panel_lines) {
-    const std::vector<InfoLine> lines = online_lines({
-        "  Rook  level 3  (450 XP)  red wheel, Rookie",
-        "  tm1: rating 1520, Silver, 12 ranked matches this season (8 won, 4 lost)",
-        "[nativetm] online: something the player printed",
-        "",
-        "  a very long label that is not a label: still one value",
-    });
-    CHECK_EQ(int(lines.size()), 3);
-    CHECK(lines[0].label.empty());
-    CHECK(lines[0].value == "Rook  level 3  (450 XP)  red wheel, Rookie");
-    CHECK(lines[1].label == "tm1");
-    CHECK(lines[1].value == "rating 1520, Silver, 12 ranked matches this season (8 won, 4 lost)");
-    CHECK(lines[2].label.empty());
+TEST(rows_are_grouped_and_keep_their_value_apart) {
+    Model m(false);
+    for (int c = 0; c < int(m.categories().size()); ++c)
+        for (int t = 0; t < std::max(1, int(m.tabs(c).size())); ++t) {
+            m.set_tab(c, t);
+            const std::vector<Item> list = m.items(c);
+            CHECK(!list.empty() && !list[0].section.empty());  // every row is in a group
+            std::vector<std::string> seen;
+            for (const Item& it : list) {
+                if (!seen.empty() && it.section == seen.back()) continue;
+                CHECK(std::find(seen.begin(), seen.end(), it.section) == seen.end());  // each group in one piece
+                seen.push_back(it.section);
+            }
+        }
+    m.set_tab(Model::kSettings, 0);
+    const Item it = m.items(Model::kSettings)[0];
+    CHECK(it.value == "Automatic");
+    CHECK(it.detail == m.options()[size_t(it.arg)].about);
 }
 
-TEST(ranked_output_is_picked_out) {
-    CHECK(ranked_text("[nativetm] ranked: match 2 against Rook (controller 1)") == "match 2 against Rook (controller 1)");
-    CHECK(ranked_text("[nativetm] ranked:   seed 1: Rook (rating 1500)") == "  seed 1: Rook (rating 1500)");
-    CHECK(ranked_text("[nativetm] online: couldn't find the NativeTM server").empty());
-    CHECK(online_error("[nativetm] online: couldn't find the NativeTM server") == "Couldn't find the NativeTM server");
-    CHECK(online_error("[nativetm] ranked: lobby of 2 players for tm1:").empty());
+TEST(a_choice_can_be_clicked_without_opening_the_setting) {
+    Model m(false);
+    m.set_tab(Model::kSettings, 0);
+    m.point(Model::kSettings, 0);
+    const int opt = m.items(Model::kSettings)[0].arg;
+    m.press_choice(1);
+    CHECK_EQ(m.options()[size_t(opt)].value, 1);
+    CHECK(m.panel() == Model::Panel::none);
+    m.point(0, 0);
+    m.press_choice(1);  // a game's row has no choices
+    CHECK(m.panel() == Model::Panel::none);
+}
+
+TEST(the_mouse_over_a_tool_keeps_the_vehicle_in_view) {
+    Model m(false);
+    m.games()[0].disc = "a.cue";
+    m.games()[0].disc_found = true;
+    m.point(Model::kMods, 0);
+    Garage g;
+    g.game = 0;
+    g.rows = {{"One"}, {"Two"}};
+    m.set_garage(g);
+    m.point(Model::kMods, m.mod_rows() + 1);
+    CHECK_EQ(m.garage_vehicle(), 1);
+    m.hover_vehicle(0);
+    CHECK_EQ(m.garage_vehicle(), 1);
+    m.hover_vehicle(m.mod_rows());
+    CHECK_EQ(m.garage_vehicle(), 0);
 }
 
 TEST(starts_on_the_first_game) {
@@ -319,8 +458,8 @@ TEST(info_panel_opens_and_closes) {
     m.set_tab(Model::kSettings, 2);
     m.input(Input::confirm);
     CHECK(m.panel() == Model::Panel::info);
-    CHECK(m.panel_info() == InfoKind::keyboard);
-    CHECK(!m.info(InfoKind::keyboard).empty());
+    CHECK(m.panel_info() == InfoKind::gamepad);
+    CHECK(!m.info(InfoKind::gamepad).empty());
     m.input(Input::back);
     CHECK(m.panel() == Model::Panel::none);
 }
@@ -943,14 +1082,14 @@ TEST(mods_page_has_a_tab_per_game) {
     g.files = {"TMS/AX.TMS"};
     m.set_garage(g);
     CHECK_EQ(int(m.items(c).size()), first + 2);
-    CHECK(m.items(c)[0].detail == "3 changed");
-    CHECK(m.items(c)[1].detail == "1 file");
-    CHECK(m.items(c)[2].detail == "None");
-    CHECK(m.items(c)[size_t(first + 1)].detail == "Twisted Metal 2 \xC2\xB7 3 numbers changed");
-    CHECK(m.items(c)[size_t(first)].detail == "Twisted Metal 2 \xC2\xB7 as on the disc");
+    CHECK(m.items(c)[0].value == "3 changed");
+    CHECK(m.items(c)[1].value == "1 file");
+    CHECK(m.items(c)[2].value == "None");
+    CHECK(m.items(c)[size_t(first + 1)].value == "3 changed");
+    CHECK(m.items(c)[size_t(first)].value.empty());
     m.point(c, 1);
     CHECK_EQ(m.garage_vehicle(), -1);
-    CHECK_EQ(int(m.detail().lines.size()), 1);
+    CHECK_EQ(int(m.detail().lines.size()), 1);  // the file it has
     m.point(c, first + 1);
     CHECK_EQ(m.garage_vehicle(), 1);
     CHECK(m.press(c, first + 1).action == Action::none);  // its menu opens
@@ -1008,8 +1147,8 @@ TEST(vehicles_are_imported_from_other_games) {
     m.set_garage(g);
     const int first = m.mod_rows();
     CHECK_EQ(int(m.items(c).size()), first + 41);
-    CHECK(m.items(c)[size_t(first - 1)].detail == "40 from the other games");
-    CHECK(m.items(c)[size_t(first)].detail == "From Twisted Metal \xC2\xB7 player 1 drives it");
+    CHECK(m.items(c)[size_t(first - 1)].value == "40 added");
+    CHECK(m.items(c)[size_t(first)].value == "Player 1" && m.items(c)[size_t(first)].detail == "From Twisted Metal");
     open(c, first + 39);
     CHECK_EQ(m.garage_vehicle(), 39);
     const Request r = m.press_menu(1);
@@ -1094,6 +1233,62 @@ TEST(settings_are_split_into_tabs_and_none_is_lost) {
     CHECK(d.title == m.options()[0].title);
     CHECK_EQ(int(d.choices.size()), int(m.options()[0].choices.size()));
     CHECK_EQ(d.current, m.options()[0].value);
+}
+
+TEST(the_ground_turns_with_the_vehicle) {
+    // A pole along the car, at one end and then at one side of it.
+    namespace veh = nativetm::vehicles;
+    const auto seen = [](float x, float y, float turn) {
+        veh::Vehicle v;
+        veh::Part p;
+        for (int k = 0; k < 4; ++k) p.vertices.push_back({x + (k & 1 ? 4.f : -4.f), y + (k & 2 ? 4.f : -4.f), 0});
+        veh::Face f;
+        f.corners = 4, f.vertex = {0, 1, 2, 3};
+        for (auto& c : f.colour) c = {200, 200, 200};
+        p.faces = {f};
+        v.parts = {p};
+        v.low = {-50, -50, 0}, v.high = {50, 50, 0};
+        veh::Image out;
+        veh::draw_preview(v, {turn, 0.35f, 0}, 200, 200, out);
+        float sx = 0, sy = 0, n = 0;
+        for (int i = 0; i < 200 * 200; ++i)
+            if (out.pixels[size_t(i)] >> 24) sx += float(i % 200) + 0.5f, sy += float(i / 200) + 0.5f, ++n;
+        // From the middle of the ground, which is seen from low down.
+        return ground_point((sx / n - 100) / 100, (sy / n - 200 * out.ground) / (100 * std::sin(0.35f)), turn);
+    };
+    for (float turn = 0; turn < 6.2f; turn += 0.4f) {
+        const GroundPoint ahead = seen(0, 40, turn), beside = seen(40, 0, turn);
+        CHECK(std::fabs(ahead.across) < 0.05f);
+        CHECK(ahead.along > 0.4f);
+        CHECK(std::fabs(beside.along) < 0.05f);
+        CHECK(beside.across > 0.4f);
+    }
+}
+
+TEST(the_wheels_roll_forward) {
+    namespace veh = nativetm::vehicles;
+    for (float way : {1.f, -1.f}) {  // and so does one turned to face the other way
+        veh::Vehicle v;
+        veh::Part p;
+        p.wheel = true;
+        p.place.m = {way, 0, 0, 0, way, 0, 0, 0, 1};
+        p.vertices = {{0, -3, 26}, {0, 3, 26}, {0, 0, 32}};  // the top of a wheel
+        veh::Face f;
+        f.vertex = {0, 1, 2};
+        for (auto& c : f.colour) c = {200, 200, 200};
+        p.faces = {f};
+        v.parts = {p};
+        v.low = {-30, -30, -30}, v.high = {30, 30, 30};
+        const auto across = [&](float rolled) {
+            veh::Image out;
+            veh::draw_preview(v, {1.5708f, 0, rolled}, 100, 100, out);  // ahead is to the left
+            float sx = 0, n = 0;
+            for (int i = 0; i < 100 * 100; ++i)
+                if (out.pixels[size_t(i)] >> 24) sx += float(i % 100), ++n;
+            return sx / n;
+        };
+        CHECK(across(0.5f) < across(0) - 5);
+    }
 }
 
 int main() { return run_all_tests(); }

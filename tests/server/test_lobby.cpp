@@ -1,4 +1,5 @@
 // Ranked play: who gets into a lobby together, and what each match draws.
+#include <map>
 #include <set>
 
 #include "../testing.h"
@@ -19,11 +20,21 @@ struct Drawn {
 struct Table {
     Store store;
     std::vector<Drawn> drawn;
+    std::map<uint64_t, std::vector<std::string>> told;  // what each match earned a player
     std::vector<uint32_t> dice;  // what the draws come out as, in order
     size_t rolled = 0;
     uint64_t now = 1000;
     Ranked ranked{store,
                   RankedHost{[this](uint64_t a, const OnMsg& ev) {
+                                 if (ev.type == ON_EV_MATCH_END) {
+                                     // The second row is for this player alone.
+                                     int n = 0;
+                                     for (size_t i = 0; i + 3 <= ev.len;) {
+                                         const size_t len = size_t(ev.buf[i + 1]) | size_t(ev.buf[i + 2]) << 8;
+                                         if (ev.buf[i] == ON_F_ROW && n++ == 1) told[a].emplace_back(reinterpret_cast<const char*>(ev.buf) + i + 3, len);
+                                         i += 3 + len;
+                                     }
+                                 }
                                  if (ev.type != ON_EV_MATCH) return;
                                  Drawn d{a, 0, 0, 99, ""};
                                  char game[32] = "";
@@ -81,6 +92,23 @@ TEST(a_replay_keeps_its_game_and_level_and_the_next_round_draws_again) {
     for (int i : {2, 3}) t.ranked.report(t.drawn[size_t(i)].account, other.match, 1, 1, t.now);
     CHECK_EQ(t.drawn.size(), size_t(8));  // the final
     CHECK(t.drawn[6].game == "red" && t.drawn[6].level == 1);
+}
+
+TEST(each_player_hears_what_a_match_earned) {
+    Table t;
+    std::vector<uint64_t> who;
+    for (int i = 0; i < 4; ++i) who.push_back(t.store.create("discord", std::to_string(i), "Player " + std::to_string(i))->id);
+    for (uint64_t a : who) t.join(a, "red r1 4");
+    t.now += 10000;
+    t.ranked.tick(t.now);
+    CHECK_EQ(t.drawn.size(), size_t(4));
+    const uint64_t w = t.drawn[0].account, l = t.drawn[1].account;
+    for (int i : {0, 1}) t.ranked.report(t.drawn[size_t(i)].account, t.drawn[0].match, 1, 1, t.now);
+    CHECK_EQ(t.told[w].size(), size_t(1));
+    CHECK(t.told[w][0] == "you: rating 1000 to 1024, Unplaced after 1; level 1 to 1, 300 XP; +300 XP: match 100 + win 50 + first win today 150");
+    CHECK(t.told[l][0] == "you: rating 1000 to 976, Unplaced after 1; level 1 to 1, 100 XP; +100 XP: match 100");
+    CHECK(t.told[who[2]].empty() || (who[2] != w && who[2] != l));
+    CHECK_EQ(t.store.by_id(w)->streak, 1);
 }
 
 TEST(only_games_both_players_have_are_drawn) {

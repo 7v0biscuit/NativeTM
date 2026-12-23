@@ -52,6 +52,110 @@ void Vehicle::find_wheels() {
     }
 }
 
+// Some panels have holes for the wheels and a black sheet in the very same
+// place to show through them. The games draw the paint last; with a depth test
+// the sheet has to go a little further in.
+void Vehicle::sink_backings() {
+    struct Sheet {
+        std::array<Vec3, 4> at;
+        Vec3 mid;
+        bool patch = false;  // hardly any of a texture: one colour
+    };
+    const auto sheet = [](const Part& p, const Face& f) {
+        Sheet s;
+        float u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
+        for (size_t k = 0; k < size_t(f.corners); ++k) {
+            s.at[k] = p.place.apply(p.vertices[f.vertex[k]]);
+            const float n = float(f.corners);
+            s.mid = {s.mid.x + s.at[k].x / n, s.mid.y + s.at[k].y / n, s.mid.z + s.at[k].z / n};
+            u0 = std::min(u0, f.uv[k][0]), u1 = std::max(u1, f.uv[k][0]);
+            v0 = std::min(v0, f.uv[k][1]), v1 = std::max(v1, f.uv[k][1]);
+        }
+        s.patch = f.texture >= 0 && u1 - u0 <= 8 && v1 - v0 <= 8;
+        return s;
+    };
+    const auto dark = [&](const Face& f) {
+        const Texture& t = textures[size_t(f.texture)];
+        if (t.width < 1 || t.height < 1) return false;
+        for (size_t k = 0; k < size_t(f.corners); ++k) {
+            const int u = std::clamp(int(f.uv[k][0]), 0, t.width - 1), v = std::clamp(int(f.uv[k][1]), 0, t.height - 1);
+            const uint32_t c = t.pixels[size_t(v) * size_t(t.width) + size_t(u)];
+            if ((c & 255) + (c >> 8 & 255) + (c >> 16 & 255) > 100) return false;
+        }
+        return true;
+    };
+    std::vector<Sheet> paint;
+    for (const Part& p : parts)
+        for (const Face& f : p.faces)
+            if (Sheet s = sheet(p, f); !p.wheel && !p.light && !s.patch) paint.push_back(s);
+    const std::array<float, 3> mid{(low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2},
+        half{(high.x - low.x) / 2, (high.y - low.y) / 2, (high.z - low.z) / 2};
+    const float slack = 0.02f * std::max({half[0], half[1], half[2]});
+    for (Part& p : parts) {
+        if (p.wheel || p.light) continue;
+        for (Face& f : p.faces) {
+            const Sheet s = sheet(p, f);
+            if (!s.patch || !dark(f)) continue;
+            const Vec3 e{s.at[1].x - s.at[0].x, s.at[1].y - s.at[0].y, s.at[1].z - s.at[0].z},
+                g{s.at[2].x - s.at[0].x, s.at[2].y - s.at[0].y, s.at[2].z - s.at[0].z};
+            const std::array<float, 3> n{e.y * g.z - e.z * g.y, e.z * g.x - e.x * g.z, e.x * g.y - e.y * g.x};
+            const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            if (len <= 0) continue;
+            const auto over = [&](const Sheet& o, int corners) {
+                int same = 0;  // a bent panel isn't flat, but its corners are the sheet's
+                for (size_t k = 0; k < size_t(corners); ++k)
+                    same += std::any_of(s.at.begin(), s.at.begin() + f.corners, [&](const Vec3& q) {
+                        return std::max({std::fabs(q.x - o.at[k].x), std::fabs(q.y - o.at[k].y), std::fabs(q.z - o.at[k].z)}) <= slack;
+                    });
+                if (same == corners) return true;
+                for (size_t k = 0; k < size_t(corners); ++k) {
+                    const float d = (o.at[k].x - s.at[0].x) * n[0] + (o.at[k].y - s.at[0].y) * n[1] + (o.at[k].z - s.at[0].z) * n[2];
+                    if (std::fabs(d) > slack * len) return false;
+                }
+                const auto inside = [&](float Vec3::*axis) {
+                    float a = 1e9f, b = -1e9f;
+                    for (size_t k = 0; k < size_t(f.corners); ++k) a = std::min(a, s.at[k].*axis), b = std::max(b, s.at[k].*axis);
+                    return o.mid.*axis >= a - slack && o.mid.*axis <= b + slack;
+                };
+                return inside(&Vec3::x) && inside(&Vec3::y) && inside(&Vec3::z);
+            };
+            if (std::none_of(paint.begin(), paint.end(), [&](const Sheet& o) { return over(o, 3); })) continue;
+            size_t axis = 0;
+            for (size_t k = 1; k < 3; ++k)
+                if (std::fabs(n[k]) > std::fabs(n[axis])) axis = k;
+            const float at = axis == 0 ? s.mid.x : axis == 1 ? s.mid.y : s.mid.z;
+            const float by = (at > mid[axis] ? -0.1f : 0.1f) * half[axis];
+            for (size_t k = 0; k < size_t(f.corners); ++k) {
+                Vec3 q = p.vertices[f.vertex[k]];
+                (axis == 0 ? q.x : axis == 1 ? q.y : q.z) += by;
+                f.vertex[k] = uint16_t(p.vertices.size());
+                p.vertices.push_back(q);
+            }
+        }
+    }
+}
+
+// Small Brawl's Spectre keeps its aerial well above the car.
+void Vehicle::seat_aerial() {
+    const Part* body = nullptr;
+    for (const Part& p : parts)
+        if (!body || p.faces.size() > body->faces.size()) body = &p;
+    if (!body) return;
+    const auto reach = [](const Part& p, bool top) {
+        float z = top ? -1e9f : 1e9f;
+        for (const Vec3& v : p.vertices) z = top ? std::max(z, p.place.apply(v).z) : std::min(z, p.place.apply(v).z);
+        return z;
+    };
+    const float roof = reach(*body, true), tall = roof - reach(*body, false);
+    float gap = 1e9f;
+    for (const Part& p : parts)
+        if (&p != body && !p.wheel && !p.light && !p.vertices.empty()) gap = std::min(gap, reach(p, false) - roof);
+    if (gap > 1e8f || gap < 0.1f * tall) return;
+    for (Part& p : parts)
+        if (&p != body && !p.wheel && !p.light) p.place.t.z -= gap;
+    measure();
+}
+
 size_t Vehicle::face_count() const {
     size_t n = 0;
     for (const Part& p : parts) n += p.faces.size();
@@ -220,7 +324,17 @@ private:
             Face face;
             if (read_face(f, size, face)) {
                 bool ok = true;
-                for (int k = 0; k < face.corners; ++k) {
+                const size_t middle = verts + size_t(face.vertex[0]) * 8;
+                if (face.facing && b_.has(middle, 6)) {
+                    const Vec3 c{float(b_.s16(middle)), float(b_.s16(middle + 2)), float(b_.s16(middle + 4))};
+                    const float w = face.vertex[1], h = face.vertex[2];
+                    for (size_t k = 0; k < 4; ++k) {  // as seen from ahead
+                        face.vertex[k] = uint16_t(part.vertices.size());
+                        part.vertices.push_back({c.x + (k & 1 ? -w : w), c.y, c.z + (k & 2 ? -h : h)});
+                    }
+                    part.faces.push_back(face);
+                }
+                for (int k = 0; k < face.corners && !face.facing; ++k) {
                     const uint16_t source = face.vertex[size_t(k)];
                     auto [it, added] = index.emplace(source, uint16_t(part.vertices.size()));
                     if (added) {
@@ -230,7 +344,7 @@ private:
                     }
                     face.vertex[size_t(k)] = it->second;
                 }
-                if (ok) part.faces.push_back(face);
+                if (ok && !face.facing) part.faces.push_back(face);
             }
             f += size;
         }
@@ -247,6 +361,9 @@ private:
         out.corners = command & 8 ? 4 : 3;
         if ((command & 0xE0) != 0x20 || (tex != 0 && tex != out.corners) || (colours != 1 && colours != out.corners))
             return false;
+        // How many corners the game works out; for a picture that faces the
+        // viewer, none: it has its middle, half its width and height, and a corner.
+        out.facing = out.corners == 4 && (b_.b[f + 14] & 7) < 3;
         const size_t used = 4 * (4 + size_t(colours) + tex + (window ? 1 : 0));
         if (used > size) return false;
         out.lit = size > used;

@@ -299,26 +299,81 @@ int run_launcher(const LauncherHost& host) {
     const Uint64 start = SDL_GetTicksNS();
     Uint64 last = start;
 
-    // What an online command prints, gathered on the worker thread.
+    // What the online commands print, gathered on their own threads.
     struct OnlineFeed {
         std::mutex mutex;
-        std::vector<std::string> lines, lobby;
+        std::vector<std::string> lines;
         std::string error;
+        bool wants_name = false;  // the sign-in is waiting for a name
+        Lobby lobby;
         bool lobby_changed = false;
     };
     auto feed = std::make_shared<OnlineFeed>();
     std::vector<bool> ranked_open;
     for (const GameSlot& g : model.games()) ranked_open.push_back(host.ranked_open && host.ranked_open(g.id));
-    std::string online_summary, lobby_title;
     auto refresh_online = [&] {
         OnlineState o;
         o.available = host.online_available;
         o.signed_in = o.available && host.online_signed_in && host.online_signed_in();
-        o.summary = o.signed_in ? online_summary : std::string();
         o.ranked_open = ranked_open;
+        o.unlocks = host.unlocks;
         model.set_online(o);
+        if (!o.signed_in) {
+            model.set_profile(nullptr);
+            st.profile_note.clear();
+        }
     };
     refresh_online();
+    bool online_busy = false, naming = false;  // the worker runs an online command; it waits for a name
+    std::string offered_name;
+    // The profile and the leaderboards are fetched in the background when
+    // their page shows, one at a time.
+    Worker quiet;
+    bool want_profile = true, want_board[2] = {true, true};
+    auto fetch = [&](std::vector<std::string> args, std::function<void(bool, const std::vector<std::string>&, const std::string&)> done) {
+        struct Got {
+            std::vector<std::string> lines;
+            std::string error;
+        };
+        auto got = std::make_shared<Got>();
+        quiet.start(
+            [&host, got, args](std::string& err) {
+                const int code = host.run_online(
+                    args,
+                    [got](const std::string& l) {
+                        got->lines.push_back(l);
+                        if (const std::string e = online_error(l); !e.empty()) got->error = e;
+                    },
+                    true, err);
+                if (code != 0 && err.empty()) err = got->error.empty() ? "The NativeTM server didn't answer" : got->error;
+                return code == 0;
+            },
+            [got, done](bool ok, const std::string& err) { done(ok, got->lines, err); });
+    };
+    auto update_online = [&] {
+        quiet.poll();
+        if (model.category() != Model::kOnline || !host.online_available || !host.run_online || quiet.busy() || online_busy) return;
+        const bool signed_in = model.online().signed_in;
+        const int board = model.board_shown();
+        if (board >= 0 && want_board[board]) {
+            want_board[board] = false;
+            fetch({"--leaderboard", board ? "ranked" : "level"}, [&, board](bool ok, const std::vector<std::string>& lines, const std::string& err) {
+                Model::BoardPage page = model.board(board);
+                Board rows;
+                if (ok && read_board(lines, rows)) page = {true, false, "", rows};
+                else if (!page.known) page.note = err.empty() ? "The leaderboard couldn't be read" : err;
+                model.set_board(board, page);
+            });
+        } else if (signed_in && want_profile) {
+            want_profile = false;
+            fetch({"--profile"}, [&](bool ok, const std::vector<std::string>& lines, const std::string& err) {
+                OnlineProfile p;
+                if (!model.online().signed_in) return;
+                if (ok && read_profile(lines, p)) model.set_profile(&p), st.profile_note.clear();
+                else if (!model.profile()) st.profile_note = err.empty() ? "Your profile couldn't be read" : err;
+            });
+        }
+    };
 
     // The Vehicles page. Everything is read on its own thread; a change to the
     // stats file or a replaced model or texture is picked up while it shows.
@@ -346,6 +401,9 @@ int run_launcher(const LauncherHost& host) {
     SDL_AudioStream* speaker = nullptr;
     // A bio stays up until it is put away: Select turns the page, Back closes it.
     auto key = [&](Input in) -> Request {
+        // Back stops an online command that is taking its time, such as a
+        // sign-in left open in the browser.
+        if (in == Input::back && online_busy && model.panel() == Model::Panel::none) return {Action::online_leave, 0};
         if (bio_page > 0 && model.category() == Model::kMods && model.panel() == Model::Panel::none && garage) {
             if (in == Input::confirm) return {Action::vehicle_bio, 0};
             if (in == Input::back) {
@@ -518,6 +576,17 @@ int run_launcher(const LauncherHost& host) {
             card.stats.push_back({s.label, s.changed() ? std::to_string(s.original) + " \xE2\x86\x92 " + std::to_string(s.value)
                                                        : std::to_string(s.value),
                                   s.share, s.changed()});
+        {
+            const GarageRow& row = garage->list.rows[size_t(v)];
+            static const char* const drives[] = {"Nobody", "Player 1", "Player 2", "The computer"};
+            const int bios = int(garage->bios.size()), sounds = int(garage->sounds.size());
+            if (!row.from.empty()) card.facts.push_back({"Driven by", drives[row.driver & 3]});
+            if (!row.special.empty()) card.facts.push_back({row.special_chosen ? "Special (yours)" : "Special", row.special});
+            card.facts.push_back({"Bio", bios == 0 ? "None on the disc" : bios == 1 ? "1 page" : std::to_string(bios) + " pages"});
+            card.facts.push_back({"Sounds", sounds == 0 ? "Shared by all" : std::to_string(sounds) + " of its own"});
+            if (card.facts.size() < 4)
+                card.facts.push_back({"Your changes", row.changed == 0 ? "None" : row.changed == 1 ? "1 number" : std::to_string(row.changed) + " numbers"});
+        }
         if (bio_page > 0 && bio_page <= int(garage->bios.size())) {
             const veh::Page& page = garage->bios[size_t(bio_page - 1)];
             card.page = true;
@@ -529,15 +598,154 @@ int run_launcher(const LauncherHost& host) {
             const float t = model.reduce_motion() ? 0.f : float(garage_since);
             view.turn = 2.4f + t * 0.7f;
             view.wheels = t * 4.f;
-            veh::draw_preview(garage->model, view, std::max(160, tex_h * 5 / 12), std::max(160, tex_h * 5 / 12), picture);
+            const int size = Scene::vehicle_size(tex_w, tex_h);
+            veh::draw_preview(garage->model, view, size, size, picture);
             card.width = picture.width;
             card.height = picture.height;
             card.pixels = picture.pixels;
+            card.ground = {view.turn, view.wheels, picture.ground};
         }
         st.vehicle = &card;
     };
 
-    auto set_status = [&](const std::string& text, bool error, double secs) {
+    // Small pictures of every vehicle on the Mods list, and one vehicle at a
+    // time turning on the Games page, all from the player's own discs. Both are
+    // read on a thread of their own, a little after the page settles.
+    struct Shelf {
+        std::string stamp;
+        int size = 0;
+        std::vector<std::vector<uint32_t>> pictures;
+    };
+    std::map<int, std::shared_ptr<Shelf>> shelves;  // per game
+    Worker shelf_worker;
+    struct Turning {
+        int game = -1;
+        std::string disc, name;
+        veh::Vehicle model;
+        bool ok = false;
+    };
+    Worker hero_worker;
+    std::shared_ptr<Turning> hero_now, hero_next;
+    veh::Image hero_picture;
+    Hero hero;
+    double hero_since = 0, hero_settled = 0;
+    int hero_game = -1, hero_at = int(std::time(nullptr) % 97);
+    auto update_shelf = [&] {
+        shelf_worker.poll();
+        st.thumbs = nullptr;
+        const int g = model.garage_game();
+        if (model.category() != Model::kMods || g < 0 || !garage || garage->game != g || !host.vehicle_file) return;
+        const int size = std::clamp(tex_h / 10, 44, 108);
+        // What the pictures depend on: the files, but not the numbers.
+        std::string stamp = model.games()[size_t(g)].disc + "|" + std::to_string(size);
+        for (const veh::Import& i : garage->imports) stamp += "|" + i.game + "." + i.vehicle;
+        for (const std::string& f : garage->list.files) stamp += "|" + f;
+        const auto have = shelves.find(g);
+        if (have != shelves.end()) {
+            if (have->second->pictures.size() == garage->list.rows.size()) st.thumbs = &have->second->pictures, st.thumb_size = have->second->size;
+            if (have->second->stamp == stamp) return;
+        }
+        if (shelf_worker.busy() || garage_worker.busy()) return;
+        struct One {
+            std::string game, disc;
+            veh::GarageVehicle which;
+        };
+        std::vector<One> all;
+        for (const veh::Import& i : garage->imports) {
+            const int from = game_named(i.game);
+            for (const veh::GarageVehicle& c : veh::garage_vehicles(i.game))
+                if (c.id == i.vehicle) all.push_back({i.game, from < 0 ? "" : model.games()[size_t(from)].disc, c});
+        }
+        for (const veh::GarageVehicle& c : veh::garage_vehicles(model.games()[size_t(g)].id))
+            all.push_back({model.games()[size_t(g)].id, model.games()[size_t(g)].disc, c});
+        auto next = std::make_shared<Shelf>();
+        next->stamp = stamp;
+        next->size = size;
+        shelf_worker.start(
+            [&host, next, all, size](std::string&) {
+                for (const One& one : all) {
+                    veh::Vehicle v;
+                    std::string why;
+                    veh::Image image;
+                    const auto read = [&](const std::string& path, std::vector<uint8_t>& out) {
+                        return !one.disc.empty() && host.vehicle_file(one.game, one.disc, path, out);
+                    };
+                    if (veh::load_garage_car(one.which, read, v, why)) {
+                        veh::PreviewView view;
+                        view.turn = 2.4f;
+                        veh::draw_preview(v, view, size, size, image);
+                    }
+                    next->pictures.push_back(std::move(image.pixels));
+                }
+                return true;
+            },
+            [&, next, g](bool, const std::string&) { shelves[g] = next; });
+    };
+    auto update_hero = [&](double dt) {
+        hero_worker.poll();
+        st.hero = nullptr;
+        int g = -1;
+        if (model.category() == Model::kGames) {
+            const std::vector<Item> list = model.items(Model::kGames);
+            const int at = model.item(Model::kGames);
+            if (at >= 0 && at < int(list.size()) && list[size_t(at)].action == Action::play && model.games()[size_t(list[size_t(at)].arg)].disc_found)
+                g = list[size_t(at)].arg;
+        }
+        if (g != hero_game) hero_game = g, hero_settled = st.time;
+        if (g < 0 || !host.vehicle_file || worker.busy()) return;
+        const std::string& disc = model.games()[size_t(g)].disc;
+        const auto fits = [&](const std::shared_ptr<Turning>& t) { return t && t->ok && t->game == g && t->disc == disc; };
+        if (!fits(hero_now)) hero_now = nullptr, hero.shown = 0;
+        // Each stays for a while; the next one is read before it leaves.
+        const double age = st.time - hero_since;
+        const bool leave = hero_now && age > 14 && fits(hero_next);
+        const float step = model.reduce_motion() ? 1.f : float(dt / 0.45);
+        hero.shown = std::clamp(hero.shown + (hero_now && !leave ? step : -step), 0.f, 1.f);
+        if ((!hero_now || (leave && hero.shown <= 0)) && fits(hero_next)) {
+            hero_now = hero_next;
+            hero_next = nullptr;
+            hero_since = st.time;
+            hero.shown = 0;
+        }
+        if (!fits(hero_next) && !hero_worker.busy() && (hero_now ? age > 8 : st.time - hero_settled > 0.25)) {
+            const std::vector<veh::GarageVehicle> all = veh::garage_vehicles(model.games()[size_t(g)].id);
+            if (!all.empty()) {
+                auto next = std::make_shared<Turning>();
+                next->game = g;
+                next->disc = disc;
+                const veh::GarageVehicle which = all[size_t(hero_at = (hero_at + 5) % int(all.size()))];
+                next->name = which.name;
+                hero_worker.start(
+                    [&host, next, which, id = model.games()[size_t(g)].id](std::string& err) {
+                        next->ok = veh::load_garage_car(which, [&](const std::string& path, std::vector<uint8_t>& out) {
+                            return host.vehicle_file(id, next->disc, path, out);
+                        }, next->model, err);
+                        return next->ok;
+                    },
+                    [&, next](bool ok, const std::string&) {
+                        if (ok) hero_next = next;
+                        else hero_settled = st.time + 5;  // don't try over and over
+                    });
+            }
+        }
+        if (!hero_now) return;
+        veh::PreviewView view;
+        const float t = model.reduce_motion() ? 0.f : float(age);
+        view.turn = 2.2f + t * 0.5f;
+        view.wheels = t * 4.f;
+        const int size = Scene::hero_size(tex_w, tex_h);
+        veh::draw_preview(hero_now->model, view, size, size, hero_picture);
+        hero.game = g;
+        hero.width = hero_picture.width;
+        hero.height = hero_picture.height;
+        hero.pixels = &hero_picture.pixels;
+        hero.name = hero_now->name;
+        hero.ground = {view.turn, view.wheels, hero_picture.ground};
+        st.hero = &hero;
+    };
+
+    auto set_status = [&](std::string text, bool error, double secs) {
+        std::replace(text.begin(), text.end(), '\n', ' ');  // one line, whatever it came from
         st.status = text;
         st.error = error;
         status_until = secs > 0 ? st.time + secs : 1e30;
@@ -637,9 +845,35 @@ int run_launcher(const LauncherHost& host) {
     auto handle = [&](Request r) {
         if (r.action == Action::none) return;
         if (launch_at >= 0 && r.action != Action::quit) return;  // the game is starting
-        if (r.action == Action::online_leave) {
-            if (host.cancel_online) host.cancel_online();
-            set_status("Leaving the lobby", false, 3);
+        if (r.action == Action::online_leave || (r.action == Action::text_cancelled && naming)) {
+            const bool lobby = model.panel() == Model::Panel::info && model.panel_info() == InfoKind::lobby;
+            if (!online_busy) {  // it is over: only its page is still open
+                if (lobby) model.close_panel();
+                return;
+            }
+            naming = false;
+            if (host.cancel_online) host.cancel_online(false);
+            set_status(lobby ? "Leaving the lobby" : "Stopping", false, 3);
+            return;
+        }
+        if (r.action == Action::online_name && naming) {
+            naming = false;
+            offered_name = model.text();
+            if (host.answer_online) host.answer_online(offered_name);
+            st.busy_title = "Signing in";
+            set_status("Making your profile", false, 0);
+            return;
+        }
+        if (r.action == Action::online_profile || r.action == Action::online_leaderboard) {
+            // Fetched in the background; the page keeps what it had until then.
+            if (r.action == Action::online_profile) want_profile = true, st.profile_note.clear();
+            else {
+                const int which = r.arg < 0 ? 0 : 1;
+                Model::BoardPage page = model.board(which);
+                page.note.clear();
+                model.set_board(which, page);
+                want_board[which] = true;
+            }
             return;
         }
         if (worker.busy() && r.action != Action::quit && r.action != Action::open_folder) {
@@ -661,7 +895,7 @@ int run_launcher(const LauncherHost& host) {
             const fs::path dir = fs::path(model.games()[size_t(r.arg)].disc).parent_path();
             std::error_code ec;
             if (dir.empty() || !fs::is_directory(dir, ec) || !SDL_OpenURL(file_url(dir).c_str()))
-                set_status("Could not open the folder that disc is in", true, 8);
+                set_status("Couldn't open that disc's folder", true, 8);
             break;
         }
         case Action::open_folder: {
@@ -717,7 +951,7 @@ int run_launcher(const LauncherHost& host) {
         }
         case Action::vehicle_sound: {
             if (!garage || garage->sounds.empty() || model.garage_vehicle() != garage->vehicle) {
-                set_status("Its sounds are still being read", false, 3);
+                set_status("Its sounds are still loading", false, 3);
                 break;
             }
             const int n = int(garage->sounds.size());
@@ -742,7 +976,7 @@ int run_launcher(const LauncherHost& host) {
         }
         case Action::save_vehicle: {
             if (!garage || !garage->error.empty() || garage->vehicle < 0 || model.garage_vehicle() != garage->vehicle) {
-                set_status("This vehicle is still being read", false, 3);
+                set_status("Still loading this vehicle. Try again in a second", false, 3);
                 break;
             }
             const fs::path dir = host.data_dir / "vehicles" / garage->from / garage->which.id;
@@ -758,7 +992,7 @@ int run_launcher(const LauncherHost& host) {
         case Action::import_vehicle: {
             const int to = import_game();
             if (to < 0 || !garage || garage->which.id.empty() || model.garage_vehicle() != garage->vehicle) {
-                set_status("This vehicle is still being read", false, 3);
+                set_status("Still loading this vehicle. Try again in a second", false, 3);
                 break;
             }
             std::vector<veh::Import> list = read_imports(to);
@@ -798,7 +1032,7 @@ int run_launcher(const LauncherHost& host) {
             std::error_code ec;
             if (!fs::exists(file, ec)) {
                 if (!numbers.count(r.arg) || numbers[r.arg].empty()) {
-                    set_status("This game's numbers are still being read", false, 3);
+                    set_status("Still loading this game's numbers", false, 3);
                     break;
                 }
                 fs::create_directories(file.parent_path(), ec);
@@ -842,7 +1076,7 @@ int run_launcher(const LauncherHost& host) {
                     st.busy_title.clear();
                     st.busy_since = -1;
                     if (!ok) {
-                        set_status(err.empty() ? "The update could not be installed" : err, true, 12);
+                        set_status(err.empty() ? "The update couldn't be installed" : err, true, 12);
                         return;
                     }
                     model.clear_update();
@@ -853,39 +1087,36 @@ int run_launcher(const LauncherHost& host) {
             break;
         }
         case Action::online_sign_in:
-        case Action::online_profile:
-        case Action::online_leaderboard:
-        case Action::online_sign_out: {
+        case Action::online_sign_out:
+        case Action::online_name:
+        case Action::online_look: {
             if (!host.run_online) break;
-            std::vector<std::string> args;
-            std::string title, doing;
-            InfoKind page = InfoKind::profile;
             const Action a = r.action;
+            std::vector<std::string> args;
+            std::string doing;
             if (a == Action::online_sign_in) {
                 args = {"--sign-in", r.arg == 1 ? "github" : "discord"};
-                doing = "Finish signing in in your browser";
-            } else if (a == Action::online_profile) {
-                args = {"--profile"};
-                title = "Profile";
-                doing = "Getting your profile";
-            } else if (a == Action::online_leaderboard) {
-                page = InfoKind::leaderboard;
-                const bool level = r.arg < 0;
-                args = {"--leaderboard", level ? "level" : "ranked"};
-                title = std::string("Leaderboard: ") + (level ? "Level" : "Ranked");
-                doing = "Getting the leaderboard";
-            } else {
+                doing = std::string("Finish signing in in your browser. ") + (st.pad_hints ? "Circle" : "Esc") + " stops waiting.";
+                st.busy_title = std::string("Signing in with ") + (r.arg == 1 ? "GitHub" : "Discord");
+                st.busy_since = st.time;
+            } else if (a == Action::online_sign_out) {
                 args = {"--sign-out"};
                 doing = "Signing out";
+            } else {
+                static const char* const kinds[] = {"icon=", "colour=", "title="};
+                args = {"--profile-set", a == Action::online_name ? "name=" + model.text() : kinds[(r.arg / 1000) % 3] + std::to_string(r.arg % 1000)};
+                doing = "Saving your profile";
             }
             {
                 std::lock_guard<std::mutex> lock(feed->mutex);
                 feed->lines.clear();
                 feed->error.clear();
+                feed->wants_name = false;
             }
-            st.busy = true;
-            st.busy_title = "Online";
-            st.busy_since = st.time;
+            offered_name.clear();
+            naming = false;
+            if (host.begin_online) host.begin_online();
+            online_busy = st.busy = true;
             set_status(doing, false, 0);
             worker.set_status("");
             worker.start(
@@ -896,42 +1127,39 @@ int run_launcher(const LauncherHost& host) {
                             std::lock_guard<std::mutex> lock(feed->mutex);
                             feed->lines.push_back(l);
                             if (const std::string e = online_error(l); !e.empty()) feed->error = e;
+                            if (asks_for_name(l)) feed->wants_name = true;
                         },
-                        err);
+                        false, err);
                     if (code != 0 && err.empty()) {
                         std::lock_guard<std::mutex> lock(feed->mutex);
-                        err = feed->error.empty() ? "The NativeTM server didn't answer" : feed->error;
+                        err = feed->error;
                     }
                     return code == 0;
                 },
-                [&, a, page, title](bool ok, const std::string& err) {
-                    st.busy = false;
+                [&, a](bool ok, const std::string& err) {
+                    online_busy = st.busy = false;
                     st.busy_title.clear();
                     st.busy_since = -1;
-                    std::vector<std::string> lines;
+                    if (naming) model.close_panel();  // the server went away while the player was typing
+                    naming = false;
+                    OnlineProfile p;
                     {
                         std::lock_guard<std::mutex> lock(feed->mutex);
-                        lines = feed->lines;
-                    }
-                    if (!ok) {
-                        set_status(err, true, 10);
-                        refresh_online();
-                        return;
-                    }
-                    if (a == Action::online_sign_in) {
-                        set_status("Signed in", false, 5);
-                    } else if (a == Action::online_sign_out) {
-                        online_summary.clear();
-                        set_status("Signed out", false, 5);
-                    } else {
-                        std::vector<InfoLine> shown = online_lines(lines);
-                        if (shown.empty()) shown.push_back({"", "Nothing here yet"});
-                        if (a == Action::online_profile && !shown.empty()) online_summary = shown[0].value;
-                        model.set_online_page(page, title, std::move(shown));
-                        model.open_info(page);
-                        set_status("", false, 0.1);
+                        if (ok) read_profile(feed->lines, p);
                     }
                     refresh_online();
+                    if (!ok) {
+                        // Stopped by the player: there is no error to show.
+                        set_status(err.empty() ? (a == Action::online_sign_in ? "Not signed in" : "Stopped") : err, !err.empty(), 10);
+                        return;
+                    }
+                    if (!p.name.empty() && a != Action::online_sign_out) model.set_profile(&p);
+                    want_profile = p.name.empty();
+                    if (a != Action::online_look) want_board[0] = want_board[1] = true;
+                    set_status(a == Action::online_sign_in    ? "Signed in" + (p.name.empty() ? std::string() : " as " + p.name)
+                               : a == Action::online_sign_out ? std::string("Signed out")
+                                                              : std::string("Saved"),
+                               false, 5);
                 });
             break;
         }
@@ -940,21 +1168,19 @@ int run_launcher(const LauncherHost& host) {
             std::vector<std::string> discs;
             for (const GameSlot& g : model.games())
                 if (!g.disc.empty() && g.disc_found) discs.push_back(g.disc);
-            const std::string title = "Ranked";
             const std::vector<std::string> args = model.game_args();
             {
                 std::lock_guard<std::mutex> lock(feed->mutex);
-                feed->lobby = {"Joining the ranked queue"};
+                feed->lobby = Lobby{};
+                feed->lobby.me = model.profile() ? model.profile()->name : std::string();
                 feed->error.clear();
-                feed->lobby_changed = true;
+                feed->lobby_changed = false;
+                model.set_lobby(feed->lobby);
             }
-            lobby_title = title;
-            model.set_online_page(InfoKind::lobby, title, {{"", "Getting your games ready"}});
             model.open_info(InfoKind::lobby);
-            st.busy = true;
-            st.busy_title = title;
-            st.busy_since = st.time;
-            set_status("Getting your games ready", false, 0);
+            if (host.begin_online) host.begin_online();
+            online_busy = st.busy = true;
+            set_status("Checking your discs", false, 0);
             worker.set_status("");
             worker.start(
                 [&host, &worker, feed, discs, args](std::string& err) {
@@ -963,10 +1189,7 @@ int run_launcher(const LauncherHost& host) {
                         [feed](const std::string& l) {
                             std::lock_guard<std::mutex> lock(feed->mutex);
                             if (const std::string t = ranked_text(l); !t.empty()) {
-                                // A new lobby or standings list starts afresh.
-                                if (t.rfind("lobby of ", 0) == 0) feed->lobby.clear();
-                                feed->lobby.push_back(t);
-                                if (feed->lobby.size() > 14) feed->lobby.erase(feed->lobby.begin());
+                                lobby_line(feed->lobby, t);
                                 feed->lobby_changed = true;
                             } else if (const std::string e = online_error(l); !e.empty()) {
                                 feed->error = e;
@@ -979,16 +1202,19 @@ int run_launcher(const LauncherHost& host) {
                     }
                     return code == 0;
                 },
-                [&, title](bool ok, const std::string& err) {
-                    st.busy = false;
-                    st.busy_title.clear();
-                    st.busy_since = -1;
-                    if (model.panel() == Model::Panel::info && model.panel_info() == InfoKind::lobby)
-                        model.close_panel();
-                    if (ok || err.empty())
-                        set_status("Left the lobby", false, 5);
-                    else
-                        set_status(err, true, 10);
+                [&](bool ok, const std::string& err) {
+                    online_busy = st.busy = false;
+                    want_profile = want_board[0] = want_board[1] = true;  // the match changed them
+                    bool finished;
+                    {
+                        std::lock_guard<std::mutex> lock(feed->mutex);
+                        model.set_lobby(feed->lobby);
+                        finished = feed->lobby.stage == Lobby::Stage::finished;
+                    }
+                    // How it ended stays up until the player closes it.
+                    if (!finished && model.panel() == Model::Panel::info && model.panel_info() == InfoKind::lobby) model.close_panel();
+                    if (!ok && !err.empty()) set_status(err, true, 10);
+                    else set_status(finished ? "" : "Left the lobby", false, finished ? 0.1 : 5);
                 });
             break;
         }
@@ -1114,7 +1340,7 @@ int run_launcher(const LauncherHost& host) {
                 std::error_code ec;
                 if (launch_at >= 0) break;
                 if (worker.busy())
-                    set_status("One moment: a game is still being got ready", false, 4);
+                    set_status("Hang on, a game is still being set up", false, 4);
                 else if (fs::is_directory(path, ec))
                     set_status("That's a folder. Drop the disc image itself", true, 6);
                 else
@@ -1124,6 +1350,17 @@ int run_launcher(const LauncherHost& host) {
             case SDL_EVENT_KEY_DOWN: {
                 st.pad_hints = false;
                 const SDL_Keycode k = e.key.key;
+                if (model.panel() == Model::Panel::text) {
+                    // Typing: letters are letters here, not shortcuts.
+                    if (k == SDLK_ESCAPE) {
+                        if (!e.key.repeat) handle(key(Input::back));
+                    } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                        if (!e.key.repeat) handle(model.finish_text());
+                    } else if (k == SDLK_BACKSPACE) {
+                        model.input(Input::options);
+                    }
+                    break;
+                }
                 if (k == SDLK_F11 || (k == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
                     const bool fs_now = SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN;
                     SDL_SetWindowFullscreen(window, !fs_now);
@@ -1149,6 +1386,9 @@ int run_launcher(const LauncherHost& host) {
                 }
                 break;
             }
+            case SDL_EVENT_TEXT_INPUT:
+                if (e.text.text) model.type_text(e.text.text);
+                break;
             case SDL_EVENT_GAMEPAD_ADDED:
                 if (SDL_Gamepad* p = SDL_OpenGamepad(e.gdevice.which)) pads.push_back(p);
                 break;
@@ -1188,7 +1428,7 @@ int run_launcher(const LauncherHost& host) {
                     SDL_GetCurrentRenderOutputSize(renderer, &ow, &oh);
                     const Hit* over = hit_at(scene.hits(), e.motion.x * float(tex_w) / float(std::max(1, ow)),
                                              e.motion.y * float(tex_h) / float(std::max(1, oh)));
-                    model.hover_vehicle(over && over->category == Model::kMods ? over->item : -1);
+                    model.hover_vehicle(over && !over->tile && over->category == Model::kMods ? over->item : -1);
                 }
                 break;
             case SDL_EVENT_MOUSE_WHEEL:
@@ -1303,10 +1543,25 @@ int run_launcher(const LauncherHost& host) {
             std::lock_guard<std::mutex> lock(feed->mutex);
             if (feed->lobby_changed) {
                 feed->lobby_changed = false;
-                std::vector<InfoLine> lines;
-                for (const std::string& l : feed->lobby) lines.push_back({"", l});
-                model.set_online_page(InfoKind::lobby, lobby_title, std::move(lines));
+                if (feed->lobby.me.empty() && model.profile()) feed->lobby.me = model.profile()->name;
+                model.set_lobby(feed->lobby);
             }
+            if (feed->wants_name && online_busy) {
+                feed->wants_name = false;
+                naming = true;
+                st.busy_title.clear();
+                st.busy_since = st.time;
+                model.ask_text("Choose your name", "3 to 16 letters, digits, spaces, - and _. Everyone online sees it.", offered_name, 3, 16,
+                               Action::online_name);
+                model.set_text_note(offered_name.empty() ? "" : feed->error);  // why the last one wasn't taken
+                feed->error.clear();
+                st.status.clear();
+            }
+        }
+        // The system's own typing (dead keys, an on-screen keyboard) is on only while a name is typed.
+        if ((model.panel() == Model::Panel::text) != SDL_TextInputActive(window)) {
+            if (model.panel() == Model::Panel::text) SDL_StartTextInput(window);
+            else SDL_StopTextInput(window);
         }
         if (worker.busy()) {
             const std::string line = worker.status();
@@ -1373,6 +1628,9 @@ int run_launcher(const LauncherHost& host) {
             canvas.resize(w, h);
         }
         update_garage(std::clamp(st.time - garage_drawn, 0.0, 0.1));
+        update_shelf();
+        update_hero(std::clamp(st.time - garage_drawn, 0.0, 0.1));
+        update_online();
         garage_drawn = st.time;
         // Each slice of rows goes straight into the texture once drawn.
         void* pixels = nullptr;
@@ -1415,6 +1673,10 @@ int run_launcher(const LauncherHost& host) {
 
     note_place();
     model.set_window_place(place);
+    if (host.cancel_online) {  // nothing online is worth waiting for once the menu is closing
+        if (online_busy) host.cancel_online(false);
+        if (quiet.busy()) host.cancel_online(true);
+    }
     if (worker.busy()) {
         // Let a build that is under way finish rather than cut it off.
         SDL_HideWindow(window);

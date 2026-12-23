@@ -101,13 +101,23 @@ public:
     // colour and opacity. Pixels with no coverage are skipped.
     template <class Sdf, class Paint>
     void shade(Rect box, Sdf&& sdf, Paint&& paint, Blend mode = Blend::over) {
+        shade_edge(box, 1e9f, sdf, paint, mode);
+    }
+
+    // The same, for a shape that only covers the box this close to its sides.
+    template <class Sdf, class Paint>
+    void shade_edge(Rect box, float deep, Sdf&& sdf, Paint&& paint, Blend mode = Blend::over) {
         int x0 = std::max<int>(clip_x0_, int(std::floor(box.x)) - 1);
         int y0 = std::max<int>(clip_y0_, int(std::floor(box.y)) - 1);
         int x1 = std::min<int>(clip_x1_, int(std::ceil(box.x + box.w)) + 1);
         int y1 = std::min<int>(clip_y1_, int(std::ceil(box.y + box.h)) + 1);
         for (int y = y0; y < y1; ++y) {
             const float fy = y + 0.5f;
+            const bool sides = fy > box.y + deep && fy < box.y + box.h - deep;
+            const int from = sides ? int(std::ceil(box.x + deep)) : x1, to = sides ? int(std::floor(box.x + box.w - deep)) : x1;
             for (int x = x0; x < x1; ++x) {
+                if (x >= from && x < to) x = to;
+                if (x >= x1) break;
                 const float fx = x + 0.5f;
                 const float cover = coverage(sdf(fx, fy));
                 if (cover <= 0.f) continue;
@@ -162,15 +172,15 @@ void parallel_rows(int h, const std::function<void(int, int)>& fn);
 
 // Signed distances (negative inside).
 inline float sd_circle(float x, float y, float cx, float cy, float r) {
-    return std::hypot(x - cx, y - cy) - r;
+    return std::sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) - r;
 }
 inline float sd_round_rect(float x, float y, Rect r, float radius) {
     radius = std::min(radius, std::min(r.w, r.h) * 0.5f);
     const float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
     const float qx = std::fabs(x - cx) - (r.w * 0.5f - radius);
     const float qy = std::fabs(y - cy) - (r.h * 0.5f - radius);
-    const float ox = std::max(qx, 0.f), oy = std::max(qy, 0.f);
-    return std::hypot(ox, oy) + std::min(std::max(qx, qy), 0.f) - radius;
+    if (qx <= 0.f || qy <= 0.f) return std::max(qx, qy) - radius;
+    return std::sqrt(qx * qx + qy * qy) - radius;
 }
 inline float sd_segment(float x, float y, float ax, float ay, float bx, float by) {
     const float pax = x - ax, pay = y - ay, bax = bx - ax, bay = by - ay;

@@ -2,16 +2,40 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 struct EloChange {
     int winner, loser;  // the two new ratings
 };
-// Elo with K = 32; what the winner gains the loser loses.
-EloChange elo(int winner_rating, int loser_rating);
+// Elo, each player moving by their own K. A win is worth at least 1, and
+// nobody falls below 100.
+EloChange elo(int winner_rating, int loser_rating, int winner_k = 32, int loser_k = 32);
+// 48 for the ten matches that place a player, so a new rating finds its level
+// quickly; then 32, and 24 for a Champion.
+int elo_k(int rating, int matches_this_season);
+// K once a player has already beaten the same opponent `wins` times in the
+// last day: half from the fourth win, a quarter from the sixth.
+// Friends can't trade a rating upwards.
+int repeat_k(int k, int wins);
 
-// XP for one finished match: 100, +50 for a win, and on the bracket's final
-// +200 for the winner (place 1) or +100 for the loser (place 2).
-int xp_for_match(bool won, int bracket_place);
+// What one finished match was, for the XP it earns.
+struct XpFor {
+    bool won = false;
+    bool left = false;  // walked out: earns nothing
+    int place = 0;      // the bracket's final: 1 won it, 2 lost it
+    bool first_win_today = false;
+    int streak = 0;      // wins in a row, this one included
+    int rating_gap = 0;  // how much higher the opponent was rated
+};
+struct XpPart {
+    std::string what;
+    int xp;
+};
+// match 100, win 50, final 200 (or 100 for losing it), first win today 150,
+// streak 25 for each win in a row after the first (up to 100), upset 50 for
+// beating someone rated 100 or more higher.
+std::vector<XpPart> xp_for_match(const XpFor& m);
 // Level 1 at 0 XP; level n to n+1 takes 500 + 100 * n XP.
 int level_for_xp(long long xp);
 long long xp_for_level(int level);  // total XP to reach `level`

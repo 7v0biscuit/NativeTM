@@ -139,9 +139,6 @@ bool read_mr_car(const std::vector<uint8_t>& file, Vehicle& out, std::string& er
         }
         part.wheel = name.find("wheel") != std::string::npos && name.find("wheelwell") == std::string::npos;
         if (g.has(24, 8) && value[30] == 1) part.place.t = {float(g.s16(24)), float(g.s16(28)), -float(g.s16(26))};
-        // The dark inside of a wheel arch shares its panel's place; put it behind.
-        if (name.find("wheelwell") != std::string::npos)
-            for (Vec3& v : part.vertices) v.x *= 0.9f;
         if (!part.faces.empty()) out.parts.push_back(std::move(part));
     }
     if (out.parts.empty()) {
@@ -149,6 +146,7 @@ bool read_mr_car(const std::vector<uint8_t>& file, Vehicle& out, std::string& er
         return false;
     }
     out.measure();
+    out.sink_backings();
     return true;
 }
 

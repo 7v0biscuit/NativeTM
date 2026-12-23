@@ -241,7 +241,8 @@ static int sign_in(OnConn* conn, const char* provider, const char* name) {
     on_get_str(&reply, strcmp(provider, "discord") == 0 ? ON_F_DISCORD : ON_F_GITHUB, app, sizeof app);
     on_get_str(&reply, strcmp(provider, "discord") == 0 ? ON_F_DISCORD_AUTH : ON_F_GITHUB_AUTH, auth, sizeof auth);
     if (!app[0] || !auth[0]) {
-        fprintf(stderr, "[nativetm] online: the NativeTM server can't sign in with %s yet\n", provider);
+        fprintf(stderr, "[nativetm] online: the NativeTM server can't sign in with %s yet\n",
+                strcmp(provider, "discord") == 0 ? "Discord" : "GitHub");
         return 1;
     }
     char err[256];
@@ -284,9 +285,10 @@ static int sign_in(OnConn* conn, const char* provider, const char* name) {
             uint32_t need = 0;
             if (!on_get_u32(&reply, ON_F_NEED_NAME, &need) || !need) break;
         }
-        /* A new account: ask for a name. */
+        /* A new account: ask for a name. A whole line, so the menu, which
+           reads this through a pipe, sees it and asks the player. */
         char line[64];
-        printf("Choose a name for your NativeTM profile (3 to 16 letters, digits, spaces, - and _): ");
+        printf("[nativetm] choose a name for your profile: 3 to 16 letters, digits, spaces, - and _\n");
         fflush(stdout);
         if (!fgets(line, sizeof line, stdin)) return 1;
         line[strcspn(line, "\r\n")] = 0;

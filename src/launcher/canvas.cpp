@@ -236,8 +236,8 @@ void fill_round_rect(Canvas& c, Rect r, float radius, Color col, float alpha, Bl
 void stroke_round_rect(Canvas& c, Rect r, float radius, float width, Color col, float alpha, Blend mode) {
     const float half = width * 0.5f;
     const Rect box{r.x - half, r.y - half, r.w + width, r.h + width};
-    c.shade(
-        box, [&](float x, float y) { return std::fabs(sd_round_rect(x, y, r, radius)) - half; },
+    c.shade_edge(
+        box, radius + width + 2, [&](float x, float y) { return std::fabs(sd_round_rect(x, y, r, radius)) - half; },
         [&](float, float, float& a) { return solid_paint(col, alpha, a); }, mode);
 }
 

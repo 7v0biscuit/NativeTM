@@ -649,16 +649,19 @@ endif()
 # The XMB menu shown when NativeTM starts without a disc: menus, settings and
 # drawing, all without a window.
 add_executable(test_launcher launcher/test_launcher.cpp)
-target_link_libraries(test_launcher PRIVATE nativetm_launcher)
+target_link_libraries(test_launcher PRIVATE nativetm_launcher nativetm_vehicles)
 add_test(NAME xmb_menu COMMAND test_launcher)
+add_executable(test_online_data launcher/test_online_data.cpp)
+target_link_libraries(test_online_data PRIVATE nativetm_launcher)
+add_test(NAME launcher_online_data COMMAND test_online_data)
 add_executable(test_update launcher/test_update.cpp)
 target_link_libraries(test_update PRIVATE nativetm_launcher)
 add_test(NAME launcher_updater COMMAND test_update)
 add_executable(nativetm-launcher-snapshot launcher/snapshot.cpp)
-target_link_libraries(nativetm-launcher-snapshot PRIVATE nativetm_launcher)
+target_link_libraries(nativetm-launcher-snapshot PRIVATE nativetm_launcher nativetm_vehicles)
 add_test(NAME xmb_menu_draws_frames
          COMMAND nativetm-launcher-snapshot ${CMAKE_CURRENT_BINARY_DIR}/launcher_frames)
-set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 15 frames")
+set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 55 frames")
 # The menu is drawn on several threads: the same frames under a race checker.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   get_target_property(launcher_sources nativetm_launcher SOURCES)
@@ -677,7 +680,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   target_link_options(test_launcher_races PRIVATE -fsanitize=thread)
   target_include_directories(test_launcher_races PRIVATE ${PROJECT_SOURCE_DIR}/third_party/stb ${PROJECT_SOURCE_DIR}/src/util)
   # The fonts come from the library; its own copies of the rest are not used.
-  target_link_libraries(test_launcher_races PRIVATE nativetm_launcher)
+  target_link_libraries(test_launcher_races PRIVATE nativetm_launcher nativetm_vehicles)
   add_test(NAME xmb_menu_has_no_races
            COMMAND test_launcher_races ${CMAKE_CURRENT_BINARY_DIR}/launcher_races 640 360)
   set_tests_properties(xmb_menu_has_no_races PROPERTIES ENVIRONMENT "NATIVETM_LAUNCHER_THREADS=4"

@@ -92,6 +92,13 @@ bool Store::load(const std::string& path, std::string& err) {
                 a->name_season = std::stoi(v[9]);
                 next_id_ = std::max(next_id_, a->id + 1);
                 accounts_[a->id] = std::move(a);
+            } else if (k == "form" && v.size() == 6) {
+                Account* a = by_id(std::stoull(v[1]));
+                if (!a) throw std::runtime_error("form line for a missing account");
+                a->last_win_day = std::stoll(v[2]);
+                a->streak = std::stoi(v[3]);
+                a->best_streak = std::stoi(v[4]);
+                a->peak = std::stoi(v[5]);
             } else if (k == "game" && v.size() == 8) {
                 Account* a = by_id(std::stoull(v[1]));
                 if (!a) throw std::runtime_error("game line for a missing account");
@@ -138,6 +145,8 @@ bool Store::save(std::string& err) {
         for (auto& [id, a] : accounts_) {
             f << "account\t" << id << '\t' << a->provider << '\t' << a->provider_user << '\t' << a->name << '\t'
               << a->icon << '\t' << a->colour << '\t' << a->title << '\t' << a->xp << '\t' << a->name_season << "\n";
+            if (a->last_win_day >= 0 || a->best_streak || a->peak)
+                f << "form\t" << id << '\t' << a->last_win_day << '\t' << a->streak << '\t' << a->best_streak << '\t' << a->peak << "\n";
             for (auto& [game, g] : a->games)
                 f << "game\t" << id << '\t' << game << '\t' << g.rating << '\t' << g.season_matches << '\t' << g.wins
                   << '\t' << g.losses << '\t' << g.best_tier << "\n";

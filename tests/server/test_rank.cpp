@@ -2,6 +2,8 @@
 #include "../testing.h"
 #include "rank.h"
 
+#include <vector>
+
 TEST(equal_ratings_move_16) {
     EloChange c = elo(1000, 1000);
     CHECK_EQ(c.winner, 1016);
@@ -15,11 +17,69 @@ TEST(upset_moves_more) {
     CHECK_EQ(upset.winner - 900, 1300 - upset.loser);  // what one gains the other loses
 }
 
+TEST(ratings_move_faster_while_a_player_is_new) {
+    CHECK_EQ(elo_k(1000, 0), 48);
+    CHECK_EQ(elo_k(1000, 9), 48);
+    CHECK_EQ(elo_k(1000, 10), 32);
+    CHECK_EQ(elo_k(1699, 200), 32);
+    CHECK_EQ(elo_k(1700, 200), 24);  // the top moves slowly
+    CHECK_EQ(elo_k(1700, 3), 48);
+    // Each side moves by its own K.
+    const EloChange c = elo(1000, 1000, 48, 32);
+    CHECK_EQ(c.winner, 1024);
+    CHECK_EQ(c.loser, 984);
+}
+
+TEST(a_win_always_counts_and_ratings_have_a_floor) {
+    const EloChange sure = elo(2400, 1000, 24, 48);
+    CHECK_EQ(sure.winner, 2401);
+    CHECK_EQ(sure.loser, 999);
+    CHECK_EQ(elo(1000, 104, 32, 48).loser, 103);
+    CHECK_EQ(elo(100, 110, 48, 48).loser, 100);
+}
+
+TEST(beating_the_same_player_over_and_over_moves_less) {
+    CHECK_EQ(repeat_k(48, 0), 48);
+    CHECK_EQ(repeat_k(48, 2), 48);
+    CHECK_EQ(repeat_k(48, 3), 24);
+    CHECK_EQ(repeat_k(48, 5), 12);
+    CHECK_EQ(repeat_k(24, 40), 6);
+}
+
+static int total(const std::vector<XpPart>& parts) {
+    int n = 0;
+    for (const XpPart& p : parts) n += p.xp;
+    return n;
+}
+
 TEST(xp_matches_the_table) {
-    CHECK_EQ(xp_for_match(false, 0), 100);
-    CHECK_EQ(xp_for_match(true, 0), 150);
-    CHECK_EQ(xp_for_match(true, 1), 350);   // won the final
-    CHECK_EQ(xp_for_match(false, 2), 200);  // lost the final
+    XpFor m;
+    CHECK_EQ(total(xp_for_match(m)), 100);
+    m.place = 2;  // lost the final
+    CHECK_EQ(total(xp_for_match(m)), 200);
+    m = XpFor{};
+    m.won = true;
+    CHECK_EQ(total(xp_for_match(m)), 150);
+    m.place = 1;  // won the final
+    CHECK_EQ(total(xp_for_match(m)), 350);
+    m.first_win_today = true;
+    CHECK_EQ(total(xp_for_match(m)), 500);
+    m.streak = 2;
+    CHECK_EQ(total(xp_for_match(m)), 525);
+    m.streak = 9;  // the streak bonus stops growing at 5
+    CHECK_EQ(total(xp_for_match(m)), 600);
+    m.rating_gap = 100;  // beat someone rated 100 higher
+    CHECK_EQ(total(xp_for_match(m)), 650);
+    const std::vector<XpPart> parts = xp_for_match(m);
+    CHECK_EQ(parts.size(), size_t(6));
+    CHECK(parts.front().what == "match" && parts.back().what == "upset");
+}
+
+TEST(leaving_a_match_earns_nothing) {
+    XpFor m;
+    m.left = true;
+    m.place = 2;
+    CHECK(xp_for_match(m).empty());
 }
 
 TEST(levels_follow_500_plus_100n) {

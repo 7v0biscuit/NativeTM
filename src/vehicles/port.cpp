@@ -377,6 +377,7 @@ bool port_to_tm2(const Vehicle& car, float scale, uint32_t skin_id, const std::v
     std::vector<Vec3> corners;
     std::vector<std::vector<size_t>> number;  // by part, each corner's number: one for all at the same place
     std::map<std::array<long, 3>, size_t> known;
+    std::map<const Face*, size_t> middle;  // of a picture that faces the viewer
     for (const Part& p : car.parts) {
         number.emplace_back();
         if (p.light) continue;
@@ -387,8 +388,15 @@ bool port_to_tm2(const Vehicle& car, float scale, uint32_t skin_id, const std::v
             if (at.second) corners.push_back(q);
             number.back().push_back(at.first->second);
         }
-        for (const Face& f : p.faces)
-            if (f.blend != Blend::add && f.blend != Blend::subtract) faces.push_back(&f);
+        for (const Face& f : p.faces) {
+            if (f.blend == Blend::add || f.blend == Blend::subtract) continue;
+            faces.push_back(&f);
+            if (!f.facing) continue;
+            Vec3 c;
+            for (uint16_t k : f.vertex) c = {c.x + corners[number.back()[k]].x / 4, c.y + corners[number.back()[k]].y / 4, c.z + corners[number.back()[k]].z / 4};
+            middle[&f] = corners.size();
+            corners.push_back(c);
+        }
     }
     if (faces.empty() || corners.size() > 4000 || faces.size() > 2000) return fail("the vehicle has no shapes, or too many");
     Skin skin;
@@ -437,7 +445,7 @@ bool port_to_tm2(const Vehicle& car, float scale, uint32_t skin_id, const std::v
                 float area = std::sqrt(up.x * up.x + up.y * up.y + up.z * up.z);
                 const bool plain = std::all_of(f.colour.begin(), f.colour.begin() + long(c), [&](const auto& x) { return x == f.colour[0]; });
                 const size_t colours = plain ? 1 : c, uvs = 16 + colours * 4;
-                const float shade = f.lit && area > 0 ? 0.8f + 0.2f * std::fabs(up.z) / area : 1.f;
+                const float shade = f.lit && !f.facing && area > 0 ? 0.8f + 0.2f * std::fabs(up.z) / area : 1.f;
                 if (c == 4) {
                     const Vec3 o = cross(less(q[1], q[3]), less(q[2], q[3]));
                     area += std::sqrt(o.x * o.x + o.y * o.y + o.z * o.z);
@@ -467,7 +475,14 @@ bool port_to_tm2(const Vehicle& car, float scale, uint32_t skin_id, const std::v
                         s.words[uv] = uint8_t(box.at_x), s.words[uv + 1] = uint8_t(box.at_y);
                     }
                 }
-                if (!f.one_sided) s.words[15] |= 0x80;  // seen from both sides
+                if (f.facing) {
+                    put16(s.words, 4, int(middle.at(&f)));
+                    put16(s.words, 6, std::max(1, int(std::lround(std::fabs(q[1].x - q[0].x) / 2))));
+                    put16(s.words, 8, std::max(1, int(std::lround(std::fabs(q[2].z - q[0].z) / 2))));
+                    s.words[14] = 0x88;
+                } else if (!f.one_sided) {
+                    s.words[15] |= 0x80;  // seen from both sides
+                }
                 s.words[19] = uint8_t((c == 4 ? 0x2C : 0x24) | (plain ? 0 : 0x10));
                 put16(s.words, uvs + 6, 0x80);  // image 0, in 256 colours
                 shapes.push_back(std::move(s));

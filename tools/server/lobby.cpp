@@ -208,6 +208,7 @@ void Ranked::finish(Match& m, uint64_t winner, const char* how, uint64_t now_ms)
     const bool is_void = std::string(how) == "void";
     const uint64_t loser = winner == m.p1 ? m.p2 : m.p1;
     char row[200];
+    std::map<uint64_t, std::string> earned;
     if (is_void) {
         std::snprintf(row, sizeof row, "match %u void: no agreed result, so it doesn't count; %s goes through", m.id,
                       name(winner).c_str());
@@ -218,7 +219,15 @@ void Ranked::finish(Match& m, uint64_t winner, const char* how, uint64_t now_ms)
         GameStats none_w, none_l;  // a deleted account keeps nothing
         GameStats& ws = w ? w->games[kRankedBoard] : none_w;
         GameStats& ls = lo ? lo->games[kRankedBoard] : none_l;
-        const EloChange e = elo(ws.rating, ls.rating);
+        const int64_t when = int64_t(now_ms / 1000), day = when / 86400;
+        const bool left = *how != 0;  // the loser walked out
+        const int was_w = ws.rating, was_l = ls.rating;
+        // Each side moves by their own K, and by less when the two keep meeting.
+        int beaten = 0;
+        if (w)
+            for (const MatchRecord& h : w->history) beaten += h.won && h.opponent == loser && h.when > when - 86400;
+        const EloChange e = elo(was_w, was_l, repeat_k(elo_k(was_w, ws.season_matches), beaten),
+                                repeat_k(elo_k(was_l, ls.season_matches), beaten));
         ws.rating = e.winner;
         ls.rating = e.loser;
         ++ws.season_matches;
@@ -227,16 +236,42 @@ void Ranked::finish(Match& m, uint64_t winner, const char* how, uint64_t now_ms)
         ++ls.losses;
         ws.best_tier = std::max(ws.best_tier, int(tier_for(ws.rating, ws.season_matches)));
         ls.best_tier = std::max(ls.best_tier, int(tier_for(ls.rating, ls.season_matches)));
-        const int64_t when = int64_t(now_ms / 1000);
+        const auto settle = [&](Account& a, const GameStats& g, const XpFor& got, int was, uint64_t other) {
+            const std::vector<XpPart> parts = xp_for_match(got);
+            const int level = level_for_xp(a.xp);
+            int sum = 0;
+            std::string why;
+            for (const XpPart& p : parts) {
+                sum += p.xp;
+                why += (why.empty() ? "" : " + ") + p.what + " " + std::to_string(p.xp);
+            }
+            a.xp += sum;
+            if (g.season_matches >= 10) a.peak = std::max(a.peak, g.rating);
+            a.history.push_back({when, m.game, other, got.won, g.rating});
+            while (a.history.size() > 20) a.history.pop_front();
+            char t[256];
+            std::snprintf(t, sizeof t, "you: rating %d to %d, %s after %d; level %d to %d, %lld XP; +%d XP: %s", was, g.rating,
+                          tier_name(tier_for(g.rating, g.season_matches)), g.season_matches, level, level_for_xp(a.xp), a.xp, sum,
+                          why.empty() ? "left the match" : why.c_str());
+            earned[a.id] = t;
+        };
+        XpFor got;
+        got.won = true;
+        got.place = m.final_ ? 1 : 0;
+        got.rating_gap = left ? 0 : was_l - was_w;
         if (w) {
-            w->xp += xp_for_match(true, m.final_ ? 1 : 0);
-            w->history.push_back({when, m.game, loser, true, ws.rating});
-            while (w->history.size() > 20) w->history.pop_front();
+            got.first_win_today = w->last_win_day != day;
+            got.streak = ++w->streak;
+            w->best_streak = std::max(w->best_streak, w->streak);
+            w->last_win_day = day;
+            settle(*w, ws, got, was_w, loser);
         }
         if (lo) {
-            lo->xp += xp_for_match(false, m.final_ ? 2 : 0);
-            lo->history.push_back({when, m.game, winner, false, ls.rating});
-            while (lo->history.size() > 20) lo->history.pop_front();
+            lo->streak = 0;
+            XpFor lost;
+            lost.left = left;
+            lost.place = m.final_ ? 2 : 0;
+            settle(*lo, ls, lost, was_l, winner);
         }
         std::snprintf(row, sizeof row, "match %u: %s beat %s%s (ratings %d and %d)", m.id, name(winner).c_str(),
                       name(loser).c_str(), *how ? " by forfeit" : "", e.winner, e.loser);
@@ -249,7 +284,11 @@ void Ranked::finish(Match& m, uint64_t winner, const char* how, uint64_t now_ms)
     on_put_u32(&ev, ON_F_MATCH, m.id);
     on_put_u32(&ev, ON_F_WINNER, winner == m.p1 ? 1u : 2u);
     on_put_str(&ev, ON_F_ROW, row);
-    for (uint64_t p : l.players) host_.push(p, ev);
+    for (uint64_t p : l.players) {
+        OnMsg mine = ev;  // the two who played also hear what it earned them
+        if (const auto got = earned.find(p); got != earned.end()) on_put_str(&mine, ON_F_ROW, got->second.c_str());
+        host_.push(p, mine);
+    }
     // The loser is out of the bracket: placed by the round they lost in.
     l.place[loser] = m.final_ ? 2 : int(l.alive.size() / 2) + 1;
     if (m.final_) l.place[winner] = 1;

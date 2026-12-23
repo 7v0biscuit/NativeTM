@@ -36,10 +36,12 @@ def script(presses):
     return "\n".join(lines) + "\n"
 
 
-def elo(w, l):
-    expected = 1.0 / (1.0 + 10 ** ((l - w) / 400.0))
-    gain = int(math.floor(32.0 * (1.0 - expected) + 0.5))
-    return w + gain, l - gain
+def elo(w, l, w_played, l_played):
+    """Each side moves by their own K: 48 while being placed, then 32."""
+    upset = 1.0 - 1.0 / (1.0 + 10 ** ((l - w) / 400.0))
+    def move(played):
+        return max(1, int(math.floor((48.0 if played < 10 else 32.0) * upset + 0.5)))
+    return w + move(w_played), l - move(l_played)
 
 
 def level(xp):
@@ -206,12 +208,19 @@ def main():
             rating = {n: 1000 for n in NAMES[:count]}
             xp = {n: 0 for n in NAMES[:count]}
             played = {n: 0 for n in NAMES[:count]}
+            streak = {n: 0 for n in NAMES[:count]}
+            winners = set()
             final_id = max(int(m) for m in [r[0] for r in results] + voids)
             for m, w, l, f in results:
                 final = int(m) == final_id
-                rating[w], rating[l] = elo(rating[w], rating[l])
-                xp[w] += 150 + (200 if final else 0)
-                xp[l] += 100 + (100 if final else 0)
+                streak[w] += 1
+                streak[l] = 0
+                xp[w] += 150 + (200 if final else 0) + (150 if streak[w] == 1 and w not in winners else 0)
+                xp[w] += 25 * (min(streak[w], 5) - 1)
+                xp[w] += 50 if rating[l] - rating[w] >= 100 and not f else 0
+                xp[l] += 0 if f else 100 + (100 if final else 0)
+                winners.add(w)
+                rating[w], rating[l] = elo(rating[w], rating[l], played[w], played[l])
                 played[w] += 1
                 played[l] += 1
             for i in range(count):

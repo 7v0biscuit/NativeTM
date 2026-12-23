@@ -1,18 +1,30 @@
 #include "rank.h"
 
+#include <algorithm>
 #include <cmath>
 
-EloChange elo(int winner_rating, int loser_rating) {
-    const double expected = 1.0 / (1.0 + std::pow(10.0, (loser_rating - winner_rating) / 400.0));
-    const int gain = int(std::lround(32.0 * (1.0 - expected)));
-    return {winner_rating + gain, loser_rating - gain};
+EloChange elo(int winner_rating, int loser_rating, int winner_k, int loser_k) {
+    const double upset = 1.0 - 1.0 / (1.0 + std::pow(10.0, (loser_rating - winner_rating) / 400.0));
+    const auto move = [&](int k) { return std::max(1, int(std::lround(k * upset))); };
+    return {winner_rating + move(winner_k), std::max(std::min(loser_rating, 100), loser_rating - move(loser_k))};
 }
 
-int xp_for_match(bool won, int bracket_place) {
-    int xp = won ? 150 : 100;
-    if (bracket_place == 1) xp += 200;
-    else if (bracket_place == 2) xp += 100;
-    return xp;
+int elo_k(int rating, int matches_this_season) { return matches_this_season < 10 ? 48 : rating >= 1700 ? 24 : 32; }
+
+int repeat_k(int k, int wins) { return wins < 3 ? k : wins < 5 ? k / 2 : k / 4; }
+
+std::vector<XpPart> xp_for_match(const XpFor& m) {
+    std::vector<XpPart> parts;
+    if (m.left) return parts;
+    parts.push_back({"match", 100});
+    if (m.won) parts.push_back({"win", 50});
+    if (m.place == 1) parts.push_back({"final won", 200});
+    else if (m.place == 2) parts.push_back({"final reached", 100});
+    if (!m.won) return parts;
+    if (m.first_win_today) parts.push_back({"first win today", 150});
+    if (m.streak >= 2) parts.push_back({"win streak", 25 * (std::min(m.streak, 5) - 1)});
+    if (m.rating_gap >= 100) parts.push_back({"upset", 50});
+    return parts;
 }
 
 long long xp_for_level(int level) {

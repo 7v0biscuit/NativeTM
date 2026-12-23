@@ -66,7 +66,7 @@ NativeTM opens on its own menu, made for a keyboard, a mouse or a controller.
   </tr>
   <tr>
     <td width="50%"><img src="docs/images/menu-settings.webp" alt="The Picture settings, with the choices for Widescreen on a card"><br><sub><b>Settings</b> in four tabs, each explained beside the list.</sub></td>
-    <td width="50%"><img src="docs/images/menu-online.webp" alt="A ranked lobby of four players with made-up names, seeded by rating"><br><sub><b>Online:</b> ranked lobbies, your profile and leaderboards.</sub></td>
+    <td width="50%"><img src="docs/images/menu-online.webp" alt="A ranked bracket of eight players with made-up names, with the XP and rating the last match earned"><br><sub><b>Online:</b> ranked lobbies, your profile and leaderboards.</sub></td>
   </tr>
 </table>
 

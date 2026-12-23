@@ -1,36 +1,15 @@
 #include "scene.h"
 
-
-
 #include <cstdio>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 
+#include "scene_parts.h"
+
 namespace nativetm::launcher {
 
 namespace {
-
-constexpr float kPi = 3.14159265358979f;
-
-// The palette: smoke, steel and fire.
-const Color kInk = rgb(246, 242, 240);       // main text
-const Color kWarm = rgb(214, 204, 202);      // details
-const Color kMuted = rgb(158, 146, 146);     // hints
-const Color kAccent = rgb(196, 20, 30);      // selection, focus: blood red
-const Color kEmber = rgb(214, 48, 52);
-const Color kHot = rgb(255, 190, 188);
-const Color kBlood = rgb(92, 4, 8);
-
-uint32_t hash(uint32_t x) {
-    x ^= x >> 16;
-    x *= 0x7feb352dU;
-    x ^= x >> 15;
-    x *= 0x846ca68bU;
-    x ^= x >> 16;
-    return x;
-}
-float hash01(uint32_t x) { return float(hash(x) & 0xFFFFFF) / float(0xFFFFFF); }
 
 // Value noise that repeats every `period` cells across, so smoke can tile.
 float value_noise(float x, float y, int period, uint32_t seed) {
@@ -56,34 +35,6 @@ float fbm(float x, float y, int period, uint32_t seed) {
         amp *= 0.5f;
     }
     return sum / norm;
-}
-
-float ease(float t) {
-    t = clamp01(t);
-    return 1 - (1 - t) * (1 - t) * (1 - t);
-}
-
-// Like ease, but it runs a little past the end and comes back, as a thing
-// set down by hand does.
-float ease_back(float t) {
-    t = clamp01(t);
-    const float k = 1.25f, u = t - 1.f;
-    return 1.f + (k + 1.f) * u * u * u + k * u * u;
-}
-
-// A breath, from 0 to 1: a slow rise and an easier fall. Its pace drifts a
-// little from one breath to the next, so a pulse never ticks like a clock.
-float breath(double t, float per_second, uint32_t seed) {
-    const float s = float(seed % 97u);
-    const float wander = 0.16f * std::sin(float(t) * 0.21f + s) + 0.09f * std::sin(float(t) * 0.53f + s * 1.7f);
-    const float ph = float(std::fmod(t * double(per_second) + double(wander) + double(s) * 0.37, 1.0));
-    const float q = ph < 0 ? ph + 1.f : ph;
-    if (q < 0.42f) {
-        const float k = q / 0.42f;
-        return k * k * (3 - 2 * k);
-    }
-    const float k = (q - 0.42f) / 0.58f;
-    return 1.f - k * k * (3 - 2 * k);
 }
 
 // The room's colour through the day, like the XMB's own: a deep crimson late
@@ -119,12 +70,6 @@ DayLight day_light(float hour) {
 Color daylit(Color c, const DayLight& d) {
     const float peak = std::max(c.r, std::max(c.g, c.b));
     return scale(mix(c, scale(d.hue, peak / std::max(d.hue.r, std::max(d.hue.g, d.hue.b))), d.amount), d.bright);
-}
-
-// A damped spring: 0 at rest, swinging either side for a moment after age 0.
-float punch(float age) {
-    if (age < 0 || age > 0.9f) return 0;
-    return std::exp(-age * 7.f) * std::sin(age * 26.f);
 }
 
 // Fire colour for a heat from 0 (dark red) to 1 (white-hot).
@@ -241,321 +186,6 @@ void fill_sdf(Canvas& c, Rect box, Sdf&& sdf, Color col, float alpha) {
 
 }  // namespace
 
-void draw_icon(Canvas& c, Icon icon, float cx, float cy, float s, Color col, float alpha) {
-    if (alpha <= 0.01f) return;
-    const float w = std::max(1.2f, s * 0.075f);  // line weight
-    const Rect box{cx - s * 0.5f, cy - s * 0.5f, s, s};
-    switch (icon) {
-    case Icon::globe: {
-        stroke_circle(c, cx, cy, s * 0.40f, w, col, alpha);
-        line(c, cx - s * 0.40f, cy, cx + s * 0.40f, cy, w * 0.8f, col, alpha);
-        line(c, cx, cy - s * 0.40f, cx, cy + s * 0.40f, w * 0.8f, col, alpha * 0.8f);
-        // Two meridians and two parallels, as flattened ellipses.
-        auto ellipse = [&](float a, float b, float oy, float k) {
-            stroke_sdf(c, box, w * 0.7f, [&, a, b, oy](float x, float y) {
-                const float u = (x - cx) / a, v = (y - cy - oy) / b;
-                return (std::sqrt(u * u + v * v) - 1.f) * std::min(a, b);
-            }, col, alpha * k);
-        };
-        ellipse(s * 0.19f, s * 0.40f, 0.f, 0.8f);
-        stroke_arc(c, cx, cy - s * 0.62f, s * 0.42f, w * 0.7f, kPi * 0.27f, kPi * 0.73f, col, alpha * 0.65f);
-        stroke_arc(c, cx, cy + s * 0.62f, s * 0.42f, w * 0.7f, kPi * 1.27f, kPi * 1.73f, col, alpha * 0.65f);
-        break;
-    }
-    case Icon::trophy: {
-        const Rect cup{cx - s * 0.22f, cy - s * 0.36f, s * 0.44f, s * 0.40f};
-        stroke_sdf(c, box, w, [&](float x, float y) { return sd_round_rect(x, y, cup, s * 0.16f); }, col, alpha);
-        stroke_arc(c, cx - s * 0.26f, cy - s * 0.20f, s * 0.10f, w * 0.8f, kPi * 0.5f, kPi * 1.5f, col, alpha);
-        stroke_arc(c, cx + s * 0.26f, cy - s * 0.20f, s * 0.10f, w * 0.8f, -kPi * 0.5f, kPi * 0.5f, col, alpha);
-        line(c, cx, cy + s * 0.04f, cx, cy + s * 0.24f, w, col, alpha);
-        line(c, cx - s * 0.16f, cy + s * 0.34f, cx + s * 0.16f, cy + s * 0.34f, w * 1.2f, col, alpha);
-        line(c, cx - s * 0.08f, cy + s * 0.24f, cx + s * 0.08f, cy + s * 0.24f, w, col, alpha);
-        break;
-    }
-    case Icon::person: {
-        stroke_circle(c, cx, cy - s * 0.15f, s * 0.15f, w, col, alpha);
-        stroke_arc(c, cx, cy + s * 0.38f, s * 0.30f, w, kPi * 1.08f, kPi * 1.92f, col, alpha);
-        break;
-    }
-    case Icon::wheel: {
-        stroke_circle(c, cx, cy, s * 0.40f, w, col, alpha);
-        stroke_circle(c, cx, cy, s * 0.13f, w, col, alpha);
-        const float angles[3] = {kPi * 0.5f, kPi * 1.18f, kPi * 1.82f};
-        for (float a : angles)
-            line(c, cx + std::cos(a) * s * 0.13f, cy + std::sin(a) * s * 0.13f, cx + std::cos(a) * s * 0.40f,
-                 cy + std::sin(a) * s * 0.40f, w, col, alpha);
-        stroke_arc(c, cx, cy, s * 0.31f, w * 0.6f, kPi * 1.22f, kPi * 1.78f, col, alpha * 0.55f);
-        break;
-    }
-    case Icon::sliders: {
-        const float ys[3] = {-0.26f, 0.f, 0.26f}, ks[3] = {-0.14f, 0.18f, -0.02f};
-        for (int i = 0; i < 3; ++i) {
-            const float y = cy + ys[i] * s, k = cx + ks[i] * s;
-            line(c, cx - s * 0.40f, y, k - s * 0.11f, y, w, col, alpha);
-            line(c, k + s * 0.11f, y, cx + s * 0.40f, y, w, col, alpha);
-            stroke_circle(c, k, y, s * 0.075f, w, col, alpha);
-        }
-        break;
-    }
-    case Icon::gamepad: {
-        const Rect body{cx - s * 0.36f, cy - s * 0.20f, s * 0.72f, s * 0.30f};
-        auto sdf = [&](float x, float y) {
-            float d = sd_round_rect(x, y, body, s * 0.14f);
-            d = std::min(d, sd_segment(x, y, cx - s * 0.27f, cy, cx - s * 0.33f, cy + s * 0.20f) - s * 0.10f);
-            d = std::min(d, sd_segment(x, y, cx + s * 0.27f, cy, cx + s * 0.33f, cy + s * 0.20f) - s * 0.10f);
-            return d;
-        };
-        stroke_sdf(c, box, w, sdf, col, alpha);
-        const float dx = cx - s * 0.20f, dy = cy - s * 0.06f, arm = s * 0.075f;
-        line(c, dx - arm, dy, dx + arm, dy, w * 0.9f, col, alpha);
-        line(c, dx, dy - arm, dx, dy + arm, w * 0.9f, col, alpha);
-        fill_circle(c, cx + s * 0.17f, cy - s * 0.09f, s * 0.035f, col, alpha);
-        fill_circle(c, cx + s * 0.24f, cy - s * 0.02f, s * 0.035f, col, alpha);
-        break;
-    }
-    case Icon::memcard: {
-        const float l = cx - s * 0.27f, r = cx + s * 0.27f, t = cy - s * 0.38f, b = cy + s * 0.38f;
-        const float pts[10] = {l, t, r - s * 0.14f, t, r, t + s * 0.14f, r, b, l, b};
-        stroke_sdf(c, box, w, [&](float x, float y) { return sd_convex(x, y, pts, 5) + s * 0.02f; }, col, alpha);
-        for (int i = 0; i < 4; ++i) {
-            const float x = l + s * (0.13f + 0.093f * float(i));
-            line(c, x, b - s * 0.22f, x, b - s * 0.10f, w * 0.75f, col, alpha * 0.9f);
-        }
-        break;
-    }
-    case Icon::gear: {
-        float teeth[8][8];
-        for (int i = 0; i < 8; ++i) {
-            const float a = float(i) * kPi / 4.f, ca = std::cos(a), sa = std::sin(a);
-            const float hw = s * 0.07f, r0 = s * 0.18f, r1 = s * 0.41f;
-            const float pts[8] = {cx + ca * r0 - sa * hw, cy + sa * r0 + ca * hw, cx + ca * r1 - sa * hw * 0.8f,
-                                  cy + sa * r1 + ca * hw * 0.8f, cx + ca * r1 + sa * hw * 0.8f,
-                                  cy + sa * r1 - ca * hw * 0.8f, cx + ca * r0 + sa * hw, cy + sa * r0 - ca * hw};
-            std::copy(pts, pts + 8, teeth[i]);
-        }
-        auto sdf = [&](float x, float y) {
-            float d = sd_circle(x, y, cx, cy, s * 0.29f);
-            // Only the teeth near this point can be the nearest edge.
-            const float ang = std::atan2(y - cy, x - cx);
-            const int near = int(std::lround(ang / (kPi / 4.f)));
-            for (int k = near - 1; k <= near + 1; ++k) d = std::min(d, sd_convex(x, y, teeth[(k + 8) % 8], 4));
-            return d;
-        };
-        stroke_sdf(c, box, w, sdf, col, alpha);
-        stroke_circle(c, cx, cy, s * 0.11f, w, col, alpha);
-        break;
-    }
-    case Icon::play: {
-        const float pts[6] = {cx - s * 0.20f, cy - s * 0.27f, cx + s * 0.28f, cy, cx - s * 0.20f, cy + s * 0.27f};
-        fill_sdf(c, box, [&](float x, float y) { return sd_convex(x, y, pts, 3) - s * 0.035f; }, col, alpha);
-        break;
-    }
-    case Icon::disc: {
-        stroke_circle(c, cx, cy, s * 0.38f, w, col, alpha);
-        stroke_circle(c, cx, cy, s * 0.10f, w, col, alpha);
-        stroke_arc(c, cx, cy, s * 0.26f, w * 0.7f, -kPi * 0.95f, -kPi * 0.6f, col, alpha * 0.7f);
-        break;
-    }
-    case Icon::option: {
-        stroke_circle(c, cx, cy, s * 0.33f, w, col, alpha);
-        line(c, cx, cy, cx + s * 0.16f, cy - s * 0.16f, w, col, alpha);
-        fill_circle(c, cx, cy, s * 0.06f, col, alpha);
-        break;
-    }
-    case Icon::keyboard: {
-        const Rect k{cx - s * 0.42f, cy - s * 0.25f, s * 0.84f, s * 0.50f};
-        stroke_round_rect(c, k, s * 0.08f, w, col, alpha);
-        for (int row = 0; row < 2; ++row)
-            for (int i = 0; i < 5; ++i)
-                fill_circle(c, k.x + s * (0.15f + 0.135f * float(i)) + (row ? s * 0.06f : 0.f),
-                            k.y + s * (0.14f + 0.12f * float(row)), s * 0.03f, col, alpha);
-        line(c, cx - s * 0.18f, k.y + k.h - s * 0.13f, cx + s * 0.18f, k.y + k.h - s * 0.13f, w * 0.8f, col, alpha);
-        break;
-    }
-    case Icon::folder: {
-        const float l = cx - s * 0.40f, r = cx + s * 0.40f, t = cy - s * 0.28f, b = cy + s * 0.30f;
-        const float pts[12] = {l, t, cx - s * 0.10f, t, cx, t + s * 0.10f, r, t + s * 0.10f, r, b, l, b};
-        stroke_sdf(c, box, w, [&](float x, float y) { return sd_convex(x, y, pts, 6) + s * 0.01f; }, col, alpha);
-        line(c, l + w, t + s * 0.20f, r - w, t + s * 0.20f, w * 0.7f, col, alpha * 0.7f);
-        break;
-    }
-    case Icon::info: {
-        stroke_circle(c, cx, cy, s * 0.38f, w, col, alpha);
-        fill_circle(c, cx, cy - s * 0.17f, s * 0.05f, col, alpha);
-        line(c, cx, cy - s * 0.04f, cx, cy + s * 0.20f, w * 1.1f, col, alpha);
-        break;
-    }
-    case Icon::wrench: {  // drawn as "rebuild": a circling arrow
-        stroke_arc(c, cx, cy, s * 0.30f, w, -kPi * 0.35f, kPi * 1.35f, col, alpha);
-        const float a = -kPi * 0.35f, ex = cx + std::cos(a) * s * 0.30f, ey = cy + std::sin(a) * s * 0.30f;
-        const float pts[6] = {ex - s * 0.13f, ey - s * 0.05f, ex + s * 0.07f, ey - s * 0.13f, ex + s * 0.06f,
-                              ey + s * 0.10f};
-        fill_convex(c, pts, 3, col, alpha);
-        break;
-    }
-    case Icon::power: {
-        stroke_arc(c, cx, cy + s * 0.03f, s * 0.31f, w, -kPi * 0.28f, kPi * 1.28f, col, alpha);
-        line(c, cx, cy - s * 0.38f, cx, cy - s * 0.02f, w, col, alpha);
-        break;
-    }
-    case Icon::monitor: {
-        stroke_round_rect(c, {cx - s * 0.40f, cy - s * 0.30f, s * 0.80f, s * 0.48f}, s * 0.05f, w, col, alpha);
-        line(c, cx, cy + s * 0.18f, cx, cy + s * 0.31f, w, col, alpha);
-        line(c, cx - s * 0.17f, cy + s * 0.32f, cx + s * 0.17f, cy + s * 0.32f, w, col, alpha);
-        break;
-    }
-    case Icon::chip: {
-        stroke_round_rect(c, {cx - s * 0.24f, cy - s * 0.24f, s * 0.48f, s * 0.48f}, s * 0.06f, w, col, alpha);
-        stroke_round_rect(c, {cx - s * 0.09f, cy - s * 0.09f, s * 0.18f, s * 0.18f}, s * 0.02f, w * 0.8f, col, alpha);
-        for (int i = -1; i <= 1; ++i) {
-            const float o = float(i) * s * 0.12f;
-            line(c, cx + o, cy - s * 0.40f, cx + o, cy - s * 0.27f, w * 0.8f, col, alpha);
-            line(c, cx + o, cy + s * 0.27f, cx + o, cy + s * 0.40f, w * 0.8f, col, alpha);
-            line(c, cx - s * 0.40f, cy + o, cx - s * 0.27f, cy + o, w * 0.8f, col, alpha);
-            line(c, cx + s * 0.27f, cy + o, cx + s * 0.40f, cy + o, w * 0.8f, col, alpha);
-        }
-        break;
-    }
-    case Icon::resolution: {  // a small screen growing into a large one
-        stroke_round_rect(c, {cx - s * 0.40f, cy - s * 0.30f, s * 0.80f, s * 0.60f}, s * 0.05f, w, col, alpha);
-        stroke_round_rect(c, {cx - s * 0.30f, cy - s * 0.02f, s * 0.32f, s * 0.22f}, s * 0.03f, w * 0.85f, col,
-                          alpha * 0.8f);
-        line(c, cx + s * 0.06f, cy - s * 0.06f, cx + s * 0.25f, cy - s * 0.19f, w * 0.85f, col, alpha);
-        const float pts[6] = {cx + s * 0.29f, cy - s * 0.22f, cx + s * 0.15f, cy - s * 0.21f, cx + s * 0.25f,
-                              cy - s * 0.10f};
-        fill_convex(c, pts, 3, col, alpha);
-        break;
-    }
-    case Icon::widescreen: {  // a wide frame with arrows pushing out to the sides
-        stroke_round_rect(c, {cx - s * 0.44f, cy - s * 0.22f, s * 0.88f, s * 0.44f}, s * 0.05f, w, col, alpha);
-        line(c, cx - s * 0.22f, cy, cx + s * 0.22f, cy, w * 0.85f, col, alpha);
-        for (float d : {-1.f, 1.f}) {
-            const float tip = cx + d * s * 0.30f;
-            const float pts[6] = {tip, cy, tip - d * s * 0.11f, cy - s * 0.08f, tip - d * s * 0.11f, cy + s * 0.08f};
-            fill_convex(c, pts, 3, col, alpha);
-        }
-        break;
-    }
-    case Icon::pixels: {  // a 3 by 3 grid with a few cells lit
-        const float g = s * 0.66f, x0 = cx - g * 0.5f, y0 = cy - g * 0.5f, cell = g / 3.f;
-        stroke_round_rect(c, {x0, y0, g, g}, s * 0.04f, w, col, alpha);
-        for (int i = 1; i < 3; ++i) {
-            line(c, x0 + cell * float(i), y0, x0 + cell * float(i), y0 + g, w * 0.6f, col, alpha * 0.6f);
-            line(c, x0, y0 + cell * float(i), x0 + g, y0 + cell * float(i), w * 0.6f, col, alpha * 0.6f);
-        }
-        const int lit[3][2] = {{0, 0}, {1, 1}, {2, 0}};
-        for (const auto& l : lit)
-            fill_round_rect(c, {x0 + cell * float(l[0]) + cell * 0.2f, y0 + cell * float(l[1]) + cell * 0.2f,
-                                cell * 0.6f, cell * 0.6f},
-                            s * 0.015f, col, alpha * 0.9f);
-        break;
-    }
-    case Icon::fullscreen: {  // four corners pointing out
-        const float o = s * 0.38f, k = s * 0.16f;
-        for (float dx : {-1.f, 1.f})
-            for (float dy : {-1.f, 1.f}) {
-                const float x = cx + dx * o, y = cy + dy * o;
-                line(c, x, y, x - dx * k, y, w, col, alpha);
-                line(c, x, y, x, y - dy * k, w, col, alpha);
-            }
-        stroke_round_rect(c, {cx - s * 0.15f, cy - s * 0.11f, s * 0.30f, s * 0.22f}, s * 0.03f, w * 0.8f, col,
-                          alpha * 0.7f);
-        break;
-    }
-    case Icon::gauge: {  // a dial with a needle
-        stroke_arc(c, cx, cy + s * 0.06f, s * 0.38f, w, kPi * 0.80f, kPi * 2.20f, col, alpha);
-        for (int i = 0; i <= 4; ++i) {
-            const float a = kPi * (0.95f + 0.275f * float(i)), ca = std::cos(a), sa = std::sin(a);
-            line(c, cx + ca * s * 0.25f, cy + s * 0.06f + sa * s * 0.25f, cx + ca * s * 0.30f,
-                 cy + s * 0.06f + sa * s * 0.30f, w * 0.7f, col, alpha * 0.7f);
-        }
-        const float a = -kPi * 0.28f;
-        line(c, cx, cy + s * 0.06f, cx + std::cos(a) * s * 0.24f, cy + s * 0.06f + std::sin(a) * s * 0.24f, w, col,
-             alpha);
-        fill_circle(c, cx, cy + s * 0.06f, s * 0.06f, col, alpha);
-        break;
-    }
-    case Icon::colour: {  // three overlapping rings, like mixing light
-        for (int i = 0; i < 3; ++i) {
-            const float a = -kPi * 0.5f + float(i) * kPi * 2.f / 3.f;
-            stroke_circle(c, cx + std::cos(a) * s * 0.13f, cy + std::sin(a) * s * 0.13f + s * 0.02f, s * 0.21f,
-                          w * 0.9f, col, alpha * (i == 0 ? 1.f : 0.8f));
-        }
-        break;
-    }
-    case Icon::vertices: {  // a triangle with its corners marked
-        const float pts[6] = {cx, cy - s * 0.34f, cx + s * 0.36f, cy + s * 0.28f, cx - s * 0.36f, cy + s * 0.28f};
-        for (int i = 0; i < 3; ++i) {
-            const int j = (i + 1) % 3;
-            line(c, pts[i * 2], pts[i * 2 + 1], pts[j * 2], pts[j * 2 + 1], w * 0.85f, col, alpha * 0.8f);
-        }
-        for (int i = 0; i < 3; ++i) fill_circle(c, pts[i * 2], pts[i * 2 + 1], s * 0.075f, col, alpha);
-        break;
-    }
-    case Icon::remove: {  // a circle with a cross
-        stroke_circle(c, cx, cy, s * 0.36f, w, col, alpha);
-        const float k = s * 0.14f;
-        line(c, cx - k, cy - k, cx + k, cy + k, w, col, alpha);
-        line(c, cx - k, cy + k, cx + k, cy - k, w, col, alpha);
-        break;
-    }
-    case Icon::reset: {  // an arrow turning back on itself
-        stroke_arc(c, cx, cy, s * 0.30f, w, -kPi * 0.65f, kPi * 1.05f, col, alpha);
-        const float a = -kPi * 0.65f, ex = cx + std::cos(a) * s * 0.30f, ey = cy + std::sin(a) * s * 0.30f;
-        const float pts[6] = {ex + s * 0.12f, ey - s * 0.03f, ex - s * 0.09f, ey - s * 0.12f, ex - s * 0.04f,
-                              ey + s * 0.12f};
-        fill_convex(c, pts, 3, col, alpha);
-        fill_circle(c, cx, cy, s * 0.05f, col, alpha * 0.8f);
-        break;
-    }
-    case Icon::dice: {  // a die showing five, tipped a little
-        const float a = -0.18f, ca = std::cos(a), sa = std::sin(a), h = s * 0.31f, rr = s * 0.08f;
-        float pts[8];
-        const float corner[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
-        for (int i = 0; i < 4; ++i) {
-            pts[i * 2] = cx + (corner[i][0] * ca - corner[i][1] * sa) * (h - rr);
-            pts[i * 2 + 1] = cy + (corner[i][0] * sa + corner[i][1] * ca) * (h - rr);
-        }
-        stroke_sdf(c, box, w, [&](float x, float y) { return sd_convex(x, y, pts, 4) - rr; }, col, alpha);
-        const float pip[5][2] = {{0, 0}, {-0.55f, -0.55f}, {0.55f, -0.55f}, {-0.55f, 0.55f}, {0.55f, 0.55f}};
-        for (const auto& p : pip)
-            fill_circle(c, cx + (p[0] * ca - p[1] * sa) * h, cy + (p[0] * sa + p[1] * ca) * h, s * 0.05f, col, alpha);
-        break;
-    }
-    case Icon::more: {  // three dots in a ring
-        stroke_circle(c, cx, cy, s * 0.36f, w, col, alpha);
-        for (int i = -1; i <= 1; ++i) fill_circle(c, cx + float(i) * s * 0.15f, cy, s * 0.045f, col, alpha);
-        break;
-    }
-    case Icon::back: {  // an arrow pointing left
-        line(c, cx - s * 0.28f, cy, cx + s * 0.30f, cy, w, col, alpha);
-        line(c, cx - s * 0.28f, cy, cx - s * 0.08f, cy - s * 0.20f, w, col, alpha);
-        line(c, cx - s * 0.28f, cy, cx - s * 0.08f, cy + s * 0.20f, w, col, alpha);
-        break;
-    }
-    case Icon::motion: {  // three waves, drawn as one smooth line each so the joints don't show
-        for (int k = 0; k < 3; ++k) {
-            const float y0 = cy + (float(k) - 1.f) * s * 0.22f;
-            float pts[17][2];
-            for (int i = 0; i <= 16; ++i) {
-                pts[i][0] = cx - s * 0.40f + s * 0.80f * float(i) / 16.f;
-                pts[i][1] = y0 + std::sin(float(i) / 16.f * 2.f * kPi + float(k)) * s * 0.06f;
-            }
-            const Rect band{cx - s * 0.5f, y0 - s * 0.12f, s, s * 0.24f};
-            stroke_sdf(
-                c, band, w * 0.9f,
-                [&](float x, float y) {
-                    float d = 1e9f;
-                    for (int i = 0; i < 16; ++i)
-                        d = std::min(d, sd_segment(x, y, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]));
-                    return d;
-                },
-                col, alpha * (k == 1 ? 1.f : 0.65f));
-        }
-        break;
-    }
-    }
-}
 
 // ---------------------------------------------------------------------------
 // The sky: built once per window size.
@@ -919,8 +549,8 @@ void Scene::draw_selection(Canvas& c, Rect r, float strength, double t, bool sti
         },
         Blend::screen);
     // Rim, brighter along the top edge.
-    c.shade(
-        r, [&](float x, float y) { return std::fabs(sd_round_rect(x, y, r, radius) + 0.5f) - 0.5f; },
+    c.shade_edge(
+        r, radius + 3, [&](float x, float y) { return std::fabs(sd_round_rect(x, y, r, radius) + 0.5f) - 0.5f; },
         [&](float x, float y, float& a) {
             const float v = clamp01((y - r.y) / r.h);
             a *= strength * fade(x) * (0.62f - 0.40f * v);
@@ -972,40 +602,8 @@ void Scene::draw_selection(Canvas& c, Rect r, float strength, double t, bool sti
     }
 }
 
-// A key on the keyboard as a small glass cap, like the rest of the menu.
-static void key_cap(Canvas& c, Rect cap, float u, float alpha) {
-    const float r = std::min(cap.h * 0.5f, 6.f * u);
-    // Drop shadow.
-    fill_round_rect(c, {cap.x, cap.y + 1.5f * u, cap.w, cap.h}, r, rgb(0, 0, 0), 0.35f * alpha);
-    c.shade(
-        cap, [&](float x, float y) { return sd_round_rect(x, y, cap, r); },
-        [&](float, float y, float& a) {
-            const float v = clamp01((y - cap.y) / cap.h);
-            a *= alpha * (0.82f - 0.1f * v);
-            return mix(rgb(58, 52, 54), rgb(20, 17, 18), v);
-        });
-    stroke_round_rect(c, cap, r, std::max(1.f, 0.9f * u), rgb(236, 212, 214), 0.38f * alpha);
-    // Hairline of light at the top.
-    line(c, cap.x + r, cap.y + 1.2f * u, cap.x + cap.w - r, cap.y + 1.2f * u, std::max(0.8f, 0.8f * u),
-         rgb(255, 236, 236), 0.35f * alpha, Blend::screen);
-}
-
 // A game's icon, drawn like the XMB's own: a clean white disc with a small
 // tag carrying the game's mark, red once its disc image is ready.
-// Each game's own colour, and how strongly it tints the room when picked.
-static Color game_colour(const std::string& id, float* amount = nullptr) {
-    float a = 0.f;
-    Color col = rgb(232, 44, 50);
-    if (id == "tm2") { col = rgb(255, 92, 26); a = 0.36f; }
-    else if (id == "tm3") { col = rgb(190, 40, 190); a = 0.46f; }
-    else if (id == "tm4") { col = rgb(255, 150, 36); a = 0.40f; }
-    else if (id == "smallbrawl") { col = rgb(255, 60, 120); a = 0.34f; }
-    if (amount) *amount = a;
-    return col;
-}
-
-const Color kAmber = rgb(236, 160, 52);  // a disc that has gone missing
-
 void Scene::draw_badge(Canvas& c, const GameSlot& g, float cx, float cy, float size, float alpha, float ignite,
                        float focus) {
     if (alpha <= 0.01f) return;
@@ -1134,8 +732,8 @@ void Scene::draw_header(Canvas& c, const SceneState& s, float enter) {
     }
     if (!still_) draw_sparks(c, x0 + tw + d.width("TM", px) * 0.5f, base - px * 0.3f, age - 0.34f, 91u, 22,
                              -kPi * 0.5f, kPi * 1.7f, 420.f);
-    fonts_.ui.draw(c, "TWISTED METAL  \xC2\xB7  RECOMPILED", 9 * u_, 48 * u_, 44 * u_ + 32 * u_ * 0.36f + 19 * u_,
-                   kMuted, 0.9f * enter, 2.4f * u_);
+    fonts_.ui.draw(c, "TWISTED METAL  \xC2\xB7  RECOMPILED", 10 * u_, 48 * u_, 44 * u_ + 32 * u_ * 0.36f + 19 * u_,
+                   kWarm, 0.9f * enter, 1.7f * u_);
 
     const float right = W - 48 * u_;
     const Font& ui = fonts_.ui;
@@ -1280,31 +878,8 @@ void Scene::draw_sparks(Canvas& c, float x, float y, float age, uint32_t seed, i
 // ---------------------------------------------------------------------------
 // The XMB itself.
 
-// The part of the width the list has before the card about the picked row.
-static constexpr float kCardLeft = 0.5f;
-
-// The card's place; the open settings and pages take the same one.
-static Rect card_place(float W, float H, float u) {
-    return {W * kCardLeft + 12 * u, 158 * u, W * (1.f - kCardLeft) - 60 * u, H - 158 * u - 74 * u};
-}
-
-// What sets each game's vehicles apart on the Mods page.
-struct GameLook {
-    const char* year;
-    Color colour, bright;
-};
-static const GameLook& look_of(int game) {
-    static const GameLook looks[] = {{"1995", rgb(206, 92, 26), rgb(255, 170, 104)},
-                                     {"1996", rgb(196, 20, 30), rgb(255, 150, 150)},
-                                     {"1998", rgb(78, 142, 44), rgb(178, 226, 142)},
-                                     {"1999", rgb(126, 66, 190), rgb(208, 172, 255)},
-                                     {"2001", rgb(24, 128, 190), rgb(150, 214, 255)}};
-    return looks[std::clamp(game, 0, 4)];
-}
-
 void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter) {
-    const float W = float(c.width()), H = float(c.height());
-    const bool still = m.reduce_motion();
+    const float W = float(c.width());
     const float rowY = 42 * u_, spacing = 104 * u_;
     const float navX = W * 0.5f - spacing * float(m.categories().size() - 1) * 0.5f;
     const float catAt = m.category_at();
@@ -1375,989 +950,14 @@ void Scene::draw_xmb(Canvas& c, const Model& m, const SceneState& s, float enter
     const int shown = std::clamp(int(std::lround(catAt)), 0, int(cats.size()) - 1);
     const float columnAlpha = enter * std::max(0.f, 1.f - std::fabs(float(shown) - catAt) * 2.f);
     if (columnAlpha <= 0.01f) return;
-    const std::vector<Item> items = m.items(shown);
-    const float at = m.item_at(shown);
-    bool any_disc = false;
-    for (const GameSlot& g : m.games()) any_disc = any_disc || !g.disc.empty();
-    const float columnX = 96 * u_ + (float(shown) - catAt) * 60 * u_ + slide * 0.6f;
-    const Rect place = card_place(W, H, u_);
-    const float panelLeft = std::min(place.x, W - (400.f * u_ + 40.f * u_) * m.panel_open());
-    // The list scrolls inside its own space, keeping the picked row in view.
-    const std::vector<std::string> tabs = m.tabs(shown);
-    const float listTop = 158 * u_, listH = H - 74 * u_ - listTop, step = 48 * u_, wide = 14 * u_;
-    const float content = float(items.size()) * step + 2 * wide;
-    const float scroll = std::clamp(at * step + wide + step * 0.5f - listH * 0.5f, 0.f, std::max(0.f, content - listH));
-    const auto item_y = [&](float off) {
-        return listTop - scroll + (off + at + 0.5f) * step + wide * (1.f + std::clamp(off, -1.f, 1.f));
-    };
-    // The tabs, over the list.
-    if (!tabs.empty()) {
-        float tx = 48 * u_;
-        const float px = 13.5f * u_, th = 30 * u_, ty = 112 * u_;
-        for (int t = 0; t < int(tabs.size()); ++t) {
-            const bool open = t == m.tab(shown);
-            const float tw = fonts_.ui.width(tabs[size_t(t)], px) + 26 * u_;
-            const Rect r{tx, ty, tw, th};
-            Hit hit{r, shown, -1, -1, false};
-            hit.tab = t;
-            add_hit(hit);
-            const Color own = shown == Model::kMods ? look_of(t).colour : accent_;  // each game its own
-            fill_round_rect(c, r, th * 0.5f, open ? own : rgb(40, 22, 24), columnAlpha * (open ? 0.85f : 0.7f));
-            stroke_round_rect(c, r, th * 0.5f, std::max(1.f, u_), open ? rgb(255, 150, 150) : rgb(150, 120, 122),
-                              columnAlpha * (open ? 0.7f : 0.35f));
-            fonts_.ui.draw(c, tabs[size_t(t)], px, tx + 13 * u_, ty + th * 0.5f + fonts_.ui.ascent(px) * 0.36f, kInk,
-                           columnAlpha * (open ? 1.f : 0.72f));
-            tx += tw + 8 * u_;
-        }
-    } else {
-        fonts_.title.draw(c, upper(cats[size_t(shown)].name), 26 * u_, 48 * u_, 136 * u_, kInk, columnAlpha * 0.9f, 0.8f * u_);
-    }
-    if (scroll > 1.f || content - listH - scroll > 1.f) {
-        // How far down the list this is.
-        const float len = listH * listH / content, y = listTop + scroll / content * listH;
-        fill_round_rect(c, {28 * u_, y, 3 * u_, len}, 1.5f * u_, kInk, 0.22f * columnAlpha);
-    }
     const Color usual = accent_;
-    if (shown == Model::kMods) accent_ = look_of(m.tab(shown)).colour;  // its rows light up in its own colour
-    const float listSpeed = still_ ? 0.f : std::clamp(m.item_speed(shown), -30.f, 30.f);
-    for (int j = 0; j < int(items.size()); ++j) {
-        const Item& it = items[size_t(j)];
-        const float off0 = float(j) - at;
-        const float focus = std::max(0.f, 1.f - std::fabs(off0));
-        // Rows further from the selection lag a little behind a quick move,
-        // so the list stretches as it goes and gathers up as it stops.
-        const float off = off0 + listSpeed * 0.012f * std::min(std::fabs(off0), 4.f);
-        // Left alone for a while, the picked row floats gently.
-        const bool picked = j == m.item(shown);
-        const float bob = (picked && float_ > 0.f) ? float_ * 2.4f * u_ * (breath(s.time, 0.2f, 23u) - 0.5f) : 0.f;
-        const float cy = item_y(off) + bob;
-        const float fade_far = clamp01((cy - listTop + 4 * u_) / (22 * u_)) * clamp01((listTop + listH - cy + 4 * u_) / (22 * u_));
-        // Items deal in from the left one after another when a category opens.
-        // Each row's delay varies a little, as if set down by hand, and each
-        // runs just past its place before settling into it.
-        const float delay = 0.025f * std::max(0.f, (cy - listTop) / step) +
-                            0.018f * hash01(uint32_t(j) * 977u + uint32_t(shown) * 131u + moves_ * 7u);
-        const float dealT = still_ ? 1.f : clamp01((float(s.time - category_moved_) - delay) / 0.26f);
-        const float deal = ease(dealT);
-        // While the menu rests, the rows other than the picked one dim back.
-        const float resting = picked ? 1.f : 1.f - 0.4f * rest_;
-        const float alpha = columnAlpha * (0.74f + 0.26f * focus) * fade_far * deal * resting;
-        if (alpha < 0.02f) continue;
-        const float dealX = (1.f - ease_back(dealT)) * -40.f * u_;
-        const bool game = it.action == Action::play;
-        const float tile = game ? (32.f + 30.f * focus) * u_ : (32.f + 10.f * focus) * u_;
-        const float colX = columnX + dealX;
-        const float rowLeft = colX - 48 * u_;
-        const float rowRight = std::min(panelLeft - 24 * u_, colX + 600 * u_);
-        const float rowH = std::max(tile, 46.f * u_) + 14 * u_ * focus;
-        // The glass stretches along a quick move and springs back as it lands.
-        const float stretch = std::min(1.f, std::fabs(listSpeed) * 0.12f) * focus;
-        const float selH = rowH * (1.f + 0.16f * stretch);
-        const float lean = std::clamp(listSpeed, -8.f, 8.f) * 0.9f * u_ * focus;
-        const Rect selection{rowLeft, cy - selH * 0.5f + lean, std::max(0.f, rowRight - rowLeft), selH};
-        if (alpha >= 0.14f) {
-            const float hh = std::min(23.f * u_, rowH * 0.5f);
-            add_hit({{rowLeft, cy - hh, std::max(0.f, rowRight - rowLeft), 2 * hh}, shown, j, -1, false});
-        }
-        const float highlight = focus * focus * (3 - 2 * focus) * columnAlpha;
-        if (highlight > 0.01f) {
-            const float moved = (still_ || j != m.item(shown)) ? 10.f : float(s.time - std::max(item_moved_, category_moved_)) - 0.05f;
-            draw_selection(c, selection, highlight, s.time, still, moved < 0.f ? 10.f : moved, press_amount(false));
-        }
-        if (game) {
-            const float tileAlpha = std::min(1.f, alpha * 1.25f);
-            const bool current = j == m.item(shown);
-            const float since = still_ ? 10.f : float(s.time - std::max(item_moved_, category_moved_));
-            const float ignite = current ? clamp01(1.f - since / 0.6f) : 0.f;
-            draw_badge(c, m.games()[size_t(it.arg)], colX, cy, tile, tileAlpha, ignite * ignite, focus);
-        }
-        if (!game) {
-            const float iconAlpha = std::min(1.f, alpha * 1.25f);
-            const float iconSize = tile * (0.62f + 0.08f * focus);
-            if (it.action == Action::add_disc && !any_disc && !still_) {
-                // With no disc added yet, this row is where to start, so it
-                // glows softly, like a light left on.
-                const float b = breath(s.time, 0.22f, 77u);
-                glow(c, colX, cy, iconSize * 1.3f, accent_, (0.18f + 0.22f * b) * iconAlpha);
-            }
-            float hop = 0.f;
-            if (it.action == Action::surprise && j == m.item(shown) && !still_) {
-                // The die gives a little hop as the selection lands on it, as if tossed.
-                const float since = float(s.time - std::max(item_moved_, category_moved_));
-                if (since >= 0.f && since < 0.55f) hop = std::sin(since / 0.55f * kPi) * 7.f * u_ * (1.f - since / 0.55f * 0.4f);
-            }
-            draw_icon(c, it.icon, colX, cy - hop, iconSize, kInk, iconAlpha);
-        }
-        const float textX = colX + tile * 0.5f + 16 * u_;
-        const float textW = std::max(0.f, rowRight - textX - 16 * u_);
-        if (focus > 0.5f) {
-            const float tpx = 30 * u_, dpx = 13.5f * u_, tr = 0.6f * u_;
-            const std::string title = ellipsize(fonts_.title, upper(it.title), tpx, textW - tr * 24);
-            const float block = fonts_.title.ascent(tpx) + 8 * u_ + fonts_.body.ascent(dpx);
-            const float top = cy - block * 0.5f;
-            const float tb = top + fonts_.title.ascent(tpx);
-            const float a = std::min(1.f, alpha * (0.4f + 0.6f * focus));
-            const bool current = j == m.item(shown);
-            const float since = still_ ? 10.f : float(s.time - std::max(item_moved_, category_moved_));
-            const float heat = current ? clamp01(1.f - since / 0.4f) * 0.8f : 0.f;
-            cascade_text(c, fonts_.title, title, tpx, textX, tb, tr, heat, a, kInk, rgb(208, 200, 200),
-                         current ? since : 10.f);
-            if (current && !still_ && since < 1.f)
-                draw_sparks(c, textX - 6 * u_, cy, since, moves_ * 131u + 3u, 12, 0.f, kPi * 0.9f, 340.f);
-            float dx = textX;
-            // The detail settles in under the title a moment after the move.
-            const float settle = (current && !still_) ? ease(clamp01((since - 0.06f) / 0.3f)) : 1.f;
-            const float dy = tb + 8 * u_ + fonts_.body.ascent(dpx) + (1.f - settle) * 6.f * u_;
-            std::string body = it.detail;
-            // Every selected row carries a small glass chip at the right of its
-            // name: a setting's current choice, a game's disc state, or what
-            // pressing it does. The line under it keeps only the description.
-            std::string value;
-            bool lit = true;
-            const size_t cut = it.detail.find("  \xC2\xB7  ");
-            bool dot = false;
-            if (it.action == Action::option) {
-                value = it.detail.substr(0, cut);
-                if (cut != std::string::npos) body = it.detail.substr(cut + 6);
-                // A changed setting lights its chip, so changes stand out.
-                lit = Model::changed(m.options()[size_t(it.arg)]);
-                // Just after a change, the line under the name says what
-                // happened in plain words, then goes back to its description.
-                if (current && !still_ && s.time - value_changed_ < 2.4 && s.time >= value_changed_) {
-                    std::string v = value;
-                    for (size_t d; (d = v.find("  ")) != std::string::npos;) v.erase(d, 1);
-                    body = std::string(it.title) + " is now " + v + ".";
-                }
-            } else if (game) {
-                const GameSlot& g = m.games()[size_t(it.arg)];
-                if (g.disc.empty()) { value = "Not added"; lit = false; }
-                else if (!g.disc_found) { value = "Disc not found"; lit = false; body = "Choose the disc image again"; }
-                else {
-                    value = "Ready";
-                    dot = true;
-                    if (cut != std::string::npos) body = it.detail.substr(cut + 6);
-                    body += "  \xC2\xB7  " + m.played_text(it.arg);
-                }
-            } else if (it.action == Action::reset_settings) {
-                value = "Reset";
-                lit = m.changed_count() > 0;
-            } else if (it.action == Action::open_folder) {
-                value = "Open folder";
-            } else if (it.action == Action::info) {
-                value = "View";
-            } else if (it.action == Action::self_test) {
-                value = "Run";
-            } else if (it.action == Action::add_disc) {
-                value = "Browse";
-            }
-            if (!value.empty()) {
-                for (size_t d; (d = value.find("  ")) != std::string::npos;) value.erase(d, 1);
-                const float vpx = 13.f * u_;
-                const float vw = fonts_.body.width(value, vpx, 0.f);
-                const float chipH = 26.f * u_, padX = 11.f * u_;
-                const float dotW = dot ? 12.f * u_ : 0.f;
-                const float titleMid = tb - fonts_.title.ascent(tpx) * 0.42f;
-                const Rect chip{rowRight - 18.f * u_ - vw - 2 * padX - dotW, titleMid - chipH * 0.5f, vw + 2 * padX + dotW, chipH};
-                if (chip.x > textX + fonts_.title.width(title, tpx, tr) + 20.f * u_) {
-                    const float ca = a * focus * settle;
-                    // Just after the setting changed: the chip flares and its
-                    // new value rolls up into place.
-                    const float vage = (current && it.action == Action::option && !still_)
-                                           ? float(s.time - value_changed_) : 10.f;
-                    const float flare = vage < 0.6f ? (1.f - vage / 0.6f) : 0.f;
-                    const float roll = ease(clamp01(vage / 0.32f));
-                    const Color rim = lit ? mix(accent_, rgb(255, 140, 140), 0.35f + 0.5f * flare) : rgb(120, 108, 110);
-                    if (flare > 0.f) {
-                        glow(c, chip.x + chip.w * 0.5f, chip.y + chipH * 0.5f, chip.w * 0.7f, accent_, 0.5f * flare * ca);
-                        // A thin ring that grows out from the chip and fades.
-                        const float grow = (1.f - flare) * 8.f * u_;
-                        stroke_round_rect(c, {chip.x - grow, chip.y - grow, chip.w + 2 * grow, chip.h + 2 * grow},
-                                          chipH * 0.5f + grow, 1.2f * u_, rgb(255, 120, 126), 0.8f * flare * ca);
-                    }
-                    fill_round_rect(c, chip, chipH * 0.5f, rgb(22, 8, 10), 0.55f * ca);
-                    fill_round_rect(c, {chip.x, chip.y, chip.w, chip.h * 0.5f}, chipH * 0.5f, rgb(255, 255, 255), 0.04f * ca);
-                    stroke_round_rect(c, chip, chipH * 0.5f, 1.f * u_, rim, 0.7f * ca);
-                    if (dotW > 0.f) {
-                        const float bx = chip.x + padX + 3.f * u_, by = chip.y + chipH * 0.5f;
-                        const float pulse = still_ ? 1.f : 0.65f + 0.35f * breath(s.time, 0.26f, 5u);
-                        glow(c, bx, by, 8.f * u_, accent_, 0.45f * pulse * ca);
-                        fill_circle(c, bx, by, 3.f * u_, rgb(255, 110, 116), ca);
-                    }
-                    const float vb = chip.y + chipH * 0.5f + fonts_.body.ascent(vpx) * 0.36f + (1.f - roll) * 10.f * u_;
-                    if (roll < 1.f) c.set_clip(chip);
-                    fonts_.body.draw(c, value, vpx, chip.x + padX + dotW, vb, lit ? kInk : rgb(200, 190, 192),
-                                     0.95f * ca * roll);
-                    if (roll < 1.f) c.reset_clip();
-                    if (it.action == Action::open_folder && Folder(it.arg) == Folder::memcards)
-                        for (const GameSlot& g : m.games()) {
-                            if (it.title != g.title) continue;
-                            // The game's two memory cards beside the chip, lit
-                            // for each one in use, dealt in one after the other.
-                            for (int k = 0; k < 2; ++k) {
-                                const float cw = 12.f * u_, chh = 16.f * u_;
-                                const float in = still_ ? 1.f : ease_back(clamp01((since - 0.12f - 0.08f * float(k)) / 0.3f));
-                                const Rect card{chip.x - 12.f * u_ - float(2 - k) * (cw + 4.f * u_) + 4.f * u_,
-                                                chip.y + (chipH - chh) * 0.5f + (1.f - in) * 8.f * u_, cw, chh};
-                                const bool used = k < g.cards;
-                                const float aa = ca * clamp01(in);
-                                if (used) {
-                                    glow(c, card.x + cw * 0.5f, card.y + chh * 0.5f, cw, game_colour(g.id), 0.25f * aa);
-                                    fill_round_rect(c, card, 2.f * u_, mix(game_colour(g.id), kInk, 0.2f), 0.8f * aa);
-                                }
-                                stroke_round_rect(c, card, 2.f * u_, std::max(1.f, 1.f * u_), used ? kInk : rgb(150, 140, 142),
-                                                  (used ? 0.55f : 0.65f) * aa);
-                                line(c, card.x + cw * 0.62f, card.y + 0.6f * u_, card.x + cw - 0.6f * u_, card.y + chh * 0.28f,
-                                     std::max(1.f, 1.f * u_), rgb(0, 0, 0), 0.5f * aa);
-                            }
-                        }
-                } else if (it.action == Action::option) {
-                    body = it.detail;
-                }
-            }
-            const float avail = std::max(0.f, textW - (dx - textX));
-            const float full = fonts_.body.width(body, dpx, 0.f);
-            const float da = a * 0.88f * focus * settle;
-            if (full <= avail || still_ || !current) {
-                const std::string detail = ellipsize(fonts_.body, body, dpx, avail);
-                fonts_.body.draw(c, detail, dpx, dx, dy, kWarm, da);
-            } else {
-                // Too long to fit: hold the start for a moment, then scroll it
-                // along like the XMB does, looping with a gap.
-                const float gap = 60.f * u_, speed = 34.f * u_, hold = 2.4f;
-                const float loop = full + gap;
-                const float phase = std::fmod(since, hold + loop / speed);
-                const float off = phase < hold ? 0.f : (phase - hold) * speed;
-                const float asc = fonts_.body.ascent(dpx), desc = -fonts_.body.descent(dpx);
-                c.set_clip({dx, dy - asc - 4.f * u_, avail, asc + desc + 8.f * u_});
-                fonts_.body.draw(c, body, dpx, dx - off, dy, kWarm, da);
-                if (off > 0.f) fonts_.body.draw(c, body, dpx, dx - off + loop, dy, kWarm, da);
-                c.reset_clip();
-            }
-        } else {
-            const Font& f = fonts_.display;
-            const float ipx = 21 * u_, tr = 0.6f * u_;
-            const std::string title = ellipsize(f, upper(it.title), ipx, textW - tr * 20);
-            const float base = cy + f.ascent(ipx) * 0.36f;
-            f.draw(c, title, ipx, textX + 0.8f * u_, base + 1.4f * u_, rgb(0, 0, 0), 0.55f * alpha, tr);
-            // Games still waiting for their disc sit back a little, so the
-            // ready ones stand out.
-            const bool waiting = game && m.games()[size_t(it.arg)].disc.empty();
-            f.draw(c, title, ipx, textX, base, waiting ? rgb(176, 166, 168) : rgb(226, 220, 220), alpha * (waiting ? 0.8f : 1.f),
-                   tr);
-            // A setting shows its current choice at the right of its row, the
-            // way the XMB does, and a game says when its disc is missing.
-            std::string value;
-            bool warm = false;
-            // What sits just left of the value: a game's state as a small dot
-            // in its own colour, or a game's two memory cards.
-            int mark = 0;  // 1 game dot, 2 memory cards
-            const GameSlot* slot = nullptr;
-            if (game) { slot = &m.games()[size_t(it.arg)]; mark = 1; }
-            else if (it.action == Action::open_folder && Folder(it.arg) == Folder::memcards)
-                for (const GameSlot& g : m.games())
-                    if (it.title == g.title) { slot = &g; mark = 2; }
-            if (it.action == Action::option) {
-                value = it.detail.substr(0, it.detail.find("  \xC2\xB7  "));
-                warm = Model::changed(m.options()[size_t(it.arg)]);
-            } else if (it.action == Action::reset_settings) {
-                const int n = m.changed_count();
-                if (n > 0) value = std::to_string(n) + " changed";
-                warm = n > 0;
-            } else if (it.action == Action::open_folder && Folder(it.arg) == Folder::memcards) {
-                // A game's saves: when it last saved, or that it has none yet.
-                const size_t at = it.detail.find("saved ");
-                value = at != std::string::npos               ? it.detail.substr(at)
-                        : it.detail.rfind("No saves", 0) == 0 ? std::string("No saves yet")
-                                                              : std::string("Open folder");
-            } else if (it.action == Action::open_folder) {
-                value = "Open folder";
-            } else if (it.action == Action::info) {
-                value = "View";
-            } else if (it.action == Action::self_test) {
-                value = "Run";
-            } else if (game) {
-                const GameSlot& g = m.games()[size_t(it.arg)];
-                if (g.disc.empty()) value = "Not added";
-                else if (!g.disc_found) value = "Disc not found";
-                else value = g.last_played > 0 ? "Played " + Model::ago(m.now(), g.last_played) : "Not played yet";
-            }
-            if (!value.empty()) {
-                const float vpx = 13.5f * u_;
-                const float vx = rowRight - 22.f * u_ - fonts_.body.width(value, vpx, 0.f);
-                if (vx > textX + f.width(title, ipx, tr) + 28.f * u_) {
-                    const float vb = cy + fonts_.body.ascent(vpx) * 0.36f;
-                    if (mark == 1 && slot) {
-                        // Ready games wear their own colour; an empty slot is a
-                        // hollow ring, and a lost disc is amber.
-                        const float mx = vx - 10.f * u_, my = cy;
-                        if (slot->disc.empty()) {
-                            stroke_circle(c, mx, my, 3.f * u_, std::max(1.f, 1.f * u_), rgb(150, 140, 142), 0.7f * alpha);
-                        } else {
-                            const Color col = slot->disc_found ? game_colour(slot->id) : kAmber;
-                            glow(c, mx, my, 7.f * u_, col, 0.3f * alpha);
-                            fill_circle(c, mx, my, 2.8f * u_, mix(col, kInk, 0.25f), 0.9f * alpha);
-                        }
-                    } else if (mark == 2 && slot) {
-                        // Two small memory cards, lit for each one in use.
-                        for (int k = 0; k < 2; ++k) {
-                            const float cw = 8.f * u_, ch = 11.f * u_;
-                            const Rect card{vx - 12.f * u_ - float(2 - k) * (cw + 3.f * u_) + 3.f * u_, cy - ch * 0.5f, cw, ch};
-                            const bool used = k < slot->cards;
-                            if (used) fill_round_rect(c, card, 1.6f * u_, mix(game_colour(slot->id), kInk, 0.2f), 0.75f * alpha);
-                            stroke_round_rect(c, card, 1.6f * u_, std::max(1.f, 0.9f * u_),
-                                              used ? kInk : rgb(150, 140, 142), (used ? 0.5f : 0.6f) * alpha);
-                            // The card's notched corner.
-                            line(c, card.x + cw * 0.62f, card.y + 0.5f * u_, card.x + cw - 0.5f * u_, card.y + ch * 0.28f,
-                                 std::max(1.f, 0.9f * u_), rgb(0, 0, 0), 0.5f * alpha);
-                        }
-                    }
-                    fonts_.body.draw(c, value, vpx, vx, vb, warm ? rgb(236, 196, 198) : rgb(196, 182, 184),
-                                     alpha * (warm ? 0.86f : 0.72f));
-                }
-            }
-        }
-    }
+    if (shown == Model::kMods) accent_ = look_of(m.tab(shown)).colour;  // the whole page takes its game's colour
+    const float side = (float(shown) - catAt) * 60 * u_ + slide * 0.6f;
+    draw_heading(c, m, shown, columnAlpha);
+    draw_stage(c, m, s, columnAlpha);
+    draw_list(c, m, s, shown, side, columnAlpha);
+    draw_menu(c, m, s, enter);
     accent_ = usual;
-    if (s.vehicle && m.category() == Model::kMods) draw_vehicle(c, m, s, enter);
-    else draw_detail(c, m, columnAlpha);
-    draw_panel(c, m, s, enter);
-}
-
-// A controller face button: a dark round cap with its symbol in the colour the
-// console gave it. kind: 1 cross, 2 circle, 3 square, 4 triangle.
-static void pad_button(Canvas& c, int kind, float bx, float cy, float r, float u, float alpha) {
-    fill_circle(c, bx, cy + 1.5f * u, r, rgb(0, 0, 0), 0.35f * alpha);
-    c.shade(
-        {bx - r - 1, cy - r - 1, 2 * r + 2, 2 * r + 2}, [&](float px, float py) { return sd_circle(px, py, bx, cy, r); },
-        [&](float, float py, float& a) {
-            const float v = clamp01((py - (cy - r)) / (2 * r));
-            a *= alpha * 0.82f;
-            return mix(rgb(62, 50, 52), rgb(22, 17, 18), v);
-        });
-    stroke_circle(c, bx, cy, r, std::max(1.f, 0.9f * u), rgb(236, 220, 222), 0.4f * alpha);
-    const float k = r * 0.4f, lw = std::max(1.f, r * 0.17f);
-    switch (kind) {
-    case 1:
-        line(c, bx - k, cy - k, bx + k, cy + k, lw, rgb(150, 190, 255), alpha);
-        line(c, bx - k, cy + k, bx + k, cy - k, lw, rgb(150, 190, 255), alpha);
-        break;
-    case 2: stroke_circle(c, bx, cy, r * 0.44f, lw, rgb(255, 120, 120), alpha); break;
-    case 3:
-        stroke_round_rect(c, {bx - k, cy - k, 2 * k, 2 * k}, r * 0.06f, lw, rgb(240, 150, 210), alpha);
-        break;
-    default: {
-        const float t = r * 0.5f;
-        const float pts[6] = {bx, cy - t, bx + t * 0.87f, cy + t * 0.5f, bx - t * 0.87f, cy + t * 0.5f};
-        for (int i = 0; i < 3; ++i) {
-            const int j = (i + 1) % 3;
-            line(c, pts[i * 2], pts[i * 2 + 1], pts[j * 2], pts[j * 2 + 1], lw, rgb(110, 230, 190), alpha);
-        }
-        break;
-    }
-    }
-}
-
-// The face button a line of a controls page is about, or 0.
-static int pad_kind(const std::string& label) {
-    if (label.rfind("Cross", 0) == 0) return 1;
-    if (label.rfind("Circle", 0) == 0) return 2;
-    if (label.rfind("Square", 0) == 0) return 3;
-    if (label.rfind("Triangle", 0) == 0) return 4;
-    return 0;
-}
-
-// A pane of dark glass with a soft shadow under it, a faint sheen across the
-// top and a thin lit edge, shared by the side panel and the progress card.
-static void glass_panel(Canvas& c, Rect panel, float radius, float u_, float alpha) {
-    c.shade(
-        {panel.x - 30 * u_, panel.y - 20 * u_, panel.w + 60 * u_, panel.h + 60 * u_},
-        [&](float x, float y) {
-            return sd_round_rect(x, y, {panel.x, panel.y + 10 * u_, panel.w, panel.h}, radius) - 26 * u_;
-        },
-        [&](float x, float y, float& a) {
-            const float d = sd_round_rect(x, y, {panel.x, panel.y + 10 * u_, panel.w, panel.h}, radius);
-            const float f = clamp01(1.f - (d + 6 * u_) / (32 * u_));
-            a *= f * f * 0.6f * alpha;
-            return rgb(0, 0, 0);
-        });
-    c.shade(
-        panel, [&](float x, float y) { return sd_round_rect(x, y, panel, radius); },
-        [&](float, float y, float& a) {
-            const float v = (y - panel.y) / panel.h;
-            a *= alpha * (0.93f - 0.05f * v);
-            return mix(rgb(40, 26, 22), rgb(16, 11, 10), clamp01(v * 1.6f));
-        });
-    c.shade(
-        {panel.x, panel.y, panel.w, 70 * u_},
-        [&](float x, float y) { return sd_round_rect(x, y, panel, radius); },
-        [&](float, float y, float& a) {
-            const float v = clamp01((y - panel.y) / (70 * u_));
-            a *= alpha * 0.10f * (1.f - v) * (1.f - v);
-            return rgb(255, 255, 255);
-        },
-        Blend::screen);
-    c.shade(
-        panel, [&](float x, float y) { return std::fabs(sd_round_rect(x, y, panel, radius) + 0.5f * u_) - 0.55f * u_; },
-        [&](float x, float y, float& a) {
-            const float k = clamp01(((x - panel.x) / panel.w + (y - panel.y) / panel.h) * 0.6f);
-            a *= alpha * (0.7f - 0.55f * k);
-            return mix(kAccent, rgb(236, 220, 222), k);
-        });
-}
-
-// The panel that opens on the right for a setting's choices or an info page.
-// What the picked row is about: a setting's choices, a game's disc and saves,
-// how ranked play works. It gives way to the panel when that opens.
-void Scene::draw_detail(Canvas& c, const Model& m, float shown) {
-    const float alpha = shown * (1.f - clamp01(m.panel_open()));
-    if (alpha <= 0.01f) return;
-    const Model::Detail d = m.detail();
-    if (d.title.empty()) return;
-    Rect card = card_place(float(c.width()), float(c.height()), u_);
-    const float pad = 24 * u_, x = card.x + pad, w = card.w - 2 * pad, end = card.y + card.h - 16 * u_;
-    {
-        // Only as tall as what it says.
-        float need = 24 * u_ + fonts_.title.ascent(28 * u_) + 46 * u_ + 21 * u_ * float(wrap(fonts_.body, d.about, 15 * u_, w).size());
-        need += 38 * u_ * float(d.choices.size());
-        if (d.choices.empty())
-            for (const InfoLine& l : d.lines)
-                need += 11 * u_ + 20 * u_ * float(wrap(fonts_.ui, l.value, 14.5f * u_, w - (l.label.empty() ? 0.f : 112 * u_)).size());
-        card.h = std::min(card.h, need + 22 * u_);
-    }
-    glass_panel(c, card, 14 * u_, u_, alpha * 0.9f);
-    float y = card.y + 24 * u_ + fonts_.title.ascent(28 * u_);
-    fonts_.title.draw(c, ellipsize(fonts_.title, upper(d.title), 28 * u_, w * 0.94f), 28 * u_, x, y, kInk, alpha, 0.6f * u_);
-    y += 30 * u_;
-    for (const std::string& l : wrap(fonts_.body, d.about, 15 * u_, w)) {
-        fonts_.body.draw(c, l, 15 * u_, x, y, kWarm, alpha * 0.92f);
-        y += 21 * u_;
-    }
-    if (d.choices.empty() && d.lines.empty()) return;
-    y += 6 * u_;
-    line(c, x, y, x + w, y, std::max(1.f, u_), rgb(220, 200, 204), 0.16f * alpha);
-    y += 10 * u_;
-    if (!d.choices.empty()) {
-        const float rh = std::min(38 * u_, (end - y) / float(d.choices.size()));
-        const float px = std::min(16 * u_, rh * 0.46f);
-        for (int i = 0; i < int(d.choices.size()); ++i) {
-            const bool on = i == d.current;
-            const float cy = y + rh * 0.5f, base = cy + fonts_.ui.ascent(px) * 0.36f;
-            if (on) fill_round_rect(c, {x - 10 * u_, y + 2 * u_, w + 20 * u_, rh - 4 * u_}, 8 * u_, accent_, 0.26f * alpha);
-            stroke_circle(c, x + 7 * u_, cy, 6 * u_, std::max(1.f, 1.3f * u_), on ? kInk : rgb(150, 136, 138), 0.8f * alpha);
-            if (on) fill_circle(c, x + 7 * u_, cy, 3 * u_, kInk, alpha);
-            std::string text = d.choices[size_t(i)];
-            for (size_t k; (k = text.find("  ")) != std::string::npos;) text.erase(k, 1);
-            fonts_.ui.draw(c, ellipsize(fonts_.ui, text, px, w - 110 * u_), px, x + 26 * u_, base, kInk, alpha * (on ? 1.f : 0.72f));
-            if (i == d.usual) {
-                const float tw = fonts_.body.width("Default", 12.5f * u_);
-                fonts_.body.draw(c, "Default", 12.5f * u_, x + w - tw, base, kWarm, alpha * 0.55f);
-            }
-            y += rh;
-        }
-        return;
-    }
-    const float px = 14.5f * u_, label = 112 * u_;
-    for (const InfoLine& l : d.lines) {
-        const float in = l.label.empty() ? 0.f : label;
-        const std::vector<std::string> text = wrap(fonts_.ui, l.value, px, w - in);
-        if (y + 24 * u_ > end) break;
-        fonts_.body.draw(c, l.label, 13.5f * u_, x, y + 17 * u_, kWarm, alpha * 0.62f);
-        for (const std::string& t : text) {
-            if (y + 20 * u_ > end) break;
-            fonts_.ui.draw(c, t, px, x + in, y + 17 * u_, kInk, alpha * 0.95f);
-            y += 20 * u_;
-        }
-        y += 11 * u_;
-    }
-}
-
-// The ground each game's vehicles stand on: a road, a city from above, a ring
-// of light, a checkered floor, a playroom rug.
-void Scene::draw_stage(Canvas& c, Rect f, int game, float time, float alpha) {
-    const GameLook& look = look_of(game);
-    const float cx = f.x + f.w * 0.5f, rx = f.w * 0.5f, ry = f.h * 0.5f, cy = f.y + ry;
-    const float spin = still_ ? 0.f : time * 0.9f;
-    for (int y = std::max(c.clip_y0(), int(f.y)); y < std::min(c.clip_y1(), int(f.y + f.h)); ++y)
-        for (int x = std::max(c.clip_x0(), int(f.x)); x < std::min(c.clip_x1(), int(f.x + f.w)); ++x) {
-            // Where this point is on a round floor seen from low down.
-            const float px = (float(x) + 0.5f - cx) / rx, py = (float(y) + 0.5f - cy) / ry, d = std::sqrt(px * px + py * py);
-            if (d >= 1.f) continue;
-            const float u = px * std::cos(spin) + py * std::sin(spin), v = py * std::cos(spin) - px * std::sin(spin);
-            const float edge = clamp01((1.f - d) * 5.f);
-            float a = 0.10f, lit = 0;
-            switch (game) {
-            case 0: a = std::fabs(u) < 0.42f ? 0.26f : 0.08f;
-                lit = std::fabs(u) < 0.03f && std::fmod(v + 2.f, 0.4f) < 0.24f ? 1.f : 0.f; break;
-            case 1: lit = std::min(std::fmod(u + 2.f, 0.25f), std::fmod(v + 2.f, 0.25f)) < 0.03f ? 0.55f : 0.f; break;
-            case 2: lit = std::fabs(d - 0.9f) < 0.035f || std::fabs(d - 0.62f) < 0.012f ? 0.9f : 0.f; break;
-            case 3: lit = (int(std::floor(u * 5.f)) + int(std::floor(v * 5.f))) & 1 ? 0.34f : 0.f; break;
-            default: {
-                const float gx = std::fmod(u + 2.f, 0.25f) - 0.125f, gy = std::fmod(v + 2.f, 0.25f) - 0.125f;
-                lit = gx * gx + gy * gy < 0.0022f ? 0.8f : 0.f;
-            }
-            }
-            c.put(x, y, mix(look.colour, look.bright, lit), alpha * edge * std::max(a, lit * 0.5f));
-        }
-}
-
-// How high a number is among the game's vehicles, drawn the way that game
-// would: a bar, blocks, bullets, diamonds or beads.
-void Scene::draw_meter(Canvas& c, Rect bar, int game, float share, bool changed, float alpha) {
-    const GameLook& look = look_of(game);
-    const Color on = changed ? rgb(255, 196, 84) : mix(look.colour, look.bright, 0.3f);
-    if (game == 0) {
-        fill_round_rect(c, bar, bar.h / 2, kInk, alpha * 0.13f);
-        fill_round_rect(c, {bar.x, bar.y, std::max(bar.h, bar.w * share), bar.h}, bar.h / 2, on, alpha * 0.95f);
-        return;
-    }
-    const int n = game == 1 ? 12 : game == 2 ? 20 : 14;
-    const float step = bar.w / float(n), mid = bar.y + bar.h / 2;
-    for (int i = 0; i < n; ++i) {
-        const float fill = clamp01(share * float(n) - float(i)), x = bar.x + step * float(i);
-        const Color ink = mix(kInk, on, fill > 0 ? 1.f : 0.f);
-        const float a = alpha * (0.13f + 0.82f * fill);
-        if (game == 1) {
-            fill_round_rect(c, {x, bar.y, step - 2 * u_, bar.h}, 1.f * u_, ink, a);
-        } else if (game == 2) {
-            fill_round_rect(c, {x, mid - bar.h, step * 0.55f, bar.h * 2}, step * 0.27f, ink, a);
-        } else {
-            const float r = std::min(step * 0.4f, bar.h * 1.05f);
-            if (game == 4) fill_circle(c, x + step / 2, mid, r, ink, a);
-            else
-                c.shade({x, mid - r, step, 2 * r},
-                        [&](float px, float py) { return (std::fabs(px - x - step / 2) + std::fabs(py - mid) - r) * 0.7f; },
-                        [&](float, float, float& k) { k *= a; return ink; });
-        }
-    }
-}
-
-void Scene::draw_vehicle(Canvas& c, const Model& m, const SceneState& s, float enter) {
-    const VehicleCard& v = *s.vehicle;
-    const float alpha = enter * clamp01(1.f - 2.f * std::fabs(m.category_at() - float(Model::kMods))) *
-                        (1.f - clamp01(m.panel_open()));
-    if (alpha <= 0.01f) return;
-    const Rect card = card_place(float(c.width()), float(c.height()), u_);
-    glass_panel(c, card, 14 * u_, u_, alpha * 0.9f);
-    const float pad = 18 * u_, statW = std::min(232 * u_, card.w * 0.44f);
-    const GameLook& look = look_of(v.game);
-    if (!v.page) {
-        fonts_.display.draw(c, ellipsize(fonts_.display, v.name, 28 * u_, card.w - statW - 3 * pad), 28 * u_, card.x + pad,
-                            card.y + 40 * u_, kInk, alpha, 1.f * u_);
-        // The game it is from, over its numbers.
-        const std::string from = v.game >= 0 && v.game < int(m.games().size()) ? upper(m.tabs(Model::kMods)[size_t(v.game)]) : "";
-        const Rect tag{card.x + card.w - pad - statW, card.y + 18 * u_, statW, 28 * u_};
-        fill_round_rect(c, tag, 6 * u_, look.colour, alpha * 0.92f);
-        const float px = 13 * u_, yw = fonts_.ui.width(look.year, px);
-        fonts_.ui.draw(c, ellipsize(fonts_.ui, from, px, statW - yw - 30 * u_), px, tag.x + 10 * u_, tag.y + 18.5f * u_, kInk, alpha);
-        fonts_.ui.draw(c, look.year, px, tag.x + tag.w - yw - 10 * u_, tag.y + 18.5f * u_, kInk, alpha * 0.75f);
-    }
-    // The picture, in what is left of the stats.
-    const Rect pic = v.page ? Rect{card.x + 8 * u_, card.y + 8 * u_, card.w - 16 * u_, card.h - 16 * u_}
-                            : Rect{card.x + pad, card.y + 48 * u_, card.w - statW - 3 * pad, card.h - 62 * u_};
-    if (v.pixels.empty() || v.width <= 0 || v.height <= 0) {
-        float y = pic.y + pic.h * 0.45f;
-        for (const std::string& l : wrap(fonts_.body, v.note, 14 * u_, pic.w)) {
-            fonts_.body.draw(c, l, 14 * u_, pic.x, y, kInk, alpha * 0.7f);
-            y += 20 * u_;
-        }
-    } else {
-        const float k = std::min(pic.w / float(v.width), pic.h / float(v.height));
-        const float w = float(v.width) * k, h = float(v.height) * k, x0 = pic.x + (pic.w - w) / 2, y0 = pic.y + (pic.h - h) / 2;
-        if (!v.page) {
-            const float fh = w * 0.34f;
-            draw_stage(c, {x0, y0 + h * 0.72f - fh / 2, w, fh}, v.game, float(std::fmod(s.time, 6283.0)), alpha);
-        }
-        for (int y = std::max(c.clip_y0(), int(y0)); y < std::min(c.clip_y1(), int(y0 + h)); ++y)
-            for (int x = std::max(c.clip_x0(), int(x0)); x < std::min(c.clip_x1(), int(x0 + w)); ++x) {
-                const int sx = std::clamp(int((float(x) + 0.5f - x0) / k), 0, v.width - 1),
-                          sy = std::clamp(int((float(y) + 0.5f - y0) / k), 0, v.height - 1);
-                const uint32_t p = v.pixels[size_t(sy) * size_t(v.width) + size_t(sx)];
-                c.put(x, y, rgb(int(p & 255), int(p >> 8 & 255), int(p >> 16 & 255)), alpha * float(p >> 24) / 255.f);
-            }
-    }
-    if (v.page) return;
-    // Its numbers, down the right side.
-    const float sx = card.x + card.w - pad - statW, room = card.h - 72 * u_;
-    const float line_h = std::min(38 * u_, room / float(std::max<size_t>(1, v.stats.size())));
-    float y = card.y + 62 * u_;
-    if (v.stats.empty()) fonts_.body.draw(c, "No numbers for this one", 13.5f * u_, sx, y + 12 * u_, kInk, alpha * 0.7f);
-    const int tuning = m.tune_row();
-    if (tuning >= 0) {
-        Hit whole{card, -1, -1, -1, true};
-        add_hit(whole);
-    }
-    for (size_t row = 0; row < v.stats.size(); ++row) {
-        const VehicleCard::Stat& t = v.stats[row];
-        const Rect all{sx - 14 * u_, y - line_h * 0.12f, statW + 28 * u_, line_h * 0.98f};
-        for (int side = 0; side < 2; ++side) {  // left half: less, right half: more
-            Hit hit{{all.x + float(side) * all.w / 2, all.y, all.w / 2, all.h}, -1, -1, -1, false};
-            hit.number = int(row);
-            hit.steps = side ? 1 : -1;
-            add_hit(hit);
-        }
-        if (int(row) == tuning) {
-            fill_round_rect(c, all, 7 * u_, look.colour, alpha * 0.45f);
-            stroke_round_rect(c, all, 7 * u_, std::max(1.f, u_), look.bright, alpha * 0.8f);
-            for (int side = 0; side < 2; ++side) {
-                const float ax = side ? all.x + all.w - 4.5f * u_ : all.x + 4.5f * u_, ay = all.y + all.h / 2, dir = side ? -1.f : 1.f;
-                for (int i = -1; i <= 1; i += 2) line(c, ax, ay, ax + dir * 4 * u_, ay + float(i) * 5 * u_, 1.8f * u_, kInk, alpha);
-            }
-        }
-        const float px = std::min(13.5f * u_, line_h * 0.44f);
-        const Color ink = t.changed ? rgb(255, 196, 84) : kInk;
-        const float vw = fonts_.ui.width(t.value, px);
-        fonts_.body.draw(c, ellipsize(fonts_.body, t.label, px, statW - vw - 10 * u_), px, sx, y + px, kInk, alpha * 0.8f);
-        fonts_.ui.draw(c, t.value, px, sx + statW - vw, y + px, ink, alpha);
-        const Rect bar{sx, y + px + line_h * 0.17f, statW, std::max(2.f, line_h * 0.11f)};
-        draw_meter(c, bar, v.game, t.share, t.changed, alpha);
-        y += line_h;
-    }
-}
-
-void Scene::draw_panel(Canvas& c, const Model& m, const SceneState& s, float enter) {
-    const float open = m.panel_open();
-    if (open <= 0.01f) return;
-    const float W = float(c.width()), H = float(c.height());
-    const Rect place = card_place(W, H, u_);
-    const bool narrow = (m.panel() != Model::Panel::none ? m.panel() : last_panel_) == Model::Panel::menu;
-    const float pw = narrow ? 400 * u_ : place.w;
-    // The spring can carry the panel a little past its place as it lands.
-    const float px = W - 48 * u_ - pw + (1.f - (open < 1.f ? ease(open) : open)) * 60.f * u_;
-    const float alpha = ease(open) * enter;
-    // While closing, keep drawing what was open.
-    const Model::Panel kind = m.panel() != Model::Panel::none ? m.panel() : last_panel_;
-    std::string title, about;
-    std::vector<std::string> choices;
-    std::vector<InfoLine> lines;
-    int current = -1;
-    const bool show_menu = kind == Model::Panel::menu;
-    const bool show_options = kind == Model::Panel::options || show_menu;
-    if (show_menu) {
-        title = m.menu_title();
-        for (const MenuEntry& e : m.menu()) choices.push_back(e.label);
-    } else if (show_options) {
-        const Option& o = m.options()[size_t(m.panel_option())];
-        title = o.title;
-        about = o.about;
-        for (auto& ch : o.choices) choices.push_back(ch.first);
-        current = o.value;
-    } else {
-        title = m.info_heading();
-        lines = m.info(m.panel_info());
-        if (m.panel_info() == InfoKind::keyboard)
-            about = "Press a key to try it: it lights up here. Esc closes this page.";
-        else if (m.panel_info() == InfoKind::gamepad)
-            about = "Press a button to try it: it lights up here. Circle closes this page.";
-        else if (m.panel_info() == InfoKind::lobby)
-            about = "Each match opens the game; this page comes back after it. Back leaves the lobby.";
-    }
-    const float pad = 22 * u_;
-    const float apx = 13.5f * u_, aline = 18 * u_;
-    const std::vector<std::string> about_lines =
-        about.empty() ? std::vector<std::string>{} : wrap(fonts_.body, about, apx, pw - 2 * pad);
-    const float rowH = show_options ? 38 * u_ : 32 * u_;
-    const int rows = show_options ? int(choices.size()) : int(lines.size());
-    const float header = 54 * u_ + float(about_lines.size()) * aline;
-    // Info values that don't fit run onto a second line rather than being cut.
-    const float info_vpx = 14.5f * u_, info_line = 19.f * u_;
-    std::vector<std::vector<std::string>> info_text(lines.size());
-    float extra = 0.f;
-    if (!show_options)
-        for (size_t i = 0; i < lines.size(); ++i) {
-            const bool plain = m.panel_info() != InfoKind::keyboard &&
-                               !(m.panel_info() == InfoKind::about && lines[i].label == "Games");
-            if (!plain) continue;
-            // Online rows without a label use the label's column too.
-            const float label_room = lines[i].label.empty() && online_page(m.panel_info()) ? 0.f : 104 * u_;
-            const float room = pw - 2 * pad - label_room - (pad_kind(lines[i].label) ? 26.f * u_ : 0.f) - 14.f * u_;
-            std::vector<std::string> w = wrap(fonts_.ui, lines[i].value, info_vpx, room);
-            if (w.size() > 2) {
-                std::string rest = w[1];
-                for (size_t k = 2; k < w.size(); ++k) rest += " " + w[k];
-                w.resize(2);
-                w[1] = ellipsize(fonts_.ui, rest, info_vpx, room);
-            }
-            if (w.empty()) w.push_back(lines[i].value);
-            extra += float(w.size() - 1) * info_line;
-            info_text[i] = std::move(w);
-        }
-    float ph = header + float(rows) * rowH + extra + 18 * u_;
-    const float maxH = place.h;
-    ph = std::min(ph, maxH);
-    const float py = place.y;
-    const Rect panel{px, py, pw, ph};
-    const float radius = 14 * u_;
-    add_hit({panel, -1, -1, -1, true});
-    // Shadow, glass and edge.
-    glass_panel(c, panel, radius, u_, alpha);
-    // A line of the menu's colour draws along the top edge as it opens.
-    const float opened = still_ ? 10.f : float(s.time - panel_opened_);
-    {
-        const float grow = ease(clamp01((opened - 0.05f) / 0.45f));
-        const float lw = (pw - 2 * radius) * grow;
-        if (lw > 1.f) {
-            const float ly = panel.y + 1.2f * u_;
-            glow(c, panel.x + radius + lw, ly, 10.f * u_, accent_, 0.5f * alpha * (1.f - grow * 0.6f));
-            fill_round_rect(c, {panel.x + radius, ly - 0.8f * u_, lw, 1.6f * u_}, 0.8f * u_,
-                            mix(accent_, rgb(255, 150, 150), 0.3f), 0.8f * alpha);
-        }
-    }
-    // Header, written in letter by letter.
-    const float tx = panel.x + pad;
-    const float tpx = 24 * u_;
-    const std::string head = ellipsize(fonts_.title, upper(title), tpx, pw - 2 * pad);
-    cascade_text(c, fonts_.title, head, tpx, tx, panel.y + 20 * u_ + fonts_.title.ascent(tpx), 0.6f * u_, 0, alpha, kInk,
-                 rgb(208, 200, 200), opened - 0.06f);
-    float y = panel.y + 52 * u_;
-    for (const std::string& l : about_lines) {
-        fonts_.body.draw(c, l, apx, tx, y + fonts_.body.ascent(apx) - 3 * u_, kWarm, alpha * 0.85f);
-        y += aline;
-    }
-    line(c, tx, y + 4 * u_, panel.x + pw - pad, y + 4 * u_, 1.f * u_, rgb(220, 200, 204), 0.16f * alpha);
-    y += 10 * u_;
-    const float list_top = y, list_h = std::max(0.f, panel.y + panel.h - y - 8 * u_);
-    // Long lists scroll to keep the choice in view.
-    float scroll = 0;
-    const float content = float(rows) * rowH;
-    const float choice_at = show_menu ? m.menu_choice_at() : m.panel_choice_at();
-    if (show_options && content > list_h + 0.5f)
-        scroll = std::clamp(choice_at * rowH - (list_h - rowH) * 0.5f, 0.f, content - list_h);
-    c.set_clip({panel.x, list_top, panel.w, list_h});
-    y -= scroll;
-    if (show_options) {
-        const float sel_y = y + choice_at * rowH;
-        draw_selection(c, {panel.x + 8 * u_, sel_y + 3 * u_, pw - 22 * u_, rowH - 6 * u_}, alpha, s.time,
-                       m.reduce_motion(), 10.f, press_amount(true));
-        for (int i = 0; i < rows; ++i) {
-            const float ry = y + float(i) * rowH;
-            if (ry + rowH > list_top && ry < list_top + list_h) {
-                const float t0 = std::max(ry, list_top), t1 = std::min(ry + rowH, list_top + list_h);
-                add_hit({{panel.x, t0, pw, t1 - t0}, -1, -1, i, true});
-            }
-            const float focus = std::max(0.f, 1.f - std::fabs(float(i) - choice_at));
-            // Rows deal in from the right, one after another, as the panel opens.
-            const float dealT = still_ ? 1.f
-                                       : clamp01((float(s.time - panel_opened_) - 0.08f - 0.045f * float(i) -
-                                                  0.016f * hash01(uint32_t(i) * 613u + moves_)) / 0.28f);
-            const float deal = ease(dealT);
-            const float rx = (1.f - ease_back(dealT)) * 26.f * u_;
-            if (show_menu) {
-                // An options menu line: its icon, then what it does, in the
-                // menu's lighter face. Lines that remove or reset are red.
-                const MenuEntry& e = m.menu()[size_t(i)];
-                const Color col = e.danger ? rgb(255, 150, 152) : kInk;
-                const float la = alpha * deal * (0.66f + 0.34f * focus);
-                draw_icon(c, e.icon, tx + 20 * u_ + rx, ry + rowH * 0.5f, 20 * u_, col, la);
-                const float lpx = 15.5f * u_;
-                const std::string text = ellipsize(fonts_.ui, e.label, lpx, pw - 2 * pad - 50 * u_);
-                fonts_.ui.draw(c, text, lpx, tx + 44 * u_ + rx, ry + rowH * 0.5f + fonts_.ui.ascent(lpx) * 0.36f, col, la,
-                               0.2f * u_);
-                continue;
-            }
-            const Font& f = fonts_.display;
-            const float ipx = 20 * u_;
-            const std::string text = ellipsize(f, choices[size_t(i)], ipx, pw - 2 * pad - 30 * u_);
-            f.draw(c, text, ipx, tx + 10 * u_ + rx, ry + rowH * 0.5f + f.ascent(ipx) * 0.36f, kInk,
-                   alpha * deal * (0.72f + 0.28f * focus), 0.5f * u_);
-            if (i == current) {
-                // A check mark for the value in use, drawn as if by pen: the
-                // short stroke, then the long one.
-                const float mx = panel.x + pw - pad - 8 * u_ + rx, my = ry + rowH * 0.5f;
-                const float since = still_ ? 10.f : float(s.time - std::max(panel_opened_, value_changed_)) - 0.25f;
-                const float k1 = ease(clamp01(since / 0.09f)), k2 = ease(clamp01((since - 0.09f) / 0.16f));
-                if (k1 > 0.f)
-                    line(c, mx - 6 * u_, my, mx - 6 * u_ + 4 * u_ * k1, my + 4 * u_ * k1, 1.8f * u_, kHot, alpha * deal);
-                if (k2 > 0.f)
-                    line(c, mx - 2 * u_, my + 4 * u_, mx - 2 * u_ + 8 * u_ * k2, my + 4 * u_ - 9 * u_ * k2, 1.8f * u_, kHot,
-                         alpha * deal);
-                if (k2 > 0.f && k2 < 1.f) glow(c, mx - 2 * u_ + 8 * u_ * k2, my + 4 * u_ - 9 * u_ * k2, 7 * u_, accent_, 0.6f * alpha);
-            }
-        }
-    } else {
-        const float label_w = 104 * u_, lpx = 13.5f * u_, vpx = 14.5f * u_;
-        const InfoKind info = m.panel_info();
-        // Key caps on the keyboard page take turns to be pressed: one every
-        // second or so, working down the page and round again.
-        int cap_index = 0;
-        int caps_total = 0;
-        if (info == InfoKind::keyboard)
-            for (const InfoLine& l : lines) {
-                if (l.value == "Arrow keys") { caps_total += 4; continue; }
-                caps_total += 1;
-                for (size_t a = 0; (a = l.value.find("  /  ", a)) != std::string::npos; a += 5) ++caps_total;
-            }
-        auto lit_of = [&](unsigned bit) {
-            for (int b = 0; b < 16; ++b)
-                if (bit == (1u << b)) return button_lit_[b];
-            return 0.f;
-        };
-        auto tap = [&](double t, int idx) {
-            if (caps_total <= 0 || t < 0.0) return 0.f;
-            const double beat = 0.85;
-            const double ph = std::fmod(t / beat, double(caps_total));
-            const float d = float(ph - double(idx));
-            if (d < 0.f || d > 1.f) return 0.f;
-            return d < 0.15f ? d / 0.15f : std::max(0.f, 1.f - (d - 0.15f) / 0.45f);
-        };
-        float row_y = y;
-        for (int i = 0; i < rows; ++i) {
-            const float ry = row_y;
-            const float rh = rowH + (info_text[size_t(i)].empty() ? 0.f : float(info_text[size_t(i)].size() - 1) * info_line);
-            row_y += rh;
-            const float base = ry + rowH * 0.5f + fonts_.ui.ascent(vpx) * 0.36f;
-            const float dealT = still_ ? 1.f
-                                       : clamp01((float(s.time - panel_opened_) - 0.08f - 0.035f * float(i) -
-                                                  0.016f * hash01(uint32_t(i) * 613u + moves_)) / 0.28f);
-            const float deal = ease(dealT);
-            const float rx = (1.f - ease_back(dealT)) * 26.f * u_, ra = alpha * deal;
-            float lx = tx + rx;
-            // A key or button the player is trying lights its whole row.
-            float row_lit = 0.f;
-            const bool trying = info == InfoKind::keyboard || info == InfoKind::gamepad;
-            if (trying)
-                for (unsigned b : line_buttons(lines[size_t(i)].label)) row_lit = std::max(row_lit, lit_of(b));
-            // Once every key on the row has been tried, a tick is drawn at its
-            // end, as if by pen.
-            {
-                const std::vector<unsigned> bits = !trying ? std::vector<unsigned>{}
-                                                           : line_buttons(lines[size_t(i)].label);
-                double done = bits.empty() ? -1 : 0;
-                for (unsigned b : bits)
-                    for (int q = 0; q < 16; ++q)
-                        if (b == (1u << q)) done = first_tried_[q] < 0 || done < 0 ? -1 : std::max(done, first_tried_[q]);
-                if (done >= 0) {
-                    const float mx = panel.x + pw - pad - 8 * u_ + rx, my = ry + rowH * 0.5f;
-                    const float since = still_ ? 10.f : float(s.time - done) - 0.12f;
-                    const float k1 = ease(clamp01(since / 0.09f)), k2 = ease(clamp01((since - 0.09f) / 0.16f));
-                    if (k1 > 0.f)
-                        line(c, mx - 6 * u_, my, mx - 6 * u_ + 4 * u_ * k1, my + 4 * u_ * k1, 1.8f * u_, kHot, ra);
-                    if (k2 > 0.f)
-                        line(c, mx - 2 * u_, my + 4 * u_, mx - 2 * u_ + 8 * u_ * k2, my + 4 * u_ - 9 * u_ * k2, 1.8f * u_,
-                             kHot, ra);
-                    if (k2 > 0.f && k2 < 1.f)
-                        glow(c, mx - 2 * u_ + 8 * u_ * k2, my + 4 * u_ - 9 * u_ * k2, 7 * u_, accent_, 0.6f * ra);
-                }
-            }
-            if (row_lit > 0.01f) {
-                const Rect band{tx - 10 * u_ + rx, ry + 3 * u_, panel.x + pw - pad + 10 * u_ - tx, rh - 6 * u_};
-                fill_round_rect(c, band, 8 * u_, accent_, 0.24f * row_lit * ra, Blend::screen);
-                stroke_round_rect(c, band, 8 * u_, std::max(1.f, 1.f * u_), rgb(255, 140, 140), 0.35f * row_lit * ra);
-                if (pad_kind(lines[size_t(i)].label))
-                    glow(c, tx + 8 * u_ + rx, ry + rowH * 0.5f, 16 * u_, accent_, 0.7f * row_lit * ra);
-            }
-            if (const int k = pad_kind(lines[size_t(i)].label)) {
-                pad_button(c, k, tx + 8 * u_ + rx, ry + rowH * 0.5f, 8 * u_, u_, ra);
-                lx += 22 * u_;
-            }
-            fonts_.body.draw(c, ellipsize(fonts_.body, lines[size_t(i)].label, lpx, label_w - 8 * u_ - (lx - tx - rx)),
-                             lpx, lx, base, kMuted, ra);
-            const std::string& value = lines[size_t(i)].value;
-            const float vx = tx + (value.size() && lines[size_t(i)].label.empty() && online_page(info) ? 0.f : label_w) + rx;
-            if (info == InfoKind::keyboard) {
-                // Keys drawn as keys. Every so often one sinks and lights, in
-                // turn down the page, as if someone were trying them out.
-                std::vector<std::string> keys;
-                for (size_t a = 0;;) {
-                    const size_t b = value.find("  /  ", a);
-                    keys.push_back(value.substr(a, b == std::string::npos ? std::string::npos : b - a));
-                    if (b == std::string::npos) break;
-                    a = b + 5;
-                }
-                const bool arrows = value == "Arrow keys";
-                const int count = arrows ? 4 : int(keys.size());
-                const std::vector<unsigned> keys_of = line_buttons(lines[size_t(i)].label);
-                const float ch = 22.f * u_, kpx = 12.5f * u_, cyy = ry + rowH * 0.5f;
-                float kx = vx;
-                for (int k = 0; k < count; ++k) {
-                    const int idx = cap_index++;
-                    // Starting from the first key, a moment after the page opens.
-                    const bool demo = !still_ && s.time - tried_at_ > 6.0;
-                    float pressed = demo ? tap(double(opened) - 0.9, idx) : 0.f;
-                    if (size_t(k) < keys_of.size()) pressed = std::max(pressed, lit_of(keys_of[size_t(k)]));
-                    const std::string name = arrows ? std::string() : keys[size_t(k)];
-                    const float cw = arrows ? ch : std::max(ch, fonts_.ui.width(name, kpx, 0.2f * u_) + 14.f * u_);
-                    const Rect cap{kx, cyy - ch * 0.5f + pressed * 1.6f * u_, cw, ch};
-                    if (pressed > 0.f) glow(c, cap.x + cw * 0.5f, cap.y + ch * 0.5f, cw * 0.8f, accent_, 0.45f * pressed * ra);
-                    key_cap(c, cap, u_, ra);
-                    if (pressed > 0.f) {
-                        const float r = std::min(cap.h * 0.5f, 6.f * u_);
-                        fill_round_rect(c, cap, r, accent_, 0.35f * pressed * ra, Blend::screen);
-                        stroke_round_rect(c, cap, r, std::max(1.f, 1.f * u_), rgb(255, 140, 140), 0.7f * pressed * ra);
-                    }
-                    const Color ink = mix(kInk, rgb(255, 150, 150), pressed);
-                    if (arrows) {
-                        // Left, up, down, right.
-                        static const float dir[4][2] = {{-1, 0}, {0, -1}, {0, 1}, {1, 0}};
-                        const float mx = cap.x + cw * 0.5f, my = cap.y + ch * 0.5f, l = 4.5f * u_, lw = 1.4f * u_;
-                        const float dx = dir[k][0], dy = dir[k][1];
-                        line(c, mx - dx * l, my - dy * l, mx + dx * l, my + dy * l, lw, ink, ra);
-                        line(c, mx + dx * l, my + dy * l, mx + dx * l * 0.2f - dy * l * 0.6f, my + dy * l * 0.2f + dx * l * 0.6f,
-                             lw, ink, ra);
-                        line(c, mx + dx * l, my + dy * l, mx + dx * l * 0.2f + dy * l * 0.6f, my + dy * l * 0.2f - dx * l * 0.6f,
-                             lw, ink, ra);
-                    } else {
-                        fonts_.ui.draw(c, name, kpx, cap.x + (cw - fonts_.ui.width(name, kpx, 0.2f * u_)) * 0.5f,
-                                       cap.y + ch * 0.5f + fonts_.ui.ascent(kpx) * 0.38f, ink, ra, 0.2f * u_);
-                    }
-                    kx += cw + (arrows ? 4.f * u_ : 0.f);
-                    if (!arrows && k + 1 < count) {
-                        const float sw = fonts_.body.width("/", lpx, 0.f);
-                        fonts_.body.draw(c, "/", lpx, kx + 7.f * u_, base, kMuted, ra);
-                        kx += sw + 14.f * u_;
-                    }
-                }
-            } else if (info == InfoKind::gamepad && pad_kind(lines[size_t(i)].label)) {
-                // Where the button sits on the pad: four dots in a diamond,
-                // with this one lit in its colour.
-                const int k = pad_kind(lines[size_t(i)].label);
-                static const float spot[5][2] = {{0, 0}, {0, 1}, {1, 0}, {-1, 0}, {0, -1}};
-                static const Color tint[5] = {rgb(0, 0, 0), rgb(150, 190, 255), rgb(255, 120, 120), rgb(240, 150, 210),
-                                              rgb(110, 230, 190)};
-                const float dcx = vx + 9.f * u_, dcy = ry + rowH * 0.5f, d = 6.f * u_;
-                const float pulse = still_ ? 1.f : 0.7f + 0.3f * breath(s.time, 0.3f, uint32_t(k) * 17u);
-                for (int q = 1; q <= 4; ++q) {
-                    const float qx = dcx + spot[q][0] * d, qy = dcy + spot[q][1] * d;
-                    if (q == k) {
-                        glow(c, qx, qy, 7.f * u_, tint[q], 0.5f * pulse * ra);
-                        fill_circle(c, qx, qy, 2.6f * u_, tint[q], ra);
-                    } else {
-                        stroke_circle(c, qx, qy, 2.2f * u_, std::max(1.f, 0.8f * u_), rgb(150, 140, 142), 0.6f * ra);
-                    }
-                }
-                for (size_t q = 0; q < info_text[size_t(i)].size(); ++q)
-                    fonts_.ui.draw(c, info_text[size_t(i)][q], vpx, vx + 26.f * u_, base + float(q) * info_line, kInk, ra,
-                                   0.3f * u_);
-            } else if (info == InfoKind::about && lines[size_t(i)].label == "Games") {
-                // The games as their own small tags, each in its colour once its
-                // disc is ready, popping in one after another.
-                float gx = vx;
-                const float th = 20.f * u_, gpx = 11.5f * u_;
-                int n = 0;
-                for (const GameSlot& g : m.games()) {
-                    const float pop = still_ ? 1.f : ease_back(clamp01((opened - 0.3f - 0.06f * float(n++)) / 0.3f));
-                    const std::string mark = g.badge;
-                    const float tw = std::max(th, fonts_.ui.width(mark, gpx) + 12.f * u_);
-                    const float w2 = tw * pop, h2 = th * pop;
-                    if (pop > 0.02f) {
-                        const Rect tag{gx + (tw - w2) * 0.5f, ry + (rowH - h2) * 0.5f, w2, h2};
-                        const Color col = g.disc_found ? scale(game_colour(g.id), 0.75f) : rgb(70, 64, 66);
-                        fill_round_rect(c, tag, h2 * 0.5f, col, ra);
-                        if (pop > 0.6f)
-                            fonts_.ui.draw(c, mark, gpx, gx + (tw - fonts_.ui.width(mark, gpx)) * 0.5f,
-                                           ry + rowH * 0.5f + fonts_.ui.ascent(gpx) * 0.38f, kInk, ra);
-                    }
-                    gx += tw + 5.f * u_;
-                }
-                fonts_.body.draw(c, "USA", lpx, gx + 3.f * u_, base, kMuted, ra);
-            } else {
-                for (size_t q = 0; q < info_text[size_t(i)].size(); ++q)
-                    fonts_.ui.draw(c, info_text[size_t(i)][q], vpx, vx, base + float(q) * info_line, kInk, ra, 0.3f * u_);
-            }
-            if (i + 1 < rows)
-                line(c, tx, ry + rh, panel.x + pw - pad, ry + rh, 1.f * u_, rgb(236, 220, 222), 0.06f * alpha);
-        }
-    }
-    c.reset_clip();
 }
 
 // ---------------------------------------------------------------------------
@@ -2381,10 +981,25 @@ const char* Scene::main_action(const Model& m) const {
             case Action::add_disc: act = "Add disc"; break;
             case Action::surprise: act = "Pick for me"; break;
             case Action::option: act = "Change"; break;
-            case Action::info: act = "View"; break;
+            case Action::info: act = it.arg == int(InfoKind::about) ? "View" : "Try them"; break;
+            case Action::vehicle: act = "Tools"; break;
             case Action::open_folder: act = "Open"; break;
             case Action::self_test: act = "Run"; break;
             case Action::quit: act = "Quit"; break;
+            case Action::reset_settings: act = "Reset"; break;
+            case Action::update: act = "Update"; break;
+            case Action::online_sign_in: act = "Sign in"; break;
+            case Action::online_sign_out: act = "Sign out"; break;
+            case Action::online_ranked: act = "Find a match"; break;
+            case Action::online_profile:
+            case Action::online_leaderboard: act = "Refresh"; break;
+            case Action::choose_look:
+            case Action::choose_name: act = "Change"; break;
+            case Action::change_disc: act = "Add disc"; break;
+            case Action::edit_stats:
+            case Action::open_mods: act = "Open"; break;
+            case Action::show_mods: act = "Import"; break;
+            case Action::none: act = ""; break;  // nothing to press
             default: break;
             }
         }
@@ -2396,7 +1011,7 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
     const float W = float(c.width()), H = float(c.height());
     const float base = H - 30 * u_;
     const Font& body = fonts_.body;
-    const float hpx = 14 * u_;
+    const float hpx = 15 * u_;
     // Hints, laid out from the right.
     struct Hint {
         int glyph;  // 0 key, 1 cross, 2 circle, 3 arrow keys, 4 triangle
@@ -2428,21 +1043,25 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
             Blend::screen);
     }
     const char* act = main_action(m);
+    const bool lobby = m.panel() == Model::Panel::info && m.panel_info() == InfoKind::lobby;
     const bool menu = !panel && m.has_menu();
     if (s.pad_hints) {
-        if (m.panel() == Model::Panel::info) hints = {{2, "", "Close"}};
+        if (m.panel() == Model::Panel::text) hints = {{1, "", "Type"}, {4, "", "Delete"}, {0, "L1  R1", "Shift"}, {2, "", "Cancel"}};
+        else if (m.panel() == Model::Panel::info) hints = {{2, "", lobby ? "Leave" : "Close"}};
         else if (m.tune_row() >= 0) hints = {{3, "", "Change"}, {0, "L1  R1", "By ten"}, {4, "", "As on the disc"}, {2, "", "Done"}};
         else hints = {{1, "", panel ? "Choose" : act}, {2, "", "Back"}};
         if (menu) hints.insert(hints.begin() + 1, {4, "", "Options"});
         if (!panel && !m.tabs(m.category()).empty()) hints.insert(hints.end() - 1, {0, "L1  R1", "Tab"});
     } else {
-        if (m.panel() == Model::Panel::info) hints = {{0, "Esc", "Close"}};
+        if (m.panel() == Model::Panel::text) hints = {{0, "Enter", "Done"}, {0, "Esc", "Cancel"}};
+        else if (m.panel() == Model::Panel::info) hints = {{0, "Esc", lobby ? "Leave" : "Close"}};
         else if (m.tune_row() >= 0) hints = {{3, "", "Change"}, {0, "Q  W", "By ten"}, {0, "Tab", "As on the disc"}, {0, "Esc", "Done"}};
         else hints = {{0, "Enter", panel ? "Choose" : act}, {0, "Esc", "Back"}};
         if (!panel) hints.insert(hints.begin() + 1, {3, "", "Section"});
         if (!panel && !m.tabs(m.category()).empty()) hints.insert(hints.begin() + 1, {0, "Q  W", "Tab"});
         if (menu) hints.insert(hints.begin() + 1, {0, "Tab", "Options"});
     }
+    if (hints.size() > 1 && hints.front().text.empty()) hints.erase(hints.begin());
     // The main hint's word rolls to its new one when it changes, and its key
     // lights for a moment when pressed.
     const float roll = still_ ? 1.f : ease(clamp01(float(s.time - act_at_) / 0.28f));
@@ -2510,7 +1129,7 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
         return;
     }
     // Status. While a game is got ready the progress card carries it instead.
-    if (s.status.empty() || (s.busy && !s.busy_title.empty())) return;
+    if (s.status.empty() || (s.busy && !s.busy_title.empty()) || (lobby && s.busy)) return;
     const float cy = base - body.ascent(hpx) * 0.36f;
     const float dot_x = 52 * u_;
     if (s.busy) {
@@ -2544,7 +1163,7 @@ void Scene::draw_busy_card(Canvas& c, const SceneState& s) {
     const float land = still_ ? 1.f : ease_back(shown);
     const Rect card{(W - cw) * 0.5f, (H - ch) * 0.5f + (1.f - land) * 18 * u_, cw, ch};
     fill_round_rect(c, card, 16 * u_, rgb(12, 8, 8), a);
-    glass_panel(c, card, 16 * u_, u_, a);
+    glass_panel(c, card, 16 * u_, u_, a, accent_);
     const float p = busy_shown_;  // below 0: no count to go by
     // The disc turns, quicker while there is a lot left to do, and a ring
     // round it fills as the work goes on, its leading end glowing.
@@ -2752,7 +1371,9 @@ void Scene::prepare(const Model& m, const SceneState& s) {
     }
     if (picked_game >= 0) {
         float a = 0.f;
-        const Color col = game_colour(m.games()[size_t(picked_game)].id, &a);
+        const GameLook& look = look_of(picked_game);
+        const Color col = look.colour;
+        a = look.tint;
         if (a > 0.f) { want = col; amount = a; }
     }
     // With Quit picked the room dims, as if the lights were going down.
@@ -2809,8 +1430,16 @@ void Scene::prepare(const Model& m, const SceneState& s) {
     if (target < 0.f || !s.busy) busy_shown_ = target;
     else if (busy_shown_ < 0.f || still_) busy_shown_ = target;
     else busy_shown_ += (target - busy_shown_) * (1.f - std::exp(-dt * 8.f));
+    // When a match's XP comes in, its count starts from here.
+    const Lobby::Earned& got = m.lobby().earned;
+    if (const long long total = got.known ? got.total : -1; total != earned_xp_) {
+        earned_xp_ = total;
+        earned_at_ = s.time;
+    }
     // The footer's main word, noted here so its roll is timed once a frame.
-    const std::string act = m.panel() == Model::Panel::info ? "Close"
+    // (The lobby says for itself how getting ready is going.)
+    const std::string act = m.panel() == Model::Panel::text ? (s.pad_hints ? "Type" : "Done")
+                            : m.panel() == Model::Panel::info ? (m.panel_info() == InfoKind::lobby ? "Leave" : "Close")
                             : m.panel() != Model::Panel::none ? "Choose"
                                                               : main_action(m);
     if (act != act_) {
@@ -2853,10 +1482,10 @@ void Scene::draw_welcome_back(Canvas& c, const Model& m, const SceneState& s, fl
     for (size_t i = 1; i < lines.size(); ++i) tw = std::max(tw, fonts_.body.width(lines[i], bpx));
     const float w = tw + pad * 2 + dot, h = 32.f * u_ + float(lines.size() - 1) * line_h + 12.f * u_;
     const Rect card{W * 0.5f - w * 0.5f, 22.f * u_ - (1.f - drop) * 16.f * u_, w, h};
-    glass_panel(c, card, 14.f * u_, u_, a);
+    glass_panel(c, card, 14.f * u_, u_, a, accent_);
     // A line of the game's colour draws itself along the top edge.
     const GameSlot& g = m.games()[size_t(std::max(0, m.last_session_game()))];
-    const Color col = game_colour(g.id, nullptr);
+    const Color col = look_of(game_index(g.id)).colour;
     const float run = still_ ? 1.f : ease(clamp01((age - 0.1f) / 0.6f));
     line(c, card.x + 16 * u_, card.y + 1.5f * u_, card.x + 16 * u_ + (w - 32 * u_) * run, card.y + 1.5f * u_, 1.6f * u_,
          col, 0.8f * a);
@@ -2937,6 +1566,36 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
     for (const Option& o : m.options()) values = values * 7 + o.value;
     if (seen_values_ >= 0 && values != seen_values_) value_changed_ = s.time;
     seen_values_ = values;
+    // The stage starts over when it has something else to show, and the parts
+    // of it follow one another in. A setting's picture slides between choices.
+    {
+        const std::vector<Item> list = m.items(m.category());
+        const int j = m.item(m.category());
+        const Item it = j >= 0 && j < int(list.size()) ? list[size_t(j)] : Item{};
+        const bool alone = m.panel() == Model::Panel::text || (m.panel() == Model::Panel::info && m.panel_info() == InfoKind::lobby);
+        std::string subject = std::to_string(m.category()) + "/" + std::to_string(m.tab(m.category())) + "/" + it.title;
+        if (alone) subject = m.panel() == Model::Panel::text ? "text" : "lobby" + std::to_string(int(m.lobby().stage)) + std::to_string(m.lobby().match);
+        else if (s.vehicle) subject = "vehicle " + std::to_string(s.vehicle->game) + s.vehicle->name + (s.vehicle->page ? " page" : "");
+        else if (it.action == Action::online_profile || it.action == Action::choose_look || it.action == Action::choose_name)
+            subject = m.profile() ? "profile" : "no profile";  // one card, whichever of its rows is picked
+        else if (it.action == Action::online_leaderboard) subject += m.board(m.board_shown()).known ? " known" : "";
+        if (subject != subject_) {
+            subject_ = subject;
+            stage_at_ = s.time;
+            art_at_ = -1;
+        }
+        if (it.action == Action::option) {
+            const Option& o = m.options()[size_t(it.arg)];
+            const float want = m.panel() == Model::Panel::options ? float(m.panel_choice()) : float(o.value);
+            const float step = last_frame_ < 0 ? 0.f : float(std::clamp(s.time - last_frame_, 0.0, 0.1));
+            art_at_ = still || art_at_ < 0 ? want : art_at_ + (want - art_at_) * (1.f - std::exp(-step * 9.f));
+        }
+        const float tab = float(m.tab(m.category())), step = last_frame_ < 0 ? 0.f : float(std::clamp(s.time - last_frame_, 0.0, 0.1));
+        if (still || tab_of_ != m.category()) tab_at_ = tab;
+        else tab_at_ += (tab - tab_at_) * (1.f - std::exp(-step * 16.f));
+        if (std::fabs(tab - tab_at_) < 0.002f) tab_at_ = tab;
+        tab_of_ = m.category();
+    }
     prepare(m, s);
     // Software drawing at 60 frames a second is heavy, so the screen is split
     // into bands of rows drawn on several threads at once. Each band draws the

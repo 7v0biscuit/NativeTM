@@ -14,12 +14,14 @@ import fake_oauth  # noqa: E402
 from hello import start_server  # noqa: E402
 
 
-def run(launcher, args, folder, name, timeout=60, follow_url=True):
-    """Runs one launcher command; signs in through the fake when it prints a URL."""
+def run(launcher, args, folder, name, timeout=60, follow_url=True, names=()):
+    """Runs one launcher command; signs in through the fake when it prints a URL,
+    and answers with the next of names each time it asks for one."""
+    asked = 0
     log = os.path.join(folder, name + ".log")
     env = dict(os.environ, NATIVETM_SIGNIN_URL_ONLY="1")
     with open(log, "w") as out:
-        proc = subprocess.Popen([launcher] + args, stdout=out, stderr=subprocess.STDOUT, env=env)
+        proc = subprocess.Popen([launcher] + args, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT, env=env)
         deadline = time.time() + timeout
         followed = False
         while proc.poll() is None and time.time() < deadline:
@@ -28,6 +30,10 @@ def run(launcher, args, folder, name, timeout=60, follow_url=True):
                 url = text.split("[nativetm] sign in at: ")[1].split()[0]
                 urllib.request.urlopen(url, timeout=10).read()  # follows the redirect to the callback
                 followed = True
+            if text.count("[nativetm] choose a name") > asked and asked < len(names):
+                proc.stdin.write((names[asked] + "\n").encode())
+                proc.stdin.flush()
+                asked += 1
             time.sleep(0.05)
         if proc.poll() is None:
             proc.kill()
@@ -69,6 +75,12 @@ def main():
                             folder, "taken")
             if code == 0 or "taken" not in out:
                 print(f"a taken name was accepted ({code}):\n{out}")
+                return 1
+            # Without --name it asks, and asks again when the name can't be had.
+            code, out = run(launcher, common + ["--online-data", pc3, "--sign-in", "discord"], folder, "asked",
+                            names=("rivet", "Moth"))
+            if code != 0 or "signed in as Moth" not in out or out.count("choose a name") != 2 or "taken" not in out:
+                print(f"choosing a name failed ({code}):\n{out}")
                 return 1
             # A locked icon is refused.
             code, out = run(launcher, common + ["--online-data", pc1, "--profile-set", "icon=1"], folder, "locked",
