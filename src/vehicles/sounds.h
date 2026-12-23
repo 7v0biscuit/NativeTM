@@ -1,5 +1,6 @@
 // The sounds a vehicle keeps for itself: its engine, its special, its driver.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
