@@ -49,8 +49,8 @@ TEST(online_signed_out_offers_sign_in_and_leaderboards) {
     o.available = true;
     o.ranked_open = {true, false, false, false, false};
     m.set_online(o);
-    // Play and Profile both ask to sign in.
-    for (int t : {0, 1}) {
+    // Play, Friends and Profile all ask to sign in.
+    for (int t : {0, 1, 2}) {
         m.set_tab(Model::kOnline, t);
         const std::vector<Item> list = m.items(4);
         CHECK_EQ(int(list.size()), 2);
@@ -60,7 +60,7 @@ TEST(online_signed_out_offers_sign_in_and_leaderboards) {
         CHECK(list[1].title == "Sign in with GitHub");
         CHECK_EQ(list[1].arg, 1);
     }
-    m.set_tab(Model::kOnline, 2);
+    m.set_tab(Model::kOnline, 3);
     const std::vector<Item> boards = m.items(4);
     CHECK_EQ(int(boards.size()), 2);
     CHECK(boards[0].title == "Level");
@@ -85,12 +85,12 @@ TEST(online_has_one_ranked_match_for_all_games) {
     CHECK_EQ(int(play.size()), 1);  // nobody chooses the game
     CHECK(play[0].title == "Find a ranked match");
     CHECK(play[0].action == Action::online_ranked);
-    m.set_tab(Model::kOnline, 1);
+    m.set_tab(Model::kOnline, 2);
     const std::vector<Item> me = m.items(4);
     CHECK(me[0].title == "Profile");
     CHECK(me[0].action == Action::online_profile);
     CHECK(me.back().action == Action::online_sign_out);
-    m.set_tab(Model::kOnline, 2);
+    m.set_tab(Model::kOnline, 3);
     const std::vector<Item> boards = m.items(4);
     CHECK_EQ(int(boards.size()), 2);
     CHECK(boards[1].title == "Ranked");
@@ -110,21 +110,22 @@ static OnlineProfile rook() {
 TEST(the_profile_page_shows_the_player_and_changes_their_look) {
     Model m(false);
     m.set_online(signed_in_state());
-    m.set_tab(Model::kOnline, 1);
+    m.set_tab(Model::kOnline, 2);
     m.point(Model::kOnline, 0);
     CHECK(m.profile() == nullptr);
     const OnlineProfile p = rook();
     m.set_profile(&p);
     CHECK(m.profile() && m.profile()->name == "Rook");
     const std::vector<Item> me = m.items(Model::kOnline);
-    CHECK_EQ(int(me.size()), 5);
+    CHECK_EQ(int(me.size()), 6);
     CHECK(me[0].value == "Level 3");
     CHECK(me[1].title == "Name" && me[1].value == "Rook");
-    CHECK(me[2].title == "Colour" && me[2].value == "Red");
-    CHECK(me[3].title == "Title" && me[3].value == "Rookie");
+    CHECK(me[2].title == "Picture" && me[2].value == "None");
+    CHECK(me[3].title == "Colour" && me[3].value == "Red");
+    CHECK(me[4].title == "Title" && me[4].value == "Rookie");
     // The colours: those the level has reached can be picked, the next ones say when.
-    m.point(Model::kOnline, 2);
-    m.press(Model::kOnline, 2);
+    m.point(Model::kOnline, 3);
+    m.press(Model::kOnline, 3);
     CHECK(m.panel() == Model::Panel::menu);
     CHECK_EQ(int(m.menu().size()), 3);
     CHECK(m.menu()[2].label == "Orange" && m.menu()[2].value == "Level 6");
@@ -134,11 +135,174 @@ TEST(the_profile_page_shows_the_player_and_changes_their_look) {
     const Request r = m.press_menu(0);
     CHECK(r.action == Action::online_look);
     CHECK_EQ(r.arg, 1000);  // colour 0
-    m.point(Model::kOnline, 3);
-    m.press(Model::kOnline, 3);
+    m.point(Model::kOnline, 4);
+    m.press(Model::kOnline, 4);
     CHECK_EQ(m.press_menu(0).arg, 2000);  // title 0
     m.set_profile(nullptr);
     CHECK(m.profile() == nullptr);
+}
+
+static void say(Model& m, std::initializer_list<const char*> lines) {
+    for (const char* l : lines) m.people_line(l);
+}
+static int row_of(const Model& m, const std::string& title) {
+    const std::vector<Item> list = m.items(Model::kOnline);
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].title == title) return int(i);
+    return -1;
+}
+static bool offers(const Model& m, const std::string& label) {
+    for (const MenuEntry& e : m.menu())
+        if (e.label == label) return !e.locked;
+    return false;
+}
+static Request choose(Model& m, const std::string& label) {
+    for (size_t i = 0; i < m.menu().size(); ++i)
+        if (m.menu()[i].label == label) return m.press_menu(int(i));
+    return {Action::quit, -1};
+}
+
+TEST(friends_requests_and_invitations_each_have_their_place) {
+    Model m(false);
+    m.set_online(signed_in_state());
+    m.set_tab(Model::kOnline, 1);
+    CHECK(m.tabs(Model::kOnline)[1] == "Friends");
+    CHECK_EQ(row_of(m, "Find a player"), 0);
+    say(m, {"ready\tMoth", "person\tAda\tfriends\taway\t300\t0\t2\tUnplaced\t1000\tRookie\tWhite\t-",
+            "person\tRook\tfriends\tonline\t0\t2\t12\tGold\t1310\tDriver\tRed\tabcd",
+            "person\tViper\tasked\thidden\t-1\t0\t3\tUnplaced\t1000\tRookie\tWhite\t-",
+            "person\tGrump\tblocked\thidden\t-1\t4\t3\tUnplaced\t1000\tRookie\tWhite\t-", "people-end"});
+    CHECK(m.tabs(Model::kOnline)[1] == "Friends (2)");  // Rook wrote, Viper asked; a blocked player never counts
+    CHECK(row_of(m, "Viper") < row_of(m, "Rook") && row_of(m, "Rook") < row_of(m, "Ada") && row_of(m, "Ada") < row_of(m, "Grump"));
+    CHECK(m.items(Model::kOnline)[size_t(row_of(m, "Rook"))].value == "2 new");
+    // Accepting a request.
+    m.point(Model::kOnline, row_of(m, "Viper"));
+    m.input(Input::confirm);
+    CHECK(m.panel() == Model::Panel::menu && m.about() == "Viper");
+    Request r = choose(m, "Accept the friend request");
+    CHECK(r.action == Action::person_tie && r.arg == kAccept && m.about() == "Viper");
+    // The picked player stays picked when an invitation goes on top.
+    m.point(Model::kOnline, row_of(m, "Rook"));
+    CHECK(m.shown_person() == "Rook");
+    m.people_line("event\tinvite\tAda");
+    CHECK(m.shown_person() == "Rook");
+    CHECK_EQ(row_of(m, "Ada"), 0);
+    // Playing needs a disc.
+    m.point(Model::kOnline, 0);
+    m.input(Input::confirm);
+    CHECK(!offers(m, "Play") && offers(m, "Not now"));
+    m.input(Input::back);
+    m.games()[0].disc = "a.cue";
+    m.games()[0].disc_found = true;
+    m.input(Input::confirm);
+    CHECK(choose(m, "Play").action == Action::play_join && m.about() == "Ada");
+    // A blocked player can only be let back or reported.
+    m.point(Model::kOnline, row_of(m, "Grump"));
+    m.input(Input::options);
+    CHECK(offers(m, "Unblock") && !offers(m, "Message") && !offers(m, "Invite to play"));
+    m.input(Input::back);
+    CHECK(m.panel() == Model::Panel::none);
+}
+
+TEST(looking_for_a_player) {
+    Model m(false);
+    m.set_online(signed_in_state());
+    m.set_tab(Model::kOnline, 1);
+    m.point(Model::kOnline, 0);
+    m.input(Input::confirm);
+    CHECK(m.panel() == Model::Panel::text);
+    m.type_text("r");
+    CHECK(m.finish_text().action == Action::none);
+    m.type_text("ook");
+    CHECK(m.finish_text().action == Action::find_text && m.text() == "rook");
+    say(m, {"ready\tMoth", "found\tRook\tnone\thidden\t-1\t0\t12\tGold\t1310\tDriver\tRed\tabcd", "found-end\trook"});
+    m.point(Model::kOnline, row_of(m, "Rook"));
+    m.input(Input::confirm);
+    const Request r = choose(m, "Add as a friend");
+    CHECK(r.action == Action::person_tie && r.arg == kAdd);
+    say(m, {"found-end\tzz"});
+    CHECK(row_of(m, "Nobody by that name") > 0);
+}
+
+TEST(a_conversation_opens_scrolls_and_takes_a_message) {
+    Model m(false);
+    m.set_online(signed_in_state());
+    m.set_tab(Model::kOnline, 1);
+    say(m, {"ready\tMoth", "person\tRook\tfriends\tonline\t0\t2\t12\tGold\t1310\tDriver\tRed\tabcd", "people-end"});
+    m.point(Model::kOnline, row_of(m, "Rook"));
+    m.input(Input::confirm);
+    CHECK(choose(m, "Message").action == Action::open_talk);
+    CHECK(m.panel() == Model::Panel::info && m.panel_info() == InfoKind::talk);
+    m.set_talk_reach(5);
+    m.input(Input::up);
+    m.input(Input::up);
+    m.update(1, true);
+    CHECK_EQ(int(m.talk_scroll()), 5);  // and no further
+    m.input(Input::last);
+    m.update(1, true);
+    CHECK_EQ(int(m.talk_scroll()), 0);
+    m.input(Input::confirm);
+    CHECK(m.panel() == Model::Panel::text && m.text_anything());
+    CHECK(m.finish_text().action == Action::none);  // nothing written
+    m.type_text("Hi! \xC3\xA9\xF0\x9F\x98\x80");
+    m.input(Input::options);  // takes a whole letter
+    CHECK(m.text() == "Hi! \xC3\xA9");
+    const Request r = m.finish_text();
+    CHECK(r.action == Action::send_message && m.about() == "Rook");
+    m.open_talk("Rook");
+    m.input(Input::confirm);
+    m.input(Input::back);  // changed their mind: back to the conversation
+    CHECK(m.panel() == Model::Panel::info && m.panel_info() == InfoKind::talk);
+    m.input(Input::back);
+    CHECK(m.panel() == Model::Panel::none);
+    // A message is never longer than the server takes, and never cut inside a letter.
+    m.ask_message("");
+    for (int i = 0; i < 300; ++i) m.type_text("\xC3\xA9");
+    CHECK_EQ(int(m.text().size()), 400);
+}
+
+TEST(a_player_on_the_leaderboard_has_a_page) {
+    Model m(false);
+    m.set_online(signed_in_state());
+    m.set_tab(Model::kOnline, 3);
+    m.point(Model::kOnline, 1);
+    Model::BoardPage page;
+    page.known = true;
+    page.board.rows = {{1, "Rook", 1500, "Gold", ""}, {2, "Viper", 1400, "Gold", ""}};
+    m.set_board(1, page);
+    m.press_choice(1);  // a click on the second row
+    CHECK(m.panel_info() == InfoKind::leaderboard);
+    CHECK_EQ(m.board_row(), 1);
+    CHECK(m.press_choice(1).action == Action::see_person);
+    CHECK(m.shown_person() == "Viper" && m.info_heading() == "Viper");
+    m.input(Input::confirm);
+    CHECK(m.panel() == Model::Panel::menu && offers(m, "Add as a friend"));
+    CHECK(m.shown_person() == "Viper");
+    m.input(Input::back);
+    CHECK(m.panel_info() == InfoKind::person);
+    m.input(Input::back);
+    CHECK(m.panel() == Model::Panel::info && m.panel_info() == InfoKind::leaderboard);
+}
+
+TEST(a_picture_is_tried_before_it_is_used) {
+    Model m(false);
+    m.set_online(signed_in_state());
+    m.set_tab(Model::kOnline, 2);
+    const OnlineProfile p = rook();
+    m.set_profile(&p);
+    m.point(Model::kOnline, row_of(m, "Picture"));
+    m.input(Input::confirm);
+    CHECK(!offers(m, "Remove your picture"));
+    Request r = choose(m, "Choose a picture");
+    CHECK(r.action == Action::choose_picture && r.arg == 0);
+    m.offer_picture();
+    CHECK(m.panel() == Model::Panel::menu && offers(m, "Use this picture"));
+    r = choose(m, "Use this picture");
+    CHECK(r.action == Action::choose_picture && r.arg == 1 && !m.picture_offered());
+    say(m, {"ready\tRook", "mine\tRook\tyou\tonline\t0\t0\t3\tUnplaced\t1000\tRookie\tRed\tabcd"});
+    CHECK(m.items(Model::kOnline)[size_t(row_of(m, "Picture"))].value == "Yours");
+    m.input(Input::confirm);
+    CHECK(choose(m, "Remove your picture").action == Action::remove_picture);
 }
 
 TEST(a_name_is_typed_on_keys_or_on_the_screen) {
@@ -193,7 +357,7 @@ TEST(a_name_is_typed_on_keys_or_on_the_screen) {
 TEST(leaderboards_open_to_scroll) {
     Model m(false);
     m.set_online(signed_in_state());
-    m.set_tab(Model::kOnline, 2);
+    m.set_tab(Model::kOnline, 3);
     m.point(Model::kOnline, 1);
     CHECK_EQ(m.board_shown(), 1);
     CHECK(m.input(Input::confirm).action == Action::online_leaderboard);

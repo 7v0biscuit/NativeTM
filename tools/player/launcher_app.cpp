@@ -23,12 +23,14 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <thread>
 
 #include "canvas.h"
 #include "model.h"
 #include "menu_pacer.h"
+#include "picture.h"
 #include "pointer.h"
 #include "scene.h"
 #include "text.h"
@@ -131,6 +133,39 @@ private:
     std::string err_, status_;
     std::function<void(bool, const std::string&)> done_;
 };
+
+// A picture's middle square made side pixels wide, every pixel of it counted.
+Face face_from(const std::vector<uint8_t>& rgba, int from, int side) {
+    Face f;
+    if (from <= 0 || side <= 0 || rgba.size() < size_t(from) * size_t(from) * 4) return f;
+    f.side = side = std::min(side, from);
+    f.pixels.resize(size_t(side) * size_t(side));
+    const double k = double(from) / side;
+    for (int y = 0; y < side; ++y)
+        for (int x = 0; x < side; ++x) {
+            double sum[4] = {}, all = 0;
+            for (int sy = int(y * k); sy < std::min(from, int(std::ceil((y + 1) * k))); ++sy)
+                for (int sx = int(x * k); sx < std::min(from, int(std::ceil((x + 1) * k))); ++sx) {
+                    const double w = (std::min((x + 1) * k, sx + 1.0) - std::max(x * k, double(sx))) * (std::min((y + 1) * k, sy + 1.0) - std::max(y * k, double(sy)));
+                    const uint8_t* p = &rgba[(size_t(sy) * size_t(from) + size_t(sx)) * 4];
+                    for (int c = 0; c < 3; ++c) sum[c] += w * p[c] * p[3];
+                    sum[3] += w * p[3];
+                    all += w;
+                }
+            const auto part = [&](double v) { return uint32_t(std::clamp(v, 0.0, 255.0) + 0.5); };
+            const double a = std::max(sum[3], 1e-9);
+            f.pixels[size_t(y) * size_t(side) + size_t(x)] =
+                part(sum[0] / a) | part(sum[1] / a) << 8 | part(sum[2] / a) << 16 | part(sum[3] / std::max(all, 1e-9)) << 24;
+        }
+    return f;
+}
+
+bool is_picture_file(const std::string& path) {
+    std::string e = fs::path(path).extension().string();
+    for (char& c : e) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return e == ".png" || e == ".jpg" || e == ".jpeg" || e == ".gif";
+}
+constexpr int kForPicture = -2;  // the file dialog was opened for a profile picture
 
 // The file dialog answers on another thread on some systems.
 struct DialogResult {
@@ -374,6 +409,45 @@ int run_launcher(const LauncherHost& host) {
             });
         }
     };
+
+    // The open line to the server: friends, messages, invitations, pictures.
+    // Its lines come in on a thread of its own, which starts it again if it ends.
+    struct PeopleLine {
+        std::mutex mutex;
+        std::vector<std::string> lines;
+        std::atomic<bool> stop{false}, ended{false};
+        std::thread thread;
+    };
+    auto line_in = std::make_shared<PeopleLine>();
+    if (host.online_available && host.run_people)
+        line_in->thread = std::thread([line_in, run = host.run_people] {
+            while (!line_in->stop) {
+                std::string err;
+                run([line_in](const std::string& l) {
+                    std::lock_guard<std::mutex> lock(line_in->mutex);
+                    line_in->lines.push_back(l);
+                }, err);
+                for (int i = 0; i < 20 && !line_in->stop; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+            line_in->ended = true;
+        });
+    auto tell = [&](const std::vector<std::string>& parts) {
+        if (host.tell_people) host.tell_people(nativetm::launcher::people_request(parts));
+    };
+    std::map<std::string, Face> faces;               // small pictures, by which one it is
+    std::map<std::string, std::string> face_files;   // their frames
+    std::set<std::string> face_asked;                // never twice, even when it failed
+    std::map<std::string, double> seen_at;           // when each page was asked for
+    std::string face_waiting, draft;                 // the picture being fetched; the message being sent
+    std::string shown_before;
+    double shown_since = 0, people_at = -100, face_since = 0;
+    Worker face_worker;
+    std::string portrait_is;                         // whose frames are held: a picture, or the file being tried
+    std::string trying;                              // the player's file, and its frames once it has been read
+    std::shared_ptr<nativetm::Picture> portrait_frames;
+    std::string trying_frames;
+    Face portrait;
+    const void* portrait_drawn = nullptr;            // the frame portrait was made from
 
     // The Vehicles page. Everything is read on its own thread; a change to the
     // stats file or a replaced model or texture is picked up while it shows.
@@ -759,6 +833,194 @@ int run_launcher(const LauncherHost& host) {
         return ok;
     };
 
+    auto try_picture = [&](const std::string& path) {
+        if (!model.people().ready) {
+            set_status(model.online().signed_in ? "The NativeTM server isn't answering" : "Sign in under Online to have a profile picture", true, 6);
+            return;
+        }
+        trying = path;
+        trying_frames.clear();
+        set_status("Reading the picture", false, 0);
+        tell({"picture-try", path});
+    };
+    auto hear = [&](const nativetm::launcher::PeopleNews& n) {
+        using Kind = nativetm::launcher::PeopleNews::Kind;
+        const bool talking = model.panel() == Model::Panel::info && model.panel_info() == InfoKind::talk;
+        const auto notice = [&](const std::string& t, double secs) {
+            if (!st.busy) set_status(t, false, secs);
+            if (!(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS)) SDL_FlashWindow(window, SDL_FLASH_UNTIL_FOCUSED);
+        };
+        switch (n.kind) {
+        case Kind::ready:
+            seen_at.clear();
+            face_waiting.clear();
+            st.sending = -1;
+            if (!model.people().ready) break;
+            people_at = -100;
+            tell({"see", model.people().me.name});
+            if (talking) tell({"talk", model.about()});
+            break;
+        case Kind::offline:
+            face_waiting.clear();
+            st.sending = -1;
+            if (talking) st.person_note = "The NativeTM server isn't answering. NativeTM keeps trying";
+            break;
+        case Kind::message:
+            if (talking && model.about() == n.name) tell({"talk", n.name});
+            else notice(n.name + ": " + (n.text.size() > 70 ? n.text.substr(0, 67) + "..." : n.text), 7);
+            people_at = -100;
+            break;
+        case Kind::asked: notice(n.name + " wants to be friends. Answer under Online, Friends", 7), people_at = -100; break;
+        case Kind::friends: notice("You and " + n.name + " are friends now", 6), people_at = -100, seen_at.erase(n.name); break;
+        case Kind::changed: people_at = -100, seen_at.erase(n.name); break;
+        case Kind::invite: notice(n.name + " wants to play a match with you. Answer under Online, Friends", 12); break;
+        case Kind::picture:
+            face_waiting.clear();
+            if (!n.text.empty() && !n.file.empty()) face_files[n.text] = n.file;
+            break;
+        case Kind::tried:
+            if (trying.empty()) break;
+            trying_frames = n.file;
+            set_status("", false, 0.1);
+            model.offer_picture();
+            break;
+        case Kind::sending: st.sending = n.percent; break;
+        case Kind::mine:
+            st.sending = -1;
+            trying.clear();
+            trying_frames.clear();
+            set_status(model.people().me.picture.empty() ? "Your picture is gone" : "Everyone sees your new picture now", false, 5);
+            break;
+        case Kind::done:
+            if (n.name == "tie") people_at = -100;
+            if (n.name == "say") {
+                draft.clear();
+                tell({"talk", n.text});
+            }
+            break;
+        case Kind::failed: {
+            std::string why = n.text;
+            if (!why.empty()) why[0] = char(std::toupper(static_cast<unsigned char>(why[0])));
+            if (n.name == "say" && !draft.empty()) {
+                // What they wrote comes back, to try again.
+                if (talking || model.panel() == Model::Panel::none) {
+                    model.ask_message(draft);
+                    model.set_text_note(why);
+                } else {
+                    set_status(why, true, 8);
+                }
+                draft.clear();
+            } else if (n.name == "see" || n.name == "talk") {
+                st.person_note = why;
+            } else if (n.name == "picture") {
+                face_waiting.clear();
+            } else if (n.name != "people") {
+                if (n.name.rfind("picture", 0) == 0) {
+                    st.sending = -1;
+                    trying.clear();
+                    trying_frames.clear();
+                }
+                set_status(why, true, 9);
+            }
+            break;
+        }
+        default: break;
+        }
+    };
+    auto update_people = [&] {
+        std::vector<std::string> got;
+        {
+            std::lock_guard<std::mutex> lock(line_in->mutex);
+            got.swap(line_in->lines);
+        }
+        for (const std::string& l : got) hear(model.people_line(l));
+        face_worker.poll();
+        st.faces = &faces;
+        st.portrait = nullptr;
+        nativetm::launcher::People& people = model.people();
+        const std::string shown = model.shown_person();
+        if (shown != shown_before) {
+            shown_before = shown;
+            shown_since = st.time;
+            st.person_note.clear();
+        }
+        if (people.ready) {
+            if (st.time - people_at > (model.category() == Model::kOnline ? 60 : 300)) {
+                people_at = st.time;
+                tell({"people"});
+            }
+            // The page of whoever is picked, once the player has stopped on them.
+            const auto look_at = [&](const std::string& name, double again) {
+                const auto at = seen_at.find(name);
+                if (at != seen_at.end() && st.time - at->second < again) return;
+                seen_at[name] = st.time;
+                tell({"see", name});
+            };
+            if (!shown.empty() && st.time - shown_since > 0.2) look_at(shown, 60);
+            if (model.panel() == Model::Panel::info && model.panel_info() == InfoKind::lobby)
+                for (const Lobby::Player& p : model.lobby().players) look_at(p.name, 1e9);
+            // Pictures, one at a time: the one on show first, then everyone listed.
+            if (!face_waiting.empty() && st.time - face_since > 60) face_waiting.clear();
+            const auto fetch_face = [&](const nativetm::launcher::Person* p) {
+                if (!p || p->picture.empty() || !face_waiting.empty() || !face_asked.insert(p->picture).second) return;
+                face_waiting = p->picture;
+                face_since = st.time;
+                tell({"picture", p->name, p->picture});
+            };
+            fetch_face(people.find(shown));
+            fetch_face(&people.me);
+            if (model.category() == Model::kOnline) {
+                for (const auto* list : {&people.all, &people.found})
+                    for (const nativetm::launcher::Person& p : *list) fetch_face(&p);
+                for (const Lobby::Player& p : model.lobby().players) fetch_face(people.find(p.name));
+            }
+        }
+        if (model.category() != Model::kOnline) return;
+        // The large one, moving. Its frames are read off this thread.
+        std::string want, file;
+        const bool own_page = shown.empty() && model.tab(Model::kOnline) == 2;
+        if (own_page && !trying_frames.empty()) {
+            want = file = trying_frames;
+        } else if (const nativetm::launcher::Person* p = own_page ? &people.me : people.find(shown); p && !p->picture.empty()) {
+            want = p->picture;
+            const auto at = face_files.find(want);
+            if (at != face_files.end()) file = at->second;
+        }
+        if (!face_worker.busy()) {
+            std::string load, is;
+            if (!file.empty() && portrait_is != want) load = file, is = want;
+            else
+                for (const auto& [hash, f] : face_files)
+                    if (!faces.count(hash)) { load = f, is = hash; break; }
+            if (!load.empty()) {
+                struct Loaded { nativetm::Picture frames; Face small; };
+                auto l = std::make_shared<Loaded>();
+                const bool large = is == want;
+                face_worker.start(
+                    [l, load](std::string&) {
+                        if (!nativetm::load_frames(fs::u8path(load), l->frames) || l->frames.frames.empty()) return false;
+                        l->small = face_from(l->frames.frames[0].rgba, l->frames.side, Scene::kFaceSide);
+                        return true;
+                    },
+                    [&, l, is, large, load](bool ok, const std::string&) {
+                        if (is != load) faces[is] = l->small;  // empty when it couldn't be read: not tried again
+                        if (!large) return;
+                        portrait_is = is;
+                        portrait_drawn = nullptr;
+                        portrait_frames = ok ? std::shared_ptr<nativetm::Picture>(l, &l->frames) : nullptr;
+                    });
+            }
+        }
+        if (want.empty() || portrait_is != want || !portrait_frames) return;
+        const nativetm::Picture::Frame& f = model.reduce_motion() ? portrait_frames->frames[0] : portrait_frames->at((long long)(st.time * 1000));
+        const int side = Scene::portrait_size(tex_w, tex_h);
+        if (portrait_drawn != &f || portrait.side != std::min(side, portrait_frames->side)) {
+            portrait = face_from(f.rgba, portrait_frames->side, side);
+            portrait_drawn = &f;
+        }
+        st.portrait = &portrait;
+    };
+
     auto open_dialog = [&](int target) {
         {
             std::lock_guard<std::mutex> lock(dialog.mutex);
@@ -770,6 +1032,10 @@ int run_launcher(const LauncherHost& host) {
             {"PlayStation disc images", "cue;bin;iso"},
             {"All files", "*"},
         };
+        static const SDL_DialogFileFilter pictures[] = {
+            {"Pictures", "png;jpg;jpeg;gif"},
+            {"All files", "*"},
+        };
         SDL_ShowOpenFileDialog(
             [](void* user, const char* const* list, int) {
                 auto* d = static_cast<DialogResult*>(user);
@@ -777,7 +1043,7 @@ int run_launcher(const LauncherHost& host) {
                 d->path = list && list[0] ? list[0] : "";
                 d->ready = true;
             },
-            &dialog, window, filters, 2, nullptr, false);
+            &dialog, window, target == kForPicture ? pictures : filters, 2, nullptr, false);
     };
 
     auto start_game = [&](int g) {
@@ -863,6 +1129,50 @@ int run_launcher(const LauncherHost& host) {
             st.busy_title = "Signing in";
             set_status("Making your profile", false, 0);
             return;
+        }
+        switch (r.action) {  // the other players: none of these wait for anything
+        case Action::find_text:
+            model.people().searching = true;
+            tell({"find", model.text()});
+            return;
+        case Action::person_tie: {
+            static const char* const ties[] = {"add", "accept", "remove", "block", "unblock", "report"};
+            tell({"tie", ties[std::clamp(r.arg, 0, 5)], model.about()});
+            if (r.arg == nativetm::launcher::kAdd) set_status("Friend request sent to " + model.about(), false, 5);
+            if (r.arg == nativetm::launcher::kReport) set_status("Reported " + model.about() + ". Block them too if you don't want to hear from them", false, 8);
+            return;
+        }
+        case Action::open_talk:
+            st.person_note.clear();
+            tell({"talk", model.about()});
+            return;
+        case Action::send_message: {
+            draft = model.text();
+            const std::string to = model.about();
+            tell({"say", to, draft});
+            model.open_talk(to);
+            return;
+        }
+        case Action::play_refuse: {
+            auto& waiting = model.people().invites;
+            waiting.erase(std::remove(waiting.begin(), waiting.end(), model.about()), waiting.end());
+            tell({"no", model.about()});
+            return;
+        }
+        case Action::choose_picture:
+            if (r.arg == 0) {
+                open_dialog(kForPicture);
+            } else if (r.arg == 1 && !trying.empty()) {
+                st.sending = 0;
+                tell({"picture-set", trying});
+            } else {
+                trying.clear();
+                trying_frames.clear();
+            }
+            return;
+        case Action::remove_picture: tell({"picture-clear"}); return;
+        case Action::see_person: return;  // its page asks for itself
+        default: break;
         }
         if (r.action == Action::online_profile || r.action == Action::online_leaderboard) {
             // Fetched in the background; the page keeps what it had until then.
@@ -1148,6 +1458,8 @@ int run_launcher(const LauncherHost& host) {
                         if (ok) read_profile(feed->lines, p);
                     }
                     refresh_online();
+                    // The open line signs in again, as whoever this is now.
+                    if (ok && a != Action::online_look && host.stop_people) host.stop_people();
                     if (!ok) {
                         // Stopped by the player: there is no error to show.
                         set_status(err.empty() ? (a == Action::online_sign_in ? "Not signed in" : "Stopped") : err, !err.empty(), 10);
@@ -1163,8 +1475,16 @@ int run_launcher(const LauncherHost& host) {
                 });
             break;
         }
+        case Action::play_with:
+        case Action::play_join:
         case Action::online_ranked: {
             if (!host.run_ranked) break;
+            std::vector<std::string> way;  // a friendly match, by invitation
+            if (r.action != Action::online_ranked) way = {r.action == Action::play_with ? "--invite" : "--join", model.about()};
+            if (r.action == Action::play_join) {
+                auto& waiting = model.people().invites;
+                waiting.erase(std::remove(waiting.begin(), waiting.end(), model.about()), waiting.end());
+            }
             std::vector<std::string> discs;
             for (const GameSlot& g : model.games())
                 if (!g.disc.empty() && g.disc_found) discs.push_back(g.disc);
@@ -1172,7 +1492,9 @@ int run_launcher(const LauncherHost& host) {
             {
                 std::lock_guard<std::mutex> lock(feed->mutex);
                 feed->lobby = Lobby{};
-                feed->lobby.me = model.profile() ? model.profile()->name : std::string();
+                feed->lobby.me = model.profile() ? model.profile()->name : model.people().me.name;
+                feed->lobby.friendly = !way.empty();
+                if (!way.empty()) feed->lobby.waiting_for = way[1];
                 feed->error.clear();
                 feed->lobby_changed = false;
                 model.set_lobby(feed->lobby);
@@ -1183,9 +1505,9 @@ int run_launcher(const LauncherHost& host) {
             set_status("Checking your discs", false, 0);
             worker.set_status("");
             worker.start(
-                [&host, &worker, feed, discs, args](std::string& err) {
+                [&host, &worker, feed, discs, args, way](std::string& err) {
                     const int code = host.run_ranked(
-                        discs, args, [&worker](const std::string& l) { worker.set_status(l); },
+                        discs, args, way, [&worker](const std::string& l) { worker.set_status(l); },
                         [feed](const std::string& l) {
                             std::lock_guard<std::mutex> lock(feed->mutex);
                             if (const std::string t = ranked_text(l); !t.empty()) {
@@ -1205,6 +1527,7 @@ int run_launcher(const LauncherHost& host) {
                 [&](bool ok, const std::string& err) {
                     online_busy = st.busy = false;
                     want_profile = want_board[0] = want_board[1] = true;  // the match changed them
+                    seen_at.clear();
                     bool finished;
                     {
                         std::lock_guard<std::mutex> lock(feed->mutex);
@@ -1339,7 +1662,13 @@ int run_launcher(const LauncherHost& host) {
                 const std::string path = e.drop.data;
                 std::error_code ec;
                 if (launch_at >= 0) break;
-                if (worker.busy())
+                if (is_picture_file(path)) {
+                    if (model.panel() == Model::Panel::none && model.online().signed_in) {
+                        model.point(Model::kOnline, -1);
+                        model.set_tab(Model::kOnline, 2);
+                    }
+                    try_picture(path);
+                } else if (worker.busy())
                     set_status("Hang on, a game is still being set up", false, 4);
                 else if (fs::is_directory(path, ec))
                     set_status("That's a folder. Drop the disc image itself", true, 6);
@@ -1358,6 +1687,11 @@ int run_launcher(const LauncherHost& host) {
                         if (!e.key.repeat) handle(model.finish_text());
                     } else if (k == SDLK_BACKSPACE) {
                         model.input(Input::options);
+                    } else if (k == SDLK_V && (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI))) {
+                        if (char* pasted = SDL_GetClipboardText()) {
+                            model.type_text(pasted);
+                            SDL_free(pasted);
+                        }
                     }
                     break;
                 }
@@ -1517,7 +1851,7 @@ int run_launcher(const LauncherHost& host) {
                     dialog.ready = dialog.open = false;
                 }
             }
-            if (ready && !path.empty()) take_disc(path, target);
+            if (ready && !path.empty()) target == kForPicture ? try_picture(path) : take_disc(path, target);
         }
 
         if (!check_seen) {
@@ -1631,6 +1965,8 @@ int run_launcher(const LauncherHost& host) {
         update_shelf();
         update_hero(std::clamp(st.time - garage_drawn, 0.0, 0.1));
         update_online();
+        update_people();
+        model.set_talk_reach(scene.talk_reach());
         garage_drawn = st.time;
         // Each slice of rows goes straight into the texture once drawn.
         void* pixels = nullptr;
@@ -1673,6 +2009,15 @@ int run_launcher(const LauncherHost& host) {
 
     note_place();
     model.set_window_place(place);
+    line_in->stop = true;
+    if (line_in->thread.joinable()) {
+        // Again and again: it may be starting one just now.
+        while (!line_in->ended) {
+            if (host.stop_people) host.stop_people();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        line_in->thread.join();
+    }
     if (host.cancel_online) {  // nothing online is worth waiting for once the menu is closing
         if (online_busy) host.cancel_online(false);
         if (quiet.busy()) host.cancel_online(true);

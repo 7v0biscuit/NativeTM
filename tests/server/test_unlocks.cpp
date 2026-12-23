@@ -11,6 +11,12 @@ TEST(built_in_list_matches_unlocks_txt) {
     CHECK_EQ(unlock_level(UnlockKind::Title, 1), 4);
     CHECK_EQ(unlock_level(UnlockKind::Title, 29), 88);
     CHECK_EQ(unlock_level(UnlockKind::Icon, 30), -1);
+    // Every level up to the last gives something profiles show.
+    for (int level = 2; level <= 88; ++level) {
+        bool gives = false;
+        for (int id = 0; id < 256; ++id) gives = gives || unlock_level(UnlockKind::Colour, id) == level || unlock_level(UnlockKind::Title, id) == level;
+        CHECK(gives);
+    }
     CHECK(std::string(unlock_name(UnlockKind::Title, 29)) == "Grand Champion");
     CHECK(std::string(unlock_name(UnlockKind::Icon, 99)).empty());
 }

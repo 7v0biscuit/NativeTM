@@ -123,8 +123,9 @@ on. Two ways:
 
 Any 64-bit Intel or AMD machine with Ubuntu 22.04 or newer will do; 1 GB of
 memory is plenty. The game data of players never goes through it, only their
-button presses, messages and profile pictures. As a rough guide, a match
-sends about 100 MB an hour.
+button presses, messages and profile pictures. Expect up to
+100 MB an hour for each match being played, and pictures on top: some free
+cloud servers only include about 1 GB a month.
 
 1. Copy the folder your server runs in now to the machine, so accounts and
    the key come along. On your PC, with the machine's address for `ADDRESS`:

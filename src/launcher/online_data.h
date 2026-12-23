@@ -71,10 +71,12 @@ struct Lobby {
     std::string opponent, game, level;  // this player's match
     int match = 0, controller = 0;
     bool replay = false;
+    bool friendly = false;    // by invitation: one match, no ratings
+    std::string waiting_for;  // the friend whose answer it waits for
     std::vector<std::string> news;  // newest last
     // What this player's last match earned them.
     struct Earned {
-        bool known = false;
+        bool known = false, friendly = false;
         int rating_from = 0, rating_to = 0, matches = 0;
         std::string tier;
         int level_from = 0, level_to = 0;

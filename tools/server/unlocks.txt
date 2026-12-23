@@ -4,93 +4,124 @@
 # unlocks with new ids. Id 0 of each kind is everyone's from the start.
 # The server has this list built in; set `unlocks = FILE` in its config to
 # use an edited copy without rebuilding.
+# Icons are no longer shown (profiles have pictures); they stay for the copies of
+# NativeTM that still know them.
 1	icon	0	Wheel
 1	colour	0	White
 1	title	0	Rookie
 2	icon	1	Flame
+2	title	30	Test Driver
 3	colour	1	Red
 4	title	1	Driver
 5	icon	2	Skull
+5	title	31	Spare Tire
 6	colour	2	Orange
 7	title	2	Brawler
 8	icon	3	Bolt
+8	title	32	Tailgater
 9	colour	3	Yellow
 10	title	3	Wrecker
 11	icon	4	Star
+11	title	33	Hitchhiker
 12	colour	4	Lime
 13	title	4	Gunner
 14	icon	5	Shield
+14	title	34	Night Driver
 15	colour	5	Green
 16	title	5	Ace
 17	icon	6	Missile
+17	title	35	Mechanic
 18	colour	6	Teal
 19	title	6	Hotshot
 20	icon	7	Crown
+20	title	36	Joyrider
 21	colour	7	Cyan
 22	title	7	Road Rager
 23	icon	8	Gear
+23	title	37	Daredevil
 24	colour	8	Sky
 25	title	8	Demolisher
 26	icon	9	Spike
+26	title	38	Scrapper
 27	colour	9	Blue
 28	title	9	Veteran
 29	icon	10	Fang
+29	title	39	Road Hog
 30	colour	10	Indigo
 31	title	10	Hunter
 32	icon	11	Wing
+32	title	40	Drifter
 33	colour	11	Violet
 34	title	11	Enforcer
 35	icon	12	Comet
+35	title	41	Stuntman
 36	colour	12	Purple
 37	title	12	Juggernaut
 38	icon	13	Anvil
+38	title	42	Smuggler
 39	colour	13	Magenta
 40	title	13	Marauder
 41	icon	14	Hammer
+41	title	43	Bandit
 42	colour	14	Pink
 43	title	14	Warlord
 44	icon	15	Target
+44	title	44	Outlaw
 45	colour	15	Rose
 46	title	15	Destroyer
 47	icon	16	Eagle
+47	title	45	Sharpshooter
 48	colour	16	Crimson
 49	title	16	Menace
 50	icon	17	Wolf
+50	title	46	Mercenary
 51	colour	17	Amber
 52	title	17	Vanguard
 53	icon	18	Cobra
+53	title	47	Renegade
 54	colour	18	Gold
 55	title	18	Titan
 56	icon	19	Scorpion
+56	title	48	Executioner
 57	colour	19	Bronze
 58	title	19	Overlord
 59	icon	20	Dragon
+59	title	49	Nightmare
 60	colour	20	Silver
 61	title	20	Legend
 62	icon	21	Phoenix
+62	title	50	Gladiator
 63	colour	21	Steel
 64	title	21	Myth
 65	icon	22	Kraken
+65	title	51	Warhead
 66	colour	22	Slate
 67	title	22	Phantom
 68	icon	23	Meteor
+68	title	52	Firestarter
 69	colour	23	Charcoal
 70	title	23	Inferno
 71	icon	24	Vortex
+71	title	53	Cyclone
 72	colour	24	Ivory
 73	title	24	Tempest
 74	icon	25	Blade
+74	title	54	Unstoppable
 75	colour	25	Mint
 76	title	25	Colossus
 77	icon	26	Rocket
+77	title	55	Untouchable
 78	colour	26	Ocean
 79	title	26	Immortal
 80	icon	27	Nova
+80	title	56	Ringmaster
 81	colour	27	Midnight
 82	title	27	Apex
 83	icon	28	Eclipse
+83	title	57	Doomsday
 84	colour	28	Ember
 85	title	28	Paragon
 86	icon	29	Diamond
+86	title	58	Last One Standing
 87	colour	29	Neon
 88	title	29	Grand Champion

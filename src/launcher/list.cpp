@@ -106,6 +106,14 @@ void Scene::draw_list(Canvas& c, const Model& m, const SceneState& s, int shown,
         } else if (photo) {
             const float size = (52 + 14 * focus) * u_;
             draw_picture(c, photo, s.thumb_size, s.thumb_size, {ix - size * 0.5f, cy + bob - size * 0.5f, size, size}, a);
+        } else if (it.action == Action::person) {
+            const Person* const who = m.people().find(it.who);
+            draw_face(c, face_of(s, who), it.who, who ? who->colour : "", ix, cy + bob, (15 + 7 * focus) * u_, a);
+            if (who && (who->presence == Person::Presence::online || who->presence == Person::Presence::playing)) {
+                const float d = (11 + 5 * focus) * u_;
+                fill_circle(c, ix + d, cy + bob + d, 5.5f * u_, rgb(18, 12, 14), a);
+                fill_circle(c, ix + d, cy + bob + d, 3.8f * u_, who->presence == Person::Presence::online ? rgb(96, 208, 112) : kAmber, a);
+            }
         } else if (!bare) {
             const float hop = it.action == Action::surprise && current && moved < 0.55f ? std::sin(moved / 0.55f * kPi) * 7 * u_ : 0.f;
             Color ink = mix(kWarm, kInk, focus);

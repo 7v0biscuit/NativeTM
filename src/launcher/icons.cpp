@@ -433,6 +433,27 @@ void draw_icon(Canvas& c, Icon icon, float cx, float cy, float s, Color col, flo
         pen.fill([](float x, float y) { return disc(x, y, 0, -0.38f, 0.34f); });
         pen.fill([](float x, float y) { return cut(slab(x, y, 0, 0.56f, 0.68f, 0.46f, 0.40f), slab(x, y, 0, 0.98f, 1.f, 0.20f, 0.f)); }, 0.7f);
         break;
+    case Icon::search:
+        pen.fill([](float x, float y) { return std::min(ring(x, y, -0.18f, -0.18f, 0.48f, 0.12f), bar(x, y, 0.22f, 0.22f, 0.72f, 0.72f, 0.14f)); });
+        break;
+    case Icon::chat:
+        pen.fill([](float x, float y) {
+            static const float tail[6] = {-0.44f, 0.30f, -0.02f, 0.30f, -0.46f, 0.80f};
+            float d = std::min(slab(x, y, 0, -0.12f, 0.84f, 0.54f, 0.22f), poly(x, y, tail));
+            for (int i = 0; i < 3; ++i) d = cut(d, disc(x, y, -0.40f + 0.40f * float(i), -0.12f, 0.11f));
+            return d;
+        });
+        break;
+    case Icon::picture:
+        pen.fill([](float x, float y) { return std::fabs(slab(x, y, 0, 0, 0.76f, 0.62f, 0.10f)) - 0.09f; });
+        pen.fill([](float x, float y) {
+            static const float hill[6] = {-0.56f, 0.42f, -0.12f, -0.14f, 0.30f, 0.42f}, far_hill[6] = {0.02f, 0.42f, 0.32f, 0.04f, 0.58f, 0.42f};
+            return std::min(disc(x, y, 0.32f, -0.26f, 0.13f), std::min(poly(x, y, hill), poly(x, y, far_hill)));
+        }, 0.75f);
+        break;
+    case Icon::no_entry:
+        pen.fill([](float x, float y) { return std::min(ring(x, y, 0, 0, 0.68f, 0.11f), bar(x, y, -0.46f, -0.46f, 0.46f, 0.46f, 0.10f)); });
+        break;
     case Icon::target:  // find a match
         pen.fill([](float x, float y) {
             const float ax = std::fabs(x), ay = std::fabs(y);

@@ -2,6 +2,7 @@
 // look can be checked by eye and a frame can be drawn in CI.
 //
 //   nativetm-launcher-snapshot <out-dir> [width height]
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -9,6 +10,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -205,15 +207,15 @@ int main(int argc, char** argv) {
     });
     shot("online-profile", [&](Model& m, SceneState&) {
         m.set_profile(&me);
-        m.set_tab(Model::kOnline, 1);
+        m.set_tab(Model::kOnline, 2);
         m.point(Model::kOnline, 0);
     });
     shot("online-look", [&](Model& m, SceneState&) {
         m.set_profile(&me);
-        m.set_tab(Model::kOnline, 1);
-        m.point(Model::kOnline, 2);
+        m.set_tab(Model::kOnline, 2);
+        m.point(Model::kOnline, 3);
     }, [](Model& m, SceneState&) { m.input(Input::confirm); });
-    shot("online-waiting-profile", page(Model::kOnline, 1, 0));
+    shot("online-waiting-profile", page(Model::kOnline, 2, 0));
     const auto board = [&](int which) {
         return Go([&me, which](Model& m, SceneState&) {
             Model::BoardPage b;
@@ -224,7 +226,7 @@ int main(int argc, char** argv) {
             for (int i = 0; i < 14; ++i) b.board.rows.push_back({i + 1, names[i], which ? 2210 - i * 63 : 31 - 2 * i, which ? tiers[i] : "Rookie", which ? "9 won, 5 lost" : std::to_string(48210 - 3000 * i)});
             m.set_profile(&me);
             m.set_board(which, b);
-            m.set_tab(Model::kOnline, 2);
+            m.set_tab(Model::kOnline, 3);
             m.point(Model::kOnline, which);
         });
     };
@@ -262,6 +264,88 @@ int main(int argc, char** argv) {
         l.push_back("the draw: Twisted Metal III, North Pole");
         return l;
     }()));
+    // The other players: made-up ones, with made-up pictures.
+    std::map<std::string, Face> faces;
+    const auto paint = [](int side, float hue) {
+        Face f;
+        f.side = side;
+        for (int y = 0; y < side; ++y)
+            for (int x = 0; x < side; ++x) {
+                const float u = float(x) / float(side), v = float(y) / float(side), ring = std::fabs(std::hypot(u - 0.5f, v - 0.45f) - 0.24f) < 0.05f ? 1.f : 0.f;
+                const auto part = [&](float k) { return uint32_t(std::min(255.f, 255.f * (0.25f + 0.6f * std::fabs(std::sin(hue + k + 2.f * v + u)) * (1 - ring) + ring))); };
+                f.pixels.push_back(0xFF000000u | part(2.f) << 16 | part(1.f) << 8 | part(0.f));
+            }
+        return f;
+    };
+    for (int i = 0; i < 3; ++i) faces["p" + std::to_string(i)] = paint(Scene::kFaceSide, float(i) * 1.1f);
+    const Face large = paint(Scene::portrait_size(w, h), 0.f);
+    const auto online = [&](int tab) {
+        return Go([&, tab](Model& m, SceneState& st) {
+            st.faces = &faces;
+            m.set_profile(&me);
+            for (const char* l : {"ready\tRoad Warden", "mine\tRoad Warden\tyou\tonline\t0\t0\t4\tSilver\t1532\tRookie\tTeal\tp2",
+                                  "person\tKestrel\tfriends\tonline\t0\t2\t21\tChampion\t2210\tHotshot\tRed\tp0",
+                                  "person\tRivet\tfriends\tplaying\t0\t0\t12\tGold\t1498\tDriver\tSky\tp1",
+                                  "person\tGravel\tfriends\taway\t190\t0\t7\tSilver\t1312\tBrawler\tLime\t-",
+                                  "person\tMoth\tasked\thidden\t-1\t0\t3\tUnplaced\t1000\tRookie\tPurple\t-", "people-end",
+                                  "seen\tKestrel\tfriends\tonline\t0\t2\t21\tChampion\t2210\tHotshot\tRed\tp0",
+                                  "row\tKestrel  level 21  (31400 XP)  Red Wheel, Hotshot", "row\tranked: rating 2210, Champion, 41 ranked matches this season (33 won, 8 lost)",
+                                  "row\tform: 6 wins in a row, best 9, highest rating 2244", "row\ttm2 won against Rivet (rating 2210)", "row\ttm1 won against Sundog (rating 2196)",
+                                  "seen-end\tKestrel", "event\tinvite\tGravel"})
+                m.people_line(l);
+            m.set_tab(Model::kOnline, tab);
+        });
+    };
+    const auto pick = [](Model& m, const std::string& title) {
+        const std::vector<Item> list = m.items(Model::kOnline);
+        for (size_t i = 0; i < list.size(); ++i)
+            if (list[i].title == title) m.point(Model::kOnline, int(i));
+    };
+    const auto at_friend = [&](Model& m, SceneState& st) {
+        online(1)(m, st);
+        pick(m, "Kestrel");
+        st.portrait = &large;
+    };
+    shot("friends", at_friend);
+    shot("friends-menu", at_friend, [](Model& m, SceneState&) { m.input(Input::confirm); });
+    shot("friends-invited", online(1), [&](Model& m, SceneState&) { pick(m, "Gravel"), m.input(Input::confirm); });
+    shot("friends-find", online(1), [&](Model& m, SceneState&) { pick(m, "Find a player"); });
+    shot("friends-talk", at_friend, [&](Model& m, SceneState&) {
+        m.open_talk("Kestrel");
+        for (const std::string l : {"1\t1765762000\tthem\tGood match yesterday. That last corner in the snow level was mean.", "2\t1765762060\tme\tI had it all planned out",
+                                    "3\t1765762100\tthem\tSure you did :)", "4\t1765849500\tthem\tOne more tonight?", "5\t1765849800\tme\tGive me ten minutes, I still have to find my controller and make something to eat first"})
+            m.people_line("line\t" + l);
+        m.people_line("talk-end\tKestrel");
+    });
+    shot("friends-write", at_friend, [](Model& m, SceneState&) {
+        m.open_talk("Kestrel");
+        m.ask_message("");
+        m.type_text("Give me ten minutes, I still have to find my controller and make something to eat first. Then we can play as long as you like");
+    });
+    shot("picture-try", online(2), [&](Model& m, SceneState& st) {
+        st.portrait = &large;
+        m.point(Model::kOnline, 0);
+        m.offer_picture();
+    });
+    shot("picture-sending", online(2), [&](Model& m, SceneState& st) {
+        pick(m, "Picture");
+        st.portrait = &large;
+        st.sending = 62;
+    });
+    const auto friendly = [&](std::vector<std::string> lines) {
+        return Go([&, lines](Model& m, SceneState& st) {
+            online(1)(m, st);
+            pick(m, "Kestrel");
+            Lobby l;
+            l.me = "Road Warden";
+            for (const std::string& t : lines) lobby_line(l, t);
+            m.set_lobby(l);
+            m.open_info(InfoKind::lobby);
+        });
+    };
+    shot("friendly-waiting", friendly({"waiting for Kestrel to answer"}));
+    shot("friendly-over", friendly({"lobby of 2 players: friendly", "  seed 1: Kestrel (rating 2210)", "  seed 2: Road Warden (rating 1532)", "match 3 against Kestrel (controller 2)",
+                                    "match 3: Road Warden beat Kestrel (friendly)", "you: friendly; level 4 to 4, 2180 XP; +50 XP: match 40 + win 10"}));
     shot("name-entry", [](Model& m, SceneState&) {
         m.point(Model::kOnline, 0);
         m.ask_text("Choose your name", "3 to 16 letters, digits, spaces, - and _. Everyone sees it.", "", 3, 16, Action::online_name);

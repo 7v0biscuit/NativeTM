@@ -134,6 +134,10 @@ void Scene::draw_stage(Canvas& c, const Model& m, const SceneState& s, float sho
         stage_text(c, m, s, card, alpha);
     } else if (open == Model::Panel::info && m.panel_info() == InfoKind::lobby) {
         stage_lobby(c, m, s, card, alpha);
+    } else if (open == Model::Panel::info && m.panel_info() == InfoKind::talk) {
+        stage_talk(c, m, s, card, alpha);
+    } else if ((open == Model::Panel::info && m.panel_info() == InfoKind::person) || (open == Model::Panel::menu && !m.shown_person().empty())) {
+        stage_profile(c, m, s, card, alpha);
     } else if (s.vehicle && m.category() == Model::kMods) {
         stage_vehicle(c, m, s, card, alpha);
     } else {
@@ -144,7 +148,8 @@ void Scene::draw_stage(Canvas& c, const Model& m, const SceneState& s, float sho
         if (it.action == Action::play) stage_game(c, m, s, it.arg, d, card, alpha);
         else if (it.action == Action::option) stage_setting(c, m, s, m.options()[size_t(it.arg)], card, alpha);
         else if (it.action == Action::info) stage_info(c, m, s, InfoKind(it.arg), card, alpha);
-        else if (it.action == Action::online_profile || it.action == Action::choose_look || it.action == Action::choose_name)
+        else if (it.action == Action::online_profile || it.action == Action::choose_look || it.action == Action::choose_name || it.action == Action::choose_picture ||
+                 it.action == Action::person)
             stage_profile(c, m, s, card, alpha);
         else if (it.action == Action::online_leaderboard) stage_board(c, m, s, card, alpha);
         else stage_plain(c, m, s, it, d, card, alpha);
@@ -303,6 +308,13 @@ void Scene::stage_earned(Canvas& c, const Model& m, const SceneState& s, Rect r,
     const float bw = half - 22 * u_ - lw;
     fill_round_rect(c, {x + lw, by - 5 * u_, bw, 7 * u_}, 3.5f * u_, kInk, 0.13f * alpha);
     fill_round_rect(c, {x + lw, by - 5 * u_, std::max(7 * u_, bw * share_of_level(level, now)), 7 * u_}, 3.5f * u_, rgb(250, 208, 100), alpha);
+    if (e.friendly) {
+        // No rating at stake.
+        line(c, r.x + half, r.y + 14 * u_, r.x + half, r.y + r.h - 14 * u_, std::max(1.f, u_), kInk, 0.12f * alpha);
+        fonts_.title.draw(c, "FRIENDLY", 24 * u_, rx, r.y + 34 * u_, kInk, alpha);
+        fonts_.body.draw(c, ellipsize(fonts_.body, "Ratings stay as they were", 12.5f * u_, r.x + r.w - rx - 10 * u_), 12.5f * u_, rx, r.y + 56 * u_, kWarm, alpha);
+        return;
+    }
     // The rating, from what it was to what it is.
     line(c, r.x + half, r.y + 14 * u_, r.x + half, r.y + r.h - 14 * u_, std::max(1.f, u_), kInk, 0.12f * alpha);
     const int moved = e.rating_to - e.rating_from;
@@ -638,24 +650,108 @@ void Scene::draw_tier(Canvas& c, const std::string& tier, float cx, float cy, fl
 }
 
 void Scene::stage_profile(Canvas& c, const Model& m, const SceneState& s, Rect card, float alpha) {
-    const float x = card.x + 26 * u_, room = card.w - 52 * u_, end = card.y + card.h - 14 * u_;
+    const float x = card.x + 26 * u_, room = card.w - 52 * u_;
+    if (const std::string name = m.shown_person(); !name.empty()) {
+        const auto page = m.people().pages.find(name);
+        if (page != m.people().pages.end() && page->second.known) {
+            const Person* const now = m.people().find(name);
+            stage_person(c, m, s, page->second.profile, now ? now : &page->second.who, card, alpha);
+            return;
+        }
+        const float y = stage_title(c, card, name, 36 * u_, alpha, room) + 32 * u_;
+        stage_wait(c, s, s.person_note.empty() ? "Getting their profile" : s.person_note, s.person_note.empty(), x, y, room, alpha);
+        return;
+    }
     const OnlineProfile* const p = m.profile();
     if (!p) {
         const float y = stage_title(c, card, "Profile", 36 * u_, alpha, room) + 32 * u_;
         stage_wait(c, s, s.profile_note.empty() ? "Getting your profile" : s.profile_note + ". Press to try again.", s.profile_note.empty(), x, y, room, alpha);
         return;
     }
-    // The player: their colour, their letter, their name and title.
+    stage_person(c, m, s, *p, nullptr, card, alpha);
+}
+
+int Scene::portrait_size(int w, int h) {
+    const float u = std::max(0.45f, std::min(float(w) / 1280.f, float(h) / 720.f));
+    return std::max(32, int(std::lround(100 * u)));
+}
+
+const Face* Scene::face_of(const SceneState& s, const Person* p) const {
+    if (!s.faces || !p || p->picture.empty()) return nullptr;
+    const auto at = s.faces->find(p->picture);
+    return at == s.faces->end() || at->second.pixels.empty() ? nullptr : &at->second;
+}
+
+void Scene::draw_face(Canvas& c, const Face* face, const std::string& name, const std::string& colour, float cx, float cy, float r, float alpha) {
+    const Color own = named_colour(colour);
+    if (!face || face->side <= 0 || face->pixels.size() < size_t(face->side) * size_t(face->side)) {
+        fill_circle(c, cx, cy, r, scale(own, 0.35f), alpha);
+        stroke_circle(c, cx, cy, r, std::max(1.f, r * 0.08f), own, alpha);
+        const std::string letter = upper(name.substr(0, 1));
+        const float px = r * 1.15f;
+        fonts_.title.draw(c, letter, px, cx - fonts_.title.width(letter, px) * 0.5f, cy + px * 0.37f, kInk, alpha);
+        return;
+    }
+    const int side = face->side;
+    const float k = float(side) / (2 * r);
+    const auto at = [&](int x, int y) { return face->pixels[size_t(std::clamp(y, 0, side - 1)) * size_t(side) + size_t(std::clamp(x, 0, side - 1))]; };
+    fill_circle(c, cx, cy, r, scale(own, 0.25f), alpha);  // behind the clear parts of it
+    for (int y = std::max(c.clip_y0(), int(cy - r)); y < std::min(c.clip_y1(), int(cy + r) + 1); ++y)
+        for (int x = std::max(c.clip_x0(), int(cx - r)); x < std::min(c.clip_x1(), int(cx + r) + 1); ++x) {
+            const float dx = float(x) + 0.5f - cx, dy = float(y) + 0.5f - cy, edge = clamp01(r - std::hypot(dx, dy) + 0.5f);
+            if (edge <= 0) continue;
+            const float fx = (dx + r) * k - 0.5f, fy = (dy + r) * k - 0.5f;
+            const int ix = int(std::floor(fx)), iy = int(std::floor(fy));
+            const float tx = fx - float(ix), ty = fy - float(iy);
+            float red = 0, green = 0, blue = 0, a = 0;
+            for (int q = 0; q < 4; ++q) {
+                const uint32_t p = at(ix + (q & 1), iy + (q >> 1));
+                const float f = (q & 1 ? tx : 1 - tx) * (q >> 1 ? ty : 1 - ty) * float(p >> 24) / 255.f;
+                red += f * float(p & 255);
+                green += f * float(p >> 8 & 255);
+                blue += f * float(p >> 16 & 255);
+                a += f;
+            }
+            if (a > 0.004f) c.put(x, y, {red / a / 255.f, green / a / 255.f, blue / a / 255.f}, a * alpha * edge);
+        }
+    stroke_circle(c, cx, cy, r, std::max(1.f, r * 0.06f), own, alpha);
+}
+
+// A player: their picture, name and title, how far they have got, and how they
+// have been doing. who: for someone else.
+void Scene::stage_person(Canvas& c, const Model& m, const SceneState& s, const OnlineProfile& profile, const Person* who, Rect card, float alpha) {
+    const OnlineProfile* const p = &profile;
+    const float x = card.x + 26 * u_, room = card.w - 52 * u_, end = card.y + card.h - 14 * u_;
     const Color own = named_colour(p->colour);
-    const float R = 40 * u_, cx = x + R, cy = card.y + 28 * u_ + R, in = arrive(0);
-    glow(c, cx, cy, R * 1.8f, own, 0.35f * alpha * in);
-    fill_circle(c, cx, cy, R * in, scale(own, 0.35f), alpha);
-    stroke_circle(c, cx, cy, R * in, 3.5f * u_, own, alpha);
-    const std::string letter = upper(p->name.substr(0, 1));
-    fonts_.title.draw(c, letter, 46 * u_, cx - fonts_.title.width(letter, 46 * u_) * 0.5f, cy + 17 * u_, kInk, alpha * in);
+    const float R = 50 * u_, cx = x + R, cy = card.y + 22 * u_ + R, in = arrive(0);
+    glow(c, cx, cy, R * 1.6f, own, 0.35f * alpha * in);
+    const Person* const face = who ? who : &m.people().me;
+    draw_face(c, s.portrait ? s.portrait : face_of(s, face), p->name, p->colour, cx, cy, R * (0.6f + 0.4f * in), alpha * in);
+    if (!who && s.sending >= 0) {
+        // The new picture on its way up.
+        fill_circle(c, cx, cy, R, rgb(0, 0, 0), 0.55f * alpha);
+        stroke_arc(c, cx, cy, R * 0.8f, 5 * u_, -1.5707963f, -1.5707963f + 6.2831853f * float(s.sending) / 100.f, kHot, alpha);
+        const std::string t = std::to_string(s.sending) + "%";
+        fonts_.ui.draw(c, t, 16 * u_, cx - fonts_.ui.width(t, 16 * u_) * 0.5f, cy + 6 * u_, kInk, alpha);
+    }
     const float tx = x + 2 * R + 20 * u_, tw = room - 2 * R - 20 * u_;
     display_text(c, fonts_.title, ellipsize(fonts_.title, upper(p->name), 34 * u_, tw), 34 * u_, tx, card.y + 60 * u_, 0.6f * u_, 0, alpha * in, kInk, rgb(214, 204, 204));
     fonts_.ui.draw(c, ellipsize(fonts_.ui, p->title, 14 * u_, tw), 14 * u_, tx, card.y + 82 * u_, own, alpha * in);
+    if (!who && m.picture_offered()) {
+        const std::string t = "Not saved yet";
+        fonts_.ui.draw(c, t, 14 * u_, x + room - fonts_.ui.width(t, 14 * u_), card.y + 82 * u_, kAmber, alpha * in);
+    }
+    if (who) {
+        // Whether they are there, and what they are to this player.
+        static const char* const ties[] = {"", "Friend request sent", "Wants to be friends", "Friend", "Blocked", "You"};
+        std::string t = ties[int(who->tie)];
+        const std::string where = who->tie == Person::Tie::friends ? who->where() : "";
+        if (!where.empty()) t = where;
+        const float w = fonts_.ui.width(t, 14 * u_), at = x + room - w;
+        const bool there = who->presence == Person::Presence::online || who->presence == Person::Presence::playing;
+        if (there && !where.empty()) fill_circle(c, at - 11 * u_, card.y + 77 * u_, 4 * u_, who->presence == Person::Presence::online ? kGood : kAmber, alpha * in);
+        fonts_.ui.draw(c, t, 14 * u_, at, card.y + 82 * u_, there && !where.empty() ? kInk : kWarm, alpha * in);
+    }
     // The level, filling as it comes in.
     const float grow = arrive(3), by = card.y + 112 * u_;
     const std::string level = "Level " + std::to_string(p->level), next = grouped(p->to_next()) + " XP to level " + std::to_string(p->level + 1);
@@ -682,7 +778,7 @@ void Scene::stage_profile(Canvas& c, const Model& m, const SceneState& s, Rect c
         fonts_.body.draw(c, ellipsize(fonts_.body, form, 13 * u_, room - 94 * u_ - 3 * 100 * u_), 13 * u_, rx, y + 88 * u_, kWarm, alpha * arrive(5));
     } else {
         fonts_.title.draw(c, "UNPLACED", 30 * u_, rx, y + 42 * u_, kInk, alpha * arrive(3));
-        fonts_.ui.draw(c, "Play a ranked match to get a rating", 14 * u_, rx, y + 68 * u_, kWarm, alpha * arrive(4));
+        fonts_.ui.draw(c, who ? "They haven't played ranked yet" : "Play a ranked match to get a rating", 14 * u_, rx, y + 68 * u_, kWarm, alpha * arrive(4));
     }
     if (r->matches) {
         const float w = 92 * u_, gap = 8 * u_, x0 = x + room - 3 * w - 2 * gap;
@@ -705,7 +801,7 @@ void Scene::stage_profile(Canvas& c, const Model& m, const SceneState& s, Rect c
         bx -= 6 * u_;
     }
     y += 22 * u_;
-    if (p->matches.empty()) stage_words(c, "None yet. Find a ranked match on the Play tab.", x, y + 16 * u_, room, 6, alpha, 2);
+    if (p->matches.empty()) stage_words(c, who ? "None yet." : "None yet. Find a ranked match on the Play tab.", x, y + 16 * u_, room, 6, alpha, 2);
     int n = 6;
     for (const OnlineProfile::Match& g : p->matches) {
         if (y + 30 * u_ > end) break;
@@ -769,6 +865,8 @@ void Scene::stage_board(Canvas& c, const Model& m, const SceneState& s, Rect car
         const float ry = y + float(i) * rh - scroll;
         if (ry + rh < y || ry > end) continue;
         const BoardRow& r = page.board.rows[i];
+        const float t0 = std::max(ry, y), t1 = std::min(ry + rh, end);
+        if (t1 - t0 > 4 * u_) add_hit({{x - 12 * u_, t0, room + 24 * u_, t1 - t0}, -1, -1, int(i), true});
         const float in = arrive(2 + std::min(int(i), 12)), a = alpha * in, base = ry + rh * 0.5f + 5.5f * u_;
         const bool mine = !me.empty() && r.name == me;
         if (mine) fill_round_rect(c, {x - 12 * u_, ry + 2 * u_, room + 24 * u_, rh - 4 * u_}, 7 * u_, accent_, 0.32f * a);
@@ -795,8 +893,9 @@ void Scene::stage_board(Canvas& c, const Model& m, const SceneState& s, Rect car
 void Scene::stage_lobby(Canvas& c, const Model& m, const SceneState& s, Rect card, float alpha) {
     const Lobby& l = m.lobby();
     const float x = card.x + 26 * u_, room = card.w - 52 * u_, end = card.y + card.h - 16 * u_;
-    const char* const what = l.stage == Lobby::Stage::preparing ? "Getting your games ready"
-                             : l.stage == Lobby::Stage::waiting ? "Finding players"
+    const std::string what = l.stage == Lobby::Stage::preparing ? "Getting your games ready"
+                             : l.stage == Lobby::Stage::waiting ? (l.friendly ? "Friendly match" : "Finding players")
+                             : l.friendly && l.stage != Lobby::Stage::playing ? "Friendly match"
                              : l.stage == Lobby::Stage::playing ? "Your match"
                              : l.stage == Lobby::Stage::finished ? "Lobby finished"
                                                                  : "Between rounds";
@@ -808,6 +907,25 @@ void Scene::stage_lobby(Canvas& c, const Model& m, const SceneState& s, Rect car
         stage_wait(c, s, s.status.empty() ? "Checking your discs" : s.status, true, x, y, room, alpha);
         stage_words(c, "The first time, some games run through every level once so nothing has to load mid-match. That can take a while; after this it's quick.",
                     x, y + 62 * u_, room, 2, alpha, 4);
+        return;
+    }
+    if (l.stage == Lobby::Stage::waiting && l.friendly) {
+        // The two of them, and what happens next.
+        stage_wait(c, s, l.waiting_for.empty() ? "Starting the match" : "Waiting for " + l.waiting_for + " to answer. They have a minute and a half.", true, x, y, room, alpha);
+        const float w = (room - 60 * u_) * 0.5f, h = 200 * u_, top = y + 50 * u_;
+        for (int i = 0; i < 2; ++i) {
+            const std::string name = i ? l.waiting_for : l.me;
+            const float in = arrive(2 + i), beat = still_ || i == 0 ? 1.f : 0.6f + 0.4f * breath(s.time, 0.5f, 7u);
+            const Rect r{x + float(i) * (w + 60 * u_), top, w, h};
+            fill_round_rect(c, r, 12 * u_, i ? rgb(255, 240, 240) : accent_, (i ? 0.05f : 0.25f) * alpha * in);
+            const Person* const p = i ? m.people().find(name) : &m.people().me;
+            draw_face(c, face_of(s, p), name.empty() ? "?" : name, p ? p->colour : "", r.x + w * 0.5f, r.y + 82 * u_, 52 * u_, alpha * in * beat);
+            const std::string t = ellipsize(fonts_.ui, name.empty() ? "You" : name, 18 * u_, w - 20 * u_);
+            fonts_.ui.draw(c, t, 18 * u_, r.x + (w - fonts_.ui.width(t, 18 * u_)) * 0.5f, r.y + 168 * u_, kInk, alpha * in);
+        }
+        const std::string vs = "VS";
+        fonts_.title.draw(c, vs, 26 * u_, x + room * 0.5f - fonts_.title.width(vs, 26 * u_) * 0.5f, top + h * 0.5f + 9 * u_, kWarm, alpha * arrive(4));
+        stage_words(c, "The game and the level are drawn for you. You both earn some XP, and nobody's rating changes.", x, top + h + 30 * u_, room, 5, alpha, 2);
         return;
     }
     if (l.stage == Lobby::Stage::waiting) {
@@ -828,6 +946,8 @@ void Scene::stage_lobby(Canvas& c, const Model& m, const SceneState& s, Rect car
     if (l.stage == Lobby::Stage::playing) {
         fonts_.ui.draw(c, ellipsize(fonts_.ui, "Against " + l.opponent + (l.replay ? ", played again" : ""), 18 * u_, room), 18 * u_, x, y, kInk, alpha);
         y = stage_words(c, l.game.empty() ? "Drawing the game and the level" : l.game + "  \xC2\xB7  " + l.level + "  \xC2\xB7  Pick your car when the game opens", x, y + 24 * u_, room, 1, alpha, 2);
+    } else if (l.friendly) {
+        y = stage_words(c, l.stage != Lobby::Stage::finished || !me ? "Drawing the game and the level" : me->wins ? "You won. Press Back when you're done here." : "You lost this one. Press Back when you're done here.", x, y, room, 1, alpha, 2);
     } else if (l.stage == Lobby::Stage::finished && me && me->place) {
         static const char* const nth[] = {"1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"};
         const std::string t = "You came " + std::string(nth[std::clamp(me->place, 1, 8) - 1]) + ", rating " + std::to_string(me->rating) + " (" +
@@ -892,8 +1012,16 @@ void Scene::stage_lobby(Canvas& c, const Model& m, const SceneState& s, Rect car
                 fonts_.body.draw(c, rating, 12.5f * u_, r.x + r.w - w - 9 * u_, base, who->change > 0 ? kGood : who->change < 0 ? kBad : kWarm, a);
                 name_room -= w + 8 * u_;
             }
+            float nx = r.x + 10 * u_;
+            if (round == 0)
+                if (const Face* const face = face_of(s, m.people().find(who->name))) {
+                    const float fr = bh * 0.40f;
+                    draw_face(c, face, who->name, "", r.x + fr + 5 * u_, cy, fr, a);
+                    nx += 2 * fr + 2 * u_;
+                    name_room -= 2 * fr + 2 * u_;
+                }
             const float np = std::clamp(px * name_room / std::max(1.f, fonts_.ui.width(who->name, px)), 10.f * u_, px);
-            fonts_.ui.draw(c, ellipsize(fonts_.ui, who->name, np, name_room), np, r.x + 10 * u_, base, round == rounds ? rgb(250, 208, 100) : kInk, a);
+            fonts_.ui.draw(c, ellipsize(fonts_.ui, who->name, np, name_room), np, nx, base, round == rounds ? rgb(250, 208, 100) : kInk, a);
         }
     }
     if (l.earned.known) stage_earned(c, m, s, {x, end - 94 * u_, room, 94 * u_}, alpha);
@@ -1093,13 +1221,21 @@ void Scene::stage_text(Canvas& c, const Model& m, const SceneState& s, Rect card
     const float x = card.x + 26 * u_, room = card.w - 52 * u_;
     float y = stage_title(c, card, m.text_title(), 36 * u_, alpha, room) + 30 * u_;
     y = stage_words(c, m.text_about(), x, y, room, 1, alpha, 2) + 4 * u_;
-    // The line being typed, with room left and a blinking caret.
-    const Rect box{x, y, room, 54 * u_};
+    // What is being typed, with room left and a blinking caret. A message can
+    // take several lines; the last ones show.
+    const bool letter = m.text_anything();
+    const Rect box{x, y, room, (letter ? 104 : 54) * u_};
     fill_round_rect(c, box, 10 * u_, rgb(6, 4, 5), 0.7f * alpha);
     stroke_round_rect(c, box, 10 * u_, 1.6f * u_, m.text_note().empty() ? accent_ : kAmber, 0.9f * alpha);
-    const float px = 27 * u_, base = box.y + 36 * u_, tw = fonts_.ui.width(m.text(), px);
-    fonts_.ui.draw(c, m.text(), px, x + 16 * u_, base, kInk, alpha);
-    if (still_ || std::fmod(s.time, 1.0) < 0.55) fill_rect(c, {x + 19 * u_ + tw, box.y + 13 * u_, 2.5f * u_, 28 * u_}, kHot, alpha);
+    const float px = (letter ? 17 : 27) * u_, step = 23 * u_, base = box.y + (letter ? 88 : 36) * u_;
+    std::vector<std::string> shown = letter ? wrap(fonts_.ui, m.text(), px, room - 40 * u_) : std::vector<std::string>{m.text()};
+    if (shown.empty()) shown.push_back("");
+    const size_t most = letter ? 3 : 1, from = shown.size() > most ? shown.size() - most : 0;
+    float at = letter ? box.y + 28 * u_ : base;
+    for (size_t i = from; i < shown.size(); ++i, at += step) fonts_.ui.draw(c, shown[i], px, x + 16 * u_, at, kInk, alpha);
+    at -= step;
+    const float tw = fonts_.ui.width(shown.back(), px);
+    if (still_ || std::fmod(s.time, 1.0) < 0.55) fill_rect(c, {x + 19 * u_ + tw, at - px * 0.86f, 2.5f * u_, px * 1.05f}, kHot, alpha);
     const std::string left = std::to_string(m.text().size()) + " / " + std::to_string(m.text_limit());
     fonts_.body.draw(c, left, 13 * u_, box.x + box.w - 14 * u_ - fonts_.body.width(left, 13 * u_), base - 4 * u_, kMuted, alpha);
     y += box.h + 22 * u_;
@@ -1125,6 +1261,69 @@ void Scene::stage_text(Canvas& c, const Model& m, const SceneState& s, Rect card
         const float lp = (name.size() > 1 ? 15.f : 19.f) * u_;
         fonts_.ui.draw(c, name, lp, r.x + (r.w - fonts_.ui.width(name, lp)) * 0.5f, r.y + kh * 0.5f + fonts_.ui.ascent(lp) * 0.36f, kInk, alpha);
     }
+}
+
+// The conversation, worked out once a frame: the bubbles, and how far back they go.
+void Scene::lay_out_talk(const Model& m, float w, float h) {
+    if (m.panel() != Model::Panel::info || m.panel_info() != InfoKind::talk) return;
+    const Rect card = stage_place(w, h, u_);
+    const float room = card.w - 52 * u_, widest = room * 0.72f, px = 15 * u_;
+    bubbles_.clear();
+    float y = 0;
+    long long last = 0;
+    for (const Talk::Line& l : m.people().talk.lines) {
+        Bubble b;
+        b.mine = l.mine;
+        b.lines = wrap(fonts_.ui, l.text, px, widest - 28 * u_);
+        if (b.lines.empty()) b.lines.push_back("");
+        if (l.when - last > 3600) b.when = Model::ago(m.now(), l.when);
+        last = l.when;
+        for (const std::string& t : b.lines) b.width = std::max(b.width, fonts_.ui.width(t, px));
+        b.width += 28 * u_;
+        b.height = float(b.lines.size()) * 20 * u_ + 14 * u_;
+        if (!b.when.empty()) y += 26 * u_;
+        b.top = y;
+        y += b.height + 7 * u_;
+        bubbles_.push_back(std::move(b));
+    }
+    talk_height_ = y;
+    const float view = card.h - (78 + 70) * u_;
+    talk_reach_ = std::max(0.f, (y - view) / (20 * u_));
+}
+
+void Scene::stage_talk(Canvas& c, const Model& m, const SceneState& s, Rect card, float alpha) {
+    const float x = card.x + 26 * u_, room = card.w - 52 * u_, top = card.y + 78 * u_, view = card.h - (78 + 70) * u_;
+    const Person* const who = m.people().find(m.about());
+    draw_face(c, s.portrait ? s.portrait : face_of(s, who), m.about(), who ? who->colour : "", x + 22 * u_, card.y + 40 * u_, 22 * u_, alpha);
+    const float tx = x + 58 * u_;
+    fonts_.title.draw(c, ellipsize(fonts_.title, upper(m.about()), 28 * u_, room - 60 * u_), 28 * u_, tx, card.y + (who && !who->where().empty() ? 42 : 50) * u_, kInk, alpha, 0.5f * u_);
+    if (who) fonts_.body.draw(c, who->where(), 13 * u_, tx, card.y + 60 * u_, kWarm, alpha);
+    line(c, x, top - 6 * u_, x + room, top - 6 * u_, std::max(1.f, u_), kInk, 0.10f * alpha);
+    if (!m.people().talk.known) stage_wait(c, s, s.person_note.empty() ? "Getting your messages" : s.person_note, s.person_note.empty(), x, top + 34 * u_, room, alpha);
+    else if (bubbles_.empty()) stage_words(c, "No messages yet. Say hello.", x, top + 30 * u_, room, 1, alpha, 2);
+    const float shift = top + view - talk_height_ + std::min(m.talk_scroll(), talk_reach_) * 20 * u_;
+    const float lift = talk_height_ < view ? view - talk_height_ : 0.f;  // a short one starts at the top
+    c.set_clip({card.x, top, card.w, view});
+    for (const Bubble& b : bubbles_) {
+        const float y = b.top + shift - lift;
+        if (y + b.height < top || y - 26 * u_ > top + view) continue;
+        if (!b.when.empty()) fonts_.body.draw(c, b.when, 12 * u_, x + (room - fonts_.body.width(b.when, 12 * u_)) * 0.5f, y - 9 * u_, kMuted, alpha);
+        const Rect r{b.mine ? x + room - b.width : x, y, b.width, b.height};
+        fill_round_rect(c, r, 12 * u_, b.mine ? accent_ : rgb(255, 240, 240), (b.mine ? 0.75f : 0.10f) * alpha);
+        for (size_t i = 0; i < b.lines.size(); ++i) fonts_.ui.draw(c, b.lines[i], 15 * u_, r.x + 14 * u_, y + (22 + 20 * float(i)) * u_, kInk, alpha);
+    }
+    c.set_clip(card);
+    if (talk_reach_ > 0) {
+        const float len = view * view / talk_height_, back = std::min(m.talk_scroll(), talk_reach_) / talk_reach_;
+        fill_round_rect(c, {card.x + card.w - 9 * u_, top + (view - len) * (1 - back), 3 * u_, len}, 1.5f * u_, kInk, 0.3f * alpha);
+    }
+    // Where to write.
+    const Rect box{x, card.y + card.h - 58 * u_, room, 42 * u_};
+    add_hit({box, -1, -1, 0, true});
+    fill_round_rect(c, box, 10 * u_, rgb(6, 4, 5), 0.7f * alpha);
+    stroke_round_rect(c, box, 10 * u_, 1.4f * u_, accent_, 0.8f * alpha);
+    draw_icon(c, Icon::pencil, box.x + 22 * u_, box.y + box.h * 0.5f, 18 * u_, kWarm, alpha);
+    fonts_.ui.draw(c, "Write a message", 15 * u_, box.x + 42 * u_, box.y + 27 * u_, kWarm, alpha);
 }
 
 // The menu a row's Options button opens, over the stage.

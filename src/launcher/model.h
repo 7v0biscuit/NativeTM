@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "online_data.h"
+#include "people_data.h"
 
 namespace nativetm::launcher {
 
@@ -20,6 +21,7 @@ enum class Icon {
     globe, trophy, person,  // Online: the category, leaderboards, a profile
     target, bolt, pencil,   // finding a match, quick input, a name
     car, tools, stats, files, code, import, save, card, sound, burst,  // the mod tools
+    search, chat, picture, no_entry,  // other players
 };
 
 enum class Action {
@@ -57,6 +59,20 @@ enum class Action {
     remove_import,
     choose_special,      // list the specials the imported vehicle can fire (handled in the model)
     import_special,      // it fires number arg of Garage::specials; -1: the nearest to its own
+    // Other players. Who it is about is Model::about().
+    find_player,         // type a name to look for (handled in the model)
+    find_text,           // look for the players text() names
+    person,              // a player's row: opens their menu (handled in the model)
+    see_person,          // open a player's page (handled in the model)
+    person_tie,          // arg: a PersonTie
+    open_talk,           // show the conversation; the app reads it from the server
+    write_message,       // type a message (handled in the model)
+    send_message,        // text() is the message
+    play_with,           // invite them to a friendly match
+    play_join,           // yes to their invitation
+    play_refuse,         // no to it
+    choose_picture,      // the profile picture: arg 0 picks a file, 1 uses the one on show, 2 drops it again
+    remove_picture,
 };
 
 // The PlayStation buttons, as bits, for showing which ones are held down on
@@ -72,7 +88,8 @@ enum : unsigned {
 // The buttons an info line on the Keyboard or Gamepad page is about, in the
 // order its keys are listed ("L1  /  R1" gives l1 then r1). Empty for others.
 std::vector<unsigned> line_buttons(const std::string& label);
-enum class InfoKind { keyboard, gamepad, about, leaderboard, lobby };
+enum PersonTie { kAdd, kAccept, kRemove, kBlock, kUnblock, kReport };
+enum class InfoKind { keyboard, gamepad, about, leaderboard, lobby, person, talk };
 // What the Online category knows, kept up to date by the app.
 struct OnlineState {
     bool available = false;  // this build has a NativeTM server set up
@@ -114,6 +131,7 @@ struct Item {
     int arg = 0;  // game, option or info index, depending on the action
     std::string value = {};    // short, at the right of the row: a setting's choice, how many
     std::string section = {};  // the group it is in; the first of each shows its name
+    std::string who = {};      // the player it is about
 };
 
 struct Category {
@@ -261,10 +279,29 @@ public:
     void set_lobby(const Lobby& l) { lobby_ = l; }
     const Lobby& lobby() const { return lobby_; }
 
+    // The other players. The app hands on every line from the server; the row
+    // that was picked stays picked when the lists change under it.
+    PeopleNews people_line(const std::string& line);
+    People& people() { return people_; }
+    const People& people() const { return people_; }
+    // Who the open page, menu or conversation is about.
+    const std::string& about() const { return about_; }
+    // Whose page is on the stage: the open page's, or the picked row's. "" for nobody's.
+    std::string shown_person() const;
+    void open_talk(const std::string& name);
+    void ask_message(const std::string& draft);  // to about()
+    float talk_scroll() const { return talk_at_; }  // in lines back from the newest
+    void set_talk_reach(float most) { talk_most_ = most; }  // how far back it goes, from the scene
+    // The picture chosen from a file is on show, to use or not.
+    void offer_picture();
+    bool picture_offered() const { return picture_offered_; }
+    bool can_play() const;  // a disc is there for a game that is open
+
     // Typing a line of text, on the keyboard or on keys on the screen. The
     // app gets the action once the text is long enough and Done is pressed.
     void ask_text(const std::string& title, const std::string& about, const std::string& start, int at_least, int at_most,
-                  Action done);
+                  Action done, bool anything = false);
+    bool text_anything() const { return text_any_; }
     const std::string& text() const { return text_; }
     const std::string& text_title() const { return text_title_; }
     const std::string& text_about() const { return text_about_; }
@@ -370,6 +407,8 @@ private:
     Request activate(const Item& it);
     void open_menu(const Item& it);
     void open_reset_menu();
+    void open_person_menu(const std::string& name);
+    void show_menu(int first);
     Request menu_confirm();
     void text_input(Input in);
     Request press_key(int key);
@@ -411,9 +450,17 @@ private:
     int board_row_ = 0;
     float board_row_at_ = 0, board_row_vel_ = 0, board_row_aim_ = 0;
     Lobby lobby_;
+    People people_;
+    PeopleReader people_reader_;
+    std::string about_;
+    bool menu_over_page_ = false;  // Back from the menu goes back to the page
+    bool page_over_board_ = false;
+    bool picture_offered_ = false;
+    int talk_back_ = 0;
+    float talk_at_ = 0, talk_most_ = 0;
     std::string text_, text_title_, text_about_, text_note_;
     int text_least_ = 0, text_most_ = 16, text_key_ = 10;
-    bool text_shift_ = true;
+    bool text_shift_ = true, text_any_ = false;
     Action text_done_ = Action::none;
     long long update_bytes_ = 0;
 };

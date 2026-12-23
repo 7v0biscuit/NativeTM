@@ -4,6 +4,7 @@
 #pragma once
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -68,6 +69,12 @@ struct Hero {
     float shown = 0;  // 0 to 1: how far it has faded in
 };
 
+// Someone's profile picture, ready to draw: square, 0xAABBGGRR.
+struct Face {
+    int side = 0;
+    std::vector<uint32_t> pixels;
+};
+
 struct SceneState {
     double time = 0;          // seconds since the launcher opened
     std::string clock, date;  // already formatted for the user's locale
@@ -93,6 +100,12 @@ struct SceneState {
     // drawn yet), and how wide each is.
     const std::vector<std::vector<uint32_t>>* thumbs = nullptr;
     int thumb_size = 0;
+    // Profile pictures. faces: small ones, by Person::picture. portrait: the
+    // shown player's own, moving if it moves, at portrait_size().
+    const std::map<std::string, Face>* faces = nullptr;
+    const Face* portrait = nullptr;
+    std::string person_note;   // why the shown player's page isn't there
+    int sending = -1;          // how much of a new picture has gone up, in percent
     std::string profile_note;  // why the profile isn't there, once that is known
     // A file is being dragged over the window: the edges light up to show
     // that letting go here adds it.
@@ -110,6 +123,10 @@ public:
     // on the Mods page, and on the Games page.
     static int vehicle_size(int w, int h);
     static int hero_size(int w, int h);
+    static int portrait_size(int w, int h);
+    static constexpr int kFaceSide = 96;  // of the small ones
+    // How far back the open conversation can be scrolled, in lines.
+    float talk_reach() const { return talk_reach_; }
 
 private:
     void add_hit(const Hit& hit);
@@ -135,6 +152,12 @@ private:
     void stage_profile(Canvas& c, const Model& m, const SceneState& s, Rect card, float alpha);
     void stage_board(Canvas& c, const Model& m, const SceneState& s, Rect card, float alpha);
     void stage_lobby(Canvas& c, const Model& m, const SceneState& s, Rect card, float alpha);
+    void stage_person(Canvas& c, const Model& m, const SceneState& s, const OnlineProfile& p, const Person* who, Rect card, float alpha);
+    void stage_talk(Canvas& c, const Model& m, const SceneState& s, Rect card, float alpha);
+    void lay_out_talk(const Model& m, float w, float h);
+    // A player's picture in a circle; without one, their letter on their colour.
+    void draw_face(Canvas& c, const Face* face, const std::string& name, const std::string& colour, float cx, float cy, float r, float alpha);
+    const Face* face_of(const SceneState& s, const Person* p) const;
     void stage_text(Canvas& c, const Model& m, const SceneState& s, Rect card, float alpha);
     // Its pieces. order: when a piece comes in, after the ones before it.
     float arrive(int order) const;
@@ -255,6 +278,14 @@ private:
     float busy_shown_ = -1;
     std::string act_, old_act_;
     double act_at_ = -10;
+    struct Bubble {
+        std::vector<std::string> lines;
+        std::string when;  // above it, after a pause
+        bool mine = false;
+        float top = 0, width = 0, height = 0;
+    };
+    std::vector<Bubble> bubbles_;
+    float talk_reach_ = 0, talk_height_ = 0;
     long long earned_xp_ = -1;  // the total last reported, and when: its numbers count up
     double earned_at_ = -10;
     float mood_amount_ = 0;

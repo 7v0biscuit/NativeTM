@@ -37,6 +37,10 @@ and the frame-rate work also need changes per game.
 10. Online play
     - Matches in step, own view for each player, ranked 8-player lobbies,
       ratings, progression and leaderboards (done, for all five games)
+    - Friends: finding players by name, messages, profile pictures (PNG, JPG
+      and GIF) and friendly matches by invitation (done)
+    - A server that runs around the clock on its own (done, see
+      [online-server.md](../online-server.md))
     - Sharing a lobby by code, and watching matches
 
 ## Game speed

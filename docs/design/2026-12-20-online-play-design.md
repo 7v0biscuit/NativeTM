@@ -193,6 +193,22 @@ players who share at least one game.
 - **Season end:** each player gets a badge for the highest tier reached,
   and ratings soft-reset to 1000 + (old − 1000) / 2.
 
+## Friends, messages and pictures
+
+- The menu keeps one line open to the server (`NativeTM --people`, a process of
+  its own), so messages and invitations arrive while it is open.
+- Players find each other by part of a name, ask to be friends, write to each
+  other, block and report. A blocked player isn't told; they just never see the
+  other one online. Strangers can send three messages before an answer.
+- Everyone can open anyone's profile, from the Friends tab or a leaderboard.
+  Whether someone is online, and when they last were, is for friends only.
+- A profile picture is any PNG, JPG or GIF. The server keeps the file exactly
+  as uploaded, up to its size limit (16 MB unless the server's settings say
+  otherwise); each PC decodes it in that separate process and shows its middle
+  square. Without one, a profile shows the player's first letter.
+- A friendly match is one match by invitation, on a random game and level. It
+  never touches a rating. The first five a day earn 40 XP, 50 for a win.
+
 ## Leaderboards
 
 Public, in the menu and at the Worker's `/leaderboards` web page, with no

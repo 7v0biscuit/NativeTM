@@ -6,6 +6,7 @@
 
 #include "../testing.h"
 #include "online_data.h"
+#include "people_data.h"
 
 using namespace nativetm::launcher;
 
@@ -189,6 +190,95 @@ TEST(a_profile_shows_its_form) {
     CHECK_EQ(p.streak, 3);
     CHECK_EQ(p.best_streak, 5);
     CHECK_EQ(p.peak, 1310);
+}
+
+TEST(a_friendly_match_from_invitation_to_result) {
+    Lobby l;
+    l.me = "Moth";
+    lobby_line(l, "waiting for Road Warden to answer");
+    CHECK(l.stage == Lobby::Stage::waiting && l.friendly && l.waiting_for == "Road Warden");
+    lobby_line(l, "waiting for the match");
+    CHECK(l.friendly && l.waiting_for == "Road Warden");
+    lobby_line(l, "lobby of 2 players: friendly");
+    lobby_line(l, "  seed 1: Road Warden (rating 1500)");
+    lobby_line(l, "  seed 2: Moth (rating 1000)");
+    CHECK(l.friendly && l.stage == Lobby::Stage::between && l.players.size() == 2);
+    lobby_line(l, "match 3 against Road Warden (controller 2)");
+    CHECK(l.stage == Lobby::Stage::playing);
+    lobby_line(l, "match 3: Moth beat Road Warden (friendly)");
+    CHECK_EQ(l.find("Moth")->wins, 1);
+    CHECK_EQ(l.find("Moth")->rating, 1000);
+    CHECK(l.find("Road Warden")->out);
+    lobby_line(l, "you: friendly; level 1 to 1, 50 XP; +50 XP: match 40 + win 10");
+    CHECK(l.earned.known && l.earned.friendly && l.earned.xp == 50 && l.earned.total == 50);
+    CHECK_EQ(l.earned.parts.size(), size_t(2));
+    CHECK(l.stage == Lobby::Stage::finished);
+    // A ranked lobby afterwards is an ordinary one.
+    lobby_line(l, "waiting for players");
+    CHECK(!l.friendly && l.waiting_for.empty());
+}
+
+TEST(reads_what_the_line_to_the_server_prints) {
+    using Kind = PeopleNews::Kind;
+    People p;
+    PeopleReader r;
+    CHECK(r.take(p, "ready\tMoth").kind == Kind::ready);
+    CHECK(p.ready && p.me.name == "Moth");
+    r.take(p, "person\tRook\tfriends\tonline\t0\t2\t12\tGold\t1310\tDriver\tRed\tabcd");
+    r.take(p, "person\tViper\tasked\thidden\t-1\t0\t3\tUnplaced\t1000\tRookie\tWhite\t-");
+    CHECK(!p.known);  // not until the list is whole
+    CHECK(r.take(p, "people-end").kind == Kind::list);
+    CHECK_EQ(p.all.size(), size_t(2));
+    CHECK(p.all[0].tie == Person::Tie::friends && p.all[0].picture == "abcd" && p.all[0].where() == "Online");
+    CHECK(p.all[1].picture.empty() && p.all[1].where().empty());
+    CHECK_EQ(p.waiting(), 2);
+    // An invitation comes and goes; the same one twice is still one.
+    CHECK(r.take(p, "event\tinvite\tRook").kind == Kind::invite);
+    r.take(p, "event\tinvite\tRook");
+    CHECK_EQ(p.invites.size(), size_t(1));
+    CHECK_EQ(p.waiting(), 3);
+    CHECK(r.take(p, "event\tinvite-over\tRook").kind == Kind::invite_over);
+    CHECK(p.invites.empty());
+    const PeopleNews m = r.take(p, "event\tmessage\tRook\thello there");
+    CHECK(m.kind == Kind::message && m.name == "Rook" && m.text == "hello there");
+    // A conversation, newest last, marks theirs as read.
+    p.talk.with = "Rook";
+    r.take(p, "line\t1\t100\tthem\thi");
+    r.take(p, "line\t2\t160\tme\thi yourself");
+    r.take(p, "talk-end\tRook");
+    CHECK(p.talk.known && p.talk.lines.size() == 2 && p.talk.lines[1].mine && p.talk.lines[1].text == "hi yourself");
+    CHECK_EQ(p.all[0].unread, 0);
+    // One for a conversation closed since is dropped.
+    p.talk = {};
+    r.take(p, "line\t1\t100\tthem\thi");
+    r.take(p, "talk-end\tRook");
+    CHECK(!p.talk.known);
+    // Somebody's page.
+    r.take(p, "seen\tRook\tfriends\taway\t125\t0\t13\tGold\t1320\tDriver\tRed\tef01");
+    r.take(p, "row\tRook  level 13  (15000 XP)  Red Wheel, Driver");
+    r.take(p, "seen-end\tRook");
+    CHECK(p.pages["Rook"].known && p.pages["Rook"].profile.level == 13);
+    CHECK(p.all[0].level == 13 && p.all[0].where() == "Last online 2 hours ago");
+    const PeopleNews pic = r.take(p, "picture\tRook\tef01\t/tmp/a b/ef01.frames");
+    CHECK(pic.kind == Kind::picture && pic.text == "ef01" && pic.file == "/tmp/a b/ef01.frames");
+    CHECK(r.take(p, "picture\tRook\t-\t").text.empty());
+    p.searching = true;
+    const PeopleNews no = r.take(p, "failed\tfind\tthat's too short");
+    CHECK(no.kind == Kind::failed && no.name == "find" && no.text == "that's too short" && !p.searching);
+    // Signing out forgets everyone; so does nothing else.
+    r.take(p, "offline");
+    CHECK(p.offline && p.all.size() == 2);
+    r.take(p, "ready\t");
+    CHECK(!p.ready && p.all.empty());
+}
+
+TEST(broken_lines_change_nothing) {
+    People p;
+    PeopleReader r;
+    for (const char* l : {"", "\t\t", "person", "person\tRook", "line\t1", "seen-end\tRook", "event", "sending\t900", "picture"}) r.take(p, l);
+    r.take(p, "people-end");
+    CHECK(p.all.empty() && p.pages.empty());
+    CHECK(people_request({"say", "Rook", "a\tb\nno Moth"}) == "say\tRook\ta b no Moth");
 }
 
 int main() { return run_all_tests(); }

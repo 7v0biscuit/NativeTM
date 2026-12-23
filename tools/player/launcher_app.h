@@ -62,11 +62,19 @@ struct LauncherHost {
         run_online;
     // Gets every game among discs that ranked play is open for ready, then
     // runs the ranked queue the way run_online runs a command. Runs on the
-    // worker thread.
+    // worker thread. way: empty, or --invite or --join and the other
+    // player's name, for a friendly match.
     std::function<int(const std::vector<std::string>& discs, const std::vector<std::string>& args,
+                      const std::vector<std::string>& way,
                       const std::function<void(const std::string&)>& status,
                       const std::function<void(const std::string&)>& line, std::string& err)>
         run_ranked;
+    // The line to the server the menu keeps open for friends, messages and
+    // pictures (src/people/agent.h). run_people runs it on a thread of its own
+    // and returns when it ends; the others may be called while it runs.
+    std::function<int(const std::function<void(const std::string&)>& line, std::string& err)> run_people;
+    std::function<void(const std::string& request)> tell_people;
+    std::function<void()> stop_people;
     // Before each online command that isn't quiet, from the menu's thread, so
     // stopping it counts from then on.
     std::function<void()> begin_online;

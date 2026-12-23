@@ -31,6 +31,7 @@
 #include "build_game.h"
 #include "emit.h"
 #include "exe.h"
+#include "agent.h"
 #include "launcher_app.h"
 #include "unlocks.h"
 #include "imported.h"
@@ -243,7 +244,7 @@ int play_plugin(int argc, char** argv) {
 // Signing in, profiles and leaderboards need no game, so they run without a disc.
 static int online_command(int argc, char** argv) {
     static const char* const commands[] = {"--sign-in", "--sign-out", "--delete-account",
-                                           "--profile", "--profile-set", "--leaderboard", "--ranked-pool"};
+                                           "--profile", "--profile-set", "--leaderboard", "--ranked-pool", "--people"};
     bool any = false;
     for (const char* c : commands) any = any || has_option(argc, argv, c);
     if (!any) return -1;
@@ -256,6 +257,7 @@ static int online_command(int argc, char** argv) {
     }
     for (int i = 1; i < argc; ++i) args.push_back(argv[i]);
     args.push_back(nullptr);
+    if (has_option(argc, argv, "--people")) return people_agent(static_cast<int>(args.size()) - 1, args.data());
     return online_cli(static_cast<int>(args.size()) - 1, args.data());
 }
 
@@ -513,7 +515,7 @@ struct OnlineRun {
     SDL_Process* process = nullptr;
     bool cancelled = false;
 };
-OnlineRun g_online_runs[2];  // 0: the player's, 1: in the background
+OnlineRun g_online_runs[3];  // 0: the player's, 1: in the background, 2: the open line for friends and messages
 
 int run_printing(OnlineRun& run, const std::vector<std::string>& args,
                  const std::function<void(const std::string&)>& line, std::string& err) {
@@ -563,6 +565,13 @@ int run_printing(OnlineRun& run, const std::vector<std::string>& args,
     run.process = nullptr;
     SDL_DestroyProcess(p);
     return code;
+}
+
+void write_line(OnlineRun& run, const std::string& text) {
+    std::lock_guard<std::mutex> lock(run.mutex);
+    SDL_IOStream* in = run.process ? SDL_GetProcessInput(run.process) : nullptr;
+    const std::string l = text + "\n";
+    if (in && SDL_WriteIO(in, l.data(), l.size()) == l.size()) SDL_FlushIO(in);
 }
 
 void cancel_printing(OnlineRun& run) {
@@ -912,6 +921,7 @@ int main(int argc, char** argv) {
             return run_printing(g_online_runs[quiet], all, line, err);
         };
         host.run_ranked = [self](const std::vector<std::string>& discs, const std::vector<std::string>& args,
+                                 const std::vector<std::string>& way,
                                  const std::function<void(const std::string&)>& status,
                                  const std::function<void(const std::string&)>& line, std::string& err) {
             fs::path pool;
@@ -920,7 +930,9 @@ int main(int argc, char** argv) {
                 status(t);
             };
             if (!prepare_ranked(self, discs, args, say, pool, err)) return -1;
-            const int code = run_printing(g_online_runs[0], {self, "--ranked-pool", pool.string()}, line, err);
+            std::vector<std::string> all{self, "--ranked-pool", pool.string()};
+            all.insert(all.end(), way.begin(), way.end());
+            const int code = run_printing(g_online_runs[0], all, line, err);
             std::error_code ec;
             fs::remove(pool, ec);
             return code;
@@ -930,12 +942,16 @@ int main(int argc, char** argv) {
             g_online_runs[0].cancelled = false;
         };
         host.cancel_online = [](bool quiet) { cancel_printing(g_online_runs[quiet]); };
-        host.answer_online = [](const std::string& text) {
-            std::lock_guard<std::mutex> lock(g_online_runs[0].mutex);
-            SDL_IOStream* in = g_online_runs[0].process ? SDL_GetProcessInput(g_online_runs[0].process) : nullptr;
-            const std::string l = text + "\n";
-            if (in && SDL_WriteIO(in, l.data(), l.size()) == l.size()) SDL_FlushIO(in);
+        host.answer_online = [](const std::string& text) { write_line(g_online_runs[0], text); };
+        host.run_people = [self](const std::function<void(const std::string&)>& line, std::string& err) {
+            {
+                std::lock_guard<std::mutex> lock(g_online_runs[2].mutex);
+                g_online_runs[2].cancelled = false;
+            }
+            return run_printing(g_online_runs[2], {self, "--people"}, line, err);
         };
+        host.tell_people = [](const std::string& request) { write_line(g_online_runs[2], request); };
+        host.stop_people = [] { cancel_printing(g_online_runs[2]); };
         for (int kind = 0; kind < 3; ++kind)
             for (int id = 0; id < 256; ++id)
                 if (const int level = unlock_level(UnlockKind(kind), id); level >= 0)

@@ -153,4 +153,44 @@ TEST(bad_game_lists_are_refused) {
     CHECK(!t.ranked.join(1, {}, "v1", 0).empty());
 }
 
+TEST(a_friendly_match_gives_a_little_xp_and_no_rating) {
+    Table t;
+    Account* a = t.store.create("discord", "a", "Rook");
+    Account* b = t.store.create("discord", "b", "Moth");
+    const auto pool = [] {
+        std::vector<PoolGame> p;
+        CHECK(parse_pool("red r1 3", p));
+        return p;
+    };
+    const auto play = [&](uint64_t winner) {
+        CHECK(t.ranked.friendly(a->id, pool(), b->id, pool(), t.now).empty());
+        CHECK(t.ranked.busy(a->id) && !t.ranked.friendly(a->id, pool(), b->id, pool(), t.now).empty());
+        CHECK(!t.drawn.empty());
+        if (t.drawn.empty()) return;
+        const Drawn d = t.drawn.back();
+        const uint32_t won = winner == a->id ? 1 : 2;
+        for (const uint64_t p : {a->id, b->id}) CHECK(t.ranked.report(p, d.match, d.attempt, won, t.now).empty());
+        CHECK(!t.ranked.busy(a->id) && !t.ranked.busy(b->id));
+    };
+    play(a->id);
+    const long long won = std::max(a->xp, b->xp), lost = std::min(a->xp, b->xp);
+    CHECK_EQ(won, 50LL);
+    CHECK_EQ(lost, 40LL);
+    CHECK_EQ(t.told[a->id].size(), size_t(1));
+    if (t.told[a->id].empty() || t.told[b->id].empty()) return;
+    CHECK(t.told[a->id].back().rfind("you: friendly; level 1 to 1, ", 0) == 0);
+    CHECK(a->games.empty() || a->games.begin()->second.season_matches == 0);
+    // Five a day count; the sixth is for fun, and tomorrow they count again.
+    for (int i = 0; i < 5; ++i) play(a->id);
+    CHECK_EQ(a->xp + b->xp, 5 * 90LL);
+    CHECK(t.told[b->id].back().find("just for fun") != std::string::npos);
+    t.now += 86400 * 1000;
+    play(b->id);
+    CHECK_EQ(a->xp + b->xp, 6 * 90LL);
+    // Nobody in common to play: nothing starts.
+    std::vector<PoolGame> other;
+    CHECK(parse_pool("blue b1 3", other));
+    CHECK(!t.ranked.friendly(a->id, pool(), b->id, other, t.now).empty() && !t.ranked.busy(a->id));
+}
+
 int main() { return run_all_tests(); }

@@ -176,6 +176,16 @@ std::vector<int> Lobby::bracket() const {
     return order;
 }
 
+// What the XP was for: "match 100 + win 50".
+static void read_parts(Lobby::Earned& got, std::string rest) {
+    while (!rest.empty()) {
+        const size_t plus = rest.find(" + "), space = rest.substr(0, plus).rfind(' ');
+        const std::string part = rest.substr(0, plus);
+        if (space != std::string::npos && std::atoi(part.c_str() + space) > 0) got.parts.push_back({capital(part.substr(0, space)), std::atoi(part.c_str() + space)});
+        rest = plus == std::string::npos ? "" : rest.substr(plus + 3);
+    }
+}
+
 void lobby_line(Lobby& l, const std::string& text) {
     const auto say = [&](const std::string& news) {
         l.news.push_back(news);
@@ -195,22 +205,41 @@ void lobby_line(Lobby& l, const std::string& text) {
                     tier, &got.matches, &got.level_from, &got.level_to, &got.total, &got.xp, &used) == 8 && used > 0) {
         got.known = true;
         got.tier = tier;
-        for (std::string rest = text.substr(size_t(used)); !rest.empty();) {
-            const size_t plus = rest.find(" + "), space = rest.substr(0, plus).rfind(' ');
-            const std::string part = rest.substr(0, plus);
-            if (space != std::string::npos && std::atoi(part.c_str() + space) > 0) got.parts.push_back({capital(part.substr(0, space)), std::atoi(part.c_str() + space)});
-            rest = plus == std::string::npos ? "" : rest.substr(plus + 3);
-        }
+        read_parts(got, text.substr(size_t(used)));
         l.earned = got;
         return;
     }
+    // "you: friendly; level 1 to 1, 50 XP; +50 XP: match 40 + win 10"
     used = 0;
+    got = {};
+    if (std::sscanf(text.c_str(), "you: friendly; level %d to %d, %lld XP; +%d XP: %n", &got.level_from, &got.level_to, &got.total, &got.xp, &used) == 4 && used > 0) {
+        got.known = got.friendly = true;
+        read_parts(got, text.substr(size_t(used)));
+        l.earned = got;
+        l.stage = Lobby::Stage::finished;  // it was the only match
+        return;
+    }
+    used = 0;
+    if (starts(text, "waiting for the match")) {
+        const std::string who = l.waiting_for;
+        fresh(Lobby::Stage::waiting);
+        l.friendly = true;
+        l.waiting_for = who;
+        return;
+    }
+    if (const std::string who = after(text, "waiting for "); who.size() > 10 && who.rfind(" to answer") == who.size() - 10) {
+        fresh(Lobby::Stage::waiting);
+        l.friendly = true;
+        l.waiting_for = who.substr(0, who.size() - 10);
+        return;
+    }
     if (starts(text, "waiting for players")) {
         fresh(Lobby::Stage::waiting);
         return;
     }
     if (starts(text, "lobby of ")) {
         fresh(Lobby::Stage::between);
+        l.friendly = text.size() > 10 && text.rfind(": friendly") == text.size() - 10;
         return;
     }
     if (std::sscanf(text.c_str(), " seed %d: %n", &n, &used) == 1 && used > 0) {
@@ -255,7 +284,9 @@ void lobby_line(Lobby& l, const std::string& text) {
             if (id == l.match) loser = winner == l.opponent ? l.me : l.opponent;
             say(winner + " goes through: no agreed result, so ratings stay");
         } else if (starts(rest, ": ")) {
-            const size_t beat = rest.find(" beat "), rated = rest.rfind(" (ratings ");
+            const size_t beat = rest.find(" beat ");
+            size_t rated = rest.rfind(" (ratings ");
+            if (rated == std::string::npos) rated = rest.rfind(" (friendly)");
             if (beat == std::string::npos || rated == std::string::npos || rated < beat) return;
             winner = rest.substr(2, beat - 2);
             loser = rest.substr(beat + 6, rated - beat - 6);

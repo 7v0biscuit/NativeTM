@@ -270,7 +270,7 @@ std::vector<Item> Model::items(int category) const {
         }
         const auto open = [&](size_t g) { return g < online_.ranked_open.size() && online_.ranked_open[g]; };
         const int t = tab_[kOnline];
-        if (t < 2 && !online_.signed_in) {
+        if (t < 3 && !online_.signed_in) {
             section = "Sign in to play";
             add(Icon::person, "Sign in with Discord", "Opens in your browser", Action::online_sign_in, 0);
             add(Icon::person, "Sign in with GitHub", "Opens in your browser", Action::online_sign_in, 1);
@@ -288,6 +288,45 @@ std::vector<Item> Model::items(int category) const {
             else add(Icon::target, "Find a ranked match", "Any game, any level, your pick of car", Action::online_ranked, 0,
                      can == all ? std::string() : std::to_string(can) + " of " + std::to_string(all) + " games");
         } else if (t == 1) {
+            const People& p = people_;
+            const auto person = [&](const Person& q, const std::string& detail, const std::string& value) {
+                add(Icon::person, q.name, detail, Action::person, 0, value);
+                out.back().who = q.name;
+            };
+            const auto new_ones = [](const Person& q) { return q.unread ? std::to_string(q.unread) + " new" : std::string(); };
+            for (const std::string& n : p.invites) {
+                section = "Invitations";
+                add(Icon::bolt, n, "Wants to play a match with you", Action::person, 0, "Answer");
+                out.back().who = n;
+            }
+            section = "Find";
+            add(Icon::search, "Find a player", "Search by name", Action::find_player, 0, p.searching ? "Searching" : "");
+            if (p.offline) add(Icon::globe, "The server isn't answering", "NativeTM keeps trying", Action::none, 0);
+            if (!p.searched.empty() && !p.searching) {
+                section = "Players called \"" + p.searched + "\"";
+                for (const Person& q : p.found) person(q, "Level " + std::to_string(q.level) + ", " + q.title, q.tie == Person::Tie::friends ? "Friend" : q.tie == Person::Tie::you ? "You" : "");
+                if (p.found.empty()) add(Icon::search, "Nobody by that name", "Try part of it, two letters or more", Action::find_player, 0);
+            }
+            // Whoever wrote or is there comes first.
+            std::vector<Person> all = p.all;
+            const auto rank = [](const Person& q) { return q.unread ? 0 : q.presence == Person::Presence::playing || q.presence == Person::Presence::online ? 1 : 2; };
+            std::stable_sort(all.begin(), all.end(), [&](const Person& a, const Person& b) { return rank(a) != rank(b) ? rank(a) < rank(b) : a.name < b.name; });
+            const auto group = [&](const char* name, Person::Tie tie) {
+                section = name;
+                for (const Person& q : all) {
+                    if (q.tie != tie) continue;
+                    const std::string level = "Level " + std::to_string(q.level) + ", " + q.title;
+                    if (tie == Person::Tie::asked) person(q, level, "Answer");
+                    else if (tie == Person::Tie::friends) person(q, q.where().empty() ? level : q.where(), q.unread ? new_ones(q) : q.presence == Person::Presence::online ? "Online" : q.presence == Person::Presence::playing ? "Playing" : "");
+                    else person(q, level, tie == Person::Tie::none ? new_ones(q) : "");
+                }
+            };
+            group("Friend requests", Person::Tie::asked);
+            group("Friends", Person::Tie::friends);
+            group("Messages", Person::Tie::none);
+            group("Requests you sent", Person::Tie::sent);
+            group("Blocked", Person::Tie::blocked);
+        } else if (t == 2) {
             section = "You";
             const OnlineProfile* const p = profile();
             add(Icon::person, "Profile", "Level, rating and recent matches", Action::online_profile, 0,
@@ -295,6 +334,8 @@ std::vector<Item> Model::items(int category) const {
             if (p) {
                 add(Icon::pencil, "Name", "Can change once a season", Action::choose_name, 0, p->name);
                 section = "Your look";
+                add(Icon::picture, "Picture", picture_offered_ ? "Press to use this one" : "Any PNG, JPG or GIF", Action::choose_picture, 0,
+                    picture_offered_ ? "Not saved yet" : people_.me.picture.empty() ? "None" : "Yours");
                 add(Icon::colour, "Colour", "Levels unlock more", Action::choose_look, 1, p->colour);
                 add(Icon::card, "Title", "Levels unlock more", Action::choose_look, 2, p->title);
             }
@@ -351,8 +392,15 @@ Request Model::activate(const Item& it) {
     case Action::info:
         open_info(InfoKind(it.arg));
         return {};
+    case Action::find_player:
+        ask_text("Find a player", "Part of a name is enough, two letters or more.", "", 2, 16, Action::find_text);
+        return {};
+    case Action::person:
+        open_person_menu(it.who);
+        return {};
     case Action::vehicle:
     case Action::show_mods:
+    case Action::choose_picture:
     case Action::choose_look:
         open_menu(it);
         return {};
@@ -364,6 +412,7 @@ Request Model::activate(const Item& it) {
         if (const BoardPage& b = boards_[board_shown() == 1]; b.known && !b.board.rows.empty()) {
             board_row_ = 0;
             board_row_at_ = board_row_aim_ = board_row_vel_ = 0;
+            page_over_board_ = false;
             open_info(InfoKind::leaderboard);
         }
         return {it.action, it.arg};  // and look again for newer standings
@@ -378,7 +427,7 @@ bool Model::has_menu() const {
     const int it = item_[size_t(category_)];
     if (it < 0 || it >= int(list.size())) return false;
     return list[size_t(it)].action == Action::play || list[size_t(it)].action == Action::option ||
-           list[size_t(it)].action == Action::vehicle;
+           list[size_t(it)].action == Action::vehicle || list[size_t(it)].action == Action::person;
 }
 
 void Model::open_menu(const Item& it) {
@@ -396,6 +445,19 @@ void Model::open_menu(const Item& it) {
                              locked ? "Level " + std::to_string(u.level) : u.name == now ? std::string("In use") : std::string(), locked, u.kind});
         }
         if (menu_.empty()) return;
+    } else if (it.action == Action::choose_picture) {
+        menu_title_ = "Your picture";
+        if (picture_offered_) {
+            menu_.push_back({Icon::save, "Use this picture", {Action::choose_picture, 1}});
+            menu_.push_back({Icon::picture, "Choose another one", {Action::choose_picture, 0}});
+            menu_.push_back({Icon::back, "Leave it as it was", {Action::choose_picture, 2}});
+        } else {
+            menu_.push_back({Icon::picture, people_.me.picture.empty() ? "Choose a picture" : "Choose another picture", {Action::choose_picture, 0}});
+            if (!people_.me.picture.empty()) menu_.push_back({Icon::remove, "Remove your picture", {Action::remove_picture, 0}, true});
+        }
+    } else if (it.action == Action::person) {
+        open_person_menu(it.who);
+        return;
     } else if (it.action == Action::play) {
         const GameSlot& g = games_[size_t(it.arg)];
         menu_title_ = g.title;
@@ -449,11 +511,119 @@ void Model::open_menu(const Item& it) {
     } else {
         return;
     }
+    show_menu(first);
+}
+
+void Model::show_menu(int first) {
+    menu_over_page_ = false;
     panel_ = Panel::menu;
     menu_choice_ = first;
     menu_choice_at_ = menu_choice_aim_ = float(first);
     menu_choice_vel_ = 0;
     panel_open_ = 0;
+}
+
+void Model::open_person_menu(const std::string& name) {
+    const Person* const p = people_.find(name);
+    const bool over_page = panel_ == Panel::info && panel_info_ == InfoKind::person;
+    if (name.empty()) return;
+    about_ = name;
+    menu_title_ = name;
+    menu_.clear();
+    const Person::Tie tie = p ? p->tie : Person::Tie::none;
+    if (tie == Person::Tie::you) {
+        menu_.push_back({Icon::person, "This is you", {Action::none, 0}});
+        show_menu(0);
+        menu_over_page_ = over_page;
+        return;
+    }
+    const bool play = can_play();
+    if (people_.invited_by(name)) {
+        menu_.push_back({Icon::play, "Play", {Action::play_join, 0}, false, play ? "" : "Needs a disc", !play});
+        menu_.push_back({Icon::back, "Not now", {Action::play_refuse, 0}});
+    }
+    if (tie == Person::Tie::asked) {
+        menu_.push_back({Icon::person, "Accept the friend request", {Action::person_tie, kAccept}});
+        menu_.push_back({Icon::back, "No thanks", {Action::person_tie, kRemove}});
+    }
+    if (tie != Person::Tie::blocked) {
+        menu_.push_back({Icon::chat, "Message", {Action::open_talk, 0}, false, p && p->unread ? std::to_string(p->unread) + " new" : ""});
+        if (!people_.invited_by(name)) menu_.push_back({Icon::target, "Invite to play", {Action::play_with, 0}, false, play ? "" : "Needs a disc", !play});
+        if (tie == Person::Tie::none) menu_.push_back({Icon::person, "Add as a friend", {Action::person_tie, kAdd}});
+        if (tie == Person::Tie::sent) menu_.push_back({Icon::back, "Take back the friend request", {Action::person_tie, kRemove}});
+        if (tie == Person::Tie::friends) menu_.push_back({Icon::remove, "Remove from friends", {Action::person_tie, kRemove}, true});
+        menu_.push_back({Icon::no_entry, "Block", {Action::person_tie, kBlock}, true});
+    } else {
+        menu_.push_back({Icon::person, "Unblock", {Action::person_tie, kUnblock}});
+    }
+    menu_.push_back({Icon::info, "Report to whoever runs the server", {Action::person_tie, kReport}, true});
+    show_menu(0);
+    menu_over_page_ = over_page;
+}
+
+bool Model::can_play() const {
+    for (size_t g = 0; g < games_.size(); ++g)
+        if (g < online_.ranked_open.size() && online_.ranked_open[g] && !games_[g].disc.empty() && games_[g].disc_found) return true;
+    return false;
+}
+
+std::string Model::shown_person() const {
+    if (category_ != kOnline || !online_.signed_in) return "";
+    if (panel_ == Panel::info && (panel_info_ == InfoKind::person || panel_info_ == InfoKind::talk)) return about_;
+    if (panel_ == Panel::menu && menu_over_page_) return about_;
+    const std::vector<Item> list = items(kOnline);
+    const int at = item_[kOnline];
+    return at >= 0 && at < int(list.size()) ? list[size_t(at)].who : "";
+}
+
+PeopleNews Model::people_line(const std::string& line) {
+    const std::vector<Item> before = items(kOnline);
+    const size_t at = size_t(std::clamp(item_[kOnline], 0, std::max(0, int(before.size()) - 1)));
+    const PeopleNews news = people_reader_.take(people_, line);
+    if (!before.empty() && tab_[kOnline] == 1) {
+        // The same row again: in its own group first, then wherever it went.
+        const std::vector<Item> now = items(kOnline);
+        int found = -1;
+        for (size_t i = 0; i < now.size(); ++i) {
+            if (now[i].title != before[at].title || now[i].who != before[at].who) continue;
+            if (now[i].section == before[at].section) { found = int(i); break; }
+            if (found < 0) found = int(i);
+        }
+        if (found >= 0 && found != item_[kOnline]) {
+            item_[kOnline] = found;
+            item_at_[kOnline] = item_aim_[kOnline] = float(found);
+            item_vel_[kOnline] = 0;
+        }
+    }
+    clamp_items();
+    return news;
+}
+
+void Model::open_talk(const std::string& name) {
+    about_ = name;
+    if (people_.talk.with != name) {
+        people_.talk = {};
+        people_.talk.with = name;
+    }
+    talk_back_ = 0;
+    talk_at_ = 0;
+    open_info(InfoKind::talk);
+}
+
+void Model::ask_message(const std::string& draft) {
+    ask_text("Message " + about_, "They get it right away, or when they next come online.", draft, 1, 400, Action::send_message, true);
+}
+
+void Model::offer_picture() {
+    picture_offered_ = true;
+    if (category_ != kOnline || tab_[kOnline] != 2 || panel_ != Panel::none) return;
+    const std::vector<Item> list = items(kOnline);
+    for (size_t i = 0; i < list.size(); ++i)
+        if (list[i].action == Action::choose_picture) {
+            item_[kOnline] = int(i);
+            open_menu(list[i]);
+            return;
+        }
 }
 
 void Model::open_reset_menu() {
@@ -493,6 +663,15 @@ Request Model::menu_confirm() {
         return {};
     case Action::show_mods:
         set_tab(kMods, r.arg);
+        return {};
+    case Action::open_talk:
+        open_talk(about_);
+        return r;
+    case Action::choose_picture:
+        if (r.arg) picture_offered_ = false;
+        return r;
+    case Action::none:
+        if (menu_over_page_) open_info(InfoKind::person);
         return {};
     case Action::forget_disc: {
         GameSlot& g = games_[size_t(r.arg)];
@@ -549,13 +728,17 @@ Request Model::input(Input in) {
     if (panel_ == Panel::menu) {
         if (is_list_key(in)) menu_choice_ = step_index(menu_choice_, int(menu_.size()), in);
         else if (in == Input::confirm) return menu_confirm();
-        else if (in == Input::back || in == Input::left || in == Input::options) panel_ = Panel::none;
+        else if (in == Input::back || in == Input::left || in == Input::options) {
+            panel_ = Panel::none;
+            if (menu_over_page_) open_info(InfoKind::person);
+        }
         return {};
     }
     if (panel_ == Panel::text) {
         if (in == Input::confirm) return press_key(text_key_);
         if (in == Input::back) {
             panel_ = Panel::none;
+            if (text_done_ == Action::send_message) open_talk(about_);
             return {Action::text_cancelled, 0};
         }
         text_input(in);
@@ -603,8 +786,35 @@ Request Model::input(Input in) {
             panel_ = Panel::none;
             return {Action::online_leave, 0};
         }
-        if (panel_info_ == InfoKind::leaderboard && is_list_key(in)) {
-            board_row_ = step_index(board_row_, int(boards_[board_shown() == 1].board.rows.size()), in);
+        if (panel_info_ == InfoKind::leaderboard) {
+            const std::vector<BoardRow>& rows = boards_[board_shown() == 1].board.rows;
+            if (is_list_key(in)) {
+                board_row_ = step_index(board_row_, int(rows.size()), in);
+                return {};
+            }
+            // A player on the board: their page, for those who are signed in.
+            if (in == Input::confirm && online_.signed_in && board_row_ < int(rows.size())) {
+                about_ = rows[size_t(board_row_)].name;
+                page_over_board_ = true;
+                open_info(InfoKind::person);
+                return {Action::see_person, 0};
+            }
+        }
+        if (panel_info_ == InfoKind::person) {
+            if (in == Input::confirm || in == Input::options) open_person_menu(about_);
+            else if (in == Input::back && page_over_board_) open_info(InfoKind::leaderboard);
+            else if (in == Input::back) panel_ = Panel::none;
+            return {};
+        }
+        if (panel_info_ == InfoKind::talk) {
+            if (is_list_key(in)) {
+                const int by = in == Input::up ? 3 : in == Input::down ? -3 : in == Input::page_up ? 12 : in == Input::page_down ? -12 : in == Input::first ? 100000 : -100000;
+                talk_back_ = std::clamp(talk_back_ + by, 0, int(std::ceil(talk_most_)));
+            } else if (in == Input::confirm) {
+                ask_message("");
+            } else if (in == Input::back) {
+                panel_ = Panel::none;
+            }
             return {};
         }
         const bool trying = panel_info_ == InfoKind::keyboard || panel_info_ == InfoKind::gamepad;
@@ -696,6 +906,18 @@ Request Model::press_choice(int choice) {
         text_key_ = choice;
         return press_key(choice);
     }
+    if (panel_ == Panel::info && panel_info_ == InfoKind::talk) return input(Input::confirm);
+    if (panel_ == Panel::info && panel_info_ == InfoKind::leaderboard) {
+        const bool same = choice == board_row_;
+        board_row_ = step_index(choice, int(boards_[board_shown() == 1].board.rows.size()), Input::confirm);
+        return same ? input(Input::confirm) : Request{};
+    }
+    if (panel_ == Panel::none && board_shown() >= 0) {
+        // A row of the board on show: opens the board with that player picked.
+        const Request r = activate(items(kOnline)[size_t(item_[kOnline])]);
+        board_row_ = step_index(choice, int(boards_[board_shown() == 1].board.rows.size()), Input::confirm);
+        return r;
+    }
     if (panel_ == Panel::none) {
         // The choices are on show beside the list, so one can be clicked at once.
         const std::vector<Item> list = items(category_);
@@ -721,6 +943,7 @@ void Model::update(double dt, bool reduce) {
     spring(panel_choice_at_, panel_choice_vel_, panel_choice_aim_, float(panel_choice_), dt, reduce, 26.f, 0.8f, 5.f);
     spring(menu_choice_at_, menu_choice_vel_, menu_choice_aim_, float(menu_choice_), dt, reduce, 26.f, 0.8f, 5.f);
     spring(board_row_at_, board_row_vel_, board_row_aim_, float(board_row_), dt, reduce, 24.f, 0.85f, 5.f);
+    talk_at_ = approach(talk_at_, float(talk_back_), dt, reduce, 18.f);
     // The panel swings in on a spring, just past its place and back; it
     // closes with a plain quick fade.
     if (panel_ == Panel::none || panel_ == Panel::tune) {  // tuning happens on the card itself
@@ -906,7 +1129,8 @@ void Model::open_info(InfoKind kind) {
 }
 
 std::string Model::info_heading() const {
-    if (panel_info_ == InfoKind::lobby) return "Ranked lobby";
+    if (panel_info_ == InfoKind::lobby) return lobby_.friendly ? "Friendly match" : "Ranked lobby";
+    if (panel_info_ == InfoKind::person || panel_info_ == InfoKind::talk) return about_;
     if (panel_info_ == InfoKind::leaderboard) return board_shown() == 1 ? "Ranked" : "Level";
     return info_title(panel_info_);
 }
@@ -936,7 +1160,8 @@ int Model::board_shown() const {
 }
 
 void Model::ask_text(const std::string& title, const std::string& about, const std::string& start, int at_least, int at_most,
-                     Action done) {
+                     Action done, bool anything) {
+    text_any_ = anything;
     text_ = start;
     text_title_ = title;
     text_about_ = about;
@@ -957,12 +1182,28 @@ std::string Model::key_label(int key) const {
     if (key == 42) return "Done";
     if (key == 38 || key == 39) return "Space";
     if (key < 0 || key >= kTextKeys) return "";
+    static const char marks[] = "!?.,'\":()/";
+    if (text_any_ && text_shift_ && key < 10) return std::string(1, marks[key]);
     const char c = keys[key];
     return std::string(1, text_shift_ ? char(std::toupper(static_cast<unsigned char>(c))) : c);
 }
 
 void Model::type_text(const std::string& utf8) {
     if (panel_ != Panel::text) return;
+    if (text_any_) {
+        // Any letters at all, whole ones only.
+        for (size_t i = 0; i < utf8.size();) {
+            const unsigned char u = static_cast<unsigned char>(utf8[i]);
+            const size_t n = std::min(utf8.size() - i, size_t(u < 0x80 ? 1 : u >= 0xF0 ? 4 : u >= 0xE0 ? 3 : 2));
+            if (int(text_.size() + n) > text_most_) return;
+            if (u == '\n' || u == '\r' || u == '\t') text_ += ' ';
+            else if (u >= 0x20 && u != 0x7F) text_.append(utf8, i, n);
+            i += n;
+            text_shift_ = false;
+            text_note_.clear();
+        }
+        return;
+    }
     for (const char c : utf8) {
         const unsigned char u = static_cast<unsigned char>(c);
         if (int(text_.size()) >= text_most_) break;
@@ -978,7 +1219,7 @@ Request Model::finish_text() {
     std::string trimmed = text_;
     while (!trimmed.empty() && trimmed.back() == ' ') trimmed.pop_back();
     if (int(trimmed.size()) < text_least_) {
-        text_note_ = "At least " + std::to_string(text_least_) + " letters";
+        text_note_ = text_least_ == 1 ? std::string("Write something first") : "At least " + std::to_string(text_least_) + " letters";
         return {};
     }
     text_ = trimmed;
@@ -1003,6 +1244,8 @@ void Model::text_input(Input in) {
     case Input::left: col = row == 4 ? std::max(0, col - 4) : row == 3 && col >= 8 ? 7 : std::max(0, col - 1); break;
     case Input::right: col = row == 4 ? std::min(8, col + 4) : std::min(9, col + 1); break;
     case Input::options:
+        // A whole letter, however many bytes it takes.
+        while (!text_.empty() && (static_cast<unsigned char>(text_.back()) & 0xC0) == 0x80) text_.pop_back();
         if (!text_.empty()) text_.pop_back();
         if (text_.empty()) text_shift_ = true;
         return;
@@ -1151,7 +1394,10 @@ namespace nativetm::launcher {
 std::vector<std::string> Model::tabs(int category) const {
     if (category == kSettings) return {"Picture", "Performance", "Controls", "Launcher"};
     if (category == kMods) return {"Twisted Metal", "Twisted Metal 2", "Twisted Metal III", "Twisted Metal 4", "Small Brawl"};
-    if (category == kOnline && online_.available) return {"Play", "Profile", "Leaderboards"};
+    if (category == kOnline && online_.available) {
+        const int n = people_.waiting();
+        return {"Play", n ? "Friends (" + std::to_string(n) + ")" : std::string("Friends"), "Profile", "Leaderboards"};
+    }
     return {};
 }
 
@@ -1283,7 +1529,17 @@ Model::Detail Model::detail() const {
             if (g < online_.ranked_open.size() && online_.ranked_open[g])
                 d.lines.push_back({games_[g].title, !games_[g].disc.empty() && games_[g].disc_found ? "In your draw" : "Add its disc"});
         break;
+    case Action::find_player:
+        d.about = "Look someone up by name to see their profile, add them, send them a message or invite them to a match.";
+        d.lines = {{"Friends", std::to_string(std::count_if(people_.all.begin(), people_.all.end(), [](const Person& p) { return p.tie == Person::Tie::friends; }))},
+                   {"Friendly matches", "A random game and level, some XP, and no rating at stake"},
+                   {"Messages", "Kept on the server, where whoever runs it could read them"}};
+        break;
     case Action::none:
+        if (category_ == kOnline && tab_[kOnline] == 1) {
+            d.about = "Your friends and messages are kept on the server, so they show up again once it answers.";
+            break;
+        }
         if (category_ == kOnline && online_.available)
             d.about = it.detail + (it.detail.rfind("Needs", 0) == 0 ? ". Add one under Games first." : ".");
         break;

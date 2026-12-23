@@ -18,7 +18,7 @@ foreach(entry ${fonts})
   list(APPEND font_sources ${out})
 endforeach()
 
-add_library(nativetm_launcher STATIC canvas.cpp text.cpp model.cpp online_data.cpp scene.cpp scene_parts.cpp icons.cpp list.cpp stage.cpp setting_art.cpp update.cpp ${font_sources})
+add_library(nativetm_launcher STATIC canvas.cpp text.cpp model.cpp online_data.cpp people_data.cpp scene.cpp scene_parts.cpp icons.cpp list.cpp stage.cpp setting_art.cpp update.cpp ${font_sources})
 target_include_directories(nativetm_launcher PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
                            PRIVATE ${PROJECT_SOURCE_DIR}/third_party/stb)
 find_package(Threads REQUIRED)

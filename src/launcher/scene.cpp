@@ -994,7 +994,10 @@ const char* Scene::main_action(const Model& m) const {
             case Action::online_profile:
             case Action::online_leaderboard: act = "Refresh"; break;
             case Action::choose_look:
+            case Action::choose_picture:
             case Action::choose_name: act = "Change"; break;
+            case Action::find_player: act = "Search"; break;
+            case Action::person: act = m.people().invited_by(it.who) ? "Answer" : "Options"; break;
             case Action::change_disc: act = "Add disc"; break;
             case Action::edit_stats:
             case Action::open_mods: act = "Open"; break;
@@ -1044,17 +1047,32 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
     }
     const char* act = main_action(m);
     const bool lobby = m.panel() == Model::Panel::info && m.panel_info() == InfoKind::lobby;
-    const bool menu = !panel && m.has_menu();
+    const bool person_row = m.category() == Model::kOnline && !panel && !m.shown_person().empty();
+    const bool menu = !panel && m.has_menu() && !person_row;  // there, Enter opens it too
+    const bool over = lobby && m.lobby().stage == Lobby::Stage::finished;
+    // What an open page can do beside closing.
+    const auto info_hints = [&](bool pad) {
+        std::vector<Hint> out;
+        const bool person = m.panel_info() == InfoKind::person, talk = m.panel_info() == InfoKind::talk;
+        const bool board = m.panel_info() == InfoKind::leaderboard && m.online().signed_in;
+        const char* const does = person ? "Options" : talk ? "Write" : board ? "See their profile" : nullptr;
+        if (does && pad) out.push_back({1, "", does});
+        if (does && !pad) out.push_back({0, "Enter", does});
+        if (talk) out.push_back({0, "Up  Down", "Scroll"});
+        if (pad) out.push_back({2, "", lobby && !over ? "Leave" : "Close"});
+        else out.push_back({0, "Esc", lobby && !over ? "Leave" : "Close"});
+        return out;
+    };
     if (s.pad_hints) {
         if (m.panel() == Model::Panel::text) hints = {{1, "", "Type"}, {4, "", "Delete"}, {0, "L1  R1", "Shift"}, {2, "", "Cancel"}};
-        else if (m.panel() == Model::Panel::info) hints = {{2, "", lobby ? "Leave" : "Close"}};
+        else if (m.panel() == Model::Panel::info) hints = info_hints(true);
         else if (m.tune_row() >= 0) hints = {{3, "", "Change"}, {0, "L1  R1", "By ten"}, {4, "", "As on the disc"}, {2, "", "Done"}};
         else hints = {{1, "", panel ? "Choose" : act}, {2, "", "Back"}};
         if (menu) hints.insert(hints.begin() + 1, {4, "", "Options"});
         if (!panel && !m.tabs(m.category()).empty()) hints.insert(hints.end() - 1, {0, "L1  R1", "Tab"});
     } else {
         if (m.panel() == Model::Panel::text) hints = {{0, "Enter", "Done"}, {0, "Esc", "Cancel"}};
-        else if (m.panel() == Model::Panel::info) hints = {{0, "Esc", lobby ? "Leave" : "Close"}};
+        else if (m.panel() == Model::Panel::info) hints = info_hints(false);
         else if (m.tune_row() >= 0) hints = {{3, "", "Change"}, {0, "Q  W", "By ten"}, {0, "Tab", "As on the disc"}, {0, "Esc", "Done"}};
         else hints = {{0, "Enter", panel ? "Choose" : act}, {0, "Esc", "Back"}};
         if (!panel) hints.insert(hints.begin() + 1, {3, "", "Section"});
@@ -1572,11 +1590,14 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
         const std::vector<Item> list = m.items(m.category());
         const int j = m.item(m.category());
         const Item it = j >= 0 && j < int(list.size()) ? list[size_t(j)] : Item{};
+        const bool talking = m.panel() == Model::Panel::info && m.panel_info() == InfoKind::talk;
         const bool alone = m.panel() == Model::Panel::text || (m.panel() == Model::Panel::info && m.panel_info() == InfoKind::lobby);
         std::string subject = std::to_string(m.category()) + "/" + std::to_string(m.tab(m.category())) + "/" + it.title;
         if (alone) subject = m.panel() == Model::Panel::text ? "text" : "lobby" + std::to_string(int(m.lobby().stage)) + std::to_string(m.lobby().match);
         else if (s.vehicle) subject = "vehicle " + std::to_string(s.vehicle->game) + s.vehicle->name + (s.vehicle->page ? " page" : "");
-        else if (it.action == Action::online_profile || it.action == Action::choose_look || it.action == Action::choose_name)
+        else if (talking) subject = "talk";
+        else if (const std::string who = m.shown_person(); !who.empty()) subject = "person " + who + (m.people().pages.count(who) ? " known" : "");
+        else if (it.action == Action::choose_picture || it.action == Action::online_profile || it.action == Action::choose_look || it.action == Action::choose_name)
             subject = m.profile() ? "profile" : "no profile";  // one card, whichever of its rows is picked
         else if (it.action == Action::online_leaderboard) subject += m.board(m.board_shown()).known ? " known" : "";
         if (subject != subject_) {
@@ -1597,6 +1618,7 @@ void Scene::draw(Canvas& c, const Model& m, const SceneState& s, uint32_t* out, 
         tab_of_ = m.category();
     }
     prepare(m, s);
+    lay_out_talk(m, float(w), float(h));
     // Software drawing at 60 frames a second is heavy, so the screen is split
     // into bands of rows drawn on several threads at once. Each band draws the
     // whole scene clipped to its rows; only the first records what can be
