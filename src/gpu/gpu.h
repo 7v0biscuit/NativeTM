@@ -50,6 +50,8 @@ void gpu_gp1_write(uint32_t word);
 uint32_t gpu_read(void);   /* GPUREAD */
 uint32_t gpu_status(void); /* GPUSTAT */
 uint16_t* gpu_vram(void);  /* 1024x512, row-major */
+/* Puts a picture into VRAM, as an upload by the game would. */
+void gpu_put(int x, int y, int w, int h, const uint16_t* pixels);
 GpuDisplay gpu_display(void);
 
 #ifdef __cplusplus

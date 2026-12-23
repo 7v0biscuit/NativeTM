@@ -8,6 +8,7 @@
 #include "../recomp/iso_builder.h"
 #include "disc_c.h"
 #include "imports.h"
+#include "gpu.h"
 #include "../testing.h"
 
 extern "C" RecompFunc recomp_lookup(uint32_t) { return nullptr; }
@@ -367,6 +368,157 @@ TEST(imported_cars_are_put_in_a_matchs_list_of_files) {
     for (const char* own : {"\\DATA\\N19STUDI.STR;1", "\\CAR\\N1X.PSX;1", "\\CAR\\N1;1", "\\CAR\\N;1", "\\CAR\\;1"}) CHECK_EQ(size_of(own), 0u);
     CHECK_EQ(size_of("\\CAR\\NX.PSX;1"), 0u);
     psx_disc_close(disc);
+    imports_clear();
+    mem_use_imports(0);
+}
+
+namespace {
+
+// A level of the first game with one car, number 20: whole, worn and wrecked,
+// each a body, a panel with the car's paint and a light with the level's.
+constexpr uint32_t kLevel = 0x80018000u, kFirstComputer = 0x80100000u, kComputerSize = 0x560u, kBodyPlayer = 0x80010500u, kBodyComputer = 0x80010600u;
+
+struct Level {
+    uint32_t next = kLevel + 0x100;
+    uint32_t bodies[3], far_bodies[3], treads[3], panels[3], lights[3];
+
+    uint32_t take(uint32_t size) { return (next += size) - size; }
+    uint32_t mesh(int faces, uint16_t page, uint16_t clut, uint8_t u, uint8_t v) {
+        const uint32_t m = take(36), corners = take(32), at = take(uint32_t(faces) * 36);
+        mem_write16(m, 0xFF00), mem_write32(m + 4, corners), mem_write32(m + 12, at), mem_write32(m + 16, uint32_t(faces));
+        for (uint32_t i = 0; i < 4; ++i) mem_write16(corners + i * 8 + 4, uint16_t(i < 2 ? -16 : 30));
+        for (uint32_t i = 0; i < uint32_t(faces); ++i) {
+            const uint32_t f = at + i * 36;
+            mem_write32(f, 0x09090104), mem_write32(f + 4, 0x00010000), mem_write32(f + 8, 0x00030002), mem_write32(f + 12, 0x15840000);
+            mem_write32(f + 16, 0x2C808080);
+            for (uint32_t k = 0; k < 4; ++k) mem_write16(f + 20 + k * 4, uint16_t((u + (k & 1) * 90) | (v + (k >> 1) * 90) << 8));
+            mem_write16(f + 22, clut), mem_write16(f + 26, page);
+        }
+        return m;
+    }
+    uint32_t group(std::initializer_list<uint32_t> of, uint32_t id = 0) {
+        const uint32_t g = take(24 + uint32_t(of.size()) * 4);
+        mem_write32(g, 0x0701 & 0xFFFF), mem_write16(g + 2, uint16_t(id)), mem_write32(g + 20, uint32_t(of.size()));
+        uint32_t k = 0;
+        for (uint32_t c : of) mem_write32(g + 24 + 4 * k++, c);
+        return g;
+    }
+    explicit Level(uint32_t id = 20) {
+        uint32_t states[3];
+        for (int i = 0; i < 3; ++i) {
+            bodies[i] = mesh(6, 0x93, 0xC370, 0, 130), panels[i] = mesh(4, 0x93, 0xC370, 10, 140), lights[i] = mesh(2, 0x1C, 0xC8F6, 192, 128);
+            far_bodies[i] = mesh(5, 0x93, 0xC370, 0, 130), treads[i] = mesh(9, 0x93, 0xC370, 0, 130);
+            // Drawn from far away and from nearby.
+            const uint32_t by_distance = take(28), far = take(12), near = take(12);
+            mem_write8(by_distance, 2), mem_write32(by_distance + 16, 2), mem_write32(by_distance + 20, far), mem_write32(by_distance + 24, near);
+            mem_write32(far, 90000), mem_write32(far + 4, 20000), mem_write32(far + 8, far_bodies[i]);
+            mem_write32(near, 20000), mem_write32(near + 8, bodies[i]);
+            const uint32_t moving = take(16);  // one picture of the treads, then the other
+            mem_write8(moving, 9), mem_write8(moving + 6, 2), mem_write32(moving + 8, treads[i]), mem_write32(moving + 12, treads[i]);
+            states[i] = group({panels[i], moving, by_distance, lights[i]});
+        }
+        const uint32_t car = take(24);
+        mem_write32(car, 0x00150309), mem_write32(car + 4, 0x00030000);
+        for (uint32_t i = 0; i < 3; ++i) mem_write32(car + 8 + i * 4, states[i]);
+        const uint32_t other = group({mesh(6, 0x93, 0xC3B0, 0, 0)}, 7), root = group({group({car})}, id);
+        mem_write32(kLevel, 0x50535844), mem_write32(kLevel + 0x14, 2), mem_write32(kLevel + 0x18, other), mem_write32(kLevel + 0x1C, root);
+    }
+};
+
+std::string body_file(const char* name, int corners, int faces) {
+    std::string b(16 + 512 + 128 * 128, 1);
+    const auto word = [&](size_t at, uint32_t v) { for (int i = 0; i < 4; ++i) b[at + size_t(i)] = char(v >> i * 8); };
+    word(0, 0x314D544E), word(4, uint32_t(corners)), word(8, uint32_t(faces)), word(12, uint32_t(faces) * 36);
+    b[18] = 0x34, b[19] = 0x12;     // the second colour
+    b[16 + 512] = 5, b[16 + 513] = 6, b[16 + 512 + 129] = 7;
+    for (int worn = 0; worn < 2; ++worn)
+        for (int i = 0; i < corners; ++i) b += std::string{char(i), 0, char(worn), 0, char(i), 0, 0, 0};
+    for (int worn = 0; worn < 2; ++worn)
+        for (int i = 0; i < faces; ++i) {
+            std::string f(36, 0);
+            f[0] = 4, f[1] = 1, f[2] = 9, f[3] = 9, f[19] = 0x2C, f[16] = char(100 - worn);
+            f[20] = 3, f[21] = 4, f[26] = char(0x80);
+            b += f;
+        }
+    const fs::path dir = fs::temp_directory_path() / "nativetm-imports-test" / name;
+    fs::create_directories(dir);
+    std::ofstream(dir / "body.bin", std::ios::binary) << b;
+    return dir.string();
+}
+
+}  // namespace
+
+TEST(a_body_goes_over_a_car_of_the_level) {
+    mem_reset();
+    imports_clear();
+    gpu_init(nullptr);
+    const std::string dir = body_file("one", 5, 3);
+    std::ofstream(dir + "/numbers.txt") << "armor = 120\nspecial = 90\n";
+    char err[1200] = "";
+    CHECK(imports_add(("c2=" + dir).c_str(), err, sizeof(err)) == 0);
+    static const RecompStat stats[] = {{"axel.armor", 0, 0, 100, nullptr, 0}};
+    imports_use_stats(stats, 1);
+    Level l;
+    const auto set_up = [&](uint32_t from, uint32_t driver, uint32_t car) {
+        CPUContext c{};
+        c.ra = from, c.a0 = driver + 524, c.s1 = driver, c.a1 = car;
+        rt_import_body(&c, kBodyPlayer, kBodyComputer, kLevel, kFirstComputer, kComputerSize);
+        return rt_stat(0, 100);
+    };
+    const uint32_t before = mem_read32(l.bodies[0] + 4);
+    // The computer's first car, a boss, a menu and a car the level hasn't got.
+    CHECK_EQ(set_up(kBodyComputer, kFirstComputer, 20), 100u);
+    CHECK_EQ(set_up(kBodyComputer, kFirstComputer + 8 * kComputerSize + 16, 20), 100u);
+    CHECK_EQ(set_up(1, kFirstComputer + kComputerSize, 20), 100u);
+    CHECK_EQ(set_up(kBodyComputer, kFirstComputer + kComputerSize, 30), 120u);
+    CHECK_EQ(mem_read32(l.bodies[0] + 4), before);
+
+    CHECK_EQ(set_up(kBodyComputer, kFirstComputer + kComputerSize, 20), 120u);
+    for (int i = 0; i < 3; ++i) {
+        const uint32_t corners = mem_read32(l.bodies[i] + 4), faces = mem_read32(l.bodies[i] + 12);
+        CHECK(corners >= 0x80800000u && faces >= 0x80800000u);
+        CHECK_EQ(mem_read32(l.bodies[i] + 16), 3u);
+        CHECK_EQ(int(int16_t(mem_read16(corners + 8 + 4))), 1 - 16);  // on the old one's ground
+        CHECK_EQ(int(mem_read16(corners + 2)), i ? 1 : 0);
+        CHECK_EQ(int(mem_read8(faces + 16)), i ? 99 : 100);
+        // Its picture is where the car's was.
+        CHECK_EQ(int(mem_read8(faces + 20)), 3);
+        CHECK_EQ(int(mem_read8(faces + 21)), 4 + 128);
+        CHECK_EQ(int(mem_read16(faces + 22)), 0xC370);
+        CHECK_EQ(int(mem_read16(faces + 26)), 0x93);
+        CHECK(mem_read32(l.far_bodies[i] + 4) == corners && mem_read32(l.far_bodies[i] + 12) == faces);
+        CHECK(mem_read32(l.panels[i] + 16) == 1u && mem_read32(l.treads[i] + 16) == 1u);
+        CHECK_EQ(mem_read32(l.lights[i] + 16), 2u);
+    }
+    const uint16_t* vram = gpu_vram();
+    CHECK_EQ(int(vram[(0xC370 >> 6 & 511) * 1024 + (0xC370 & 63) * 16 + 1]), 0x1234);
+    CHECK_EQ(int(vram[(256 + 128) * 1024 + 192]), 0x0605);
+    CHECK_EQ(int(vram[(256 + 129) * 1024 + 192]), 0x0701);
+    // Set up again, as after a lost life, it stays as it is.
+    const uint32_t corners = mem_read32(l.bodies[0] + 4), z = mem_read16(corners + 12);
+    CHECK_EQ(set_up(kBodyComputer, kFirstComputer + kComputerSize, 20), 120u);
+    CHECK(mem_read32(l.bodies[0] + 4) == corners && mem_read16(corners + 12) == z);
+    CHECK_EQ(rt_import_special(kFirstComputer + kComputerSize, 20), 90u);
+    CHECK_EQ(rt_import_special(kFirstComputer, 20), 20u);
+
+    // The boss is a car of its own, which only another boss's takes the place of.
+    std::ofstream(dir + "/numbers.txt") << "replaces = MINION\n";
+    CHECK(imports_add(("b1=" + dir).c_str(), err, sizeof(err)) == 0);
+    Level boss(130);
+    const uint32_t own = mem_read32(boss.bodies[0] + 4);
+    CHECK_EQ(set_up(kBodyComputer, kFirstComputer + 7 * kComputerSize, 0xFFFFFFFFu), 100u);
+    CHECK_EQ(mem_read32(boss.bodies[0] + 4), own);
+    CHECK_EQ(set_up(kBodyComputer, kFirstComputer + 8 * kComputerSize + 16, 0xFFFFFFFFu), 100u);
+    CHECK(mem_read32(boss.bodies[0] + 4) >= 0x80800000u);
+
+    // A file that is cut short or lies about its size changes nothing.
+    for (const char* bad : {"NTM1", "NTM1\xFF\xFF\xFF\x7F\xFF\xFF\xFF\x7F\xFF\xFF\xFF\x7F"}) {
+        std::ofstream(dir + "/body.bin", std::ios::binary) << bad;
+        Level again;
+        const uint32_t was = mem_read32(again.bodies[0] + 4);
+        set_up(kBodyComputer, kFirstComputer + kComputerSize, 20);
+        CHECK_EQ(mem_read32(again.bodies[0] + 4), was);
+    }
     imports_clear();
     mem_use_imports(0);
 }

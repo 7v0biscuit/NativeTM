@@ -122,11 +122,12 @@ Press a vehicle for its menu:
 
 ## Vehicles from the other games
 
-Twisted Metal 2, III, 4 and Small Brawl take any vehicle from any of the other
-games, as many as you like. You need both games' discs.
+Every game takes any vehicle from any of the other four, as many as you like.
+You need both games' discs.
 
 1. On the Mods page, turn to the game it is from and press the vehicle.
-2. Choose **Drive it in Twisted Metal 2**, **III**, **4** or **Small Brawl**.
+2. Choose the **Drive it in** line of the game you want, such as **Drive it in
+   Twisted Metal 2**.
 3. Start that game and pick any car: yours is the imported one.
 
 Imported vehicles are listed first on that game's own tab. Press one to
@@ -147,8 +148,8 @@ is still up to you, and changes you made to an imported vehicle's numbers or
 special count when the computer draws it.
 
 An imported vehicle brings its look, its size next to the other cars of its game
-and its numbers: armor, top speed, acceleration, braking, steering and grip in
-Twisted Metal 2, armor, engine power and ramming in III, those and grip in 4, and armor, top
+and its numbers: armor, top speed, acceleration, braking and steering in
+the first Twisted Metal, those and grip in 2, armor, engine power and ramming in III, those and grip in 4, and armor, top
 speed, acceleration, grip, ramming and weight in Small Brawl. The games count
 these differently, so it keeps its standing: one with a fifth more armor than the middle car of its
 own game gets a fifth more than the middle car here. It is never better than the
@@ -160,11 +161,29 @@ In Twisted Metal III it handles like the same driver's car there, or like
 Roadkill if there is none. In Twisted Metal 4 it handles like the car whose
 special it fires. Its name shows on screen in both. In Small Brawl it has the
 width and height, for bumping into things, of the car whose special it fires,
-and that car's name.
+and that car's name. In the first Twisted Metal it also keeps the name of the car
+it replaces, and that car's headlights.
 
 It also fires a special of its own, whichever car you picked. The game it drives
 in does the firing, so it is one of that game's specials: the driver's own if
-the game has the same driver, otherwise the nearest one. In Twisted Metal 2:
+the game has the same driver, otherwise the nearest one. In the first Twisted
+Metal:
+
+| Fires | Vehicles |
+| --- | --- |
+| Crimson Fury | Twister, Club Kid, Quatro |
+| Hammerhead | Axel, Mr. Slam, Slam, Auger, Crusher, Super Auger, Super Axel, Super Slamm |
+| Mr. Grimm | Capt. Grimm, Primeval |
+| Outlaw | Outlaw 2, Orbital, Moon Buggy, R/C Car |
+| Pit Viper | Grasshopper, Flower Power, Goggle Eyes |
+| Road Kill | Roadkill, Pizza Boy, Meter Maid, the custom cars |
+| Spectre | Shadow, Mr. Zombie |
+| Sweet Tooth | Dark Tooth, Trash Man, Piecemeal, Boss Piecemeal |
+| Thumper | Firestarter, Drag Queen, Super Thumper |
+| Warthog | Minion, Calypso, Gen. Warthog, Microblast |
+| Yellow Jacket | Mime, The Joneses, Trapper, Boss Trapper |
+
+In Twisted Metal 2:
 
 | Fires | Vehicles |
 | --- | --- |
@@ -240,15 +259,15 @@ In Small Brawl:
 To give it another, press the vehicle and choose **Special**. Some of these are
 only roughly like the original. How much a shot hurts keeps its standing among
 its own game's specials, within half to one and a half times what that special
-does in Twisted Metal 2. The lightning, leap, flames and whirlwind have no such
-number, and in Twisted Metal III and Small Brawl every car that fires a special does the
+does in the game it drives in. In Twisted Metal 2 the lightning, leap, flames and
+whirlwind have no such number, and in Twisted Metal III and Small Brawl every car that fires a special does the
 same damage with it. The specials of Hammerhead, Mr. Slam and Shadow in Twisted Metal 2 only
 work from their own cars.
 
 For now it doesn't bring its own sounds, and car select still shows the car you
-picked. The first Twisted Metal can't take imported vehicles yet.
+picked.
 
-The lists are `mods/tm2/imports.txt`, `mods/tm3/imports.txt`,
+The lists are `mods/tm1/imports.txt`, `mods/tm2/imports.txt`, `mods/tm3/imports.txt`,
 `mods/tm4/imports.txt` and `mods/smallbrawl/imports.txt` in NativeTM's data folder. The line
 `computer = any` in one is **Any rival**. NativeTM builds
 the vehicles from your discs each time the game starts.

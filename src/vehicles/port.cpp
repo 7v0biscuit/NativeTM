@@ -315,6 +315,129 @@ bool make_tms(const std::vector<uint8_t>& host, const Skin& skin, uint32_t id, s
     return true;
 }
 
+// A car's corners and faces in the new game's units, and its picture.
+struct Body {
+    const Vehicle* car = nullptr;
+    std::vector<const Face*> faces;
+    std::vector<Vec3> corners;
+    std::vector<std::vector<size_t>> number;  // by part, each corner's number: one for all at the same place
+    std::map<const Face*, size_t> middle;     // of a picture that faces the viewer
+    Skin skin;
+
+    bool make(const Vehicle& from, float scale, float ground, std::string& err);
+    std::vector<uint8_t> places(float dent) const;
+    std::vector<Shape> shapes(float light, bool facing) const;
+};
+
+bool Body::make(const Vehicle& from, float scale, float ground, std::string& err) {
+    car = &from;
+    std::map<std::array<long, 3>, size_t> known;
+    for (const Part& p : from.parts) {
+        number.emplace_back();
+        if (p.light) continue;
+        for (const Vec3& v : p.vertices) {
+            Vec3 q = p.place.apply(v);
+            q = {q.x * scale, q.y * scale, (q.z - from.low.z) * scale + ground};
+            const auto at = known.try_emplace({std::lround(q.x), std::lround(q.y), std::lround(q.z)}, corners.size());
+            if (at.second) corners.push_back(q);
+            number.back().push_back(at.first->second);
+        }
+        for (const Face& f : p.faces) {
+            if (f.blend == Blend::add || f.blend == Blend::subtract) continue;
+            faces.push_back(&f);
+            if (!f.facing) continue;
+            Vec3 c;
+            for (uint16_t k : f.vertex) c = {c.x + corners[number.back()[k]].x / 4, c.y + corners[number.back()[k]].y / 4, c.z + corners[number.back()[k]].z / 4};
+            middle[&f] = corners.size();
+            corners.push_back(c);
+        }
+    }
+    if (faces.empty() || corners.size() > 4000 || faces.size() > 2000) err = "the vehicle has no shapes, or too many";
+    else if (!make_skin(from, faces, skin)) err = "the vehicle's textures don't fit";
+    else return true;
+    return false;
+}
+
+// Dented by up to so much.
+std::vector<uint8_t> Body::places(float dent) const {
+    std::vector<Vec3> at = corners;
+    for (size_t i = 0; i < at.size(); ++i) {
+        const uint32_t k = uint32_t(std::lround(corners[i].x) * 73856093) ^ uint32_t(std::lround(corners[i].y) * 19349663) ^
+                           uint32_t(std::lround(corners[i].z) * 83492791);
+        const auto push = [&](int shift) { return dent * (float(k * 2654435761u >> shift & 255) / 127.5f - 1.f); };
+        if (dent > 0) at[i].x += push(8), at[i].y += push(16), at[i].z += std::max(0.f, push(24));
+    }
+    std::vector<uint8_t> out(at.size() * 8, 0);
+    for (size_t i = 0; i < at.size(); ++i) {
+        put16(out, i * 8, int(std::lround(at[i].x)));
+        put16(out, i * 8 + 2, int(std::lround(at[i].y)));
+        put16(out, i * 8 + 4, int(std::lround(at[i].z)));
+    }
+    return out;
+}
+
+// `light` darkens the paint. Not every game has faces that turn to the viewer.
+std::vector<Shape> Body::shapes(float light, bool facing) const {
+    std::vector<Shape> out;
+    size_t n = 0;
+    for (size_t p = 0; p < car->parts.size(); ++p) {
+        if (car->parts[p].light) continue;
+        for (const Face& f : car->parts[p].faces) {
+            if (f.blend == Blend::add || f.blend == Blend::subtract) continue;
+            const Box& box = skin.boxes[size_t(skin.box_of[n++])];
+            const size_t c = size_t(f.corners);
+            Vec3 q[4];
+            for (size_t k = 0; k < c; ++k) q[k] = corners[number[p][f.vertex[k]]];
+            Vec3 up = cross(less(q[1], q[0]), less(q[2], q[0]));
+            float area = std::sqrt(up.x * up.x + up.y * up.y + up.z * up.z);
+            const bool plain = std::all_of(f.colour.begin(), f.colour.begin() + long(c), [&](const auto& x) { return x == f.colour[0]; });
+            const size_t colours = plain ? 1 : c, uvs = 16 + colours * 4;
+            const float shade = f.lit && !f.facing && area > 0 ? 0.8f + 0.2f * std::fabs(up.z) / area : 1.f;
+            if (c == 4) {
+                const Vec3 o = cross(less(q[1], q[3]), less(q[2], q[3]));
+                area += std::sqrt(o.x * o.x + o.y * o.y + o.z * o.z);
+            }
+            Shape s;
+            s.area = area;
+            s.words.assign(uvs + c * 4, 0);
+            s.words[0] = uint8_t(c), s.words[1] = uint8_t(colours), s.words[2] = uint8_t(s.words.size() / 4), s.words[3] = uint8_t(plain ? (c == 4 ? 9 : 7) : c == 4 ? 12 : 9);
+            for (size_t k = 0; k < c; ++k) put16(s.words, 4 + k * 2, int(number[p][f.vertex[k]]));
+            // The kind of face, as the games' own have it.
+            put32(s.words, 12, plain ? (c == 4 ? 0x15842000 : 0x14832000) : c == 4 ? 0x48C42000 : 0x36C32000);
+            for (size_t k = 0; k < c; ++k) {
+                for (size_t i = 0; i < 3 && k < colours; ++i) {
+                    // Plain colours sit on the white texel, which doubles them.
+                    const float v = float(f.colour[k][i]) * shade * light * (f.texture < 0 ? 128.f / 248.f : 1.f);
+                    s.words[16 + k * 4 + i] = uint8_t(std::clamp(v, 0.f, 255.f));
+                }
+                const size_t uv = uvs + k * 4;
+                if (f.texture >= 0) {
+                    const auto on = [](float t, int from, int width, int to, int w) {
+                        const int x = width > 1 ? int(std::lround((t - float(from)) * float(w - 1) / float(width - 1))) : 0;
+                        return uint8_t(to + std::clamp(x, 0, w - 1));
+                    };
+                    s.words[uv] = on(f.uv[k][0], box.x0, box.width(), box.at_x, box.w);
+                    s.words[uv + 1] = on(f.uv[k][1], box.y0, box.height(), box.at_y, box.h);
+                } else {
+                    s.words[uv] = uint8_t(box.at_x), s.words[uv + 1] = uint8_t(box.at_y);
+                }
+            }
+            if (f.facing && facing) {
+                put16(s.words, 4, int(middle.at(&f)));
+                put16(s.words, 6, std::max(1, int(std::lround(std::fabs(q[1].x - q[0].x) / 2))));
+                put16(s.words, 8, std::max(1, int(std::lround(std::fabs(q[2].z - q[0].z) / 2))));
+                s.words[14] = 0x88;
+            } else if (!f.one_sided) {
+                s.words[15] |= 0x80;  // seen from both sides
+            }
+            s.words[19] = uint8_t((c == 4 ? 0x2C : 0x24) | (plain ? 0 : 0x10));
+            put16(s.words, uvs + 6, 0x80);  // image 0, in 256 colours
+            out.push_back(std::move(s));
+        }
+    }
+    return out;
+}
+
 }  // namespace
 
 bool port_to_tm2(const Vehicle& car, float scale, uint32_t skin_id, const std::vector<uint8_t>& host_dmd,
@@ -373,35 +496,9 @@ bool port_to_tm2(const Vehicle& car, float scale, uint32_t skin_id, const std::v
     for (size_t x : gone) m.mark(x, true);
     for (size_t x : kept) m.mark(x, false);
 
-    std::vector<const Face*> faces;
-    std::vector<Vec3> corners;
-    std::vector<std::vector<size_t>> number;  // by part, each corner's number: one for all at the same place
-    std::map<std::array<long, 3>, size_t> known;
-    std::map<const Face*, size_t> middle;  // of a picture that faces the viewer
-    for (const Part& p : car.parts) {
-        number.emplace_back();
-        if (p.light) continue;
-        for (const Vec3& v : p.vertices) {
-            Vec3 q = p.place.apply(v);
-            q = {q.x * scale, q.y * scale, (q.z - car.low.z) * scale + ground};
-            const auto at = known.try_emplace({std::lround(q.x), std::lround(q.y), std::lround(q.z)}, corners.size());
-            if (at.second) corners.push_back(q);
-            number.back().push_back(at.first->second);
-        }
-        for (const Face& f : p.faces) {
-            if (f.blend == Blend::add || f.blend == Blend::subtract) continue;
-            faces.push_back(&f);
-            if (!f.facing) continue;
-            Vec3 c;
-            for (uint16_t k : f.vertex) c = {c.x + corners[number.back()[k]].x / 4, c.y + corners[number.back()[k]].y / 4, c.z + corners[number.back()[k]].z / 4};
-            middle[&f] = corners.size();
-            corners.push_back(c);
-        }
-    }
-    if (faces.empty() || corners.size() > 4000 || faces.size() > 2000) return fail("the vehicle has no shapes, or too many");
-    Skin skin;
-    if (!make_skin(car, faces, skin)) return fail("the vehicle's textures don't fit");
-    if (!make_tms(host_tms, skin, skin_id, tms)) return fail("the host's textures can't be read");
+    Body body;
+    if (!body.make(car, scale, ground, err)) return false;
+    if (!make_tms(host_tms, body.skin, skin_id, tms)) return fail("the host's textures can't be read");
 
     const float size = std::max(1.f, (car.high.y - car.low.y) * scale);
     const std::vector<uint8_t> record(m.b.begin() + long(bodies[0].back()), m.b.begin() + long(bodies[0].back()) + 36);
@@ -417,77 +514,8 @@ bool port_to_tm2(const Vehicle& car, float scale, uint32_t skin_id, const std::v
             wear();
             continue;
         }
-        std::vector<Vec3> at = corners;
-        for (size_t i = 0; i < at.size(); ++i) {
-            const uint32_t k = uint32_t(std::lround(corners[i].x) * 73856093) ^ uint32_t(std::lround(corners[i].y) * 19349663) ^
-                               uint32_t(std::lround(corners[i].z) * 83492791);
-            const auto push = [&](int shift) { return dent * (float(k * 2654435761u >> shift & 255) / 127.5f - 1.f); };
-            if (dent > 0) at[i].x += push(8), at[i].y += push(16), at[i].z += std::max(0.f, push(24));
-        }
-        std::vector<uint8_t> places(at.size() * 8, 0);
-        for (size_t i = 0; i < at.size(); ++i) {
-            put16(places, i * 8, int(std::lround(at[i].x)));
-            put16(places, i * 8 + 2, int(std::lround(at[i].y)));
-            put16(places, i * 8 + 4, int(std::lround(at[i].z)));
-        }
-        const size_t v = m.add(places);
-        std::vector<Shape> shapes;
-        size_t n = 0;
-        for (size_t p = 0; p < car.parts.size(); ++p) {
-            if (car.parts[p].light) continue;
-            for (const Face& f : car.parts[p].faces) {
-                if (f.blend == Blend::add || f.blend == Blend::subtract) continue;
-                const Box& box = skin.boxes[size_t(skin.box_of[n++])];
-                const size_t c = size_t(f.corners);
-                Vec3 q[4];
-                for (size_t k = 0; k < c; ++k) q[k] = corners[number[p][f.vertex[k]]];
-                Vec3 up = cross(less(q[1], q[0]), less(q[2], q[0]));
-                float area = std::sqrt(up.x * up.x + up.y * up.y + up.z * up.z);
-                const bool plain = std::all_of(f.colour.begin(), f.colour.begin() + long(c), [&](const auto& x) { return x == f.colour[0]; });
-                const size_t colours = plain ? 1 : c, uvs = 16 + colours * 4;
-                const float shade = f.lit && !f.facing && area > 0 ? 0.8f + 0.2f * std::fabs(up.z) / area : 1.f;
-                if (c == 4) {
-                    const Vec3 o = cross(less(q[1], q[3]), less(q[2], q[3]));
-                    area += std::sqrt(o.x * o.x + o.y * o.y + o.z * o.z);
-                }
-                Shape s;
-                s.area = area;
-                s.words.assign(uvs + c * 4, 0);
-                s.words[0] = uint8_t(c), s.words[1] = uint8_t(colours), s.words[2] = uint8_t(s.words.size() / 4), s.words[3] = uint8_t(plain ? (c == 4 ? 9 : 7) : c == 4 ? 12 : 9);
-                for (size_t k = 0; k < c; ++k) put16(s.words, 4 + k * 2, int(number[p][f.vertex[k]]));
-                // The kind of face, as the game's own have it.
-                put32(s.words, 12, plain ? (c == 4 ? 0x15842000 : 0x14832000) : c == 4 ? 0x48C42000 : 0x36C32000);
-                for (size_t k = 0; k < c; ++k) {
-                    for (size_t i = 0; i < 3 && k < colours; ++i) {
-                        // Plain colours sit on the white texel, which doubles them.
-                        const float v = float(f.colour[k][i]) * shade * light * (f.texture < 0 ? 128.f / 248.f : 1.f);
-                        s.words[16 + k * 4 + i] = uint8_t(std::clamp(v, 0.f, 255.f));
-                    }
-                    const size_t uv = uvs + k * 4;
-                    if (f.texture >= 0) {
-                        const auto on = [](float t, int from, int width, int to, int w) {
-                            const int x = width > 1 ? int(std::lround((t - float(from)) * float(w - 1) / float(width - 1))) : 0;
-                            return uint8_t(to + std::clamp(x, 0, w - 1));
-                        };
-                        s.words[uv] = on(f.uv[k][0], box.x0, box.width(), box.at_x, box.w);
-                        s.words[uv + 1] = on(f.uv[k][1], box.y0, box.height(), box.at_y, box.h);
-                    } else {
-                        s.words[uv] = uint8_t(box.at_x), s.words[uv + 1] = uint8_t(box.at_y);
-                    }
-                }
-                if (f.facing) {
-                    put16(s.words, 4, int(middle.at(&f)));
-                    put16(s.words, 6, std::max(1, int(std::lround(std::fabs(q[1].x - q[0].x) / 2))));
-                    put16(s.words, 8, std::max(1, int(std::lround(std::fabs(q[2].z - q[0].z) / 2))));
-                    s.words[14] = 0x88;
-                } else if (!f.one_sided) {
-                    s.words[15] |= 0x80;  // seen from both sides
-                }
-                s.words[19] = uint8_t((c == 4 ? 0x2C : 0x24) | (plain ? 0 : 0x10));
-                put16(s.words, uvs + 6, 0x80);  // image 0, in 256 colours
-                shapes.push_back(std::move(s));
-            }
-        }
+        const size_t v = m.add(body.places(dent));
+        std::vector<Shape> shapes = body.shapes(light, true);
         std::vector<uint8_t> near, far;
         for (const Shape& s : shapes) near.insert(near.end(), s.words.begin(), s.words.end());
         std::stable_sort(shapes.begin(), shapes.end(), [](const Shape& a, const Shape& b) { return a.area > b.area; });
@@ -506,6 +534,31 @@ bool port_to_tm2(const Vehicle& car, float scale, uint32_t skin_id, const std::v
     const size_t f = m.add(nothing), v = m.add(std::vector<uint8_t>(8, 0));
     for (size_t x : gone) m.shape(x, v, f, 1);
     dmd = std::move(m.b);
+    return true;
+}
+
+bool port_to_tm1(const Vehicle& car, float scale, std::vector<uint8_t>& out, std::string& err) {
+    Body body;
+    if (!body.make(car, scale, 0, err)) return false;
+    const float dent = std::max(1.f, (car.high.y - car.low.y) * scale) * 0.015f;
+    std::vector<uint8_t> faces[2];
+    size_t count = 0;
+    for (int worn = 0; worn < 2; ++worn) {
+        const std::vector<Shape> shapes = body.shapes(worn ? 0.72f : 1.f, false);
+        count = shapes.size();
+        for (Shape s : shapes) {
+            s.words[13] = 0;  // the first game sorts faces its own way
+            faces[worn].insert(faces[worn].end(), s.words.begin(), s.words.end());
+        }
+    }
+    out.assign(16 + 512, 0);
+    put32(out, 0, 0x314D544E), put32(out, 4, uint32_t(body.corners.size()));
+    put32(out, 8, uint32_t(count)), put32(out, 12, uint32_t(faces[0].size()));
+    for (size_t i = 0; i < 256; ++i) put16(out, 16 + i * 2, body.skin.palette[i]);
+    const auto add = [&](const std::vector<uint8_t>& v) { out.insert(out.end(), v.begin(), v.end()); };
+    add(body.skin.pixels);
+    add(body.places(0)), add(body.places(dent));
+    add(faces[0]), add(faces[1]);
     return true;
 }
 

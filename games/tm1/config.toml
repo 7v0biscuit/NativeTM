@@ -49,6 +49,19 @@ menu = "wait 1500, down, cross, wait 130, p2 cross, wait 100, players left right
 
 # Numbers a stats mod can change (docs/modding.md): "set" is the instruction
 # that stores one when a car is set up, "s32" one in the program's data.
+[imports]
+# Where a car of the match gets its numbers: an imported one gets its own, and
+# its body goes over the car's in the level.
+body = 0x801242D4
+body_player = 0x80123B40
+body_computer = 0x8012619C
+level = 0x800188B8
+computers = 0x801A2104
+computer_size = 0x560
+# Where it looks up which car's special a driver fires.
+special = 0x80133560
+special_computer = 0x80133598
+
 [stats]
 sweet_tooth.armor = "set 0x8012456C"
 sweet_tooth.top_speed = "set 0x801244AC"

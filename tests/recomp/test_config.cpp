@@ -289,6 +289,10 @@ TEST(parses_modules_and_named_cars) {
     CHECK(c.imports.first_boss == 16u && c.imports.computer_count == 0x80050060u && c.imports.numbers == 0x80010050u && c.imports.first_car == 0x80060000u);
     CHECK(c.imports.car_size == 0x2000u && c.imports.find_name == 1u && c.imports.unpacked == 1u);
     CHECK(c.imports.take == 0x80010060u && c.imports.take_computer == 0x80010070u && c.imports.car_copy == 0x82u);
+    CHECK(load_config(write_config("bodies",
+        "[imports]\nbody = 0x80010080\nbody_player = 0x80010090\nbody_computer = 0x800100A0\nlevel = 0x80018000\ncomputers = 0x80050050\ncomputer_size = 0x560\n").string(), c, err));
+    CHECK(c.imports.body == 0x80010080u && c.imports.body_player == 0x80010090u && c.imports.body_computer == 0x800100A0u);
+    CHECK(c.imports.level == 0x80018000u && c.imports.computer_size == 0x560u);
     CHECK(!load_config(write_config("nostar", "[modules]\nfiles = \"DATA\"\n").string(), c, err));
     CHECK(!load_config(write_config("nogroup", "[modules]\nnames = \"DATA/MAIN.MR\"\n").string(), c, err));
 }

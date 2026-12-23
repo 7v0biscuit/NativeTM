@@ -45,6 +45,12 @@ struct ImportCalls {
     // 1 when find takes the name second and the place for the answer first.
     uint32_t find_name = 0;
 
+    // The first game: body is the function that gives a car its numbers,
+    // body_player and body_computer where its calls for a driver's car return
+    // to, level where a level's file is; computers the first of the computer's records
+    // and computer_size how far apart they are.
+    uint32_t body = 0, body_player = 0, body_computer = 0, level = 0, computer_size = 0;
+
     // Games that load a match's files from a list of names. match is the
     // function that does (a0: the list), first_player the two players' cars,
     // computers the others' and computer_count how many those are. Cars from

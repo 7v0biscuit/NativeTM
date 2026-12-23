@@ -658,6 +658,31 @@ TEST(a_vehicle_is_rebuilt_on_another_games_car) {
     CHECK(red);
 }
 
+TEST(a_body_is_made_for_the_first_game) {
+    const Vehicle from = car();
+    Bytes out;
+    std::string err;
+    CHECK(port_to_tm1(from, 0.5f, out, err));
+    const auto u16 = [&](size_t o) { return int(out[o] | out[o + 1] << 8); };
+    const auto s16 = [&](size_t o) { return int(int16_t(u16(o))); };
+    CHECK(std::string(out.begin(), out.begin() + 4) == "NTM1");
+    const size_t corners = size_t(u16(4)), faces = size_t(u16(8)), bytes = size_t(u16(12));
+    CHECK_EQ(out.size(), 16 + 512 + 128 * 128 + corners * 16 + bytes * 2);
+    const size_t at = 16 + 512 + 128 * 128;
+    int low = 999, wide = 0;
+    for (size_t i = 0; i < corners; ++i) low = std::min(low, s16(at + i * 8 + 4)), wide = std::max(wide, s16(at + i * 8));
+    CHECK_EQ(low, 0);
+    CHECK_EQ(wide, 25);
+    size_t o = at + corners * 16, n = 0;
+    for (; o < at + corners * 16 + bytes; o += size_t(out[o + 2]) * 4, ++n) {
+        CHECK(out[o + 13] == 0 && out[o + 14] != 0x88);
+        for (size_t k = 0; k < out[o]; ++k) CHECK(size_t(u16(o + 4 + k * 2)) < corners);
+    }
+    CHECK_EQ(n, faces);
+    CHECK_EQ(o, at + corners * 16 + bytes);
+    CHECK(!port_to_tm1(Vehicle{}, 1, out, err) && !err.empty());
+}
+
 TEST(broken_hosts_are_refused) {
     const Vehicle from = car();
     Bytes dmd, tms;

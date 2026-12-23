@@ -134,6 +134,10 @@ TEST(the_games_loader_asks_for_imported_vehicles_first) {
     CHECK(contains(emit(a, list, "takecomputer").code, "0x00000082u, 1);"));
     list.imports.find_name = 1;
     CHECK(contains(emit(a, list, "matchnames").code, "if (rt_import_find(ctx, ctx->a1, ctx->a0)) {"));
+    EmitOptions body;
+    body.imports.body = kBase, body.imports.body_player = 0x80012340, body.imports.body_computer = 0x80012350;
+    body.imports.level = 0x80018000, body.imports.computers = 0x80012360, body.imports.computer_size = 0x560;
+    CHECK(contains(emit(a, body, "bodies").code, "rt_import_body(ctx, 0x80012340u, 0x80012350u, 0x80018000u, 0x80012360u, 0x00000560u);"));
     auto plain = emit(a, EmitOptions{}, "noimports");
     CHECK(!contains(plain.code, "rt_import"));
 }

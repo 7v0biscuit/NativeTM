@@ -170,6 +170,11 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
         else if (key == "imports.computers") ok = parse_int(value, out.imports.computers);
         else if (key == "imports.computer_count") ok = parse_int(value, out.imports.computer_count);
         else if (key == "imports.first_boss") ok = parse_int(value, out.imports.first_boss);
+        else if (key == "imports.body") ok = parse_int(value, out.imports.body);
+        else if (key == "imports.body_player") ok = parse_int(value, out.imports.body_player);
+        else if (key == "imports.body_computer") ok = parse_int(value, out.imports.body_computer);
+        else if (key == "imports.level") ok = parse_int(value, out.imports.level);
+        else if (key == "imports.computer_size") ok = parse_int(value, out.imports.computer_size);
         else if (key == "imports.numbers") ok = parse_int(value, out.imports.numbers);
         else if (key == "imports.first_car") ok = parse_int(value, out.imports.first_car);
         else if (key == "imports.car_size") ok = parse_int(value, out.imports.car_size);

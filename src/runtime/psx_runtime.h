@@ -154,6 +154,14 @@ void rt_import_numbers(CPUContext* ctx, uint32_t first, uint32_t size);
    computer: 1 when a1 counts the computer's drivers. */
 void rt_import_take(CPUContext* ctx, uint32_t first, uint32_t size, uint32_t copy, int computer);
 
+/* The first game has its cars in the level's own file. First thing in the
+   function that gives a car (a0) its numbers by its number in the level (a1):
+   puts the driver's imported body and paint over that car's. player and
+   computer: where the calls that count return to, with the driver's record in
+   s1; the computer's lie from first_computer on, size apart, and the boss after
+   them. */
+void rt_import_body(CPUContext* ctx, uint32_t player, uint32_t computer, uint32_t level, uint32_t first_computer, uint32_t size);
+
 /* ---- Memory ---- */
 #define PSX_RAM_SIZE        0x200000u
 #define PSX_EXTRA_RAM_SIZE  0x800000u /* with mem_use_extra(1) */

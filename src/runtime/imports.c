@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "gpu.h"
+
 /* Half a megabyte of the imports' memory for each driver, names before it. */
 #define MODELS_AT  0x80840000u
 #define MODEL_ROOM 0x80000u
@@ -76,6 +78,7 @@ static int boss_with(const char* name, int* file) {
 }
 
 static const int32_t* number_of(int who, const char* name);
+static uint32_t load_file(const char* path, uint32_t to, uint32_t room);
 static const RecompStat* s_stats;
 static uint32_t s_stat_count;
 
@@ -150,6 +153,184 @@ void rt_import_setup(CPUContext* ctx, uint32_t player, uint32_t computer, uint32
         }
         note_car(ctx->s0, s_setting_up);
     }
+}
+
+/* ---- A game with its cars in the level's own file ---- */
+
+#define PICTURE 128u /* a body's picture is this wide and tall */
+#define BODY_HEAD (16u + 512u + PICTURE * PICTURE)
+
+static int in_game(uint32_t at) { return at >= 0x80010000u && at < 0x80200000u - 64u && at % 4 == 0; }
+static int corners_of(uint32_t face) { return mem_read8(face + 19) & 8 ? 4 : 3; }
+
+/* The shapes under a record of the level. */
+#define SHAPES 64
+#define FAR    1 /* for when it is far away */
+#define MOVING 2 /* turns, or takes turns with another */
+typedef struct {
+    uint32_t at[SHAPES];
+    int how[SHAPES];
+    int count;
+} Shapes;
+
+static void find_shapes(uint32_t at, Shapes* out, int depth, int how) {
+    if (!in_game(at) || depth > 16) return;
+    uint32_t list = 0, n = 0;
+    switch (mem_read8(at)) {
+        case 0:
+            if (out->count < SHAPES) out->at[out->count] = at, out->how[out->count++] = how;
+            return;
+        case 1: list = at + 24, n = mem_read32(at + 20) & 0xFF; break;
+        case 2:
+            for (uint32_t i = 0; i < (mem_read32(at + 16) & 0xFF); ++i) {
+                const uint32_t level = mem_read32(at + 20 + i * 4);
+                if (in_game(level)) find_shapes(mem_read32(level + 8), out, depth + 1, how | (mem_read32(level + 4) ? FAR : 0));
+            }
+            return;
+        case 4: list = at + 20, n = mem_read32(at + 16) >> 16 & 0xFF; break;
+        case 5: list = at + 40, n = mem_read32(at + 36) >> 16 & 0xFF, how |= MOVING; break;
+        case 9: list = at + 8, n = mem_read8(at + 6), how |= MOVING; break;
+        default: return;
+    }
+    for (uint32_t i = 0; i < n; ++i) find_shapes(mem_read32(list + i * 4), out, depth + 1, how);
+}
+
+/* The first face of a shape with a car's paint, which has 256 colours, or 0. */
+static uint32_t painted(uint32_t shape) {
+    uint32_t f = mem_read32(shape + 12);
+    for (uint32_t i = 0; i < mem_read32(shape + 16) && in_game(f) && mem_read8(f + 2) >= 5; ++i, f += mem_read8(f + 2) * 4u)
+        if ((mem_read8(f + 19) & 4) && (mem_read16(f + 22 + mem_read8(f + 1) * 4u) >> 7 & 3) == 1) return f;
+    return 0;
+}
+
+/* The car's record with a shape for each state it can be in, or 0. */
+static uint32_t car_of(uint32_t level, uint32_t id) {
+    const uint32_t count = mem_read32(level + 0x14);
+    for (uint32_t i = 0; i < count && i < 256; ++i) {
+        uint32_t at = mem_read32(level + 0x18 + i * 4);
+        if (!in_game(at) || mem_read8(at) != 1 || mem_read16(at + 2) != id) continue;
+        for (int depth = 0; depth < 6 && in_game(at); ++depth) {
+            if (mem_read8(at) == 9) return at;
+            if (mem_read8(at) != 1 || (mem_read32(at + 20) & 0xFF) == 0) break;
+            at = mem_read32(at + 24);
+        }
+    }
+    return 0;
+}
+
+/* The lowest corner of a shape, and the first corner of its picture. */
+static int32_t lowest(uint32_t shape, uint16_t clut, uint32_t* low_u, uint32_t* low_v) {
+    int32_t ground = 32767;
+    uint32_t f = mem_read32(shape + 12);
+    for (uint32_t i = 0; i < mem_read32(shape + 16) && mem_read8(f + 2) >= 5; ++i, f += mem_read8(f + 2) * 4u) {
+        const uint32_t uv = f + 16 + mem_read8(f + 1) * 4u;
+        const int own = (mem_read8(f + 19) & 4) && mem_read16(uv + 2) == clut;
+        for (uint32_t k = 0; k < (uint32_t)corners_of(f); ++k) {
+            const int32_t z = (int16_t)mem_read16(mem_read32(shape + 4) + mem_read16(f + 4 + k * 2) * 8u + 4);
+            const uint32_t u = mem_read8(uv + k * 4), v = mem_read8(uv + k * 4 + 1);
+            if (z < ground) ground = z;
+            if (own && u < *low_u) *low_u = u;
+            if (own && v < *low_v) *low_v = v;
+        }
+    }
+    return ground;
+}
+
+/* Puts the body and paint in a folder over a car of the level; slot: whose
+   memory they go in. */
+static void dress(uint32_t level, uint32_t id, const char* folder, uint32_t slot) {
+    const uint32_t car = car_of(level, id);
+    if (!car) return;
+    const uint32_t states = mem_read8(car + 6);
+    uint32_t body[8][2] = {{0}}, first = 0, low_u = 255, low_v = 255; /* near and far */
+    Shapes shapes[8];
+    for (uint32_t s = 0; s < states && s < 8; ++s) {
+        memset(&shapes[s], 0, sizeof(shapes[s]));
+        find_shapes(mem_read32(car + 8 + s * 4), &shapes[s], 0, 0);
+        for (int i = 0; i < shapes[s].count; ++i) {
+            const uint32_t m = shapes[s].at[i];
+            if (mem_read32(m + 4) >= MODELS_AT) return; /* it has one already */
+            uint32_t* best = &body[s][shapes[s].how[i] & FAR];
+            if (!(shapes[s].how[i] & MOVING) && painted(m) && (!*best || mem_read32(m + 16) > mem_read32(*best + 16))) *best = m;
+        }
+        if (body[s][0] && !first) first = body[s][0];
+    }
+    if (!first) return;
+
+    char path[1024];
+    snprintf(path, sizeof(path), "%.900s/body.bin", folder);
+    const uint32_t file = MODELS_AT + slot * MODEL_ROOM, size = load_file(path, file, MODEL_ROOM - 64);
+    if (size < BODY_HEAD || mem_read32(file) != 0x314D544Eu) return;
+    const uint32_t corners = mem_read32(file + 4), faces = mem_read32(file + 8), bytes = mem_read32(file + 12);
+    if (corners > 0x8000 || bytes > MODEL_ROOM || faces > bytes / 20 || size != BODY_HEAD + corners * 16 + bytes * 2) return;
+
+    /* The paint goes where the car's own is in this level. */
+    const uint32_t sample = painted(first);
+    const uint16_t clut = mem_read16(sample + 18 + mem_read8(sample + 1) * 4u), page = mem_read16(sample + 22 + mem_read8(sample + 1) * 4u);
+    int32_t ground = lowest(first, clut, &low_u, &low_v);
+    for (int i = 0; i < shapes[0].count; ++i) {
+        uint32_t u = 255, v = 255; /* wheels and treads reach lower than the body */
+        const int32_t z = painted(shapes[0].at[i]) ? lowest(shapes[0].at[i], 0, &u, &v) : ground;
+        if (z < ground) ground = z;
+    }
+    low_u = low_u > 256 - PICTURE ? 256 - PICTURE : low_u & ~1u;
+    if (low_v > 256 - PICTURE) low_v = 256 - PICTURE;
+    static uint16_t picture[PICTURE * PICTURE / 2];
+    for (uint32_t i = 0; i < 256; ++i) picture[i] = mem_read16(file + 16 + i * 2);
+    gpu_put((clut & 63) * 16, clut >> 6 & 511, 256, 1, picture);
+    for (uint32_t i = 0; i < PICTURE * PICTURE / 2; ++i) picture[i] = mem_read16(file + 16 + 512 + i * 2);
+    gpu_put((page & 15) * 64 + (int)low_u / 2, (page & 16 ? 256 : 0) + (int)low_v, PICTURE / 2, PICTURE, picture);
+
+    const uint32_t places = file + BODY_HEAD, shapes_at = places + corners * 16;
+    for (uint32_t i = 0; i < corners * 2; ++i)
+        mem_write16(places + i * 8 + 4, (uint16_t)((int16_t)mem_read16(places + i * 8 + 4) + ground));
+    for (uint32_t f = shapes_at; f + 20 <= shapes_at + bytes * 2 && mem_read8(f + 2) >= 5; f += mem_read8(f + 2) * 4u) {
+        const uint32_t uv = f + 16 + mem_read8(f + 1) * 4u;
+        for (uint32_t k = 0; k < (uint32_t)corners_of(f); ++k) {
+            mem_write8(uv + k * 4, (uint8_t)(mem_read8(uv + k * 4) + low_u));
+            mem_write8(uv + k * 4 + 1, (uint8_t)(mem_read8(uv + k * 4 + 1) + low_v));
+        }
+        mem_write16(uv + 2, clut);
+        mem_write16(uv + 6, page);
+    }
+    /* What is left of the car's own paint becomes a face with no size. */
+    const uint32_t nothing = (shapes_at + bytes * 2 + 3) & ~3u;
+    for (uint32_t i = 0; i < 32; i += 4) mem_write32(nothing + i, 0);
+    mem_write8(nothing + 1, 4), mem_write8(nothing + 2, 8), mem_write8(nothing + 3, 8);
+    mem_write32(nothing + 12, 0x44840000u), mem_write8(nothing + 19, 0x38);
+    for (uint32_t s = 0; s < states && s < 8; ++s)
+        for (int i = 0; i < shapes[s].count; ++i) {
+            const uint32_t m = shapes[s].at[i];
+            if (m == body[s][0] || m == body[s][1]) {
+                mem_write32(m + 4, places + (s ? corners * 8 : 0));
+                mem_write32(m + 12, shapes_at + (s ? bytes : 0));
+                mem_write32(m + 16, faces);
+            } else if (painted(m)) {
+                mem_write32(m + 12, nothing);
+                mem_write32(m + 16, 1);
+            }
+        }
+}
+
+void rt_import_body(CPUContext* ctx, uint32_t player, uint32_t computer, uint32_t level, uint32_t first_computer, uint32_t size) {
+    s_setting_up = -1;
+    int who = -1;
+    if (ctx->ra == player) {
+        const uint32_t n = mem_read16(ctx->s1 + 2);
+        if (n < IMPORT_PLAYERS) who = (int)n;
+    } else if (ctx->ra == computer) {
+        const uint32_t from = ctx->s1 - first_computer;
+        if (size && from % size == 0 && from / size < IMPORT_COMPUTERS) who = (int)(IMPORT_PLAYERS + from / size);
+    } else {
+        return;
+    }
+    if (who >= 0 && !s_folder[who][0]) who = -1;
+    note_car(ctx->s1, who);  /* a special is told by the driver's record */
+    s_setting_up = who;
+    int file = 0;
+    const int boss = ctx->ra == computer && ctx->a1 == 0xFFFFFFFFu && ctx->s1 >= first_computer + IMPORT_COMPUTERS * size ? boss_with("MINION", &file) : -1;
+    if (who >= 0) dress(level, ctx->a1, s_folder[who], (uint32_t)who);
+    if (boss >= 0) dress(level, 130, s_boss[boss].folder, DRIVERS);
 }
 
 /* ---- Games with a file for each kind of car ---- */

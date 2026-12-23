@@ -351,6 +351,8 @@ private:
             out_ << "    rt_import_match(ctx, " << hex(g.first_player) << ", " << hex(g.computers) << ", " << hex(g.computer_count) << ", " << hex(g.first_boss) << ");\n";
         if (at && (at == g.take || at == g.take_computer))
             out_ << "    rt_import_take(ctx, " << hex(g.first_car) << ", " << hex(g.car_size) << ", " << hex(g.car_copy) << ", " << (at == g.take ? 0 : 1) << ");\n";
+        if (g.body && at == g.body)
+            out_ << "    rt_import_body(ctx, " << hex(g.body_player) << ", " << hex(g.body_computer) << ", " << hex(g.level) << ", " << hex(g.computers) << ", " << hex(g.computer_size) << ");\n";
         if (g.numbers && at == g.numbers) out_ << "    rt_import_numbers(ctx, " << hex(g.first_car) << ", " << hex(g.car_size) << ");\n";
         if (g.driver && at == g.driver) out_ << "    rt_import_driver(ctx);\n";
         if (g.lookup && at == g.lookup) out_ << "    rt_import_lookup(ctx);\n";

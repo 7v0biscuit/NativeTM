@@ -29,9 +29,9 @@ and the frame-rate work also need changes per game.
    - The menu's Mods page: every vehicle in 3D with its bio and sounds,
      numbers changed on the spot, models and textures saved as files (done)
    - Vehicles from the other games: any number of them, with their
-     look, numbers and the nearest special (done for every game but the first).
+     look, numbers and the nearest special (done for all five games).
      The computer can pick from every vehicle of every game, and bosses from
-     every boss's. Next the first game, then their sounds
+     every boss's. Next their own sounds
    - Vehicles people make themselves
    - Online matches use the original game: no mods and no changed numbers.
      Ported vehicles are the one planned exception

@@ -223,6 +223,12 @@ static void upload_word(uint32_t word) {
     }
 }
 
+void gpu_put(int x, int y, int w, int h, const uint16_t* pixels) {
+    for (int j = 0; j < h; ++j)
+        for (int i = 0; i < w; ++i) VRAM_AT(x + i, y + j) = pixels[j * w + i];
+    if (g_gpu.backend && g_gpu.backend->write) g_gpu.backend->write(g_gpu.backend->self, x, y, w, h);
+}
+
 /* The GPU skips triangles more than 1023 pixels wide or 511 tall. */
 static int oversized(const GpuVertex* v) {
     int minx = v[0].x, maxx = v[0].x, miny = v[0].y, maxy = v[0].y;
