@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "import_calls.h"
 #include "analysis.h"
 #include "config.h"
 #include "exe.h"
@@ -32,9 +33,8 @@ struct EmitOptions {
     // over_bytes, over_addr, over_value, winner_bytes, winner_addr,
     // p1_bytes, p1_addr, p1_value, p2_bytes, p2_addr, p2_value
     uint32_t result[11] = {};
-    // [imports]: load, textures, computer_textures, models, computer_models,
-    // setup, setup_player, setup_computer, drivers, special, special_computer.
-    uint32_t imports[11] = {};
+    // For the main program.
+    ImportCalls imports;
     // For the main program: the [online] split view, written as recomp_online.
     uint32_t online[7] = {};  // split, when_bytes, when_addr, when_value, other_bytes, other_addr, other_value
     // For the main program: what a stats mod can change, resolved, written as

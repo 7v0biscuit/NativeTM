@@ -444,7 +444,7 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
         passthrough.push_back((dir / (std::string(s.game->id) + "-card" + std::to_string(slot) + ".mcd")).string());
     }
     // Vehicles from the other games.
-    if (!online && cfg.imports.load != 0 && std::find(passthrough.begin(), passthrough.end(), "--vehicle") == passthrough.end()) {
+    if (!online && nativetm::vehicles::takes_imports(s.game->id) && std::find(passthrough.begin(), passthrough.end(), "--vehicle") == passthrough.end()) {
         namespace veh = nativetm::vehicles;
         std::map<std::string, std::string> discs{{s.game->id, disc_path}};
         std::istringstream ini(read_text(data_dir() / "launcher.ini"));

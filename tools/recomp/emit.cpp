@@ -48,7 +48,8 @@ std::string offset(const std::string& base, int32_t v) {
 std::string g_prefix = "func_";
 // Store instructions that set a stat, and the stat's index.
 std::map<uint32_t, size_t> g_stat_at;
-uint32_t g_imports[11] = {};
+ImportCalls g_imports;
+bool one_of(const std::vector<uint32_t>& list, uint32_t a) { return std::find(list.begin(), list.end(), a) != list.end(); }
 std::string fn_name(uint32_t a) { return g_prefix + addr8(a); }
 
 // Checksum of the first bytes of a function, compared against RAM before an
@@ -119,11 +120,7 @@ public:
             const uint32_t n = static_cast<uint32_t>(items_.size());
             out_ << "    rt_loop_tick(" << (n < 64 ? n : 64) << "u);\n";
         }
-        if (g_imports[0] && f_.start == g_imports[0])  // a file of an imported vehicle comes from NativeTM
-            out_ << "    if (rt_import(ctx, " << hex(g_imports[1]) << ", " << hex(g_imports[2]) << ", " << hex(g_imports[3])
-                 << ", " << hex(g_imports[4]) << ")) {\n        rt_return(ctx->ra);\n        return;\n    }\n";
-        if (g_imports[5] && f_.start == g_imports[5])
-            out_ << "    rt_import_setup(ctx, " << hex(g_imports[6]) << ", " << hex(g_imports[7]) << ", " << hex(g_imports[8]) << ");\n";
+        import_hooks();
         std::vector<const Construct*> open;
         for (size_t k = 0; k < items_.size(); ++k) {
             // Close blocks that end before this item, innermost first.
@@ -299,6 +296,23 @@ private:
     }
     static bool always_taken(const Insn& i) { return i.op == Op::J || (i.op == Op::BEQ && i.rs == i.rt); }
     static bool never_taken(const Insn& i) { return i.op == Op::BNE && i.rs == i.rt; }
+
+    // What an imported vehicle needs first thing in this function.
+    void import_hooks() {
+        const ImportCalls& g = g_imports;
+        const uint32_t at = f_.start;
+        if (g.load && at == g.load)  // a file of an imported vehicle comes from NativeTM
+            out_ << "    if (rt_import(ctx, " << hex(g.textures) << ", " << hex(g.computer_textures) << ", " << hex(g.models) << ", "
+                 << hex(g.computer_models) << ")) {\n        rt_return(ctx->ra);\n        return;\n    }\n";
+        if (g.setup && at == g.setup)
+            out_ << "    rt_import_setup(ctx, " << hex(g.setup_player) << ", " << hex(g.setup_computer) << ", " << hex(g.drivers) << ");\n";
+        if (g.list && at == g.list)
+            out_ << "    rt_import_list(" << hex(g.roster) << ", " << hex(g.players) << ", " << hex(g.kinds) << ", " << hex(g.in_menu) << ", "
+                 << hex(g.menu_value) << ");\n";
+        if (g.loaded && at == g.loaded) out_ << "    rt_import_loaded(ctx, " << hex(g.table) << ", " << hex(g.count) << ");\n";
+        if (g.driver && at == g.driver) out_ << "    rt_import_driver(ctx);\n";
+        if (g.lookup && at == g.lookup) out_ << "    rt_import_lookup(ctx);\n";
+    }
 
     void find_constructs() {
         role_.assign(items_.size(), nullptr);
@@ -702,8 +716,18 @@ private:
             case Op::LB: load("(uint32_t)(int32_t)(int8_t)mem_read8(" + addr + ")"); break;
             case Op::LH: load("(uint32_t)(int32_t)(int16_t)mem_read16(" + addr + ")"); break;
             case Op::LW:
-                if (i.pc && (i.pc == g_imports[9] || i.pc == g_imports[10]))  // which car's special this driver fires
+                if (!i.pc)
+                    load("mem_read32(" + addr + ")");
+                else if (i.pc == g_imports.special || i.pc == g_imports.special_computer)  // which car's special this driver fires
                     load("rt_import_special(" + reg(i.rs) + ", mem_read32(" + addr + "))");
+                else if (one_of(g_imports.listed, i.pc))
+                    load("rt_import_listed(" + addr + ")");
+                else if (i.pc == g_imports.file)
+                    load("rt_import_file(" + addr + ")");
+                else if (i.pc == g_imports.record)
+                    load("rt_import_record(" + addr + ")");
+                else if (one_of(g_imports.named, i.pc))
+                    load("rt_import_name(" + addr + ", " + hex(g_imports.names) + ")");
                 else
                     load("mem_read32(" + addr + ")");
                 break;
@@ -843,7 +867,7 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
     fs::path dir(out_dir);
     g_prefix = options.module.empty() ? "func_" : options.module + "_func_";
     g_stat_at.clear();
-    for (int k = 0; k < 11; ++k) g_imports[k] = options.module.empty() ? options.imports[k] : 0;
+    g_imports = options.module.empty() ? options.imports : ImportCalls{};
     for (size_t i = 0; i < options.stats.size(); ++i)
         if (options.stats[i].bytes == 0 && options.stats[i].file.empty() == options.module.empty()) g_stat_at[options.stats[i].addr] = i;
     // Functions called by name. One whose copy in another block differs is

@@ -54,6 +54,9 @@ struct Vehicle {
     // The box around every part that isn't light.
     Vec3 low, high;
     void measure();
+    // The same without what sticks out, like an aerial: the box that holds all
+    // but a hundredth of the surface on every side.
+    void body(Vec3& from, Vec3& to) const;
     void find_wheels();
     void sink_backings();
     void seat_aerial();

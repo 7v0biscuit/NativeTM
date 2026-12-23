@@ -327,17 +327,7 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
     main_options.online[5] = online.other_addr;
     main_options.online[6] = online.other_value;
     main_options.stats = stats;
-    main_options.imports[0] = imports.load;
-    main_options.imports[1] = imports.textures;
-    main_options.imports[2] = imports.computer_textures;
-    main_options.imports[3] = imports.models;
-    main_options.imports[4] = imports.computer_models;
-    main_options.imports[5] = imports.setup;
-    main_options.imports[6] = imports.setup_player;
-    main_options.imports[7] = imports.setup_computer;
-    main_options.imports[8] = imports.drivers;
-    main_options.imports[9] = imports.special;
-    main_options.imports[10] = imports.special_computer;
+    main_options.imports = imports;
     if (!resolve_stats(exe, main_options.stats, err)) return false;
     for (const CodeBlock& b : blocks) main_options.overlay_modules.push_back(module_name(b));
     std::vector<Function> functions = discover_functions(exe, entries);

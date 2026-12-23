@@ -1,5 +1,6 @@
 // Vehicle models: reading them, and drawing the preview. The car here is made
 // up; no game's data is in the tests.
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -9,6 +10,7 @@
 #include "dmd.h"
 #include "imported.h"
 #include "mr.h"
+#include "painted.h"
 #include "port.h"
 #include "psxcar.h"
 #include "share.h"
@@ -694,14 +696,14 @@ TEST(an_imported_vehicle_keeps_its_standing) {
                                              {"x.top_speed", 120}, {"y.top_speed", 110}, {"z.top_speed", 130},
                                              {"x.grip", 7}, {"y.grip", 6}, {"z.grip", 9}, {"dark_tooth.grip", 900}};
     Import b{"tm3", "b", Driver::player1, {}};
-    std::vector<GarageStat> s = imported_stats(b, later, target);
+    std::vector<GarageStat> s = imported_stats(b, "tm2", later, target);
     CHECK_EQ(int(s.size()), 3);
     if (s.size() != 3) return;
     CHECK(s[0].name == "armor" && s[0].original == 120);     // a fifth above the middle, there and here
     CHECK(s[1].name == "top_speed" && s[1].original == 150);  // the nearest thing it has
     CHECK(s[2].name == "grip" && s[2].original == 7);         // the middle one
     b.numbers = {{"armor", 100000}, {"grip", 8}};
-    s = imported_stats(b, later, target);
+    s = imported_stats(b, "tm2", later, target);
     CHECK_EQ(int(s[0].value), 127);  // as much as the game can hold
     CHECK(s[2].changed() && s[2].value == 8);
     const std::vector<Import> again = parse_imports("tm3/axel = 2\ntm3/axel.armor = 77\ntm3/axel.grip = lots\ntm3/auger.armor = 5\n");
@@ -713,23 +715,25 @@ TEST(an_imported_vehicle_keeps_its_standing) {
 TEST(an_imported_vehicle_brings_a_special) {
     // Every vehicle fires one of the specials the game can give it.
     for (const char* game : {"tm1", "tm3", "tm4", "smallbrawl"})
-        for (const GarageVehicle& v : garage_vehicles(game)) CHECK(special_of({game, v.id, Driver::player1, {}}) != nullptr);
-    for (const Special& s : import_specials()) {
-        bool there = false;
-        for (const GarageVehicle& v : garage_vehicles("tm2")) there = there || v.id == s.id;
-        CHECK(there);
-    }
+        for (const GarageVehicle& v : garage_vehicles(game))
+            for (const char* to : {"tm2", "tm3"}) CHECK(special_of({game, v.id, Driver::player1, {}}, to) != nullptr);
+    for (const char* to : {"tm2", "tm3"})
+        for (const Special& s : import_specials(to)) {
+            bool there = false;
+            for (const GarageVehicle& v : garage_vehicles(to)) there = there || v.id == s.id;
+            CHECK(there);
+        }
     const std::vector<NamedNumber> own = {{"thumper.armor", 1000}, {"auger.special_damage", 100}, {"warthog.special_damage", 80},
                                           {"primeval.special_damage", 900}, {"club_kid.special_damage", 125}};
     const std::vector<NamedNumber> target = {{"warthog.special_damage", 8}, {"spectre.special_damage", 12}, {"axel.special_damage", 16},
                                              {"minion.special_damage", 10}};
     const auto damage = [&](const Import& i) {
-        for (const GarageStat& s : imported_stats(i, own, target))
+        for (const GarageStat& s : imported_stats(i, "tm2", own, target))
             if (s.name == "special_damage") return int(s.value);
         return -1;
     };
     Import i{"tm3", "warthog", Driver::player1, {}};
-    CHECK_EQ(std::string(special_of(i)->id), "warthog");
+    CHECK_EQ(std::string(special_of(i, "tm2")->id), "warthog");
     CHECK_EQ(damage(i), 8);  // the same driver's special
     i.vehicle = "auger";
     CHECK_EQ(damage(i), 13);  // four fifths of the middle one, there and here
@@ -738,13 +742,13 @@ TEST(an_imported_vehicle_brings_a_special) {
     i.vehicle = "thumper";
     CHECK_EQ(damage(i), -1);  // that special has no number
     i.vehicle = "warthog", i.special = "spectre";  // the player's choice
-    CHECK_EQ(std::string(special_of(i)->id), "spectre");
+    CHECK_EQ(std::string(special_of(i, "tm2")->id), "spectre");
     CHECK_EQ(damage(i), 8);
     i.numbers = {{"special_damage", 60}};
     CHECK_EQ(damage(i), 60);
     const std::vector<Import> again = parse_imports(imports_text({i}));
     CHECK(again.size() == 1 && again[0].special == "spectre" && again[0].numbers == i.numbers);
-    const std::vector<Import> wrong = parse_imports("tm3/warthog = 1\ntm3/warthog.special = shadow\n");
+    const std::vector<Import> wrong = parse_imports("tm3/warthog = 1\ntm3/warthog.special = nobody\n");
     CHECK(wrong.size() == 1 && wrong[0].special.empty());  // not one it can give
 }
 
@@ -771,6 +775,7 @@ TEST(imported_vehicles_are_made_for_every_car) {
         CHECK(made[0].rfind("2=", 0) == 0);
         std::ifstream own(std::filesystem::path(made[0].substr(2)) / "numbers.txt");
         std::string line;
+        CHECK(bool(std::getline(own, line)) && line == "name = THUMPER");
         CHECK(bool(std::getline(own, line)) && line == "armor = 110");
         CHECK(bool(std::getline(own, line)) && line == "special = 112");
         CHECK(made[1].rfind("c1=", 0) == 0 && made[8].rfind("c8=", 0) == 0);
@@ -780,6 +785,124 @@ TEST(imported_vehicles_are_made_for_every_car) {
         }
     }
     CHECK(make_imports(list, "tm4", read, numbers, dir, log).empty());
+    std::filesystem::remove_all(dir);
+}
+
+namespace {
+
+// A box on four round wheels, with an aerial.
+Vehicle boxy() {
+    Vehicle v;
+    v.textures.push_back({16, 16, std::vector<uint32_t>(256, 0xFF2040C0u)});
+    const auto box = [&](Vec3 a, Vec3 b, bool wheel) {
+        Part p;
+        p.wheel = wheel;
+        const Vec3 mid{(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2};
+        p.place.t = mid;
+        for (int k = 0; k < 8; ++k)
+            p.vertices.push_back({(k & 1 ? b.x : a.x) - mid.x, (k & 2 ? b.y : a.y) - mid.y, (k & 4 ? b.z : a.z) - mid.z});
+        for (const std::array<uint16_t, 4>& q : {std::array<uint16_t, 4>{0, 1, 2, 3}, {4, 6, 5, 7}, {0, 4, 1, 5}, {2, 3, 6, 7}, {0, 2, 4, 6}, {1, 5, 3, 7}}) {
+            Face f;
+            f.corners = 4;
+            f.vertex = q;
+            f.colour = {{{128, 128, 128}, {128, 128, 128}, {128, 128, 128}, {128, 128, 128}}};
+            f.texture = 0;
+            f.uv = {{{0, 0}, {15, 0}, {0, 15}, {15, 15}}};
+            p.faces.push_back(f);
+        }
+        v.parts.push_back(p);
+    };
+    box({-20, -50, 10}, {20, 50, 40}, false);
+    for (float x : {-24.f, 20.f})
+        for (float y : {-35.f, 25.f}) box({x, y, 0}, {x + 4, y + 14, 14}, true);
+    box({-0.2f, -90, 40}, {0.2f, -89.6f, 120}, false);
+    v.measure();
+    return v;
+}
+
+// A Twisted Metal III car file with nothing in it but its handling and sounds.
+Bytes bare_car_file() {
+    Bytes b(24 + 0x200 + 4 * 64 + 64, 0);
+    size_t at = 24;
+    for (size_t i = 0; i < 6; ++i) {
+        for (int k = 0; k < 4; ++k) b[i * 4 + size_t(k)] = uint8_t(at >> (8 * k));
+        at += i ? 64 : 0x200;
+    }
+    b[24 + 0x40] = 7;
+    for (size_t i = b.size() - 64; i < b.size(); ++i) b[i] = 0x55;
+    return b;
+}
+
+}  // namespace
+
+TEST(a_cars_size_is_that_of_its_body) {
+    const Vehicle v = boxy();
+    Vec3 a, b;
+    v.body(a, b);
+    CHECK(v.low.y < -89 && a.y == -50 && b.y == 50);
+    CHECK(v.high.z == 120 && b.z == 40);
+}
+
+TEST(a_vehicle_becomes_a_painted_car) {
+    PaintedCar car;
+    std::string err;
+    CHECK(paint_car(boxy(), 300, 640, 0, 192, 64, car, err));
+    CHECK(car.near.wrong < 0.02f);  // hardly anything shows through what is in front of it
+    CHECK_EQ(int(car.picture.size()), 192 * 64);
+    std::array<int, 4> wheels{};
+    for (const PaintedPart& p : car.near.parts)
+        if (p.wheel >= 0) {
+            ++wheels[size_t(p.wheel)];
+            CHECK((p.middle[0] < 0) == (p.wheel % 2 == 0));  // the left ones are even
+            CHECK((p.middle[2] > 0) == (p.wheel < 2));       // the first two are in front
+        }
+    for (int n : wheels) CHECK_EQ(n, 1);
+    for (const PaintedModel* m : {&car.near, &car.far, &car.box})
+        for (std::vector<uint8_t> o : m->order) {  // every order has every part once
+            std::sort(o.begin(), o.end());
+            CHECK_EQ(o.size(), m->parts.size());
+            for (size_t i = 0; i < o.size(); ++i) CHECK_EQ(size_t(o[i]), i);
+        }
+    // As a file, it reads back as the same car.
+    CarNumbers own;
+    own.armor = 5000;
+    const Bytes host = bare_car_file();
+    Bytes file;
+    CHECK(write_car(car, own, host, file, err));
+    CHECK(file[24 + 0x42] == 0x88 && file[24 + 0x43] == 0x13 && file[24 + 0x52] == 0x88);
+    CHECK_EQ(int(file[24 + 0x40]), 7);  // the host's
+    CHECK_EQ(int(file.back()), 0x55);
+    Vehicle back;
+    CHECK(read_car(file, back, err));
+    CHECK_EQ(back.face_count(), car.near.faces());
+    CHECK(std::fabs((back.high.x - back.low.x) - 48 * 3) < 6);
+    CHECK(!write_car(car, own, Bytes(host.begin(), host.begin() + 40), file, err));
+    CHECK(!paint_car(Vehicle{}, 300, 640, 0, 192, 64, car, err));
+}
+
+TEST(imported_vehicles_are_made_for_twisted_metal_3) {
+    const auto dir = std::filesystem::temp_directory_path() / "nativetm-imported-3-test";
+    std::filesystem::remove_all(dir);
+    std::string asked;
+    const ReadGameFile read = [&](const std::string& game, const std::string& path, Bytes& out) {
+        if (game == "tm3") asked = path, out = bare_car_file();
+        else out = path.find("TMS") != std::string::npos ? textures() : model();
+        return true;
+    };
+    const ReadGameNumbers numbers = [](const std::string& game) {
+        return game == "tm3" ? std::vector<NamedNumber>{{"axel.armor", 6000}, {"outlaw.engine_power", 900}, {"outlaw.special_damage", 5}}
+                             : std::vector<NamedNumber>{{"outlaw_2.armor", 100}, {"outlaw_2.top_speed", 50}, {"outlaw_2.special_damage", 5}};
+    };
+    const std::vector<std::string> made =
+        make_imports({{"tm2", "outlaw_2", Driver::player1, {{"armor", 7000}}}}, "tm3", read, numbers, dir, [](const std::string&) { CHECK(false); });
+    CHECK_EQ(int(made.size()), 1);
+    if (made.size() != 1) return;
+    CHECK(asked.find("OUTLAW") != std::string::npos);  // it handles like the same driver's car there
+    const std::filesystem::path folder = made[0].substr(2);
+    std::ifstream own(folder / "numbers.txt");
+    const std::string text{std::istreambuf_iterator<char>(own), {}};
+    CHECK(text == "name = OUTLAW 2\narmor = 7000\nengine_power = 900\nspecial = 8\n");
+    CHECK(std::filesystem::file_size(folder / "car.bin") > 1000);
     std::filesystem::remove_all(dir);
 }
 

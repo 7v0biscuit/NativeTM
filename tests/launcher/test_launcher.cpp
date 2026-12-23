@@ -1351,12 +1351,14 @@ TEST(vehicles_are_imported_from_other_games) {
     m.update(0.1, false);
     Garage g;
     g.game = 0;
-    g.imports_to = "Twisted Metal 2";
+    g.imports_to = {{1, "Twisted Metal 2"}, {2, "Twisted Metal III"}};
     g.rows = {{"One", 0, false}};
     m.set_garage(g);
     open(c, Model::kModRows);
     CHECK(m.menu()[0].label == "Drive it in Twisted Metal 2");
-    CHECK(m.press_menu(0).action == Action::import_vehicle);
+    CHECK(m.menu()[1].label == "Drive it in Twisted Metal III");
+    const Request to = m.press_menu(1);
+    CHECK(to.action == Action::import_vehicle && to.arg == 2);
     m.set_tab(c, 1);
     g = Garage{};
     g.game = 1;

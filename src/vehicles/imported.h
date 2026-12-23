@@ -33,9 +33,9 @@ struct Special {
     const char* name;  // "Spectre's homing missile"
     int code;          // the game's own number for that car
 };
-const std::vector<Special>& import_specials();
-// The one it fires: the player's choice, or the nearest to its own.
-const Special* special_of(const Import& which);
+const std::vector<Special>& import_specials(const std::string& game);
+// The one it fires in `game`: the player's choice, or the nearest to its own.
+const Special* special_of(const Import& which, const std::string& game);
 
 // Whether vehicles can be brought into this game yet.
 bool takes_imports(const std::string& game);
@@ -54,7 +54,7 @@ void set_driver(std::vector<Import>& list, size_t which, Driver driver);
 // measure a thing differently the nearest is used, and what its own game
 // doesn't have gets the middle number. `original` is that; `value` has the
 // player's changes. Both lists are whole games' numbers, as on their discs.
-std::vector<GarageStat> imported_stats(const Import& which, const std::vector<NamedNumber>& own_game,
+std::vector<GarageStat> imported_stats(const Import& which, const std::string& game, const std::vector<NamedNumber>& own_game,
                                        const std::vector<NamedNumber>& new_game);
 // All the numbers of one of the games, for make_imports.
 using ReadGameNumbers = std::function<std::vector<NamedNumber>(const std::string& game)>;

@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "import_calls.h"
 #include "../../src/runtime/recomp_cond.h"
 
 // [result]: where the game keeps a match's result (see RecompResultReader in
@@ -55,20 +56,6 @@ struct StatDef {
     uint32_t offset = 0;   // bytes 0 and a file: where in it the number is loaded
 };
 bool parse_stat(const std::string& name, const std::string& text, StatDef& out);
-
-// [imports]: where the game loads the vehicles of a match, for giving a driver
-// one from another game (see rt_import in psx_runtime.h). load is its function
-// for reading a file; the others are the addresses its calls return to.
-struct ImportCalls {
-    uint32_t load = 0;
-    uint32_t textures = 0, computer_textures = 0, models = 0, computer_models = 0;
-    // Its function that gives a driver's car its numbers, where a player's and
-    // a computer driver's call to it return to, and its list of who drives what.
-    uint32_t setup = 0, setup_player = 0, setup_computer = 0, drivers = 0;
-    // The instructions that load which car fires a special, for a player's and
-    // for a computer driver's.
-    uint32_t special = 0, special_computer = 0;
-};
 
 // [ranked]: how a ranked match gets through the game's menus to a level
 // (the steps are in src/runtime/menu_script.h). None: not in ranked play.

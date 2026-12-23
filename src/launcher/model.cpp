@@ -495,8 +495,9 @@ void Model::open_menu(const Item& it) {
             static const char* const who[] = {"Nobody drives it", "Player 1 drives it", "Player 2 drives it", "The computer drives it"};
             for (int d : {1, 2, 3, 0})
                 if (d != r.driver) menu_.push_back({d == 3 ? Icon::chip : d ? Icon::person : Icon::back, who[d], {Action::drive_import, d}});
-        } else if (!garage_.imports_to.empty()) {
-            menu_.push_back({Icon::import, "Drive it in " + garage_.imports_to, {Action::import_vehicle, it.arg}});
+        } else {
+            for (const auto& [game, title] : garage_.imports_to)
+                menu_.push_back({Icon::import, "Drive it in " + title, {Action::import_vehicle, game}});
         }
         if (!r.special.empty() && !garage_.specials.empty())
             menu_.push_back({Icon::burst, "Special: " + r.special, {Action::choose_special, it.arg}});

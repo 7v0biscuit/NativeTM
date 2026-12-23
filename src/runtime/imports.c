@@ -4,8 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Models go at the top of the extra memory, half a megabyte for each driver. */
-#define MODELS_AT  0x80300000u
+/* Half a megabyte of the imports' memory for each driver, names before it. */
+#define MODELS_AT  0x80840000u
 #define MODEL_ROOM 0x80000u
 /* The game reads textures into the space it is about to load models into. */
 #define TEXTURE_ROOM 0x40000u
@@ -36,6 +36,9 @@ static void note_car(uint32_t at, int who) {
     s_car[k].who = who;
 }
 
+/* What the driver's car is called ("name = CRIMSON FURY"). */
+static char s_name[IMPORT_PLAYERS + IMPORT_COMPUTERS][24];
+
 static const int32_t* number_of(int who, const char* name);
 static const RecompStat* s_stats;
 static uint32_t s_stat_count;
@@ -48,9 +51,17 @@ static void read_numbers(int who) {
     if (!f) return;
     int n = 0;
     long value = 0;
-    while (n < NUMBERS && fgets(line, sizeof(line), f))
-        if (sscanf(line, " %31[a-z0-9_] = %ld", s_number[who][n].name, &value) == 2) s_number[who][n++].value = (int32_t)value;
-        else s_number[who][n].name[0] = 0;
+    s_name[who][0] = 0;
+    while (n < NUMBERS && fgets(line, sizeof(line), f)) {
+        Number* own = &s_number[who][n];
+        if (sscanf(line, " name = %23[A-Z0-9 .]", s_name[who]) == 1) continue;
+        if (sscanf(line, " %31[a-z0-9_] = %ld", own->name, &value) == 2) {
+            own->value = (int32_t)value;
+            ++n;
+        } else {
+            own->name[0] = 0;
+        }
+    }
     fclose(f);
 }
 
@@ -101,6 +112,102 @@ void rt_import_setup(CPUContext* ctx, uint32_t player, uint32_t computer, uint32
     }
 }
 
+/* ---- Games with a file for each kind of car ---- */
+
+/* A kind of its own for each imported vehicle: the car whose special it has,
+   and above it who drives it. */
+#define KIND_OF(who) (((uint32_t)(who) + 1) << 8)
+/* Where the drivers' names go, below the models. */
+#define NAMES_AT (MODELS_AT - 0x1000u)
+#define NAME_ROOM 32u
+
+static struct {
+    int on; /* a match, with a list made */
+    uint32_t roster, kinds;
+    uint32_t players;
+} s_list;
+static int s_making = -1; /* whose car is being made */
+
+/* Whose vehicle a driver of the match has, by its place in the roster, or -1. */
+static int who_is(uint32_t driver) {
+    if (!s_list.on || driver >= 16) return -1;
+    if (mem_read32(s_list.roster + driver * 4) >= s_list.kinds) return -1;
+    const uint32_t who = driver < s_list.players ? driver : IMPORT_PLAYERS + (driver - s_list.players) % IMPORT_COMPUTERS;
+    return who < IMPORT_PLAYERS + IMPORT_COMPUTERS && (driver >= s_list.players || driver < IMPORT_PLAYERS) && s_folder[who][0] ? (int)who : -1;
+}
+
+/* The game's own car it counts as. */
+static uint32_t kind_for(int who, uint32_t kind) {
+    const int32_t* n = number_of(who, "special");
+    return n && *n >= 0 && (uint32_t)*n < s_list.kinds ? (uint32_t)*n : kind;
+}
+
+static uint32_t driver_at(uint32_t addr) { return addr >= s_list.roster ? (addr - s_list.roster) / 4 : 16; }
+
+void rt_import_list(uint32_t roster, uint32_t players, uint32_t kinds, uint32_t in_menu, uint32_t menu_value) {
+    s_making = -1;
+    s_list.roster = roster;
+    s_list.kinds = kinds;
+    s_list.players = mem_read32(players);
+    s_list.on = mem_read32(in_menu) != menu_value;
+}
+
+uint32_t rt_import_listed(uint32_t addr) {
+    const uint32_t kind = mem_read32(addr);
+    const int who = who_is(driver_at(addr));
+    return who < 0 ? kind : kind_for(who, kind) | KIND_OF(who);
+}
+
+uint32_t rt_import_file(uint32_t addr) {
+    const uint32_t kind = mem_read32(addr);
+    const int who = who_is(driver_at(addr));
+    return who < 0 ? kind : kind_for(who, kind);
+}
+
+static uint32_t load_file(const char* path, uint32_t to, uint32_t room);
+
+void rt_import_loaded(CPUContext* ctx, uint32_t table, uint32_t count) {
+    if (!s_list.on) return;
+    const uint32_t kind = mem_read32(table + mem_read32(count) * 8);
+    const uint32_t who = (kind >> 8) - 1;
+    if (kind >> 8 == 0 || who >= IMPORT_PLAYERS + IMPORT_COMPUTERS || !s_folder[who][0]) return;
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/car.bin", s_folder[who]);
+    const uint32_t to = MODELS_AT + who * MODEL_ROOM;
+    if (load_file(path, to, MODEL_ROOM) < 24) return; /* the car it counts as, then */
+    /* The sounds are those of the file the game loaded. */
+    mem_write32(to + 20, ctx->a0 + mem_read32(ctx->a0 + 20) - to);
+    ctx->a0 = to;
+}
+
+void rt_import_driver(CPUContext* ctx) {
+    s_making = who_is(mem_read32(ctx->a1 + 8));
+    if (s_making >= 0) mem_write32(ctx->a1, kind_for(s_making, mem_read32(ctx->a1)));
+}
+
+void rt_import_lookup(CPUContext* ctx) {
+    if (s_making >= 0 && ctx->a0 < s_list.kinds) ctx->a0 |= KIND_OF(s_making);
+}
+
+uint32_t rt_import_record(uint32_t addr) {
+    const uint32_t kind = mem_read32(addr);
+    const int who = who_is(mem_read32(addr - 4));
+    return who < 0 || kind >= s_list.kinds ? kind : kind | KIND_OF(who);
+}
+
+uint32_t rt_import_name(uint32_t addr, uint32_t names) {
+    const uint32_t kind = mem_read32(addr);
+    const int who = who_is(mem_read32(addr - 4));
+    if (who < 0 || !s_name[who][0]) return kind;
+    /* The game reads the pointer at names + kind * 4: one of ours. */
+    const uint32_t slot = NAMES_AT + (uint32_t)who * NAME_ROOM;
+    uint32_t n = 0;
+    do mem_write8(slot + 4 + n, (uint8_t)s_name[who][n]);
+    while (s_name[who][n++]);
+    mem_write32(slot, slot + 4);
+    return (slot - names) / 4;
+}
+
 int imports_add(const char* text, char* err, int err_len) {
     const char* eq = strchr(text, '=');
     const int computer = text[0] == 'c' || text[0] == 'C';
@@ -114,7 +221,7 @@ int imports_add(const char* text, char* err, int err_len) {
     const int who = (int)n - 1 + (computer ? IMPORT_PLAYERS : 0);
     snprintf(s_folder[who], sizeof(s_folder[0]), "%s", eq + 1);
     read_numbers(who);
-    mem_use_extra(1);
+    mem_use_imports(1);
     return 0;
 }
 
@@ -123,6 +230,9 @@ void imports_clear(void) {
     memset(s_number, 0, sizeof(s_number));
     s_setting_up = s_firing = -1;
     memset(s_car, 0, sizeof(s_car));
+    memset(s_name, 0, sizeof(s_name));
+    memset(&s_list, 0, sizeof(s_list));
+    s_making = -1;
 }
 
 /* Copies folder/name into memory; name is what follows the last slash of the
@@ -139,6 +249,11 @@ static uint32_t load(const char* folder, uint32_t name_at, uint32_t to, uint32_t
     name[n] = 0;
     if (n == 0 || name[0] == '.') return 0;
     snprintf(path, sizeof(path), "%s/%s", folder, name);
+    return load_file(path, to, room);
+}
+
+/* Copies a file into memory. Returns its size, or 0. */
+static uint32_t load_file(const char* path, uint32_t to, uint32_t room) {
     FILE* f = fopen(path, "rb");
     if (!f) {
         printf("[nativetm] imported vehicle: no %s, using the game's own\n", path);

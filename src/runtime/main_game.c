@@ -1007,7 +1007,7 @@ int main(int argc, char** argv) {
     if (vehicles && s_online) {
         printf("[nativetm] online: imported vehicles are off, so both games are the same\n");
         imports_clear();
-        mem_use_extra(0);
+        mem_use_imports(0);
     }
     imports_use_stats(GAME_STATS, GAME_STAT_COUNT);
     if (stats_file) use_stats(GAME_STATS, GAME_STAT_COUNT, stats_file, disc);

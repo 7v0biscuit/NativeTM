@@ -44,7 +44,8 @@ struct Shape {
 
 bool same(Vec3 a, Vec3 b) { return std::fabs(a.x - b.x) < 0.51f && std::fabs(a.y - b.y) < 0.51f && std::fabs(a.z - b.z) < 0.51f; }
 
-std::vector<Shape> shapes_of(const Vehicle& car, float scale) {
+// `middle`: the point of the car that goes to the middle.
+std::vector<Shape> shapes_of(const Vehicle& car, float scale, Vec3 middle) {
     // The four wheels at the corners; a car with others keeps them still.
     std::array<int, 4> wheel{-1, -1, -1, -1};
     const Vec3 centre{(car.low.x + car.high.x) / 2, (car.low.y + car.high.y) / 2, 0};
@@ -67,12 +68,13 @@ std::vector<Shape> shapes_of(const Vehicle& car, float scale) {
         if (wheel[size_t(k)] < 0) wheel[size_t(k)] = int(i), corner[i] = k;
     }
     if (wheels != 4 || corner.size() != 4) corner.clear();
+    const Vec3 origin{middle.x, middle.y, car.low.z};
     std::vector<Shape> out;
     for (size_t p = 0; p < car.parts.size(); ++p) {
         const Part& part = car.parts[p];
         if (part.light) continue;
         const bool turns = corner.count(p) != 0;
-        const Vec3 hub = times(middle_of(part), scale);
+        const Vec3 hub = times(less(middle_of(part), origin), scale);
         for (const Face& f : part.faces) {
             if (f.blend == Blend::add || f.blend == Blend::subtract) continue;
             Shape s;
@@ -80,8 +82,7 @@ std::vector<Shape> shapes_of(const Vehicle& car, float scale) {
             std::array<int, 3> colour{};
             for (int c = 0; c < f.corners; ++c) {
                 const size_t k = size_t(f.corners == 4 ? round[c] : c);
-                Vec3 q = times(part.place.apply(part.vertices[f.vertex[k]]), scale);
-                q.z -= car.low.z * scale;
+                const Vec3 q = times(less(part.place.apply(part.vertices[f.vertex[k]]), origin), scale);
                 for (size_t i = 0; i < 3; ++i) colour[i] += f.colour[k][i];
                 if (!s.at.empty() && (same(q, s.at.back()) || same(q, s.at.front()))) continue;
                 s.at.push_back(q);
@@ -96,8 +97,7 @@ std::vector<Shape> shapes_of(const Vehicle& car, float scale) {
             if (turns) {
                 // A wheel is painted as one piece, so its far side must not show.
                 s.wheel = corner[p];
-                const Vec3 axle{hub.x, 0, 0};
-                Vec3 out_from = less(s.middle, {axle.x, hub.y, hub.z - car.low.z * scale});
+                Vec3 out_from = less(s.middle, hub);
                 if (std::fabs(s.normal.x) > 0.7f) out_from = {out_from.x, 0, 0};
                 if (dot(s.normal, out_from) < 0) {
                     std::reverse(s.at.begin(), s.at.end());
@@ -494,99 +494,136 @@ std::vector<Piece> pieces_of(const std::vector<Shape>& shapes, size_t most) {
     return out;
 }
 
-// Where the car is seen from, by the games' four bits: 1: from the right; 2
-// and 4: from behind (0, 2 when further than its end) or from the front (4,
-// 6); 8: from above.
-std::vector<Vec3> viewers(int view, Vec3 half) {
+// Where the car is seen from, by the games' four bits: 1: from the right; 8:
+// from above; 2: more along the car than across it; 4: from the front, not from
+// behind. From how high matters most: the game's own camera sits behind the
+// car, a little above it.
+struct Eye {
+    Vec3 at;
+    int weight;
+};
+std::vector<Eye> viewers(int view, float length) {
+    std::vector<Eye> out;
     const float side = view & 1 ? 1.f : -1.f, up = view & 8 ? 1.f : -1.f, along = view & 4 ? 1.f : -1.f;
-    const bool beyond = (view & 2) != 0;
-    std::vector<Vec3> out;
-    for (float x : {0.12f, 1.f, 2.5f})
-        for (float z : {0.25f, 0.8f}) {
-            const float far = half.y * 5;
-            Vec3 p{side * x * far, along * (beyond ? far * 1.6f : half.y * 0.5f), up * z * far * 0.6f};
-            if (!beyond && x < 0.5f) p.x = side * far * 1.5f;
-            out.push_back(p);
+    static constexpr float ends[3] = {0.60f, 0.85f, 0.98f}, sides[3] = {0.08f, 0.25f, 0.42f};
+    static constexpr float heights[3] = {0.10f, 0.35f, 0.70f};
+    for (float y : view & 2 ? ends : sides)
+        for (float h : heights) {
+            const float flat = std::sqrt(1 - h * h), x = std::sqrt(1 - std::min(1.f, y * y));
+            Vec3 d{side * x * flat, along * y * (view & 2 ? std::max(flat, 0.55f / y) : flat), up * h};
+            d = unit(d);
+            for (float far : {1.4f, 4.f}) out.push_back({times(d, far * length), h == 0.35f && view & 8 ? 3 : h < 0.5f ? 2 : 1});
         }
     return out;
 }
 
-// Which of two pieces must be painted first for a viewer: -1 a, 1 b, 0 either.
-int first_of(const Piece& a, const Piece& b, Vec3 eye) {
-    const auto side = [](const Piece& of, const Piece& what) {  // of `of`'s plane: 1 all in front, -1 all behind
-        int front = 0, back = 0;
-        for (const Vec3& p : what.points) {
-            const float d = dot(less(p, of.middle), of.normal);
-            if (d > 0.6f) ++front;
-            if (d < -0.6f) ++back;
-        }
-        return front && back ? 0 : front ? 1 : back ? -1 : 2;
-    };
-    if (a.flat) {
-        const int s = side(a, b);
-        const float e = dot(less(eye, a.middle), a.normal);
-        if (s == 2) return 0;
-        if (s && std::fabs(e) > 1) return (s > 0) == (e > 0) ? -1 : 1;
-    }
-    if (b.flat) {
-        const int s = side(b, a);
-        const float e = dot(less(eye, b.middle), b.normal);
-        if (s == 2) return 0;
-        if (s && std::fabs(e) > 1) return (s > 0) == (e > 0) ? 1 : -1;
-    }
-    const Vec3 da = less(a.middle, eye), db = less(b.middle, eye);
-    return dot(da, da) >= dot(db, db) ? -1 : 1;
-}
-
-struct Rect {
-    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+// How the pieces cover one another from where a view can be: over[i * n + j]
+// counts the pixels where i is what should be seen and j is behind it.
+struct Cover {
+    size_t n = 0;
+    std::vector<int> over;
+    long seen = 0;  // pixels with anything on them
 };
 
-std::vector<uint8_t> order_from(const std::vector<Piece>& all, int view, Vec3 half) {
-    const size_t n = all.size();
-    const std::vector<Vec3> eyes = viewers(view, half);
-    std::vector<int> votes(n * n, 0);
-    for (const Vec3& eye : eyes) {
-        const Vec3 look = unit(times(eye, -1)), right = unit(cross(look, {0, 0, 1})), up = cross(right, look);
-        std::vector<Rect> on(n);
-        for (size_t i = 0; i < n; ++i)
-            for (const Vec3& p : all[i].points) {
-                const Vec3 d = less(p, eye);
-                const float z = std::max(1.f, dot(d, look)), x = dot(d, right) / z, y = dot(d, up) / z;
-                on[i] = {std::min(on[i].x0, x), std::min(on[i].y0, y), std::max(on[i].x1, x), std::max(on[i].y1, y)};
+constexpr int kEyePixels = 72;
+
+Cover cover_from(const std::vector<Piece>& all, int view, float length, float middle_height) {
+    Cover out;
+    out.n = all.size();
+    out.over.assign(out.n * out.n, 0);
+    struct Hit {
+        float z;
+        int piece;
+    };
+    std::vector<std::vector<Hit>> hits(size_t(kEyePixels * kEyePixels));
+    for (const Eye& eye : viewers(view, length)) {
+        const Vec3 at = plus(eye.at, {0, 0, middle_height});
+        const Vec3 look = unit(times(eye.at, -1)), right = unit(cross(look, {0, 0, 1})), up = cross(right, look);
+        const float zoom = float(kEyePixels) * 0.80f * std::sqrt(dot(eye.at, eye.at)) / length;
+        for (auto& h : hits) h.clear();
+        for (size_t i = 0; i < out.n; ++i)
+            for (const Shape* s : all[i].shapes) {
+                if (s->one_sided && dot(s->normal, less(at, s->middle)) <= 0) continue;
+                std::array<Vec3, 4> p;
+                bool front = true;
+                for (size_t c = 0; c < s->at.size(); ++c) {
+                    const Vec3 d = less(s->at[c], at);
+                    const float z = dot(d, look);
+                    front = front && z > length * 0.02f;
+                    p[c] = {dot(d, right) / z * zoom + kEyePixels / 2.f, dot(d, up) / z * zoom + kEyePixels / 2.f, 1 / z};
+                }
+                if (!front) continue;
+                for (size_t t = 2; t < s->at.size(); ++t) {
+                    const Vec3 &a = p[0], &b = p[t - 1], &c = p[t];
+                    const float twice = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+                    if (std::fabs(twice) < 0.01f) continue;
+                    const int x0 = std::max(0, int(std::floor(std::min({a.x, b.x, c.x})))), x1 = std::min(kEyePixels - 1, int(std::max({a.x, b.x, c.x})));
+                    const int y0 = std::max(0, int(std::floor(std::min({a.y, b.y, c.y})))), y1 = std::min(kEyePixels - 1, int(std::max({a.y, b.y, c.y})));
+                    for (int y = y0; y <= y1; ++y)
+                        for (int x = x0; x <= x1; ++x) {
+                            const float px = float(x) + 0.5f, py = float(y) + 0.5f;
+                            const float v = ((px - a.x) * (c.y - a.y) - (c.x - a.x) * (py - a.y)) / twice;
+                            const float w = ((b.x - a.x) * (py - a.y) - (px - a.x) * (b.y - a.y)) / twice;
+                            if (v < 0 || w < 0 || v + w > 1) continue;
+                            hits[size_t(y * kEyePixels + x)].push_back({1 / (a.z + v * (b.z - a.z) + w * (c.z - a.z)), int(i)});
+                        }
+                }
             }
-        for (size_t i = 0; i < n; ++i)
-            for (size_t j = i + 1; j < n; ++j) {
-                const Rect &a = on[i], &b = on[j];
-                if (a.x0 >= b.x1 || b.x0 >= a.x1 || a.y0 >= b.y1 || b.y0 >= a.y1) continue;
-                const int f = first_of(all[i], all[j], eye);
-                votes[i * n + j] -= f;
-                votes[j * n + i] += f;
-            }
+        for (const auto& h : hits) {
+            if (h.empty()) continue;
+            out.seen += eye.weight;
+            Hit best = h[0];
+            for (const Hit& k : h)
+                if (k.z < best.z) best = k;
+            for (const Hit& k : h)
+                if (k.piece != best.piece && k.z > best.z + length * 0.004f) out.over[size_t(best.piece) * out.n + size_t(k.piece)] += eye.weight;
+        }
     }
-    // Painted once everything that has to be under it is. In a knot, the
-    // farthest goes first.
-    Vec3 eye;
-    for (const Vec3& e : eyes) eye = plus(eye, times(e, 1.f / float(eyes.size())));
-    std::vector<float> depth(n);
-    for (size_t i = 0; i < n; ++i) {
-        const Vec3 d = less(all[i].middle, eye);
-        depth[i] = dot(d, d);
-    }
-    std::vector<int> under(n, 0);
+    return out;
+}
+
+// The order, farthest first, that gets the fewest pixels wrong.
+std::vector<uint8_t> order_from(const Cover& c, long& wrong) {
+    const size_t n = c.n;
+    // Whatever covers the least of what is left goes first.
+    std::vector<long> score(n, 0);
     for (size_t i = 0; i < n; ++i)
-        for (size_t j = 0; j < n; ++j) under[j] += votes[i * n + j] > 0;  // i before j
+        for (size_t j = 0; j < n; ++j) score[i] += c.over[i * n + j] - c.over[j * n + i];
     std::vector<uint8_t> done(n, 0), out;
     while (out.size() < n) {
         size_t pick = n;
-        for (size_t i = 0; i < n; ++i) {
-            if (done[i]) continue;
-            if (pick == n || under[i] < under[pick] || (under[i] == under[pick] && depth[i] > depth[pick])) pick = i;
-        }
+        for (size_t i = 0; i < n; ++i)
+            if (!done[i] && (pick == n || score[i] < score[pick])) pick = i;
         done[pick] = 1;
         out.push_back(uint8_t(pick));
-        for (size_t j = 0; j < n; ++j) under[j] -= votes[pick * n + j] > 0;
+        for (size_t j = 0; j < n; ++j) score[j] -= c.over[j * n + pick] - c.over[pick * n + j];
     }
+    // Then each is moved to where it does the least harm, until none gains.
+    for (int round = 0; round < 12; ++round) {
+        bool moved = false;
+        for (size_t from = 0; from < n; ++from) {
+            const size_t p = out[from];
+            long best = 0, sum = 0;
+            size_t to = from;
+            for (size_t k = from; k-- > 0;) {  // earlier: those it passes are painted over it
+                sum += c.over[p * n + out[k]] - c.over[size_t(out[k]) * n + p];
+                if (sum < best) best = sum, to = k;
+            }
+            sum = 0;
+            for (size_t k = from + 1; k < n; ++k) {
+                sum += c.over[size_t(out[k]) * n + p] - c.over[p * n + out[k]];
+                if (sum < best) best = sum, to = k;
+            }
+            if (to == from) continue;
+            out.erase(out.begin() + long(from));
+            out.insert(out.begin() + long(to), uint8_t(p));
+            moved = true;
+        }
+        if (!moved) break;
+    }
+    wrong = 0;
+    for (size_t i = 0; i < n; ++i)
+        for (size_t j = i + 1; j < n; ++j) wrong += c.over[size_t(out[i]) * n + out[j]];
     return out;
 }
 
@@ -608,7 +645,8 @@ void finish(const std::vector<Piece>& pieces, const Picture& picture, Vec3 half,
             PaintedFace f = picture.face(*s);
             static constexpr size_t strip[4] = {0, 1, 3, 2};
             for (size_t c = 0; c < s->at.size(); ++c) {
-                const std::array<int, 3> at = placed(less(s->at[s->at.size() == 4 ? strip[c] : c], about));
+                std::array<int, 3> at = placed(less(s->at[s->at.size() == 4 ? strip[c] : c], about));
+                if (p.wheel >= 0 && p.wheel & 1) at[0] = -at[0], at[2] = -at[2];  // the games turn the right ones round
                 const auto it = known.try_emplace(at, uint8_t(part.vertices.size()));
                 if (it.second) part.vertices.push_back(at);
                 f.vertex[c] = it.first->second;
@@ -617,7 +655,14 @@ void finish(const std::vector<Piece>& pieces, const Picture& picture, Vec3 half,
         }
         out.parts.push_back(std::move(part));
     }
-    for (int view = 0; view < 16; ++view) out.order[size_t(view)] = order_from(pieces, view, half);
+    long seen = 1, wrong = 0;
+    for (int view = 0; view < 16; ++view) {
+        const Cover c = cover_from(pieces, view, half.y * 2, half.z);
+        long w = 0;
+        out.order[size_t(view)] = order_from(c, w);
+        seen += c.seen, wrong += w;
+    }
+    out.wrong = float(wrong) / float(seen);
 }
 
 }  // namespace
@@ -636,19 +681,21 @@ size_t PaintedModel::vertices() const {
 bool paint_car(const Vehicle& car, float length, int x, int y, int width, int height, PaintedCar& out, std::string& err) {
     out = PaintedCar{};
     out.x = x, out.y = y, out.width = width, out.height = height;
-    const float own = car.high.y - car.low.y;
+    Vec3 from, to;
+    car.body(from, to);
+    const float own = to.y - from.y;
     if (own <= 0) {
         err = "the vehicle has no shapes";
         return false;
     }
     out.scale = length / own;
-    std::vector<Shape> shapes = shapes_of(car, out.scale);
+    std::vector<Shape> shapes = shapes_of(car, out.scale, times(plus(from, to), 0.5f));
     join_triangles(shapes);
     if (shapes.empty()) {
         err = "the vehicle has no shapes";
         return false;
     }
-    const Vec3 half{(car.high.x - car.low.x) * out.scale / 2, length / 2, (car.high.z - car.low.z) * out.scale / 2};
+    const Vec3 half{(to.x - from.x) * out.scale / 2, length / 2, (to.z - car.low.z) * out.scale / 2};
 
     // From far away: the biggest faces only, and then just a box.
     std::vector<Shape> far = shapes;
@@ -656,7 +703,7 @@ bool paint_car(const Vehicle& car, float length, int x, int y, int width, int he
     if (far.size() > kFarFaces) far.resize(kFarFaces);
     std::vector<Shape> box;
     static constexpr int sides[5][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}};
-    const Vec3 lo{car.low.x * out.scale, car.low.y * out.scale, 0}, hi{car.high.x * out.scale, car.high.y * out.scale, half.z * 2};
+    const Vec3 lo{-half.x, -half.y, 0}, hi{half.x, half.y, half.z * 2};
     for (const auto& d : sides) {
         const Vec3 n{float(d[0]), float(d[1]), float(d[2])};
         std::array<float, 3> sum{};
@@ -698,10 +745,102 @@ bool paint_car(const Vehicle& car, float length, int x, int y, int width, int he
     }
     finish(pieces_of(shapes, kMaxParts), picture, half, out.near);
     finish(pieces_of(far, kFarParts), picture, half, out.far);
+    const float front = half.y * 0.9f, up = half.z;
+    out.guns = {placed({-half.x * 0.7f, front, up}), placed({half.x * 0.7f, front, up}), placed({0, front, up * 1.1f})};
     Piece all;
     for (const Shape& s : box) all.shapes.push_back(&s);
     all.measure();
     finish({all}, picture, half, out.box);
+    return true;
+}
+
+namespace {
+
+void put16(std::vector<uint8_t>& b, int v) { b.push_back(uint8_t(v)), b.push_back(uint8_t(v >> 8)); }
+void put32(std::vector<uint8_t>& b, size_t v) { put16(b, int(v & 0xFFFF)), put16(b, int(v >> 16)); }
+void set32(std::vector<uint8_t>& b, size_t at, size_t v) {
+    for (int k = 0; k < 4; ++k) b[at + size_t(k)] = uint8_t(v >> (8 * k));
+}
+size_t get32(const std::vector<uint8_t>& b, size_t at) {
+    return at + 4 <= b.size() ? size_t(b[at]) | size_t(b[at + 1]) << 8 | size_t(b[at + 2]) << 16 | size_t(b[at + 3]) << 24 : 0;
+}
+
+// The layout is in car.cpp.
+void put_model(const PaintedModel& m, const PaintedCar& car, std::vector<uint8_t>& b) {
+    const size_t start = b.size();
+    for (size_t v : {size_t(8), size_t(0), m.parts.size(), m.faces(), m.vertices()}) put32(b, v);
+    for (const auto& gun : car.guns) {
+        for (int v : gun) put16(b, v);
+        put16(b, 0);
+    }
+    int face = 0, corner = 0;
+    for (const PaintedPart& p : m.parts) {
+        for (int damaged = 0; damaged < 2; ++damaged)
+            for (int v : {face, int(p.faces.size()), corner, int(p.vertices.size())}) put16(b, v);
+        for (int v : p.middle) put16(b, v);
+        b.push_back(p.wheel >= 0);
+        b.push_back(p.wheel >= 0 ? uint8_t(p.wheel) : 255);
+        face += int(p.faces.size()), corner += int(p.vertices.size());
+    }
+    for (const PaintedPart& p : m.parts)
+        for (const PaintedFace& f : p.faces) {
+            put16(b, 0), b.push_back(0);
+            b.push_back(uint8_t((f.corners == 4 ? 0x2C : 0x24) | (f.one_sided ? 0 : 0x80)));
+            const int extra[4] = {f.clut, f.page, -1, -1};
+            for (size_t c = 0; c < 4; ++c) {
+                b.push_back(f.uv[c][0]), b.push_back(f.uv[c][1]);
+                if (extra[c] >= 0) put16(b, extra[c]);
+            }
+            b.insert(b.end(), f.vertex.begin(), f.vertex.end());
+        }
+    for (const PaintedPart& p : m.parts)
+        for (const auto& v : p.vertices) put16(b, v[0]), put16(b, v[1]), put16(b, v[2]), put16(b, 0);
+    put32(b, 0);
+    set32(b, start + 4, b.size() - start);
+    for (const auto& order : m.order) {
+        b.push_back(uint8_t(order.size()));
+        b.insert(b.end(), order.rbegin(), order.rend());  // nearest first in the file
+    }
+    while (b.size() % 4) b.push_back(0);
+    put32(b, 0);
+}
+
+}  // namespace
+
+bool write_car(const PaintedCar& car, const CarNumbers& numbers, const std::vector<uint8_t>& host, std::vector<uint8_t>& out, std::string& err) {
+    size_t at[6];
+    for (size_t i = 0; i < 6; ++i) at[i] = get32(host, i * 4);
+    bool ok = at[0] == 24;
+    for (size_t i = 0; i < 6; ++i) ok = ok && at[i] + 44 <= host.size() && (!i || at[i] > at[i - 1]);
+    if (!ok) {
+        err = "this isn't a Twisted Metal III car file";
+        return false;
+    }
+    out.assign(host.begin(), host.begin() + long(at[1]));
+    const auto number = [&](size_t offset, int bytes, long long value) {
+        for (int i = 0; value >= 0 && i < bytes; ++i) out[at[0] + offset + size_t(i)] = uint8_t(value >> (8 * i));
+    };
+    if (at[1] < at[0] + 0x60) {
+        err = "this isn't a Twisted Metal III car file";
+        return false;
+    }
+    number(0x18, 4, numbers.engine_power);
+    number(0x3C, 2, numbers.ram_damage_given);
+    number(0x3E, 2, numbers.ram_damage_taken);
+    for (size_t i = 0; i < 9; ++i) number(0x42 + i * 2, 2, numbers.armor);  // by difficulty; the last three are the computer's
+    const PaintedModel* const models[3] = {&car.near, &car.far, &car.box};
+    for (size_t i = 0; i < 3; ++i) {
+        set32(out, 4 + i * 4, out.size());
+        put_model(*models[i], car, out);
+    }
+    set32(out, 16, out.size());
+    for (int v : {car.x, car.y, car.width, car.height}) put16(out, v);
+    for (uint16_t p : car.picture) put16(out, p);
+    // Whatever the host's picture is followed by keeps its distance from it.
+    while (out.size() % 4) out.push_back(0);
+    put32(out, 0);
+    set32(out, 20, out.size());
+    out.insert(out.end(), host.begin() + long(at[5]), host.end());
     return true;
 }
 

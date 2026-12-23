@@ -29,6 +29,7 @@ struct PaintedPart {
 struct PaintedModel {
     std::vector<PaintedPart> parts;
     std::array<std::vector<uint8_t>, 16> order;  // farthest first
+    float wrong = 0;  // how much of the car's pixels something behind them covers, on average
     size_t faces() const;
     size_t vertices() const;
 };
@@ -37,11 +38,21 @@ struct PaintedCar {
     PaintedModel near, far, box;  // box: for so far away that it's a few pixels
     int x = 0, y = 0, width = 0, height = 0;  // the picture's place in video memory, in words
     std::vector<uint16_t> picture;            // palettes included
+    std::array<std::array<int, 3>, 3> guns{};  // where its shots leave from: left, right and middle
     float scale = 1;
 };
 
 // `length`: how long the car should be. The picture gets the place given,
 // which must start on a texture page (a multiple of 64 words).
 bool paint_car(const Vehicle& car, float length, int x, int y, int width, int height, PaintedCar& out, std::string& err);
+
+// Numbers of a Twisted Metal III car, as its stats call them; below 0: the host's.
+struct CarNumbers {
+    long long armor = -1, engine_power = -1, ram_damage_given = -1, ram_damage_taken = -1;
+};
+
+// The car as a Twisted Metal III car file. How it handles and sounds comes
+// from `host`, a car file of that game.
+bool write_car(const PaintedCar& car, const CarNumbers& numbers, const std::vector<uint8_t>& host, std::vector<uint8_t>& out, std::string& err);
 
 }  // namespace nativetm::vehicles

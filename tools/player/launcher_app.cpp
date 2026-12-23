@@ -517,12 +517,6 @@ int run_launcher(const LauncherHost& host) {
             if (model.games()[i].id == id) return int(i);
         return -1;
     };
-    // The game that takes vehicles from the others.
-    auto import_game = [&] {
-        for (size_t i = 0; i < model.games().size(); ++i)
-            if (veh::takes_imports(model.games()[i].id)) return int(i);
-        return -1;
-    };
     // The files that replace the disc's, or the code mods.
     auto mods_in = [&](int g, bool files) {
         std::vector<std::string> out;
@@ -581,7 +575,8 @@ int run_launcher(const LauncherHost& host) {
                 next->list.code = mods_in(g, false);
                 next->imports = read_imports(g);
                 next->list.imports = veh::takes_imports(id);
-                if (const int to = import_game(); to >= 0 && to != g) next->list.imports_to = model.games()[size_t(to)].title;
+                for (size_t to = 0; to < model.games().size(); ++to)
+                    if (int(to) != g && veh::takes_imports(model.games()[to].id)) next->list.imports_to.push_back({int(to), model.games()[to].title});
                 struct Source {
                     std::string title, disc;
                 };
@@ -601,17 +596,17 @@ int run_launcher(const LauncherHost& host) {
                         next->list.game = next->game;
                         next->list.numbers_changed = veh::changed_numbers(*known, text);
                         const int brought = int(next->imports.size());
-                        for (const veh::Special& s : veh::import_specials()) next->list.specials.push_back(s.name);
+                        for (const veh::Special& s : veh::import_specials(id)) next->list.specials.push_back(s.name);
                         std::map<std::string, std::vector<veh::NamedNumber>> others;  // the games they came from
                         for (int i = 0; i < brought; ++i) {
                             const veh::Import& from = next->imports[size_t(i)];
                             for (const veh::GarageVehicle& c : veh::garage_vehicles(from.game)) {
                                 if (c.id != from.vehicle) continue;
                                 GarageRow row{c.name, 0, !c.bios.empty(), 0, !c.sounds.empty(), sources[size_t(i)].title, int(from.driver)};
-                                if (const veh::Special* s = veh::special_of(from)) row.special = s->name, row.special_chosen = !from.special.empty();
+                                if (const veh::Special* s = veh::special_of(from, id)) row.special = s->name, row.special_chosen = !from.special.empty();
                                 next->list.rows.push_back(row);
                                 if (!others.count(from.game)) others[from.game] = host.stat_numbers(from.game, sources[size_t(i)].disc);
-                                const std::vector<veh::GarageStat> stats = veh::imported_stats(from, others[from.game], *known);
+                                const std::vector<veh::GarageStat> stats = veh::imported_stats(from, id, others[from.game], *known);
                                 for (const veh::GarageStat& s : stats) next->list.rows.back().changed += s.changed(), ++next->list.rows.back().numbers;
                                 if (next->vehicle == i) next->stats = stats;
                                 if (next->vehicle == i) next->which = c, next->from = from.game;
@@ -1323,8 +1318,8 @@ int run_launcher(const LauncherHost& host) {
             break;
         }
         case Action::import_vehicle: {
-            const int to = import_game();
-            if (to < 0 || !garage || garage->which.id.empty() || model.garage_vehicle() != garage->vehicle) {
+            const int to = r.arg;
+            if (to < 0 || to >= int(model.games().size()) || !garage || garage->which.id.empty() || model.garage_vehicle() != garage->vehicle) {
                 set_status("Still loading this vehicle. Try again in a second", false, 3);
                 break;
             }
@@ -1347,8 +1342,10 @@ int run_launcher(const LauncherHost& host) {
             std::vector<veh::Import> list = garage->imports;
             if (r.action == Action::remove_import) list.erase(list.begin() + garage->vehicle);
             else if (r.action == Action::import_special)
-                list[size_t(garage->vehicle)].special = r.arg >= 0 && r.arg < int(veh::import_specials().size()) ? veh::import_specials()[size_t(r.arg)].id : "";
-            else veh::set_driver(list, size_t(garage->vehicle), veh::Driver(r.arg & 3));
+            {
+                const std::vector<veh::Special>& known = veh::import_specials(model.games()[size_t(garage->game)].id);
+                list[size_t(garage->vehicle)].special = r.arg >= 0 && r.arg < int(known.size()) ? known[size_t(r.arg)].id : "";
+            } else veh::set_driver(list, size_t(garage->vehicle), veh::Driver(r.arg & 3));
             save_imports(garage->game, list);
             break;
         }

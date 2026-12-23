@@ -7,6 +7,7 @@
 #include <sstream>
 
 #include "garage.h"
+#include "painted.h"
 #include "port.h"
 
 namespace nativetm::vehicles {
@@ -29,12 +30,21 @@ std::string trim(const std::string& s) {
     return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
 }
 
-// Twisted Metal keeps its cars at 32 times Twisted Metal 2's size; the others
-// have sizes of their own, so theirs are made as long as its cars usually are.
-float scale_for(const std::string& game, const Vehicle& car) {
-    if (game == "tm1") return 1.f / 32;
-    const float length = car.high.y - car.low.y;
-    return length > 0 ? 134.f / length : 1.f;
+// How long an ordinary car is in each game's own units.
+float usual_length(const std::string& game) {
+    return game == "tm1" ? 4000.f : game == "tm2" ? 125.f : game == "smallbrawl" ? 265.f : 300.f;
+}
+
+float length_of(const Vehicle& car) {
+    Vec3 from, to;
+    car.body(from, to);
+    return to.y - from.y;
+}
+
+// A long car stays a long one, but no longer than the new game's levels take.
+float scale_for(const std::string& from, const std::string& to, const Vehicle& car) {
+    const float scale = usual_length(to) / usual_length(from), length = length_of(car);
+    return length > 0 ? std::min(scale, usual_length(to) * 1.6f / length) : scale;
 }
 
 bool write(const std::filesystem::path& file, const std::vector<uint8_t>& data) {
@@ -62,32 +72,64 @@ const std::map<std::string, const char*>& nearest_specials() {
     return table;
 }
 
-const Special* find_special(const std::string& id) {
-    for (const Special& s : import_specials())
+// The same for Twisted Metal III.
+const std::map<std::string, const char*>& nearest_specials_3() {
+    static const std::map<std::string, const char*> table = {
+        {"tm1/yellow_jacket", "sweet_tooth"}, {"tm1/darkside", "hammerhead"}, {"tm1/crimson_fury", "spectre"}, {"tm1/pit_viper", "firestarter"},
+        {"tm1/road_kill", "roadkill"},
+        {"tm2/grasshopper", "flower_power"}, {"tm2/mr_slam", "axel"}, {"tm2/outlaw_2", "outlaw"}, {"tm2/shadow", "mr_grimm"},
+        {"tm2/twister", "club_kid"}, {"tm2/minion", "warthog"}, {"tm2/dark_tooth", "sweet_tooth"},
+        {"tm4/orbital", "outlaw"}, {"tm4/pizza_boy", "roadkill"}, {"tm4/capt_grimm", "mr_grimm"}, {"tm4/calypso", "warthog"},
+        {"tm4/quatro", "warthog"}, {"tm4/goggle_eyes", "spectre"}, {"tm4/meter_maid", "roadkill"}, {"tm4/gen_warthog", "warthog"},
+        {"tm4/microblast", "warthog"}, {"tm4/trash_man", "sweet_tooth"}, {"tm4/the_joneses", "warthog"}, {"tm4/drag_queen", "spectre"},
+        {"tm4/mr_zombie", "mr_grimm"}, {"tm4/crusher", "axel"}, {"tm4/moon_buggy", "outlaw"}, {"tm4/super_auger", "auger"},
+        {"tm4/super_axel", "axel"}, {"tm4/super_thumper", "thumper"}, {"tm4/super_slamm", "axel"}, {"tm4/minion", "warthog"},
+        {"smallbrawl/crimson_fury", "spectre"}, {"smallbrawl/darkside", "hammerhead"}, {"smallbrawl/mime", "club_kid"},
+        {"smallbrawl/slam", "axel"}, {"smallbrawl/piecemeal", "sweet_tooth"}, {"smallbrawl/shadow", "mr_grimm"},
+        {"smallbrawl/trapper", "sweet_tooth"}, {"smallbrawl/twister", "club_kid"}, {"smallbrawl/boss_trapper", "sweet_tooth"},
+        {"smallbrawl/boss_piecemeal", "sweet_tooth"}};
+    return table;
+}
+
+const Special* find_special(const std::string& game, const std::string& id) {
+    for (const Special& s : import_specials(game))
         if (id == s.id) return &s;
     return nullptr;
+}
+bool known_special(const std::string& id) {
+    for (const char* game : kGames)
+        if (find_special(game, id)) return true;
+    return false;
 }
 
 }  // namespace
 
-// Hammerhead's, Mr. Slam's and Shadow's only work from their own cars.
-const std::vector<Special>& import_specials() {
-    static const std::vector<Special> list = {
+const std::vector<Special>& import_specials(const std::string& game) {
+    // Hammerhead's, Mr. Slam's and Shadow's only work from their own cars.
+    static const std::vector<Special> two = {
         {"sweet_tooth", "Sweet Tooth's napalm", 0x10}, {"outlaw_2", "Outlaw 2's lightning", 0x30}, {"warthog", "Warthog's rockets", 0x40},
         {"mr_grimm", "Mr. Grimm's soul", 0x50}, {"grasshopper", "Grasshopper's leap", 0x60}, {"thumper", "Thumper's flames", 0x70},
         {"spectre", "Spectre's homing missile", 0x80}, {"roadkill", "Roadkill's blades", 0x90}, {"twister", "Twister's whirlwind", 0xA0},
         {"axel", "Axel's shockwave", 0xB0}, {"minion", "Minion's missiles", 0xE0}};
-    return list;
+    static const std::vector<Special> three = {
+        {"auger", "Auger's drill", 0},           {"axel", "Axel's shockwave", 1},      {"club_kid", "Club Kid's special", 2},
+        {"firestarter", "Firestarter's flames", 3}, {"flower_power", "Flower Power's special", 4}, {"mr_grimm", "Mr. Grimm's special", 5},
+        {"hammerhead", "Hammerhead's special", 6}, {"outlaw", "Outlaw's lightning", 8},  {"roadkill", "Roadkill's special", 9},
+        {"spectre", "Spectre's missile", 10},    {"sweet_tooth", "Sweet Tooth's special", 11}, {"thumper", "Thumper's special", 12},
+        {"warthog", "Warthog's missiles", 13}};
+    static const std::vector<Special> none;
+    return game == "tm2" ? two : game == "tm3" ? three : none;
 }
 
-const Special* special_of(const Import& which) {
-    if (const Special* s = find_special(which.special)) return s;
-    if (const Special* s = find_special(which.vehicle)) return s;
-    const auto near = nearest_specials().find(which.game + "/" + which.vehicle);
-    return find_special(near == nearest_specials().end() ? "roadkill" : near->second);
+const Special* special_of(const Import& which, const std::string& game) {
+    if (const Special* s = find_special(game, which.special)) return s;
+    if (const Special* s = find_special(game, which.vehicle)) return s;
+    const auto& table = game == "tm3" ? nearest_specials_3() : nearest_specials();
+    const auto near = table.find(which.game + "/" + which.vehicle);
+    return find_special(game, near == table.end() ? "roadkill" : near->second);
 }
 
-bool takes_imports(const std::string& game) { return game == "tm2"; }
+bool takes_imports(const std::string& game) { return game == "tm2" || game == "tm3"; }
 
 std::vector<Import> parse_imports(const std::string& text) {
     std::vector<Import> out;
@@ -101,7 +143,7 @@ std::vector<Import> parse_imports(const std::string& text) {
         if (dot != std::string::npos) {
             if (name.substr(dot + 1) == "special") {
                 for (Import& i : out)
-                    if (i.game + "/" + i.vehicle == name.substr(0, dot) && find_special(who)) i.special = who;
+                    if (i.game + "/" + i.vehicle == name.substr(0, dot) && known_special(who)) i.special = who;
                 continue;
             }
             char* end = nullptr;
@@ -182,12 +224,14 @@ Kind kind_of(const std::vector<NamedNumber>& all, const std::string& stat) {
 
 }  // namespace
 
-std::vector<GarageStat> imported_stats(const Import& which, const std::vector<NamedNumber>& own_game,
+std::vector<GarageStat> imported_stats(const Import& which, const std::string& game, const std::vector<NamedNumber>& own_game,
                                        const std::vector<NamedNumber>& new_game) {
     // What to go by for each, first found first.
     static const std::vector<std::pair<std::string, std::vector<std::string>>> from = {
         {"armor", {"armor"}},       {"top_speed", {"top_speed", "engine_power"}}, {"acceleration", {"acceleration", "engine_power"}},
-        {"braking", {"braking"}},   {"steering", {"steering"}},                   {"grip", {"grip", "grip_back"}}};
+        {"braking", {"braking"}},   {"steering", {"steering"}},                   {"grip", {"grip", "grip_back"}},
+        {"engine_power", {"engine_power", "top_speed"}}, {"ram_damage_given", {"ram_damage_given", "ram_damage"}},
+        {"ram_damage_taken", {"ram_damage_taken"}}};
     std::vector<GarageStat> out;
     for (const auto& [stat, sources] : from) {
         const Kind to = kind_of(new_game, stat);
@@ -213,7 +257,8 @@ std::vector<GarageStat> imported_stats(const Import& which, const std::vector<Na
     // A shot of its special keeps its standing too, near what the special it
     // fires does here. The games count shots differently, so a driver this
     // game has as well simply does what theirs does.
-    const Special* special = special_of(which);
+    // Twisted Metal III has one number for all the cars that fire it.
+    const Special* special = game == "tm3" ? nullptr : special_of(which, game);
     const auto damage_of = [](const std::vector<NamedNumber>& all, const std::string& who) {
         return std::find_if(all.begin(), all.end(), [&](const NamedNumber& n) {
             return n.name == who + ".special_damage" || n.name == who + ".special_damage_1";
@@ -240,14 +285,85 @@ std::vector<GarageStat> imported_stats(const Import& which, const std::vector<Na
     return out;
 }
 
+namespace {
+
+// A vehicle for Twisted Metal 2 is built on each of the game's own cars.
+struct Host {
+    std::string dmd_name, tms_name;
+    std::vector<uint8_t> dmd, tms;
+};
+
+bool make_sorted(const Import& i, const Vehicle& car, uint32_t skin, std::vector<Host>& hosts, const std::string& game, const ReadGameFile& read,
+                 const std::filesystem::path& folder, std::string& err) {
+    if (hosts.empty())
+        for (const GarageVehicle& v : garage_vehicles(game)) {
+            Host h{std::filesystem::path(v.model).filename().string(), std::filesystem::path(v.textures).filename().string(), {}, {}};
+            if (read(game, v.model, h.dmd) && read(game, v.textures, h.tms)) hosts.push_back(std::move(h));
+        }
+    int made = 0;
+    std::error_code ec;
+    for (const Host& h : hosts) {
+        std::vector<uint8_t> dmd, tms;
+        std::filesystem::remove(folder / h.dmd_name, ec);
+        std::filesystem::remove(folder / h.tms_name, ec);
+        if (port_to_tm2(car, scale_for(i.game, game, car), 0x4E540000u + skin, h.dmd, h.tms, dmd, tms, err) && write(folder / h.dmd_name, dmd) &&
+            write(folder / h.tms_name, tms))
+            ++made;
+    }
+    return made > 0;
+}
+
+// The same driver's car in Twisted Metal III, for how an imported one handles.
+std::string driver_in_3(const std::string& vehicle) {
+    static const std::map<std::string, const char*> others = {
+        {"road_kill", "roadkill"}, {"outlaw_2", "outlaw"}, {"dark_tooth", "sweet_tooth"}, {"capt_grimm", "mr_grimm"}, {"gen_warthog", "warthog"},
+        {"super_auger", "auger"}, {"super_axel", "axel"}, {"super_thumper", "thumper"}, {"crusher", "auger"}, {"pizza_boy", "mr_grimm"},
+        {"meter_maid", "mr_grimm"}};
+    const auto other = others.find(vehicle);
+    const std::string id = other == others.end() ? vehicle : other->second;
+    for (const GarageVehicle& v : garage_vehicles("tm3"))
+        if (v.id == id) return v.model;
+    return "CARS/RDKILL.CAR";
+}
+
+// One for Twisted Metal III is a car file of its own.
+bool make_painted(const std::string& from, const GarageVehicle& which, const Vehicle& car, const std::vector<GarageStat>& stats,
+                  const ReadGameFile& read, const std::filesystem::path& folder, std::string& err) {
+    std::error_code ec;
+    std::filesystem::remove(folder / "car.bin", ec);
+    std::vector<uint8_t> host, out;
+    if (!read("tm3", driver_in_3(which.id), host)) {
+        err = "Twisted Metal III's disc can't be read";
+        return false;
+    }
+    CarNumbers own;
+    for (const GarageStat& s : stats)
+        for (const auto& [name, to] : {std::pair<const char*, long long*>{"armor", &own.armor}, {"engine_power", &own.engine_power},
+                                       {"ram_damage_given", &own.ram_damage_given}, {"ram_damage_taken", &own.ram_damage_taken}})
+            if (s.name == name) *to = s.value;
+    PaintedCar painted;
+    return paint_car(car, length_of(car) * scale_for(from, "tm3", car), 640, 0, 192, 64, painted, err) && write_car(painted, own, host, out, err) &&
+           write(folder / "car.bin", out);
+}
+
+// As the games' screens can show it: capitals, digits, spaces and full stops.
+std::string shown_name(const std::string& name) {
+    std::string out;
+    for (char c : name) {
+        if (c >= 'a' && c <= 'z') c = char(c - 'a' + 'A');
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '.') out += c;
+    }
+    // There is room for about 13; the first word is the least telling.
+    if (out.size() > 13 && out.find(' ') != std::string::npos) out = out.substr(out.find(' ') + 1);
+    return out.substr(0, 13);
+}
+
+}  // namespace
+
 std::vector<std::string> make_imports(const std::vector<Import>& list, const std::string& game, const ReadGameFile& read,
                                       const ReadGameNumbers& numbers, const std::filesystem::path& dir, const std::function<void(const std::string&)>& log) {
     std::vector<std::string> out, computer;
     if (!takes_imports(game)) return out;
-    struct Host {
-        std::string dmd_name, tms_name;
-        std::vector<uint8_t> dmd, tms;
-    };
     std::vector<Host> hosts;
     uint32_t skin = 0;
     for (const Import& i : list) {
@@ -261,30 +377,19 @@ std::vector<std::string> make_imports(const std::vector<Import>& list, const std
             log(which.name + " can't be imported: " + err);
             continue;
         }
-        if (hosts.empty())
-            for (const GarageVehicle& v : garage_vehicles(game)) {
-                Host h{std::filesystem::path(v.model).filename().string(), std::filesystem::path(v.textures).filename().string(), {}, {}};
-                if (read(game, v.model, h.dmd) && read(game, v.textures, h.tms)) hosts.push_back(std::move(h));
-            }
         const std::filesystem::path folder = dir / (i.game + "-" + i.vehicle);
         std::error_code ec;
         std::filesystem::create_directories(folder, ec);
-        int made = 0;
-        for (const Host& h : hosts) {
-            std::vector<uint8_t> dmd, tms;
-            std::filesystem::remove(folder / h.dmd_name, ec);
-            std::filesystem::remove(folder / h.tms_name, ec);
-            if (port_to_tm2(car, scale_for(i.game, car), 0x4E540000u + skin, h.dmd, h.tms, dmd, tms, err) &&
-                write(folder / h.dmd_name, dmd) && write(folder / h.tms_name, tms))
-                ++made;
-        }
-        if (!made) {
+        const std::vector<GarageStat> stats = imported_stats(i, game, numbers(i.game), numbers(game));
+        if (!(game == "tm3" ? make_painted(i.game, which, car, stats, read, folder, err)
+                            : make_sorted(i, car, skin, hosts, game, read, folder, err))) {
             log(which.name + " can't be imported: " + (err.empty() ? "its files can't be written" : err));
             continue;
         }
         std::string own;
-        const Special* special = special_of(i);
-        for (const GarageStat& s : imported_stats(i, numbers(i.game), numbers(game))) own += s.name + " = " + std::to_string(s.value) + "\n";
+        const Special* special = special_of(i, game);
+        own += "name = " + shown_name(which.name) + "\n";
+        for (const GarageStat& s : stats) own += s.name + " = " + std::to_string(s.value) + "\n";
         if (special) own += "special = " + std::to_string(special->code) + "\n";
         write(folder / "numbers.txt", std::vector<uint8_t>(own.begin(), own.end()));
         if (i.driver == Driver::computer) computer.push_back(folder.string());

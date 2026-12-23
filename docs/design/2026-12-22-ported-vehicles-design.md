@@ -80,7 +80,7 @@ real host can be in the same match, unchanged.
   sees the host's id and NativeTM remembers which imported one was meant, for
   each player.
 - **Computer drivers** can be given imported vehicles, chosen in the menu.
-- **Memory:** models go in 6 MB above the game's 2 MB (`mem_use_extra`). The
+- **Memory:** models go in 6 MB where the console has nothing (`mem_use_imports`). The
   game's own memory use doesn't change.
 - **How the files get in (built):** the game loads every car's model and
   textures through one function. NativeTM answers it for a driver with an

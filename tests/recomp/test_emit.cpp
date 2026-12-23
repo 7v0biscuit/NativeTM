@@ -69,8 +69,8 @@ TEST(the_game_asks_which_special_a_driver_fires) {
     a.jr(RA);
     a.nop();
     EmitOptions opt;
-    opt.imports[9] = kBase;
-    opt.imports[10] = kBase + 4;
+    opt.imports.special = kBase;
+    opt.imports.special_computer = kBase + 4;
     auto e = emit(a, opt, "special");
     CHECK(e.ok);
     CHECK(contains(e.code, "ctx->t0 = rt_import_special(ctx->a0, mem_read32(ctx->a0 + 144));"));
@@ -79,13 +79,42 @@ TEST(the_game_asks_which_special_a_driver_fires) {
     CHECK(!contains(emit(a, EmitOptions{}, "nospecial").code, "rt_import_special"));
 }
 
+TEST(a_game_with_a_file_for_each_kind_of_car_asks_for_imported_ones) {
+    Asm a(kBase);
+    a.lw(T0, 24, A0);
+    a.lw(T1, 24, A0);
+    a.lw(T2, 24, A0);
+    a.lw(T3, 24, A0);
+    a.lw(T4, 24, A0);
+    a.jr(RA);
+    a.nop();
+    EmitOptions opt;
+    ImportCalls& i = opt.imports;
+    i.list = i.loaded = i.driver = i.lookup = kBase;
+    i.roster = 0x80020000, i.players = 0x80020010, i.kinds = 14, i.in_menu = 0x80020020, i.menu_value = 2;
+    i.table = 0x80020030, i.count = 0x80020040, i.names = 0x80020050;
+    i.listed = {kBase}, i.file = kBase + 4, i.record = kBase + 8, i.named = {kBase + 12};
+    auto e = emit(a, opt, "kinds");
+    CHECK(e.ok);
+    CHECK(contains(e.code, "rt_import_list(0x80020000u, 0x80020010u, 0x0000000Eu, 0x80020020u, 0x00000002u);"));
+    CHECK(contains(e.code, "rt_import_loaded(ctx, 0x80020030u, 0x80020040u);"));
+    CHECK(contains(e.code, "rt_import_driver(ctx);") && contains(e.code, "rt_import_lookup(ctx);"));
+    CHECK(contains(e.code, "ctx->t0 = rt_import_listed(ctx->a0 + 24);"));
+    CHECK(contains(e.code, "ctx->t1 = rt_import_file(ctx->a0 + 24);"));
+    CHECK(contains(e.code, "ctx->t2 = rt_import_record(ctx->a0 + 24);"));
+    CHECK(contains(e.code, "ctx->t3 = rt_import_name(ctx->a0 + 24, 0x80020050u);"));
+    CHECK(contains(e.code, "ctx->t4 = mem_read32(ctx->a0 + 24);"));
+}
+
 TEST(the_games_loader_asks_for_imported_vehicles_first) {
     Asm a(kBase);
     a.jr(RA);
     a.nop();
     EmitOptions opt;
-    const uint32_t calls[9] = {kBase, 0x80012340, 0x80012350, 0x80012360, 0x80012370, kBase, 0x80012380, 0x80012390, 0x800123A0};
-    std::copy(calls, calls + 9, opt.imports);
+    opt.imports.load = opt.imports.setup = kBase;
+    opt.imports.textures = 0x80012340, opt.imports.computer_textures = 0x80012350;
+    opt.imports.models = 0x80012360, opt.imports.computer_models = 0x80012370;
+    opt.imports.setup_player = 0x80012380, opt.imports.setup_computer = 0x80012390, opt.imports.drivers = 0x800123A0;
     auto e = emit(a, opt, "imports");
     CHECK(e.ok);
     CHECK(contains(e.code, "if (rt_import(ctx, 0x80012340u, 0x80012350u, 0x80012360u, 0x80012370u)) {"));

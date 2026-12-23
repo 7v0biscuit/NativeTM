@@ -24,10 +24,10 @@ void dma_reset(void) {
 
 static uint32_t ram_rd(uint32_t a) {
     uint32_t v;
-    memcpy(&v, mem_ram() + (a & RAM_WORDS), 4);
+    memcpy(&v, mem_dma(a), 4);
     return v;
 }
-static void ram_wr(uint32_t a, uint32_t v) { memcpy(mem_ram() + (a & RAM_WORDS), &v, 4); }
+static void ram_wr(uint32_t a, uint32_t v) { memcpy(mem_dma(a), &v, 4); }
 
 /* Bit 31: force (15) or master enable (23) with a flagged, enabled channel. */
 static void update_master(void) {

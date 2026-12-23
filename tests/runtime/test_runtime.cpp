@@ -92,6 +92,21 @@ TEST(ram_is_mirrored_across_segments) {
     CHECK_EQ(mem_ram()[0x10], 0x78);
 }
 
+// Imported vehicles have memory where a console has none, so games that use the
+// repeats of the 2 MB still can.
+TEST(imported_vehicles_have_memory_of_their_own) {
+    mem_reset();
+    mem_use_imports(1);
+    mem_write32(0x80000010, 0x11111111);
+    mem_write32(0x80800010, 0x22222222);
+    CHECK_EQ(mem_read32(0x80200010), 0x11111111u);
+    CHECK_EQ(mem_read32(0x80800010), 0x22222222u);
+    CHECK(mem_dma(0x800010)[0] == 0x22 && mem_dma(0x200010)[0] == 0x11);
+    mem_use_imports(0);
+    CHECK_EQ(mem_read32(0x80800010), 0u);
+    mem_reset();
+}
+
 // Mods can have more memory than the console did, above the game's own.
 TEST(extra_memory_is_there_only_when_asked_for) {
     mem_reset();

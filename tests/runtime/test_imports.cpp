@@ -55,7 +55,7 @@ TEST(a_drivers_files_are_replaced) {
     CHECK(mem_read8(0x80020000u) == 'P' && mem_read8(0x80020005u) == '!');
     CHECK(call(c, kModels, 1) == 1);
     CHECK(c.v0 == 0);  // takes none of the game's own memory
-    CHECK(c.s0 >= 0x80200000u);
+    CHECK(c.s0 >= 0x80800000u);
     CHECK(mem_read8(c.s0) == 'M' && mem_read8(c.s0 + 4) == 'L');
     const uint32_t player = c.s0;
     CHECK(call(c, kComputerModels, 0) == 1);
@@ -66,7 +66,7 @@ TEST(a_drivers_files_are_replaced) {
     CHECK(call(c, kComputerModels, 5000) == 0);
     imports_clear();
     CHECK(call(c, kModels, 1) == 0);
-    mem_use_extra(0);
+    mem_use_imports(0);
 }
 
 TEST(an_imported_car_gets_its_own_numbers) {
@@ -102,7 +102,7 @@ TEST(an_imported_car_gets_its_own_numbers) {
     rt_import_setup(&c, 1, 2, 0x80050000u);
     CHECK_EQ(rt_stat(0, 100), 100u);
     imports_clear();
-    mem_use_extra(0);
+    mem_use_imports(0);
 }
 
 TEST(an_imported_car_fires_its_own_special) {
@@ -140,7 +140,7 @@ TEST(an_imported_car_fires_its_own_special) {
     CHECK_EQ(rt_import_special(0x80099000u, 32), 32u);
     imports_clear();
     CHECK_EQ(rt_import_special(other, 144), 144u);
-    mem_use_extra(0);
+    mem_use_imports(0);
 }
 
 TEST(a_bad_vehicle_is_refused) {
@@ -152,6 +152,76 @@ TEST(a_bad_vehicle_is_refused) {
         CHECK(err[0] != 0);
     }
     imports_clear();
+}
+
+namespace {
+
+void put(uint32_t at, std::initializer_list<uint32_t> words) {
+    for (uint32_t w : words) mem_write32(at, w), at += 4;
+}
+
+}  // namespace
+
+// Twisted Metal III lists the kinds of car in a match and loads a file for each.
+TEST(an_imported_car_is_a_kind_of_its_own) {
+    mem_reset();
+    imports_clear();
+    const std::string two = made("two", "", ""), three = made("three", "", "");
+    std::ofstream(two + "/numbers.txt") << "name = PIT VIPER\nspecial = 9\n";
+    std::ofstream(three + "/numbers.txt") << "special = 99\n";
+    std::string file(64, 'm');
+    std::ofstream(two + "/car.bin", std::ios::binary) << file;
+    char err[1200];
+    CHECK(imports_add(("2=" + two).c_str(), err, sizeof(err)) == 0);
+    CHECK(imports_add(("c1=" + three).c_str(), err, sizeof(err)) == 0);
+    constexpr uint32_t kRoster = 0x80010000u, kPlayers = 0x80010100u, kMenu = 0x80010104u, kTable = 0x80010200u, kCount = 0x80010300u;
+    put(kRoster, {4, 4, 7, 5, 14});
+    put(kPlayers, {2, 2});
+    rt_import_list(kRoster, kPlayers, 14, kMenu, 2);  // the car select has no drivers
+    CHECK_EQ(rt_import_listed(kRoster + 4), 4u);
+    mem_write32(kMenu, 0);
+    rt_import_list(kRoster, kPlayers, 14, kMenu, 2);
+    CHECK_EQ(rt_import_listed(kRoster), 4u);  // player 1 drives the game's own
+    const uint32_t kind = rt_import_listed(kRoster + 4), computers = rt_import_listed(kRoster + 8);
+    CHECK((kind & 0xFFu) == 9 && kind != 9);       // Roadkill's special, but not Roadkill
+    CHECK((computers & 0xFFu) == 7 && computers != 7);  // no such car: it stays the one it was
+    CHECK_EQ(rt_import_file(kRoster + 4), 9u);
+    CHECK_EQ(rt_import_listed(kRoster + 12), 5u);   // the second computer driver has none
+    CHECK_EQ(rt_import_listed(kRoster + 16), 14u);  // a boss
+    // Its file takes the place of the one loaded, but for the sounds.
+    CPUContext c{};
+    put(kTable, {4, 0, kind, 0});
+    mem_write32(kCount, 0);
+    c.a0 = 0x80020000u;
+    mem_write32(c.a0 + 20, 0x500);
+    rt_import_loaded(&c, kTable, kCount);
+    CHECK_EQ(c.a0, 0x80020000u);
+    mem_write32(kCount, 1);
+    rt_import_loaded(&c, kTable, kCount);
+    CHECK(c.a0 >= 0x80800000u && mem_read8(c.a0) == 'm');
+    CHECK_EQ(c.a0 + mem_read32(c.a0 + 20), 0x80020500u);
+    // Its driver.
+    constexpr uint32_t kArgs = 0x80030000u, kDriver = 0x80040000u;
+    put(kArgs, {4, 0, 1});
+    c.a1 = kArgs;
+    rt_import_driver(&c);
+    CHECK_EQ(mem_read32(kArgs), 9u);
+    c.a0 = 9;
+    rt_import_lookup(&c);
+    CHECK_EQ(c.a0, kind);
+    put(kDriver, {1, 9});
+    CHECK_EQ(rt_import_record(kDriver + 4), kind);
+    constexpr uint32_t kNames = 0x80050000u;
+    const uint32_t name = mem_read32(kNames + rt_import_name(kDriver + 4, kNames) * 4);
+    CHECK(mem_read8(name) == 'P' && mem_read8(name + 8) == 'R' && mem_read8(name + 9) == 0);
+    put(kArgs, {4, 0, 0});
+    rt_import_driver(&c);
+    c.a0 = 4;
+    rt_import_lookup(&c);
+    CHECK(mem_read32(kArgs) == 4 && c.a0 == 4);
+    put(kDriver, {0, 4});
+    CHECK(rt_import_record(kDriver + 4) == 4 && rt_import_name(kDriver + 4, kNames) == 4);
+    mem_use_imports(0);
 }
 
 int main() { return run_all_tests(); }

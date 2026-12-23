@@ -47,6 +47,27 @@ levels = "Hollywood, Washington, Hangar 18, North Pole, London, Tokyo, Egypt, Bl
 menu = "wait 1300, cross, wait 860, cross, wait 60, down, cross, wait 70, right, down, right, wait 40, cross, wait 80, right xlevel, cross, wait 60, players left right cross until u32 0x800D1CBC != 0"
 unpacks = "yes"   # levels bring code of their own: each PC runs through all of them once first
 
+# Where it lists the cars of a match, loads a file for each kind, makes the
+# drivers and looks up their names, for giving a driver a vehicle from another
+# game (src/runtime/psx_runtime.h).
+[imports]
+list = 0x80048CA4
+roster = 0x800D2CC8
+players = 0x800D2CB8
+kinds = 14
+in_menu = 0x800D2D48
+menu_value = 2
+listed = [0x80048E10, 0x80048E54]
+file = 0x80048E80
+loaded = 0x80048688
+table = 0x8008A210
+count = 0x80089C5C
+driver = 0x80017C30
+lookup = 0x80026C40
+record = 0x80026934
+names = 0x8007FE54
+named = [0x800180F0, 0x800225F4, 0x800235F4, 0x80026FC0, 0x80042B68, 0x800433F0]
+
 # Numbers a stats mod can change (docs/modding.md): an offset in a file on the
 # disc, or "set", the instruction that stores or loads one. Each vehicle file
 # has nine armor values: three kinds of driver (3-5 the player, 6-8 the

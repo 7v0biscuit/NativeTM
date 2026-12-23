@@ -5,6 +5,7 @@
 #include <cmath>
 #include <map>
 #include <tuple>
+#include <utility>
 
 namespace nativetm::vehicles {
 
@@ -21,6 +22,35 @@ Transform Transform::then_inside(const Transform& c) const {
                                      m[size_t(i * 3 + 2)] * c.m[size_t(6 + j)];
     r.t = apply(c.t);
     return r;
+}
+
+void Vehicle::body(Vec3& from, Vec3& to) const {
+    from = low, to = high;
+    float Vec3::*const axes[3] = {&Vec3::x, &Vec3::y, &Vec3::z};
+    for (float Vec3::*axis : axes) {
+        std::vector<std::pair<float, float>> at;  // where, and how much surface
+        float all = 0;
+        for (const Part& p : parts) {
+            if (p.light) continue;
+            for (const Face& f : p.faces) {
+                std::array<Vec3, 4> q;
+                for (int c = 0; c < f.corners; ++c) q[size_t(c)] = p.place.apply(p.vertices[f.vertex[size_t(c)]]);
+                const Vec3 a{q[1].x - q[0].x, q[1].y - q[0].y, q[1].z - q[0].z}, b{q[2].x - q[0].x, q[2].y - q[0].y, q[2].z - q[0].z};
+                const Vec3 n{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+                const float area = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+                for (int c = 0; c < f.corners; ++c) at.push_back({q[size_t(c)].*axis, area});
+                all += area * float(f.corners);
+            }
+        }
+        if (all <= 0) return;
+        std::sort(at.begin(), at.end());
+        float sum = 0;
+        size_t i = 0, j = at.size();
+        while (i + 1 < at.size() && (sum += at[i].second) < all * 0.01f) ++i;
+        sum = 0;
+        while (j > 1 && (sum += at[j - 1].second) < all * 0.01f) --j;
+        if (at[j - 1].first > at[i].first) from.*axis = at[i].first, to.*axis = at[j - 1].first;
+    }
 }
 
 void Vehicle::measure() {

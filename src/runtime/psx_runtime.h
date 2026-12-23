@@ -82,7 +82,13 @@ extern const uint32_t recomp_code_mods;
 /* What such an instruction stores: value, unless a mod changes this stat. */
 uint32_t rt_stat(uint32_t index, uint32_t value);
 
-/* Called first thing in the game's own function for reading a file (a0: where
+/* Imported vehicles: a driver of a match gets a vehicle made from another game's
+   (--vehicle). The games deal with their cars in two ways.
+
+   Some load a model and its textures for each driver: rt_import,
+   rt_import_setup and rt_import_special.
+
+   Called first thing in the game's own function for reading a file (a0: where
    to, a1: its name; returns its size). When the call is one that loads a
    driver's vehicle (told by the address it returns to) and that driver has an
    imported one, puts the imported file in memory instead and returns 1.
@@ -99,6 +105,31 @@ void rt_import_setup(CPUContext* ctx, uint32_t player, uint32_t computer, uint32
 /* Which car's special a driver fires: car, unless the driver at this address
    has an imported vehicle that comes with another. */
 uint32_t rt_import_special(uint32_t driver, uint32_t car);
+
+/* The others list the kinds of car in a match and load one file for each.
+   There an imported vehicle is a kind of its own, so it gets a file of its
+   own, and its driver has the special of one of the game's cars.
+
+   First thing in the function that makes the list. roster: the address of the
+   kind each driver has, players first; players: the address of how many of
+   those there are; kinds: those from here on are left alone (the bosses);
+   while the word at in_menu is menu_value the list isn't of a match's cars. */
+void rt_import_list(uint32_t roster, uint32_t players, uint32_t kinds, uint32_t in_menu, uint32_t menu_value);
+/* A read of the roster, to tell kinds apart and to pick a file. */
+uint32_t rt_import_listed(uint32_t addr);
+uint32_t rt_import_file(uint32_t addr);
+/* First thing in the function called with each loaded file (a0): puts the
+   imported one in its place. table holds a (kind, file) pair for each, and
+   the word at count is how many are there already. */
+void rt_import_loaded(CPUContext* ctx, uint32_t table, uint32_t count);
+/* First thing in the function that makes a driver (a1: kind, a word, number). */
+void rt_import_driver(CPUContext* ctx);
+/* First thing in the function it finds the file with (a0: kind), and the read
+   of a made driver's kind (right after its number) for the same. */
+void rt_import_lookup(CPUContext* ctx);
+uint32_t rt_import_record(uint32_t addr);
+/* A read of a made driver's kind to find its name in the table names. */
+uint32_t rt_import_name(uint32_t addr, uint32_t names);
 
 /* ---- Memory ---- */
 #define PSX_RAM_SIZE        0x200000u
@@ -124,6 +155,13 @@ uint32_t mem_ram_size(void);
 /* Gives mods 6 MB more, at 0x80200000 to 0x807FFFFF, where a console repeats
    its 2 MB. Off unless asked for, so an unmodified game sees a console. */
 void mem_use_extra(int on);
+/* 6 MB for imported vehicles, at 0x80800000 to 0x80DFFFFF, where a console has
+   nothing. The repeats of the 2 MB stay, which some games keep their stack in. */
+#define PSX_IMPORT_RAM_BASE 0x00800000u
+#define PSX_IMPORT_RAM_SIZE 0x600000u
+void mem_use_imports(int on);
+/* The memory behind an address as DMA sees it. */
+uint8_t* mem_dma(uint32_t addr);
 /* A 64-bit FNV-1a hash of guest RAM and the scratchpad: two copies of a game
    in step give the same value. */
 uint64_t rt_state_hash(void);

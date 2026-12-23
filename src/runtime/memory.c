@@ -7,21 +7,31 @@
 static uint8_t g_ram[PSX_EXTRA_RAM_SIZE];
 static uint32_t g_ram_size = PSX_RAM_SIZE;
 static uint8_t g_scratch[PSX_SCRATCH_SIZE];
+static uint8_t g_imports[PSX_IMPORT_RAM_SIZE];
+static int g_imports_on = 0;
 
 void mem_reset(void) {
     memset(g_ram, 0, sizeof(g_ram));
     memset(g_scratch, 0, sizeof(g_scratch));
+    memset(g_imports, 0, sizeof(g_imports));
     io_reset();
 }
 
 uint8_t* mem_ram(void) { return g_ram; }
 uint32_t mem_ram_size(void) { return g_ram_size; }
 void mem_use_extra(int on) { g_ram_size = on ? PSX_EXTRA_RAM_SIZE : PSX_RAM_SIZE; }
+void mem_use_imports(int on) { g_imports_on = on; }
+
+uint8_t* mem_dma(uint32_t addr) {
+    const uint32_t a = (addr & 0xFFFFFCu) - PSX_IMPORT_RAM_BASE;
+    return g_imports_on && a < PSX_IMPORT_RAM_SIZE ? g_imports + a : g_ram + (addr & (g_ram_size - 4));
+}
 
 uint64_t rt_state_hash(void) {
     uint64_t h = 0xcbf29ce484222325ull;
     for (size_t i = 0; i < g_ram_size; ++i) h = (h ^ g_ram[i]) * 0x100000001b3ull;
     for (size_t i = 0; i < sizeof(g_scratch); ++i) h = (h ^ g_scratch[i]) * 0x100000001b3ull;
+    for (size_t i = 0; g_imports_on && i < sizeof(g_imports); ++i) h = (h ^ g_imports[i]) * 0x100000001b3ull;
     return h;
 }
 
@@ -31,6 +41,7 @@ static uint8_t* host_ptr(uint32_t addr, uint32_t* phys_out) {
     if (addr >= 0xFFFE0000u) phys = addr; /* cache control (KSEG2) */
     *phys_out = phys;
     if (phys < 0x00800000u) return g_ram + (phys & (g_ram_size - 1));
+    if (g_imports_on && phys - PSX_IMPORT_RAM_BASE < PSX_IMPORT_RAM_SIZE) return g_imports + (phys - PSX_IMPORT_RAM_BASE);
     if (phys >= PSX_SCRATCH_BASE && phys < PSX_SCRATCH_BASE + PSX_SCRATCH_SIZE)
         return g_scratch + (phys - PSX_SCRATCH_BASE);
     return NULL;

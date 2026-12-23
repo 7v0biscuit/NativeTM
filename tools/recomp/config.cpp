@@ -152,6 +152,22 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
         else if (key == "imports.setup_player") ok = parse_int(value, out.imports.setup_player);
         else if (key == "imports.setup_computer") ok = parse_int(value, out.imports.setup_computer);
         else if (key == "imports.drivers") ok = parse_int(value, out.imports.drivers);
+        else if (key == "imports.list") ok = parse_int(value, out.imports.list);
+        else if (key == "imports.roster") ok = parse_int(value, out.imports.roster);
+        else if (key == "imports.players") ok = parse_int(value, out.imports.players);
+        else if (key == "imports.kinds") ok = parse_int(value, out.imports.kinds);
+        else if (key == "imports.in_menu") ok = parse_int(value, out.imports.in_menu);
+        else if (key == "imports.menu_value") ok = parse_int(value, out.imports.menu_value);
+        else if (key == "imports.file") ok = parse_int(value, out.imports.file);
+        else if (key == "imports.loaded") ok = parse_int(value, out.imports.loaded);
+        else if (key == "imports.table") ok = parse_int(value, out.imports.table);
+        else if (key == "imports.count") ok = parse_int(value, out.imports.count);
+        else if (key == "imports.driver") ok = parse_int(value, out.imports.driver);
+        else if (key == "imports.lookup") ok = parse_int(value, out.imports.lookup);
+        else if (key == "imports.record") ok = parse_int(value, out.imports.record);
+        else if (key == "imports.names") ok = parse_int(value, out.imports.names);
+        else if (key == "imports.listed") ok = parse_list(value, out.imports.listed);
+        else if (key == "imports.named") ok = parse_list(value, out.imports.named);
         else if (key == "runtime.cpu_speed") {
             uint32_t v = 0;
             ok = parse_int(value, v) && v >= 1 && v <= 8;

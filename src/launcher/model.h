@@ -55,7 +55,7 @@ enum class Action {
     vehicle_sound,       // play the vehicle's next sound
     save_vehicle,        // write its model, textures, sounds and bio as plain files
     show_mods,           // turn the Mods page to game arg (handled in the model)
-    import_vehicle,      // bring the vehicle shown into the game that takes them
+    import_vehicle,      // bring the vehicle shown into game arg
     drive_import,        // who drives the imported vehicle shown: 0 nobody, 1, 2, 3 the computer
     remove_import,
     choose_special,      // list the specials the imported vehicle can fire (handled in the model)
@@ -122,7 +122,7 @@ struct GarageRow {
 struct Garage {
     int game = -1;  // -1: no game with a disc yet
     bool imports = false;       // vehicles from the other games can be brought in
-    std::string imports_to;     // for another game: the one its vehicles can go to
+    std::vector<std::pair<int, std::string>> imports_to;  // the games its own vehicles can go to: which, and its title
     std::vector<GarageRow> rows;  // those brought in, then its own; empty: this game's models can't be shown yet
     std::vector<std::string> specials;  // those a vehicle brought in can fire
     int numbers_changed = 0;
