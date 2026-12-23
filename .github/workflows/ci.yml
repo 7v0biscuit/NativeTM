@@ -141,7 +141,7 @@ jobs:
         shell: bash
         run: |
           cmake -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release --parallel --target launcher_spin
+          cmake --build build --config Release --parallel --target launcher_spin test_vehicles
       - name: Run
         shell: bash
         run: |
@@ -149,6 +149,11 @@ jobs:
           "$launcher" --headless --frames 600 --hash-every 60 build/tests/e2e/spin.exe | grep '^\[hash\]' > hashes-${{ runner.os }}.txt
           cat hashes-${{ runner.os }}.txt
           [ "$(wc -l < hashes-${{ runner.os }}.txt)" -eq 10 ]
+          # Imported vehicles, which two players' PCs each make for themselves.
+          vehicles=$(find build/tests -type f \( -name test_vehicles -o -name test_vehicles.exe \) | head -n 1)
+          "$vehicles" --hashes | tr -d '\r' > vehicles.txt
+          [ "$(wc -l < vehicles.txt)" -eq 96 ]
+          cat vehicles.txt >> hashes-${{ runner.os }}.txt
       - uses: actions/upload-artifact@v4
         with:
           name: hashes-${{ runner.os }}

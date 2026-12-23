@@ -25,7 +25,7 @@ skip = []
 # Where this game keeps a match's result, for ranked play: the Two Player
 # Head to Head mode. Each car's health drops to 0 the moment it's destroyed.
 [result]
-over = "u8 0x8002F91D == 1"          # game mode: 1 = Head to Head (one player is 3)
+over = "u32 0x8014E21C == 1"         # 1 = in a match, on every level, also once a car is destroyed
 winner_1 = "s16 0x801524A0 <= 0"     # controller 2's car destroyed
 winner_2 = "s16 0x801504A0 <= 0"     # controller 1's car destroyed
 

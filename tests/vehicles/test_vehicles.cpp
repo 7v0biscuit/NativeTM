@@ -11,6 +11,7 @@
 #include "engine.h"
 #include "shown.h"
 #include "imported.h"
+#include "online.h"
 #include "mr.h"
 #include "painted.h"
 #include "port.h"
@@ -1375,4 +1376,121 @@ TEST(every_game_has_its_vehicles) {
     for (const char* game : {"tm1", "tm2", "tm3", "tm4", "smallbrawl"}) CHECK(garage_vehicles(game).size() >= 12);
 }
 
-int main() { return run_all_tests(); }
+TEST(every_vehicle_can_go_to_every_other_game) {
+    for (const char* to : {"tm1", "tm2", "tm3", "tm4", "smallbrawl"})
+        for (const char* from : {"tm1", "tm2", "tm3", "tm4", "smallbrawl"})
+            for (const GarageVehicle& v : garage_vehicles(from)) {
+                if (std::string(from) == to) continue;
+                if (!special_of({from, v.id, Driver::player1, {}, {}}, to)) std::printf("  %s/%s has no special in %s\n", from, v.id.c_str(), to);
+                CHECK(special_of({from, v.id, Driver::player1, {}, {}}, to) != nullptr);
+            }
+}
+
+TEST(what_a_player_brings_online_goes_in_a_line) {
+    const OnlineOffer o = offer_from("tm3/auger = 1\ntm3/auger.armor = 9999\ntm1/spectre = 2\ncomputer = any\n", {"tm2", "tm3"}, 42);
+    CHECK(offer_line(o) == "games=tm2,tm3;car=tm3/auger;any=42");
+    const OnlineOffer back = read_offer(offer_line(o));
+    CHECK(back.on && back.game == "tm3" && back.vehicle == "auger" && back.any && back.seed == 42 && back.games == o.games);
+    CHECK(offer_line(offer_from("", {"tm2"}, 42)) == "games=tm2");
+    CHECK(!read_offer("off").on && !read_offer("").on && !read_offer("car=tm3/auger").on);
+    // What another player sends is never trusted.
+    const OnlineOffer odd = read_offer("games=tm2,../..,tm2,tm9;car=tm3/../../auger;any=99999999999999999999;car=tm3;what=1;;=");
+    CHECK(odd.on && odd.vehicle.empty() && odd.games == std::vector<std::string>{"tm2"});
+    OnlineOffer longest = offer_from("smallbrawl/boss_piecemeal = 1\ncomputer = any\n", {"tm1", "tm2", "tm3", "tm4", "smallbrawl"}, 4294967295u);
+    CHECK(offer_line(longest).size() < 200);
+}
+
+TEST(both_players_agree_on_the_vehicles) {
+    const OnlineOffer a = read_offer("games=tm1,tm2,tm3;car=tm3/auger;any=5"), b = read_offer("games=tm2,tm3,tm4;car=tm4/orbital;any=6");
+    const OnlineVehicles m = agree_on_vehicles(a, b, "tm2", true);
+    CHECK_EQ(int(m.list.size()), 1);  // player 1 doesn't have Twisted Metal 4
+    CHECK(!m.list.empty() && m.list[0].vehicle == "auger" && m.list[0].driver == Driver::player1 && m.list[0].numbers.empty() && m.list[0].special.empty());
+    CHECK(m.any.on && m.any.seed == 5 && m.any.games == (std::vector<std::string>{"tm2", "tm3"}));
+    CHECK_EQ(int(m.notes.size()), 3);
+    CHECK(m.notes.size() > 1 && m.notes[1] == "player 2 can't bring Orbital: you both need the disc of Twisted Metal 4");
+    // A duel has no rivals, and either player can keep imports out.
+    CHECK(!agree_on_vehicles(a, b, "tm2", false).any.on);
+    CHECK(agree_on_vehicles(a, read_offer("off"), "tm2", true).list.empty() && !agree_on_vehicles(a, read_offer("off"), "tm2", true).any.on);
+    CHECK(agree_on_vehicles(a, a, "tm3", false).list.empty());  // it is one of the game's own there
+    CHECK_EQ(int(agree_on_vehicles(a, a, "tm2", false).list.size()), 2);
+}
+
+TEST(two_players_can_drive_the_same_import) {
+    const auto dir = std::filesystem::temp_directory_path() / "nativetm-imported-twice-test";
+    std::filesystem::remove_all(dir);
+    const ReadGameFile read = [](const std::string& game, const std::string& path, Bytes& out) {
+        if (game == "tm3") out = bare_car_file();
+        else out = path.find("TMS") != std::string::npos ? textures() : model();
+        return true;
+    };
+    const ReadGameNumbers numbers = [](const std::string&) { return std::vector<NamedNumber>{{"axel.armor", 60}}; };
+    const auto log = [](const std::string&) { CHECK(false); };
+    const OnlineOffer o = read_offer("games=tm2,tm3;car=tm2/axel;any=3");
+    const OnlineVehicles m = agree_on_vehicles(o, o, "tm3", false);
+    const std::vector<std::string> made = make_imports(m.list, "tm3", read, numbers, dir, log);
+    CHECK_EQ(int(made.size()), 2);
+    if (made.size() != 2) return;
+    CHECK(made[0].substr(0, 2) == "1=" && made[1].substr(0, 2) == "2=" && made[0].substr(2) == made[1].substr(2));
+    const std::filesystem::path folder = made[0].substr(2);
+    CHECK(std::filesystem::exists(folder / "shown.bin"));
+    // The computer picking it as well leaves the player's as it is.
+    AnyVehicle any{true, 0, {"tm2"}};
+    for (; any.seed < 400; ++any.seed) {
+        bool there = false;
+        for (const Import& i : pick_any("tm3", m.list, any).drivers) there |= i.vehicle == "axel";
+        if (there) break;
+    }
+    CHECK(any.seed < 400);
+    std::vector<std::string> all = make_imports(m.list, "tm3", read, numbers, dir, log, any);
+    CHECK(all.size() > 2 && std::filesystem::exists(folder / "shown.bin"));
+    // What is made is told apart by what ends up in the game.
+    const uint64_t was = imports_fingerprint(made);
+    CHECK(was == imports_fingerprint(made) && was != imports_fingerprint({made[0]}) && was != imports_fingerprint({}));
+    std::ofstream(folder / "shown.bin") << "another picture";
+    CHECK(was == imports_fingerprint(made));
+    std::ofstream(folder / "car.bin", std::ios::app) << "x";
+    CHECK(was != imports_fingerprint(made));
+    std::filesystem::remove_all(dir);
+}
+
+namespace {
+
+// Sixteen lumpy cars, put in every game: their files must be the same
+// whatever built NativeTM, or two players' PCs couldn't agree on them.
+void print_hashes() {
+    uint32_t dice = 1;
+    const auto roll = [&](int n) { return int((dice = dice * 1664525u + 1013904223u) >> 8) % n; };
+    const auto print = [](const char* what, int k, const Bytes& b) {
+        uint64_t h = 1469598103934665603ull;
+        for (uint8_t c : b) h = (h ^ c) * 1099511628211ull;
+        std::printf("[hash] vehicle %d %s %016llx\n", k, what, static_cast<unsigned long long>(h));
+    };
+    for (int k = 0; k < 16; ++k) {
+        Vehicle v = boxy();
+        for (uint32_t& c : v.textures[0].pixels) c = 0xFF000000u | uint32_t(roll(0x1000000));
+        for (int extra = 0; extra < 6; ++extra) {
+            Part p = v.parts[size_t(extra % 2 ? 0 : roll(int(v.parts.size())))];
+            p.wheel = false;
+            for (Vec3& c : p.vertices) c = {c.x * float(50 + roll(97)) / 97, c.y * float(50 + roll(89)) / 97, c.z * float(50 + roll(83)) / 97};
+            p.place.t = {float(roll(401) - 200) / 7, float(roll(601) - 300) / 7, float(roll(301)) / 7};
+            v.parts.push_back(p);
+        }
+        v.measure();
+        std::string err;
+        Bytes a, b;
+        if (port_to_tm1(v, 0.37f, a, err)) print("tm1", k, a);
+        if (port_to_tm2(v, 1.13f, 77, model(), textures(), a, b, err)) print("tm2 model", k, a), print("tm2 textures", k, b);
+        PaintedCar painted;
+        if (paint_car(v, 311.3f, 640, 0, 192, 64, painted, err) && write_car(painted, {}, bare_car_file(), a, err)) print("tm3", k, a);
+        PaintedCar shadowed;
+        if (paint_car(v, 97.7f, 640, 0, 192, 64, shadowed, err, true) && write_mr_car(shadowed, {}, whole_mr_file(), a, err)) print("tm4", k, a);
+        if (write_psx_car(v, 211.9f, whole_psx_file(), a, err)) print("smallbrawl", k, a);
+    }
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "--hashes") return print_hashes(), 0;
+    return run_all_tests();
+}

@@ -83,7 +83,7 @@ Every ranked match is a random game on a random level. You choose the car, and t
 
 Lobbies hold 4 to 8 players of about your level and play out as a one-on-one bracket. Everyone gets the full screen to themselves. Winning moves you from Bronze towards Champion, and playing earns XP, titles and colours. Seasons last three months.
 
-Mods are off online, so everyone drives the original game.
+You can bring one imported vehicle, if both of you have the disc it comes from. Its numbers are worked out from the original games, and every other mod is off.
 
 > Ranked is new. It works between copies on one machine, but hasn't been tested by real players over the internet yet.
 
@@ -109,14 +109,13 @@ There are no dates here. This is what's being worked on and what comes after it.
 | --- | --- | --- |
 | **The games** | All five reach matches | Long play sessions of the last four |
 | **Online** | Whole lobbies, friendly matches and messages on one machine | Real matches over the internet |
-| **Imported vehicles** | All five games, for you and the computer, on car select too | Online matches |
+| **Imported vehicles** | All five games, for you and the computer, and online | Full tournaments and long sessions |
 | **Full-screen view online** | All five games | Small Brawl's HUD is spread too far apart |
 | **Direct3D 12** | Passes every test on Microsoft's software device | Testing on real graphics cards |
 | **macOS** | Builds and passes the tests | A signed download, and people to try it |
 
 **Next**
 
-- [ ] Imported vehicles in online matches
 - [ ] Vehicles you make yourself
 - [ ] Private lobbies you share with a code
 - [ ] Watching other people's matches

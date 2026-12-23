@@ -1,4 +1,4 @@
-add_library(nativetm_net STATIC lockstep.c udp.c)
+add_library(nativetm_net STATIC lockstep.c meet.c udp.c)
 target_include_directories(nativetm_net PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 if(WIN32)
   target_link_libraries(nativetm_net PUBLIC ws2_32)

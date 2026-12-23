@@ -105,7 +105,7 @@ const std::map<std::string, const char*>& nearest_specials_4() {
         {"tm1/thumper", "super_thumper"},     {"tm1/spectre", "mr_zombie"},       {"tm1/road_kill", "pizza_boy"},     {"tm2/axel", "super_axel"},
         {"tm2/grasshopper", "drag_queen"},    {"tm2/hammerhead", "moon_buggy"},   {"tm2/mr_grimm", "mr_zombie"},      {"tm2/mr_slam", "super_axel"},
         {"tm2/outlaw_2", "rc_car"},           {"tm2/roadkill", "pizza_boy"},      {"tm2/shadow", "mr_zombie"},        {"tm2/spectre", "mr_zombie"},
-        {"tm2/thumper", "super_thumper"},     {"tm2/twister", "the_joneses"},     {"tm2/warthog", "gen_warthog"},     {"tm2/dark_tooth", "sweet_tooth"},
+        {"tm2/thumper", "super_thumper"},     {"tm2/minion", "gen_warthog"},      {"tm3/minion", "gen_warthog"},          {"tm2/twister", "the_joneses"},     {"tm2/warthog", "gen_warthog"},     {"tm2/dark_tooth", "sweet_tooth"},
         {"tm3/auger", "moon_buggy"},          {"tm3/axel", "super_axel"},         {"tm3/club_kid", "quatro"},         {"tm3/firestarter", "drag_queen"},
         {"tm3/flower_power", "goggle_eyes"},  {"tm3/mr_grimm", "mr_zombie"},      {"tm3/hammerhead", "moon_buggy"},   {"tm3/outlaw", "rc_car"},
         {"tm3/roadkill", "pizza_boy"},        {"tm3/spectre", "mr_zombie"},       {"tm3/thumper", "super_thumper"},   {"tm3/warthog", "gen_warthog"},
@@ -659,6 +659,7 @@ std::vector<std::string> make_imports(const std::vector<Import>& list, const std
     uint32_t skin = 0;
     std::vector<std::pair<std::string, std::string>> drivers;
     const std::vector<std::string> others = game == "tm4" ? own_drivers(read) : std::vector<std::string>();
+    std::vector<std::filesystem::path> ready;
     // The folder it is in, or nothing.
     const auto make = [&](const Import& i, const Boss* boss) -> std::string {
         ++skin;
@@ -671,6 +672,7 @@ std::vector<std::string> make_imports(const std::vector<Import>& list, const std
             return {};
         }
         const std::filesystem::path folder = dir / (i.game + "-" + i.vehicle + (boss ? "-as-" + std::string(boss->id) : ""));
+        if (std::find(ready.begin(), ready.end(), folder) != ready.end()) return folder.string();  // someone else drives it too
         std::error_code ec;
         std::filesystem::create_directories(folder, ec);
         const std::vector<GarageStat> stats = imported_stats(i, game, numbers(i.game), numbers(game));
@@ -712,6 +714,7 @@ std::vector<std::string> make_imports(const std::vector<Import>& list, const std
         for (const GarageStat& s : stats) own += s.name + " = " + std::to_string(s.value) + "\n";
         if (special) own += "special = " + std::to_string(special->code) + "\n";
         write(folder / "numbers.txt", std::vector<uint8_t>(own.begin(), own.end()));
+        ready.push_back(folder);
         return folder.string();
     };
     const std::vector<Boss>& places = bosses_of(game);

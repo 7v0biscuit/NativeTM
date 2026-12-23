@@ -21,7 +21,7 @@ Icon setting_icon(const char* key) {
         {"filter", Icon::pixels},        {"fullscreen", Icon::fullscreen}, {"frame-limit", Icon::gauge},
         {"smoothing", Icon::motion},     {"picture-rate", Icon::motion}, {"vsync", Icon::motion},     {"late-input", Icon::bolt},
         {"cpu-speed", Icon::chip},       {"true-colour", Icon::colour}, {"precise-vertices", Icon::vertices},
-        {"motion", Icon::monitor},       {"updates", Icon::import},     {"rebuild", Icon::wrench},
+        {"motion", Icon::monitor},       {"updates", Icon::import},     {"rebuild", Icon::wrench},        {"online-vehicles", Icon::car},
     };
     for (const Pair& p : pairs)
         if (std::strcmp(key, p.key) == 0) return p.icon;
@@ -137,6 +137,9 @@ Model::Model(bool windows) {
          0, 0, false},
         {"precise-vertices", "Precise vertices", "Stops the wobble PlayStation 3D is known for.", "--precise-vertices",
          tri, 0, 0, false},
+        {"online-vehicles", "Imported vehicles online",
+         "Lets you and the other player each bring an imported vehicle. You both need the disc of the game it comes from.",
+         "--online-vehicles", {{"On", "on"}, {"Off", "off"}}, 0, 0, false},
         {"motion", "Background motion", "How much the launcher's background moves.", "",
          {{"Full", "full"}, {"Reduced", "reduced"}}, 0, 0, false},
         {"rebuild", "Rebuild games", "Builds a game from its disc again the next time you start it. Worth a try if one stops working.", "",
@@ -195,7 +198,7 @@ std::vector<Item> Model::items(int category) const {
             {{"Screen", {"renderer", "fullscreen", "widescreen", "filter"}}, {"Detail", {"scale", "true-colour", "precise-vertices"}}},
             {{"Smoothness", {"smoothing", "picture-rate", "vsync", "frame-limit"}}, {"Response", {"late-input", "cpu-speed"}}},
             {},
-            {{"This menu", {"motion", "updates"}}, {"Games", {"rebuild"}}}};
+            {{"This menu", {"motion", "updates"}}, {"Games", {"online-vehicles", "rebuild"}}}};
         const int t = tab_[kSettings];
         for (const Group& group : tabs_of[t]) {
             section = group.name;
@@ -1563,7 +1566,7 @@ Model::Detail Model::detail() const {
     case Action::show_mods:
         d.about = "Drive a vehicle from another Twisted Metal in this one. It keeps its looks, gets a special of its own, and its numbers are scaled to fit. Press to choose a game.";
         d.lines = {{"How many", "As many as you like"}, {"Who drives", "You, a friend or the computer"},
-                   {"Your disc", "Never changes; the original cars stay"}, {"Online", "Off, so matches are fair"}};
+                   {"Your disc", "Never changes; the original cars stay"}, {"Online", "Yours comes along if you both have its disc"}};
         break;
     case Action::open_folder:
         if (Folder(it.arg) == Folder::memcards) {

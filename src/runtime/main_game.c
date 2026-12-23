@@ -46,7 +46,9 @@
      --net-host [PORT]   play online as controller 1, waiting for the other
                          player on UDP PORT (default 47631)
      --net-join HOST:PORT  play online as controller 2 against a host
-     --net-delay N       online input delay in frames, 0-8 (default 2) */
+     --net-delay N       online input delay in frames, 0-8 (default 2)
+     --online-vehicles on|off  let both players bring an imported vehicle to an
+                         online match (default on; only through NativeTM) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,6 +70,8 @@
 #include "predict.h"
 #include "result.h"
 #include "lockstep.h"
+#include "meet.h"
+#include "online_vehicles.h"
 #include "udp.h"
 #ifdef NATIVETM_HAVE_VULKAN
 #include "vk_renderer.h"
@@ -281,7 +285,9 @@ static void menu_frame(void) {
         rt_set_pad(i, &p);
     }
     if (s_menu_check && s_menu.at >= s_menu.steps && --s_menu_check == 0) {
-        printf("[nativetm] menus: the level works\n");
+        if (rt_result_has_reader() && !rt_result_started())
+            printf("[nativetm] menus: the level works, but nobody could win: [result] doesn't see the match\n");
+        else printf("[nativetm] menus: the level works\n");
         stop(0);
     }
     if (!told_match && s_menu.at >= s_menu.steps) {
@@ -329,27 +335,37 @@ static uint64_t program_hash(const uint8_t* d, size_t n) {
     return h;
 }
 
-/* "NTMH" (hello) or "NTMA" (answer), then the fingerprint. */
-static void send_greeting(const char* tag) {
-    uint8_t b[12];
-    memcpy(b, tag, 4);
-    for (int i = 0; i < 8; ++i) b[4 + i] = (uint8_t)(s_program >> (8 * i));
-    udp_send(s_sock, b, sizeof b);
+/* Changes when what two copies say to each other before a match does. */
+#define ONLINE_TALK 2
+
+static NetMeet s_meet;
+
+static int meet_wait(const char* host, uint16_t port) {
+    for (;;) {
+        const MeetStatus st = meet_poll(&s_meet, &s_net, net_now_ms());
+        if (st == MEET_DONE) return 0;
+        if (st == MEET_OTHER_GAME) {
+            fprintf(stderr, "[nativetm] online: the two players have different games "
+                            "(another release, a changed program, or another version of NativeTM)\n");
+            return 1;
+        }
+        if (st == MEET_LOST) {
+            if (host) fprintf(stderr, "[nativetm] online: the other player stopped responding (nobody answered at %s:%u)\n", host, port);
+            else fprintf(stderr, "[nativetm] online: the other player stopped responding\n");
+            return RT_EXIT_NET_LOST;
+        }
+        net_sleep_ms(5);
+    }
 }
 
-static int same_game(const uint8_t* b, int n) {
-    uint64_t theirs = 0; /* older versions send none */
-    if (n >= 12)
-        for (int i = 0; i < 8; ++i) theirs |= (uint64_t)b[4 + i] << (8 * i);
-    if (theirs == s_program) return 1;
-    fprintf(stderr, "[nativetm] online: the two players have different games "
-                    "(another release, a changed program, or another version of NativeTM)\n");
-    return 0;
+static int swap_notes(const void* note, size_t size, uint64_t timeout_ms) {
+    meet_exchange(&s_meet, note, size, timeout_ms, net_now_ms());
+    return meet_wait(NULL, 0);
 }
 
-/* Before the game starts: the host waits for a hello, the joiner sends hellos
-   until the host answers (or gives up after NET_TIMEOUT_MS). */
-static int online_connect(const char* host, uint16_t port, int delay) {
+/* First of all: the host waits to be greeted, the joiner greets until the
+   host answers (or gives up after NET_TIMEOUT_MS). */
+static int online_connect(const char* host, uint16_t port) {
     char err[512];
     s_sock = udp_open(s_online == 1 ? port : 0, err, sizeof err);
     if (!s_sock) {
@@ -357,46 +373,67 @@ static int online_connect(const char* host, uint16_t port, int delay) {
         return 1;
     }
     s_net = udp_transport(s_sock);
-    uint8_t buf[64];
     if (s_online == 1) {
         printf("[nativetm] online: waiting for the other player on UDP port %u\n", port);
-        fflush(stdout);
-        int n;
-        for (;;) {
-            n = udp_recv(s_sock, buf, sizeof buf);
-            if (n >= 4 && memcmp(buf, "NTMH", 4) == 0) break;
-            if (n == 0) net_sleep_ms(5);
-        }
-        for (int i = 0; i < 3; ++i) send_greeting("NTMA");
-        if (!same_game(buf, n)) return 1;
     } else {
         if (udp_set_peer(s_sock, host, port, err, sizeof err) != 0) {
             fprintf(stderr, "[nativetm] online: %s\n", err);
             return 1;
         }
         printf("[nativetm] online: joining %s:%u\n", host, port);
-        fflush(stdout);
-        const uint64_t start = net_now_ms();
-        uint64_t last = 0;
-        int answered = 0;
-        while (!answered) {
-            const uint64_t now = net_now_ms();
-            if (now - start > NET_TIMEOUT_MS) {
-                fprintf(stderr, "[nativetm] online: the other player stopped responding (nobody answered at %s:%u)\n", host, port);
-                return RT_EXIT_NET_LOST;
-            }
-            if (last == 0 || now - last >= 100) {
-                send_greeting("NTMH");
-                last = now;
-            }
-            int n = udp_recv(s_sock, buf, sizeof buf);
-            if (n >= 4 && memcmp(buf, "NTMA", 4) == 0) {
-                if (!same_game(buf, n)) return 1;
-                answered = 1;
-            }
-            else if (n == 0) net_sleep_ms(5);
+    }
+    fflush(stdout);
+    meet_init(&s_meet, s_online == 1, s_program ^ ONLINE_TALK, NET_TIMEOUT_MS, net_now_ms());
+    return meet_wait(s_online == 1 ? NULL : host, port);
+}
+
+/* The vehicles both players bring from other games (online_vehicles.h). */
+const RtOnlineVehicles* rt_online_vehicles;
+static int s_bring_vehicles = 1; /* --online-vehicles */
+#define SETTINGS 24
+static char s_setting[SETTINGS][1000];
+static int s_settings;
+
+static void keep_setting(const char* text) {
+    if (s_settings < SETTINGS && strlen(text) < sizeof s_setting[0]) strcpy(s_setting[s_settings++], text);
+}
+
+static int online_bring_vehicles(PsxDisc* disc, uint8_t* exe, size_t size) {
+    char mine[MEET_NOTE_MAX] = "off", theirs[MEET_NOTE_MAX + 1];
+    if (rt_online_vehicles && disc && s_bring_vehicles) rt_online_vehicles->offer(mine, sizeof mine);
+    int rc = swap_notes(mine, strlen(mine), 60000);
+    if (rc != 0) return rc;
+    memcpy(theirs, s_meet.theirs, s_meet.their_size);
+    theirs[s_meet.their_size] = 0;
+    const char* const lines[2] = {s_online == 1 ? mine : theirs, s_online == 1 ? theirs : mine};
+    const uint64_t made = rt_online_vehicles && disc ? rt_online_vehicles->make(lines, !s_have_menu, keep_setting) : 0;
+    uint8_t b[8];
+    for (int i = 0; i < 8; ++i) b[i] = (uint8_t)(made >> (8 * i));
+    /* The other PC may take a while to make its own. */
+    rc = swap_notes(b, sizeof b, 120000);
+    if (rc != 0) return rc;
+    if (s_meet.their_size != sizeof b || memcmp(b, s_meet.theirs, sizeof b) != 0) {
+        printf("[nativetm] online: the imported vehicles came out different on the two PCs, so you both drive the game's own\n");
+        return 0;
+    }
+    if (!made) return 0;
+    for (int i = 0; i < s_settings; ++i) {
+        char err[256];
+        if (imports_add(s_setting[i], err, sizeof err) != 0) {
+            fprintf(stderr, "[nativetm] online: %s\n", err);
+            return 1;
         }
     }
+    imports_use_disc(disc);
+    psx_disc_fix_file_table(disc, exe, size);
+    printf("[nativetm] online: both PCs made the same imported vehicles\n");
+    return 0;
+}
+
+/* Last, with everything loaded: both start the first frame together. */
+static int online_start(int delay) {
+    const int rc = swap_notes("", 0, 60000);
+    if (rc != 0) return rc;
     lockstep_init(&s_ls, s_online == 1 ? 0 : 1, delay, net_now_ms());
     printf("[nativetm] online: connected, controller %d, input delay %d frames\n", s_online, delay);
     return 0;
@@ -1030,6 +1067,13 @@ int main(int argc, char** argv) {
                 return 2;
             }
             net_delay = (int)n;
+        } else if (strcmp(a, "--online-vehicles") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "on") != 0 && strcmp(v, "off") != 0) {
+                fprintf(stderr, "[nativetm] --online-vehicles takes on or off\n");
+                return 2;
+            }
+            s_bring_vehicles = strcmp(v, "on") == 0;
         } else if (strcmp(a, "--file-mods") == 0 && i + 1 < argc) {
             file_mods = argv[++i];
         } else if (strcmp(a, "--vehicle") == 0 && i + 1 < argc) {
@@ -1177,6 +1221,15 @@ int main(int argc, char** argv) {
                         "matches use the original game, so build it without them\n");
         return 1;
     }
+    if (s_online) {
+        if (vehicles) { /* only what both players agree on */
+            imports_clear();
+            mem_use_imports(0);
+        }
+        int rc = online_connect(net_host, net_port);
+        if (rc == 0) rc = online_bring_vehicles(disc, exe, size);
+        if (rc != 0) return rc;
+    }
     CPUContext ctx;
     memset(&ctx, 0, sizeof(ctx));
     mem_reset();
@@ -1185,11 +1238,6 @@ int main(int argc, char** argv) {
         return 1;
     }
     free(exe);
-    if (vehicles && s_online) {
-        printf("[nativetm] online: imported vehicles are off, so both games are the same\n");
-        imports_clear();
-        mem_use_imports(0);
-    }
     imports_use_stats(GAME_STATS, GAME_STAT_COUNT);
     show_place(GAME_SHOW);
     if (stats_file) use_stats(GAME_STATS, GAME_STAT_COUNT, stats_file, disc);
@@ -1251,7 +1299,7 @@ int main(int argc, char** argv) {
         s_own_view = 0;
     }
     if (s_online) {
-        int rc = online_connect(net_host, net_port, net_delay);
+        int rc = online_start(net_delay);
         if (rc != 0) return rc;
     }
     if (ctx.pc != GAME_ENTRY_PC) {

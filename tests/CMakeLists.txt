@@ -239,7 +239,7 @@ add_custom_command(
   OUTPUT ${duel_split_gen}/recomp_all.c
   BYPRODUCTS ${duel_split_gen}/recomp.h ${duel_split_gen}/recomp_funcs.c ${duel_split_gen}/recomp_code_000.c
   COMMAND nativetm-recomp recompile --exe ${duel_exe} --out ${duel_split_gen}
-          --result-over "u8 0x801F0000 == 1" --result-winner-1 "u8 0x801F0001 == 1"
+          --result-over "u8 0x801F0000 != 2" --result-winner-1 "u8 0x801F0001 == 1"
           --result-winner-2 "u8 0x801F0001 == 2"
   DEPENDS nativetm-recomp ${duel_exe}
   COMMENT "Recompiling test program duel (per-controller result)")
@@ -778,6 +778,10 @@ endif()
 add_executable(test_lockstep net/test_lockstep.cpp)
 target_link_libraries(test_lockstep PRIVATE nativetm_net)
 add_test(NAME net_lockstep COMMAND test_lockstep)
+
+add_executable(test_meet net/test_meet.cpp)
+target_link_libraries(test_meet PRIVATE nativetm_net)
+add_test(NAME net_meet COMMAND test_meet)
 
 add_executable(test_udp net/test_udp.cpp)
 target_link_libraries(test_udp PRIVATE nativetm_net)

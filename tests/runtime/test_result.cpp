@@ -69,6 +69,9 @@ TEST(signed_comparisons) {
     r.p1_value = 1000;
     rt_result_set_reader(&r);
     mem_write8(0x801F0000, 1);
+    mem_write16(0x801F0012, 95);
+    CHECK_EQ(rt_result_poll(), RT_RESULT_NONE);
+    mem_write16(0x801F0012, (uint16_t)-6);
     CHECK_EQ(rt_result_poll(), RT_RESULT_P1);
 }
 
@@ -119,6 +122,28 @@ TEST(per_controller_conditions) {
     r.p2_bytes = 0;
     rt_result_set_reader(&r);
     CHECK(!rt_result_has_reader());
+}
+
+TEST(a_car_that_isnt_there_yet_hasnt_lost) {
+    // TM4 counts the cars in the arena before the second one is made, and
+    // with an imported vehicle to load that lasts for many frames.
+    mem_reset();
+    RecompResultReader r{};
+    r.over_bytes = 4 | (RECOMP_COND_NE << RECOMP_COND_OP_SHIFT); r.over_addr = 0x801F0000;
+    r.p1_bytes = 4; r.p1_addr = 0x801F0010;  // controller 2's car is gone
+    r.p2_bytes = 4; r.p2_addr = 0x801F0020;
+    rt_result_set_reader(&r);
+    mem_write32(0x801F0000, 1);
+    mem_write32(0x801F0020, 0x80100000);
+    for (int i = 0; i < 10; ++i) CHECK_EQ(rt_result_poll(), RT_RESULT_NONE);
+    CHECK(!rt_result_started());
+    mem_write32(0x801F0010, 0x80110000);
+    CHECK_EQ(rt_result_poll(), RT_RESULT_NONE);  // both there: the match is on
+    CHECK(rt_result_started());
+    mem_write32(0x801F0010, 0);
+    CHECK_EQ(rt_result_poll(), RT_RESULT_P1);
+    rt_result_set_reader(&r);  // another match
+    CHECK_EQ(rt_result_poll(), RT_RESULT_NONE);
 }
 
 TEST(no_reader_never_reports) {

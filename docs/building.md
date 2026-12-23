@@ -208,6 +208,7 @@ machine; never add it to the repository.
 | `--dump-ram DIR` | Save main RAM (2 MB) as `DIR/ram_0001.bin`, ... For finding where a game keeps things, such as its `[result]`. |
 | `--frame-limit on` / `off` | In a window, run at the console's 60 frames a second (default on). `off` runs as fast as the computer can. |
 | `--smoothing predict` / `off` | Frame smoothing (default `predict`). On a screen faster than 60 Hz, the frames between the game's own updates are filled by carrying every shape forward along its recent motion, so motion is smooth with no added delay. The game's speed never changes. Needs the frame limit on. When a window closes, NativeTM prints how evenly pictures were shown and whether the sound ran dry. |
+| `--online-vehicles on` / `off` | Let both players bring an imported vehicle to an online match (default on, through NativeTM only). Off for one is off for both. |
 | `--stats FILE` | Vehicle and weapon numbers to change ([stats mods](modding.md)). A missing file is written with the game's own numbers. Off in online matches. |
 | `--late-input on` / `off` | Low-latency input (default on). After each picture is shown, NativeTM waits and reads the controllers as late as it safely can, so the game's next frame finishes just before it is due. It learns how long the game's frames take as it runs. That cuts the time from a press to the picture from about 17 ms to about 7 ms at 60 Hz. Needs the frame limit on, and is skipped in online matches and with `--input`. |
 | `--refresh-rate HZ` | How many pictures a second frame smoothing makes (30 to 500). Without it, as many as the screen shows, up to 240. They are evenly spaced at any rate, including 144 and 165. When the computer cannot draw them all, some are left out and the game keeps its speed. |
@@ -285,6 +286,9 @@ unpacks = "yes"                           # levels bring code of their own
 `src/runtime/menu_script.h` lists the steps. To try one without going online:
 `--menu "STEPS" --level N` (from 0), and `--menu-check 300` to let it take any
 cars and stop after 300 frames in the match.
+The check also says so when the level runs but `[result]` doesn't see the
+match, which would leave a ranked match without a winner. Run it on every level
+after changing `[result]`.
 
 `--leaderboard ranked` prints the ranked board for the current season: players placed after 10 ranked matches, by rating, 20 a page
 (`--page N`; `--season N` for a past season's final board; `ranked:GAME` for
@@ -347,8 +351,10 @@ winner = "u8 0x801F0001"      # 1 = controller 1 won, 2 = controller 2
 ```
 
 A game that keeps no single winner value can give one condition per
-controller instead of `winner`. Controller N won when its condition holds and
-the other's doesn't (both at once is no result):
+controller instead of `winner`. `over` is then true for as long as a match is
+on. Controller N won when its condition holds and the other's doesn't (both at
+once is no result), and nothing counts until both have been false in that
+match, so a car that is still loading hasn't lost:
 
 ```toml
 [result]
@@ -374,7 +380,7 @@ until the cars exist and goes null again the frame a car is destroyed:
 
 ```toml
 [result]
-over = "u8 0x8008683D == 12"       # in a Deathmatch
+over = "u32 0x800D2D40 == 3"       # in a two-player Deathmatch
 winner_1 = "u32 0x800D1CBC == 0"   # controller 2's car destroyed
 winner_2 = "u32 0x800D1C50 == 0"   # controller 1's car destroyed
 ```

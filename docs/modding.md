@@ -13,7 +13,8 @@ The game ids are `tm1`, `tm2`, `tm3`, `tm4` and `smallbrawl`.
 
 **Online matches use the original game.** Every kind of mod is off in them,
 direct matches and ranked alike, and a match doesn't start when the two
-players' programs differ.
+players' programs differ. The one thing you can bring is
+[an imported vehicle](#online-matches).
 
 # Stats mods
 
@@ -273,6 +274,27 @@ Twisted Metal III and Small Brawl.
 On car select you see your imported vehicle and its name, whichever car you
 move to. The driver's portrait in the first three games, the car info pages and the
 bars in Small Brawl are still those of the car you picked.
+
+### Online matches
+
+Set a vehicle to be driven by player 1 and you drive it in online matches of
+that game too, ranked or not. The other player can bring one as well.
+
+- You both need the disc of the game a vehicle comes from. Each PC makes the
+  vehicles from its own discs, and nothing from a disc is ever sent. If one of
+  you doesn't have the disc, that vehicle stays behind and its player drives
+  the car they pick.
+- It has the numbers and the special it gets when you import it. What you
+  changed yourself stays offline, and so do stats, file and code mods.
+- Before the match starts, both PCs check that they made exactly the same
+  vehicles. If they didn't, you both drive the game's own cars.
+- In a direct match with computer drivers, **Any rival** works too: whoever
+  hosts decides, and the computer picks from the games you both have.
+
+To keep imported vehicles out of your matches, turn off **Imported vehicles
+online** in Settings, System. They are then off for both of you.
+
+### The files
 
 The lists are `mods/tm1/imports.txt`, `mods/tm2/imports.txt`, `mods/tm3/imports.txt`,
 `mods/tm4/imports.txt` and `mods/smallbrawl/imports.txt` in NativeTM's data folder. The line

@@ -48,6 +48,8 @@
 #include "launcher_app.h"
 #include "unlocks.h"
 #include "imported.h"
+#include "online.h"
+#include "online_vehicles.h"
 #include "update.h"
 #include "updater.h"
 #include "config.h"
@@ -241,6 +243,8 @@ static std::string online_data_dir() {
     return dir.string();
 }
 
+static void use_online_vehicles(int argc, char** argv);
+
 int play_plugin(int argc, char** argv) {
     char lerr[1024];
     if (plugin_load(argv[2], lerr, sizeof lerr) != 0) {
@@ -253,6 +257,7 @@ int play_plugin(int argc, char** argv) {
     std::vector<char*> args{argv[0]};
     for (int i = 3; i < argc; ++i) args.push_back(argv[i]);
     args.push_back(nullptr);
+    use_online_vehicles(argc, argv);
     return nativetm_main(static_cast<int>(args.size()) - 1, args.data());
 }
 
@@ -332,10 +337,13 @@ struct Session {
     std::string plugin;  // built and ready to start
 };
 
-// A file from the disc, or the player's replacement for it.
-bool vehicle_file(const std::string& id, const std::string& disc_path, const std::string& path, std::vector<uint8_t>& out) {
-    std::ifstream mod(data_dir() / "mods" / id / "files" / path, std::ios::binary);
-    if (mod) {
+// A file from the disc, or (unless the original is asked for) the player's
+// replacement for it.
+bool vehicle_file(const std::string& id, const std::string& disc_path, const std::string& path, std::vector<uint8_t>& out,
+                  bool original = false) {
+    std::ifstream mod;
+    if (!original) mod.open(data_dir() / "mods" / id / "files" / path, std::ios::binary);
+    if (mod.is_open() && mod) {
         out.assign(std::istreambuf_iterator<char>(mod), {});
         return true;
     }
@@ -376,6 +384,74 @@ std::vector<nativetm::vehicles::NamedNumber> stat_numbers(const std::string& id,
 
 fs::path config_of(const std::string& id);
 
+// Every disc added in the menu, by its game, and the one being played.
+std::map<std::string, std::string> discs_by_game(const std::string& playing, const std::string& disc_path) {
+    std::map<std::string, std::string> discs{{playing, disc_path}};
+    std::istringstream ini(read_text(data_dir() / "launcher.ini"));
+    for (std::string line; std::getline(ini, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t eq = line.find('=');
+        if (line.rfind("disc.", 0) == 0 && eq != std::string::npos) discs.emplace(line.substr(5, eq - 5), line.substr(eq + 1));
+    }
+    return discs;
+}
+
+// Imported vehicles in online matches (src/vehicles/online.h): the game asks
+// for them once it has reached the other player.
+struct OnlineGarage {
+    std::string game;  // the one being played
+    std::map<std::string, std::string> discs;
+    std::map<std::string, std::vector<nativetm::vehicles::NamedNumber>> known;
+    // The original games' numbers; none for a disc that isn't there or is
+    // another release.
+    const std::vector<nativetm::vehicles::NamedNumber>& numbers(const std::string& id) {
+        const auto at = known.find(id);
+        if (at != known.end()) return at->second;
+        return known[id] = discs.count(id) ? stat_numbers(id, discs[id]) : std::vector<nativetm::vehicles::NamedNumber>{};
+    }
+} g_online_garage;
+
+void offer_vehicles(char* line, size_t cap) {
+    namespace veh = nativetm::vehicles;
+    std::vector<std::string> games;
+    for (const auto& [id, disc] : g_online_garage.discs)
+        if (!g_online_garage.numbers(id).empty()) games.push_back(id);
+    const std::string imports = read_text(data_dir() / "mods" / g_online_garage.game / "imports.txt");
+    std::snprintf(line, cap, "%s", veh::offer_line(veh::offer_from(imports, games, std::random_device{}())).c_str());
+}
+
+uint64_t make_online_vehicles(const char* const lines[2], int rivals, void (*give)(const char*)) {
+    namespace veh = nativetm::vehicles;
+    OnlineGarage& g = g_online_garage;
+    const veh::OnlineVehicles match = veh::agree_on_vehicles(veh::read_offer(lines[0]), veh::read_offer(lines[1]), g.game, rivals != 0);
+    for (const std::string& n : match.notes) std::printf("[nativetm] online: %s\n", n.c_str());
+    std::fflush(stdout);
+    if (match.list.empty() && !match.any.on) return 0;
+    const auto read = [&](const std::string& game, const std::string& path, std::vector<uint8_t>& out) {
+        return g.discs.count(game) && vehicle_file(game, g.discs[game], path, out, true);
+    };
+    const fs::path dir = data_dir() / g.game / "imported-online";
+    std::error_code ec;
+    fs::remove_all(dir, ec);  // nothing from an earlier match counts
+    const std::vector<std::string> made =
+        veh::make_imports(match.list, g.game, read, [&](const std::string& id) { return g.numbers(id); }, dir,
+                          [](const std::string& t) { std::printf("[nativetm] %s\n", t.c_str()); }, match.any);
+    for (const std::string& m : made) give(m.c_str());
+    return made.empty() ? 0 : veh::imports_fingerprint(made);
+}
+
+const RtOnlineVehicles g_online_vehicles = {offer_vehicles, make_online_vehicles};
+
+static void use_online_vehicles(int argc, char** argv) {
+    if (!has_option(argc, argv, "--net-host") && !has_option(argc, argv, "--net-join")) return;
+    std::string boot, err;
+    const KnownGame* game = identify_disc(argv[argc - 1], boot, err);
+    if (!game || !nativetm::vehicles::takes_imports(game->id)) return;
+    g_online_garage.game = game->id;
+    g_online_garage.discs = discs_by_game(game->id, argv[argc - 1]);
+    rt_online_vehicles = &g_online_vehicles;
+}
+
 // Reads the game from the disc and works out its build and options.
 bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std::string> passthrough, Session& s,
                      std::string& err) {
@@ -403,7 +479,7 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
         online = online || std::find(passthrough.begin(), passthrough.end(), option) != passthrough.end();
     const fs::path mods_dir = data_dir() / "mods" / s.game->id;
     if (online) {
-        if (fs::exists(mods_dir)) std::printf("[nativetm] online: mods are off; matches use the original game\n");
+        if (fs::exists(mods_dir)) std::printf("[nativetm] online: mods are off, except for imported vehicles\n");
         take("--file-mods", true);
         take("--stats", true);
     } else if (std::error_code ec; std::find(passthrough.begin(), passthrough.end(), "--file-mods") == passthrough.end() &&
@@ -481,13 +557,7 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
     // Vehicles from the other games.
     if (!online && nativetm::vehicles::takes_imports(s.game->id) && std::find(passthrough.begin(), passthrough.end(), "--vehicle") == passthrough.end()) {
         namespace veh = nativetm::vehicles;
-        std::map<std::string, std::string> discs{{s.game->id, disc_path}};
-        std::istringstream ini(read_text(data_dir() / "launcher.ini"));
-        for (std::string line; std::getline(ini, line);) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            const size_t eq = line.find('=');
-            if (line.rfind("disc.", 0) == 0 && eq != std::string::npos) discs.emplace(line.substr(5, eq - 5), line.substr(eq + 1));
-        }
+        std::map<std::string, std::string> discs = discs_by_game(s.game->id, disc_path);
         const auto read = [&](const std::string& game, const std::string& path, std::vector<uint8_t>& out) {
             return discs.count(game) && vehicle_file(game, discs[game], path, out);
         };
@@ -916,7 +986,7 @@ int main(int argc, char** argv) {
                                                "--dump", "--dump-every", "--memcard1", "--memcard2",
                                                "--dump-audio", "--server", "--server-key",
                                                "--online-data", "--name", "--dump-ram", "--own-view",
-                                               "--net-host", "--net-join", "--file-mods", "--stats", "--vehicle"};
+                                               "--net-host", "--net-join", "--net-delay", "--online-vehicles", "--file-mods", "--stats", "--vehicle"};
             for (const char* w : with_value)
                 if (a == w && i + 1 < argc) passthrough.push_back(argv[++i]);
         } else {
@@ -975,7 +1045,9 @@ int main(int argc, char** argv) {
         };
         const bool rebuild_flag = rebuild;
         host.stat_numbers = stat_numbers;
-        host.vehicle_file = vehicle_file;
+        host.vehicle_file = [](const std::string& id, const std::string& disc, const std::string& path, std::vector<uint8_t>& out) {
+            return vehicle_file(id, disc, path, out);
+        };
         host.stop_prepare = [] { g_stop_build = true; };
         host.prepare = [&](const std::string& disc, bool rebuild, const std::vector<std::string>& args,
                            const std::function<void(const std::string&)>& status, std::string& err) {

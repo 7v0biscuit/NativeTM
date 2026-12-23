@@ -35,7 +35,7 @@ cpu_speed = 8
 # Two-player Deathmatch. Each controller's car record has a pointer that is
 # null until the cars are created and goes null again the frame that car is
 # destroyed; during the loading screen both are null, so nothing counts.
-over = "u8 0x8008683D == 12"         # game state: 12 = in a Deathmatch
+over = "u32 0x800D2D40 == 3"         # game mode: 3 = two-player Deathmatch, on every level
 winner_1 = "u32 0x800D1CBC == 0"     # controller 2's car destroyed
 winner_2 = "u32 0x800D1C50 == 0"     # controller 1's car destroyed
 

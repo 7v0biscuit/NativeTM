@@ -239,7 +239,7 @@ public:
         std::vector<int> own;
         for (const Use& u : uses_)
             if (std::find(own.begin(), own.end(), u.image) == own.end()) own.push_back(u.image);
-        std::sort(own.begin(), own.end(), [&](int a, int b) { return area(a) > area(b); });
+        std::stable_sort(own.begin(), own.end(), [&](int a, int b) { return area(a) > area(b); });
         std::vector<uint8_t> taken(kPageWords * kPageRows, 0);
         int top = kPageRows;
         for (int i : own) {
@@ -389,7 +389,10 @@ Ball ball_around(const std::vector<Shape>& shapes) {
     if (shapes.empty()) return b;
     b = {(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2, 0};
     for (const Shape& s : shapes)
-        for (const Corner& c : s.at) b.r = std::max(b.r, int(std::ceil(std::hypot(std::hypot(float(c.x - b.x), float(c.y - b.y)), float(c.z - b.z)))));
+        for (const Corner& c : s.at) {
+            const double x = c.x - b.x, y = c.y - b.y, z = c.z - b.z;
+            b.r = std::max(b.r, int(std::ceil(std::sqrt(x * x + y * y + z * z))));  // hypot rounds differently between systems
+        }
     return b;
 }
 

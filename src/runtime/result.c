@@ -6,12 +6,15 @@
 static RecompResultReader s_reader;
 
 static int s_last, s_held;
+/* Both cars were in the match at once. Until then one may only be loading. */
+static int s_started;
 
 void rt_result_set_reader(const RecompResultReader* r) {
     if (r) s_reader = *r;
     else memset(&s_reader, 0, sizeof s_reader);
     s_last = RT_RESULT_NONE;
     s_held = 0;
+    s_started = 0;
 }
 
 int rt_result_settle(int verdict) {
@@ -28,6 +31,8 @@ int rt_result_has_reader(void) {
     return s_reader.over_bytes != 0 &&
            (s_reader.winner_bytes != 0 || (s_reader.p1_bytes != 0 && s_reader.p2_bytes != 0));
 }
+
+int rt_result_started(void) { return s_started; }
 
 static uint32_t read(uint32_t bytes, uint32_t addr) {
     bytes &= 0xFF;
@@ -64,8 +69,11 @@ int rt_result_poll(void) {
     if (s_reader.winner_bytes == 0) {
         const int p1 = rt_cond_holds(s_reader.p1_bytes, s_reader.p1_addr, s_reader.p1_value);
         const int p2 = rt_cond_holds(s_reader.p2_bytes, s_reader.p2_addr, s_reader.p2_value);
+        if (!p1 && !p2) s_started = 1;
+        if (!s_started) return RT_RESULT_NONE;
         return p1 && !p2 ? RT_RESULT_P1 : p2 && !p1 ? RT_RESULT_P2 : RT_RESULT_NONE;
     }
+    s_started = 1; /* a game that names the winner itself */
     const uint32_t w = read(s_reader.winner_bytes, s_reader.winner_addr);
     return w == 1 ? RT_RESULT_P1 : w == 2 ? RT_RESULT_P2 : RT_RESULT_NONE;
 }

@@ -32,10 +32,10 @@ and the frame-rate work also need changes per game.
      look, numbers and the nearest special (done for all five games).
      The computer can pick from every vehicle of every game, and bosses from
      every boss's. They bring their engine sounds, and car select
-     shows them (done). Next in online matches
+     shows them (done). Each player can bring one to an online match (done)
    - Vehicles people make themselves
    - Online matches use the original game: no mods and no changed numbers.
-     Ported vehicles are the one planned exception
+     Imported vehicles, with numbers nobody changed, are the one exception
 10. Online play
     - Matches in step, own view for each player, ranked 8-player lobbies,
       ratings, progression and leaderboards (done, for all five games)
