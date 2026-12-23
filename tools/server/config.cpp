@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <stdexcept>
 
 const char* default_config_text() {
     return "# NativeTM server settings. Restart the server after changing them.\n"
@@ -16,7 +17,9 @@ const char* default_config_text() {
            "# Players who can't go online any more, by name: banned = Name One, Name Two\n"
            "banned =\n"
            "\n"
-           "# Players sign in through one of these apps; fill in at least one.\n"
+           "# Players can make an account with a name and a password. To also offer\n"
+           "# Discord or GitHub, fill in the app you made there.\n"
+           "sign_up = yes\n"
            "discord_client_id =\n"
            "discord_client_secret =\n"
            "github_client_id =\n"
@@ -52,6 +55,10 @@ bool load_config(const std::string& path, Config& c, std::string& err) {
             if (k == "port") c.port = std::stoi(v);
             else if (k == "data") c.data = v;
             else if (k == "key") c.key = v;
+            else if (k == "sign_up") {
+                if (v != "yes" && v != "no") throw std::runtime_error("yes or no");
+                c.sign_up = v == "yes";
+            }
             else if (k == "discord_client_id") c.discord_client_id = v;
             else if (k == "discord_client_secret") c.discord_client_secret = v;
             else if (k == "github_client_id") c.github_client_id = v;

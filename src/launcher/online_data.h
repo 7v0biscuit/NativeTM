@@ -118,6 +118,12 @@ std::string ranked_text(const std::string& printed);
 // An online error ("[nativetm] online: ..."), capitalised, or "".
 std::string online_error(const std::string& printed);
 // The sign-in is waiting for the new account's name.
-bool asks_for_name(const std::string& printed);
+// What a sign-in is waiting for the player to type.
+enum class Asked { nothing, new_name, new_password, password_again, name, password, recovery };
+Asked asked_for(const std::string& printed);
+// The code a new account comes with, or "".
+std::string recovery_code(const std::string& printed);
+// Which ways of signing in the server takes. False: the line isn't about that.
+bool read_ways(const std::string& printed, bool& name, bool& discord, bool& github);
 
 }  // namespace nativetm::launcher

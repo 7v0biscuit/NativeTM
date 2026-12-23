@@ -1,5 +1,9 @@
 /* The launcher's online commands that don't run a game:
+     --sign-up [--name NAME]          (asks for a name and a password)
+     --sign-in name                   (asks for them)
      --sign-in discord|github [--name NAME]
+     --recover                        (a new password, with the recovery code)
+     --sign-in-ways                   (which of these the server takes)
      --profile [NAME]
      --profile-set name=..,icon=N,colour=N,title=N
      --sign-out
@@ -22,6 +26,12 @@ extern "C" {
 /* Whether this build has a NativeTM server built in (release builds). */
 int online_server_built_in(void);
 
+/* The key that server has, in hex, or "". */
+const char* online_built_in_key(void);
+/* Whether a server with this key answers at one of the addresses
+   ("HOST:PORT,HOST:PORT"; NULL for the built-in ones). Prints nothing. */
+int online_server_reach(const char* addresses, const char* key_hex);
+
 /* -1 when argv has no such command; otherwise runs it and returns the exit code. */
 int online_cli(int argc, char** argv);
 
@@ -37,7 +47,7 @@ typedef struct OnConn {
 int online_server_open(int argc, char** argv, OnConn* conn);
 /* Sends the saved token. 0 = signed in. */
 int online_server_auth(OnConn* conn, int quiet);
-int online_server_req(OnConn* conn, const OnMsg* req, OnMsg* reply); /* 0 = answered without an error */
+int online_server_req(OnConn* conn, const OnMsg* req, OnMsg* reply); /* 0 = answered without an error, -1 = refused, -2 = no answer */
 void online_server_close(OnConn* conn);
 
 #ifdef __cplusplus

@@ -53,12 +53,15 @@ TEST(online_signed_out_offers_sign_in_and_leaderboards) {
     for (int t : {0, 1, 2}) {
         m.set_tab(Model::kOnline, t);
         const std::vector<Item> list = m.items(4);
-        CHECK_EQ(int(list.size()), 2);
-        CHECK(list[0].title == "Sign in with Discord");
-        CHECK(list[0].action == Action::online_sign_in);
-        CHECK_EQ(list[0].arg, 0);
-        CHECK(list[1].title == "Sign in with GitHub");
-        CHECK_EQ(list[1].arg, 1);
+        CHECK_EQ(int(list.size()), 5);
+        const int args[] = {kSignUp, kSignInName, kSignInDiscord, kSignInGitHub, kRecover};
+        for (size_t i = 0; i < list.size(); ++i) {
+            CHECK(list[i].action == Action::online_sign_in);
+            CHECK_EQ(list[i].arg, args[i]);
+        }
+        CHECK(list[0].title == "Create an account");
+        CHECK(list[2].title == "Sign in with Discord");
+        CHECK(list[3].title == "Sign in with GitHub");
     }
     m.set_tab(Model::kOnline, 3);
     const std::vector<Item> boards = m.items(4);
@@ -68,6 +71,60 @@ TEST(online_signed_out_offers_sign_in_and_leaderboards) {
     CHECK_EQ(boards[0].arg, -1);
     CHECK(boards[1].title == "Ranked");
     CHECK_EQ(boards[1].arg, 0);
+}
+
+TEST(ways_to_sign_in_the_server_lacks_cannot_be_pressed) {
+    Model m(false);
+    OnlineState o;
+    o.available = true;
+    o.by_discord = o.by_github = false;
+    m.set_online(o);
+    std::vector<Item> list = m.items(4);
+    CHECK(list[0].action == Action::online_sign_in);
+    CHECK(list[2].action == Action::none);
+    CHECK(list[2].detail.find("server") != std::string::npos);
+    CHECK(list[3].action == Action::none);
+    o.by_discord = true;
+    o.by_name = false;  // an older server
+    m.set_online(o);
+    list = m.items(4);
+    CHECK(list[0].action == Action::none);
+    CHECK(list[1].action == Action::none);
+    CHECK(list[2].action == Action::online_sign_in);
+    CHECK(list[4].action == Action::none);
+    o.silent = true;
+    m.set_online(o);
+    CHECK(m.items(4)[0].title == "The server isn't answering");
+}
+
+TEST(passwords_are_typed_unseen) {
+    Model m(false);
+    m.ask_text("Your password", "", "", 8, 128, Action::online_name, true);
+    m.set_text_secret();
+    CHECK(m.key_label(10) == "q");  // no capital to begin with
+    m.type_text(" p\xC3\xA9ss wor ");
+    CHECK(m.text_shown() == std::string("\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2"));
+    CHECK(m.finish_text().action == Action::online_name);
+    CHECK(m.text() == " p\xC3\xA9ss wor ");  // spaces at the ends are part of it
+    m.forget_text();
+    CHECK(m.text().empty());
+    m.ask_text("Your name", "", "Rook", 3, 16, Action::online_name);
+    CHECK(m.text_shown() == "Rook");
+}
+
+TEST(the_recovery_code_stays_until_it_is_closed) {
+    Model m(false);
+    m.show_recovery("ABCD-EFGH-JKMN-PQRS");
+    CHECK(m.panel() == Model::Panel::info);
+    CHECK(m.panel_info() == InfoKind::recovery);
+    CHECK(m.recovery() == "ABCD-EFGH-JKMN-PQRS");
+    CHECK(m.input(Input::confirm).action == Action::copy_recovery);
+    CHECK(m.panel() == Model::Panel::info);
+    m.input(Input::left);
+    CHECK(m.panel() == Model::Panel::info);
+    m.input(Input::back);
+    CHECK(m.panel() == Model::Panel::none);
+    CHECK(m.recovery().empty());
 }
 
 TEST(online_has_one_ranked_match_for_all_games) {

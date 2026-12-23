@@ -383,6 +383,24 @@ int main(int argc, char** argv) {
         m.ask_text("Choose your name", "3 to 16 letters, digits, spaces, - and _. Everyone sees it.", "", 3, 16, Action::online_name);
         m.type_text("Road War");
     });
+    // Signing up.
+    const auto signed_out = [](Model& m) {
+        OnlineState o;
+        o.available = true;
+        o.by_github = false;
+        m.set_online(o);
+        m.set_profile(nullptr);
+        m.point(Model::kOnline, 0);
+    };
+    shot("sign-in", [&](Model& m, SceneState&) { signed_out(m); });
+    shot("sign-in-password", [&](Model& m, SceneState&) {
+        signed_out(m);
+        m.ask_text("Choose a password", "8 letters or more. Anything goes, spaces too.", "", 8, 128, Action::online_name, true);
+        m.set_text_secret();
+        m.type_text("road warden");
+        m.set_text_note("The two passwords aren't the same");
+    });
+    shot("sign-in-code", [&](Model& m, SceneState&) { m.show_recovery("7KQ2-M9XD-0RTV-HE4B"); });
     // The busy card.
     shot("getting-ready", [](Model&, SceneState& st) {
         st.busy = true;

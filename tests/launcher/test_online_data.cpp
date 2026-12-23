@@ -159,8 +159,19 @@ TEST(names_games_and_picks_out_lines) {
     CHECK(ranked_text("[nativetm] online: couldn't find the NativeTM server").empty());
     CHECK(online_error("[nativetm] online: couldn't find the NativeTM server") == "Couldn't find the NativeTM server");
     CHECK(online_error("[nativetm] ranked: lobby of 2 players:").empty());
-    CHECK(asks_for_name("[nativetm] choose a name for your profile: 3 to 16 letters, digits, spaces, - and _"));
-    CHECK(!asks_for_name("[nativetm] signed in as Rook"));
+    CHECK(asked_for("[nativetm] choose a name for your profile: 3 to 16 letters, digits, spaces, - and _") == Asked::new_name);
+    CHECK(asked_for("[nativetm] choose a password: 8 letters or more") == Asked::new_password);
+    CHECK(asked_for("[nativetm] type the password again") == Asked::password_again);
+    CHECK(asked_for("[nativetm] enter your name") == Asked::name);
+    CHECK(asked_for("[nativetm] enter your password") == Asked::password);
+    CHECK(asked_for("[nativetm] enter your recovery code") == Asked::recovery);
+    CHECK(asked_for("[nativetm] signed in as Rook") == Asked::nothing);
+    CHECK(recovery_code("[nativetm] recovery code: ABCD-EFGH-JKMN-PQRS") == "ABCD-EFGH-JKMN-PQRS");
+    CHECK(recovery_code("[nativetm] signed in as Rook").empty());
+    bool name = false, discord = true, github = false;
+    CHECK(read_ways("[nativetm] sign-in: name yes, discord no, github yes", name, discord, github));
+    CHECK(name && !discord && github);
+    CHECK(!read_ways("[nativetm] signed in as Rook", name, discord, github));
 }
 
 TEST(a_match_says_what_it_earned) {

@@ -243,7 +243,7 @@ int play_plugin(int argc, char** argv) {
 
 // Signing in, profiles and leaderboards need no game, so they run without a disc.
 static int online_command(int argc, char** argv) {
-    static const char* const commands[] = {"--sign-in", "--sign-out", "--delete-account",
+    static const char* const commands[] = {"--sign-in", "--sign-up", "--recover", "--sign-in-ways", "--sign-out", "--delete-account",
                                            "--profile", "--profile-set", "--leaderboard", "--ranked-pool", "--people"};
     bool any = false;
     for (const char* c : commands) any = any || has_option(argc, argv, c);

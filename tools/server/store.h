@@ -36,6 +36,9 @@ struct MatchRecord {
 struct Account {
     uint64_t id = 0;
     std::string provider, provider_user, name;
+    // NativeTM's own accounts (provider "name"), in hex: the salt their key was
+    // made with, and hashes of the key and of the recovery code.
+    std::string salt, key_hash, recovery_hash;
     int icon = 0, colour = 0, title = 0;
     long long xp = 0;
     int name_season = -1;  // the season the name was last changed in
@@ -83,6 +86,8 @@ public:
     bool save(std::string& err);
 
     Account* create(const std::string& provider, const std::string& user, const std::string& name);
+    // An account of NativeTM's own, with no Discord or GitHub behind it.
+    Account* create_named(const std::string& name);
     Account* by_id(uint64_t id);
     Account* by_provider(const std::string& provider, const std::string& user);
     Account* by_name(const std::string& name);  // ignoring case

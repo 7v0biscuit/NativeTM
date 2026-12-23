@@ -10,6 +10,7 @@
 #include "proc.h"
 #include "protocol.h"
 #include "session.h"
+#include "password.h"
 #include "signin.h"
 #include "udp.h"
 
@@ -38,7 +39,7 @@ static int has_arg(int argc, char** argv, const char* name) {
 int online_server_req(OnConn* conn, const OnMsg* req, OnMsg* reply) {
     if (on_request(conn->client, req, reply, net_now_ms, net_sleep_ms) != 0) {
         fprintf(stderr, "[nativetm] online: the NativeTM server didn't answer\n");
-        return -1;
+        return -2;
     }
     char why[256];
     if (on_get_str(reply, ON_F_ERROR, why, sizeof why)) {
@@ -133,6 +134,34 @@ static int answers(OnConn* conn) {
     return on_request(conn->client, &req, &reply, net_now_ms, net_sleep_ms) == 0;
 }
 
+const char* online_built_in_key(void) { return online_server_built_in() ? NATIVETM_SERVER_KEY : ""; }
+
+/* The next of "HOST:PORT,HOST:PORT", moving *at past it. 0 = no more. */
+static int next_address(const char** at, char* one, size_t cap) {
+    while (**at == ' ' || **at == ',') ++*at;
+    const size_t whole = strcspn(*at, ", "), n = whole < cap ? whole : cap - 1;
+    memcpy(one, *at, n);
+    one[n] = 0;
+    *at += whole;
+    return n > 0;
+}
+
+int online_server_reach(const char* addresses, const char* key_hex) {
+    uint8_t key[32];
+    char one[300];
+    if (!addresses) addresses = NATIVETM_SERVER;
+    if (parse_key(key_hex, key) != 0) return 0;
+    while (next_address(&addresses, one, sizeof one)) {
+        OnConn conn;
+        memset(&conn, 0, sizeof conn);
+        if (open_address(&conn, one, key) != 0) continue;
+        const int answered = answers(&conn);
+        close_connection(&conn);
+        if (answered) return 1;
+    }
+    return 0;
+}
+
 int online_server_open(int argc, char** argv, OnConn* conn) {
     memset(conn, 0, sizeof *conn);
     const char* server = arg_value(argc, argv, "--server");
@@ -151,15 +180,8 @@ int online_server_open(int argc, char** argv, OnConn* conn) {
        gets there: the first that answers is used. */
     const int several = strchr(server, ',') != NULL;
     int found = 0;
-    for (const char* at = server; *at;) {
-        while (*at == ' ' || *at == ',') ++at;
-        size_t n = strcspn(at, ", ");
-        if (!n) break;
-        char one[300];
-        if (n >= sizeof one) n = sizeof one - 1;
-        memcpy(one, at, n);
-        one[n] = 0;
-        at += strcspn(at, ", ");
+    char one[300];
+    for (const char* at = server; next_address(&at, one, sizeof one);) {
         const int opened = open_address(conn, one, key);
         if (opened < 0) return -1;
         if (opened > 0) continue;
@@ -191,7 +213,7 @@ static void print_rows(const OnMsg* m) {
 int online_server_auth(OnConn* conn, int quiet) {
     char token[128];
     if (!read_token(conn, token, sizeof token)) {
-        if (!quiet) fprintf(stderr, "[nativetm] online: sign in first (--sign-in discord or --sign-in github)\n");
+        if (!quiet) fprintf(stderr, "[nativetm] online: sign in first (--sign-up, or --sign-in name, discord or github)\n");
         return -1;
     }
     OnMsg req, reply;
@@ -229,9 +251,161 @@ static void open_browser(const char* url) {
     if (system(cmd) != 0) printf("[nativetm] open that address in your browser to sign in\n");
 }
 
+/* Asks for a whole line, so the menu, which reads this through a pipe, sees
+   the question and asks the player. A secret isn't shown in a terminal.
+   0 = there is no answer. */
+static int ask(const char* question, char* line, size_t cap, int secret) {
+    printf("[nativetm] %s\n", question);
+    fflush(stdout);
+    if (secret) on_terminal_echo(0);
+    const int got = fgets(line, (int)cap, stdin) != NULL;
+    if (secret) on_terminal_echo(1);
+    if (!got) return 0;
+    line[strcspn(line, "\r\n")] = 0;
+    return 1;
+}
+
+static const char* const choose_name = "choose a name for your profile: 3 to 16 letters, digits, spaces, - and _";
+
+/* A new password, typed twice. 0 = there is no answer. */
+static int ask_new_password(char* password, size_t cap) {
+    char again[ON_PASSWORD_MOST + 2];
+    for (;;) {
+        if (!ask("choose a password: 8 letters or more", password, cap, 1)) return 0;
+        if (strlen(password) < ON_PASSWORD_LEAST) {
+            fprintf(stderr, "[nativetm] online: a password is 8 letters or more\n");
+            continue;
+        }
+        if (!ask("type the password again", again, sizeof again, 1)) return 0;
+        const int same = strcmp(password, again) == 0;
+        on_forget(again, sizeof again);
+        if (same) return 1;
+        fprintf(stderr, "[nativetm] online: the two passwords aren't the same\n");
+    }
+}
+
+/* Puts the key that stands for the password in the message. */
+static int put_key(OnMsg* req, const char* password, const uint8_t salt[ON_SALT_BYTES]) {
+    uint8_t key[ON_KEY_BYTES];
+    if (on_password_key(password, salt, key) != 0) {
+        fprintf(stderr, "[nativetm] online: not enough memory to sign in\n");
+        return -1;
+    }
+    on_put_bytes(req, ON_F_KEY, key, sizeof key);
+    on_forget(key, sizeof key);
+    return 0;
+}
+
+/* Keeps the token a sign-in gave and says who that is. */
+static int signed_in_as(OnConn* conn, const OnMsg* reply) {
+    char token[128], who[64] = "", code[64];
+    if (!on_get_str(reply, ON_F_TOKEN, token, sizeof token) || write_token(conn, token) != 0) {
+        fprintf(stderr, "[nativetm] online: couldn't save the sign-in in %s\n", conn->data_dir);
+        return 1;
+    }
+    on_get_str(reply, ON_F_NAME, who, sizeof who);
+    printf("[nativetm] signed in as %s\n", who);
+    print_rows(reply);
+    if (on_get_str(reply, ON_F_RECOVERY, code, sizeof code)) {
+        printf("[nativetm] recovery code: %s\n", code);
+        printf("[nativetm] keep it: it is the only way back in if you lose the password (--recover)\n");
+    }
+    return 0;
+}
+
+/* A new account of NativeTM's own. */
+static int sign_up(OnConn* conn, const char* given) {
+    char name[64] = "", password[ON_PASSWORD_MOST + 2];
+    OnMsg req, reply;
+    for (;;) {
+        if (given) snprintf(name, sizeof name, "%s", given);
+        else if (!ask(choose_name, name, sizeof name, 0)) return 1;
+        /* Whether it is free, before asking for more. */
+        on_msg_init(&req, ON_SIGN_UP, 0);
+        on_put_str(&req, ON_F_NAME, name);
+        int rc = online_server_req(conn, &req, &reply);
+        if (rc == 0) {
+            uint8_t salt[ON_SALT_BYTES];
+            if (on_random(salt, sizeof salt) != 0 || !ask_new_password(password, sizeof password)) return 1;
+            on_msg_init(&req, ON_SIGN_UP, 0);
+            on_put_str(&req, ON_F_NAME, name);
+            on_put_bytes(&req, ON_F_SALT, salt, sizeof salt);
+            const int made = put_key(&req, password, salt);
+            on_forget(password, sizeof password);
+            if (made != 0) return 1;
+            rc = online_server_req(conn, &req, &reply);
+            if (rc == 0) return signed_in_as(conn, &reply);
+        }
+        if (rc == -2 || given) return 1;
+    }
+}
+
+static int name_sign_in(OnConn* conn) {
+    char name[64], password[ON_PASSWORD_MOST + 2];
+    OnMsg req, reply;
+    for (;;) {
+        if (!ask("enter your name", name, sizeof name, 0) || !ask("enter your password", password, sizeof password, 1)) return 1;
+        on_msg_init(&req, ON_NAME_SIGN_IN, 0);
+        on_put_str(&req, ON_F_NAME, name);
+        int rc = online_server_req(conn, &req, &reply);
+        if (rc == 0) {
+            uint8_t salt[ON_SALT_BYTES];
+            size_t n = 0;
+            if (!on_get_bytes(&reply, ON_F_SALT, salt, sizeof salt, &n) || n != sizeof salt) return 1;
+            const int made = put_key(&req, password, salt);
+            if (made != 0) return 1;
+            rc = online_server_req(conn, &req, &reply);
+            if (rc == 0) {
+                on_forget(password, sizeof password);
+                return signed_in_as(conn, &reply);
+            }
+        }
+        on_forget(password, sizeof password);
+        if (rc == -2) return 1;
+    }
+}
+
+/* A new password for an account, with its recovery code. */
+static int recover(OnConn* conn) {
+    char name[64], code[64], password[ON_PASSWORD_MOST + 2];
+    OnMsg req, reply;
+    for (;;) {
+        uint8_t salt[ON_SALT_BYTES];
+        if (!ask("enter your name", name, sizeof name, 0) || !ask("enter your recovery code", code, sizeof code, 0) ||
+            !ask_new_password(password, sizeof password) || on_random(salt, sizeof salt) != 0)
+            return 1;
+        on_msg_init(&req, ON_RECOVER, 0);
+        on_put_str(&req, ON_F_NAME, name);
+        on_put_str(&req, ON_F_RECOVERY, code);
+        on_put_bytes(&req, ON_F_SALT, salt, sizeof salt);
+        const int made = put_key(&req, password, salt);
+        on_forget(password, sizeof password);
+        if (made != 0) return 1;
+        const int rc = online_server_req(conn, &req, &reply);
+        if (rc == 0) return signed_in_as(conn, &reply);
+        if (rc == -2) return 1;
+    }
+}
+
+/* What the server signs people in with. */
+static int sign_in_ways(OnConn* conn) {
+    OnMsg req, reply;
+    on_msg_init(&req, ON_HELLO, 0);
+    if (online_server_req(conn, &req, &reply) != 0) return 1;
+    uint32_t own = 0;
+    char discord[128] = "", github[128] = "";
+    on_get_u32(&reply, ON_F_SIGN_UP, &own);
+    on_get_str(&reply, ON_F_DISCORD, discord, sizeof discord);
+    on_get_str(&reply, ON_F_GITHUB, github, sizeof github);
+    printf("[nativetm] sign-in: name %s, discord %s, github %s\n", own ? "yes" : "no", discord[0] ? "yes" : "no",
+           github[0] ? "yes" : "no");
+    return 0;
+}
+
 static int sign_in(OnConn* conn, const char* provider, const char* name) {
+    if (strcmp(provider, "name") == 0) return name_sign_in(conn);
     if (strcmp(provider, "discord") != 0 && strcmp(provider, "github") != 0) {
-        fprintf(stderr, "[nativetm] online: --sign-in takes discord or github\n");
+        fprintf(stderr, "[nativetm] online: --sign-in takes name, discord or github\n");
         return 2;
     }
     OnMsg req, reply;
@@ -285,26 +459,13 @@ static int sign_in(OnConn* conn, const char* provider, const char* name) {
             uint32_t need = 0;
             if (!on_get_u32(&reply, ON_F_NEED_NAME, &need) || !need) break;
         }
-        /* A new account: ask for a name. A whole line, so the menu, which
-           reads this through a pipe, sees it and asks the player. */
-        char line[64];
-        printf("[nativetm] choose a name for your profile: 3 to 16 letters, digits, spaces, - and _\n");
-        fflush(stdout);
-        if (!fgets(line, sizeof line, stdin)) return 1;
-        line[strcspn(line, "\r\n")] = 0;
+        char line[64];  /* a new account */
+        if (!ask(choose_name, line, sizeof line, 0)) return 1;
         on_msg_init(&req, ON_SIGN_IN, 0);
         on_put_str(&req, ON_F_NAME, line);
         name = NULL;
     }
-    char token[128], who[64] = "";
-    if (!on_get_str(&reply, ON_F_TOKEN, token, sizeof token) || write_token(conn, token) != 0) {
-        fprintf(stderr, "[nativetm] online: couldn't save the sign-in in %s\n", conn->data_dir);
-        return 1;
-    }
-    on_get_str(&reply, ON_F_NAME, who, sizeof who);
-    printf("[nativetm] signed in as %s\n", who);
-    print_rows(&reply);
-    return 0;
+    return signed_in_as(conn, &reply);
 }
 
 static int profile(OnConn* conn, const char* name) {
@@ -736,7 +897,7 @@ static int ranked(OnConn* conn, int argc, char** argv, const Pool* pool, const W
 
 int online_cli(int argc, char** argv) {
     int i;
-    enum { NONE, SIGN_IN, PROFILE, PROFILE_SET, SIGN_OUT, DELETE, RANKED, BOARD } cmd = NONE;
+    enum { NONE, SIGN_IN, PROFILE, PROFILE_SET, SIGN_OUT, DELETE, RANKED, BOARD, SIGN_UP, RECOVER, WAYS } cmd = NONE;
     const char* value = NULL;
     if ((i = has_arg(argc, argv, "--leaderboard"))) {
         cmd = BOARD;
@@ -744,6 +905,12 @@ int online_cli(int argc, char** argv) {
     } else if ((i = has_arg(argc, argv, "--ranked-pool"))) {
         cmd = RANKED;
         value = i + 1 < argc ? argv[i + 1] : "";
+    } else if (has_arg(argc, argv, "--sign-up")) {
+        cmd = SIGN_UP;
+    } else if (has_arg(argc, argv, "--recover")) {
+        cmd = RECOVER;
+    } else if (has_arg(argc, argv, "--sign-in-ways")) {
+        cmd = WAYS;
     } else if ((i = has_arg(argc, argv, "--sign-in"))) {
         cmd = SIGN_IN;
         value = i + 1 < argc ? argv[i + 1] : "";
@@ -780,6 +947,9 @@ int online_cli(int argc, char** argv) {
     int rc = 1;
     switch (cmd) {
         case SIGN_IN: rc = sign_in(&conn, value, arg_value(argc, argv, "--name")); break;
+        case SIGN_UP: rc = sign_up(&conn, arg_value(argc, argv, "--name")); break;
+        case RECOVER: rc = recover(&conn); break;
+        case WAYS: rc = sign_in_ways(&conn); break;
         case PROFILE: rc = profile(&conn, value); break;
         case PROFILE_SET: rc = profile_set(&conn, value); break;
         case SIGN_OUT: rc = sign_out(&conn, 0); break;

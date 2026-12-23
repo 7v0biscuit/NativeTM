@@ -9,6 +9,7 @@ struct Config {
     std::string data = "nativetm-server.dat";
     std::string key = "nativetm-server.key";
     std::vector<std::string> ranked_games;  // games whose ranked queue is open
+    bool sign_up = true;  // players can make an account with a name and a password
     std::string discord_client_id, discord_client_secret;
     std::string github_client_id, github_client_secret;
     std::string auth_url_base;  // empty: the real Discord and GitHub; tests point it at a fake

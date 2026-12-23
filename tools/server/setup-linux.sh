@@ -201,7 +201,8 @@ systemctl start nativetm-server-update.timer
 runs || fail "it doesn't stay up. What it says: journalctl -u nativetm-server -n 30"
 
 say "the server is running, and starts with this machine from now on"
-if ! grep -qE '^(discord|github)_client_id *= *[^ #]' "$DATA/server.conf" 2> /dev/null; then
-  say "nobody can sign in yet: fill in a sign-in app in $DATA/server.conf, then: sudo systemctl restart nativetm-server"
+if grep -qE '^sign_up *= *no' "$DATA/server.conf" 2> /dev/null &&
+   ! grep -qE '^(discord|github)_client_id *= *[^ #]' "$DATA/server.conf"; then
+  say "nobody can sign in: $DATA/server.conf has sign_up off and no Discord or GitHub app"
 fi
 say "what it says: journalctl -u nativetm-server -f"

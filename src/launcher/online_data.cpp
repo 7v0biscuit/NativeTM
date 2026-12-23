@@ -392,6 +392,32 @@ std::string online_error(const std::string& printed) {
     return e;
 }
 
-bool asks_for_name(const std::string& printed) { return starts(printed, "[nativetm] choose a name"); }
+Asked asked_for(const std::string& printed) {
+    static const std::pair<const char*, Asked> all[] = {
+        {"[nativetm] choose a name", Asked::new_name},
+        {"[nativetm] choose a password", Asked::new_password},
+        {"[nativetm] type the password again", Asked::password_again},
+        {"[nativetm] enter your name", Asked::name},
+        {"[nativetm] enter your password", Asked::password},
+        {"[nativetm] enter your recovery code", Asked::recovery}};
+    for (const auto& [words, what] : all)
+        if (starts(printed, words)) return what;
+    return Asked::nothing;
+}
+
+std::string recovery_code(const std::string& printed) {
+    std::string code = after(printed, "[nativetm] recovery code: ");
+    while (!code.empty() && std::isspace(static_cast<unsigned char>(code.back()))) code.pop_back();
+    return code;
+}
+
+bool read_ways(const std::string& printed, bool& name, bool& discord, bool& github) {
+    if (!starts(printed, "[nativetm] sign-in: ")) return false;
+    const auto has = [&](const char* way) { return printed.find(std::string(way) + " yes") != std::string::npos; };
+    name = has("name");
+    discord = has("discord");
+    github = has("github");
+    return true;
+}
 
 }  // namespace nativetm::launcher

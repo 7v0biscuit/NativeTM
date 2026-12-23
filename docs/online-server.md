@@ -10,21 +10,41 @@ Release downloads include it in the `server` folder, with this guide and
 `unlocks.txt`. To build it from source, build the `nativetm-server` target
 (see [building.md](building.md)).
 
+## Starting it
+
+Double-click `nativetm-server` in the download's `server` folder. That is all:
+players can make accounts with a name and a password, and all five games are
+open for ranked.
+
+- **You had a server before:** the new download looks for its folder (beside
+  the download, or in the folders above it) and carries on there, with the same
+  key, accounts and settings. If it can't find it, it says so: copy
+  `nativetm-server.key`, `nativetm-server.dat` and everything else from the old
+  folder next to the new program.
+- **playit.gg has to be running** on the same machine. The server checks by
+  itself, the way players' copies do, and says `players can connect` or what to
+  look at.
+- **Only one server runs at a time.** A second one says the first is already
+  running.
+
+The rest of this guide is for changing something, for a first server of your
+own, or for running it around the clock.
+
 ## 1. Settings
 
-Make a folder for the server, put `nativetm-server` in it and start it. The
-first run writes `server.conf` with every game open for ranked; fill in a
-sign-in app (step 3) and start it again. The settings:
+The first start writes `server.conf` next to the server's other files. Restart
+the server after changing it:
 
 ```ini
 port = 47631
 data = nativetm-server.dat       # accounts, ratings, seasons (saved after every change)
 key = nativetm-server.key        # the server's secret key, made on first run
 ranked_games = tm1, tm2, tm3, tm4, smallbrawl   # games ranked matches can be drawn from
-discord_client_id = ...
-discord_client_secret = ...
-github_client_id = ...
-github_client_secret = ...
+sign_up = yes                    # players can make an account with a name and a password
+discord_client_id =              # to also offer Discord or GitHub (step 3)
+discord_client_secret =
+github_client_id =
+github_client_secret =
 queue_wait = 60                  # seconds before a lobby starts with 4 to 7 players; twice this, and ratings no longer matter
 picture_limit_mb = 16            # the largest profile picture
 banned =                         # names that can't go online any more
@@ -64,9 +84,13 @@ to be rebuilt before players can connect again.
 On playit.gg's free plan the address is assigned to you; if it ever changes,
 update the `NATIVETM_SERVER` secret and publish a new release.
 
-## 3. Sign-in apps
+## 3. Signing in with Discord or GitHub
 
-Players sign in through Discord or GitHub in their browser. The page sends
+Players can always make an account in NativeTM itself. To offer Discord or
+GitHub as well, the server needs an app of yours on that site; until then the
+menu shows them as "Not yet".
+
+With these, players sign in through their browser. The page sends
 them back to NativeTM on their own PC, so both apps use the same redirect:
 
 ```
@@ -192,5 +216,9 @@ playit.gg agent for Windows can start with the PC as well.
   runs the server could read them there, and the menu says so.
 - **Reports:** when a player reports another, a line goes to
   `nativetm-server.dat.reports.txt`, with the picture's file if there is one.
+- **Accounts made in NativeTM:** passwords never reach the server. It keeps a
+  hash of a key that players' copies make from them, and one of the recovery
+  code. Someone who lost both can't be let back in. Ten wrong passwords for a
+  name in 15 minutes and that name has to wait.
 - **Closing an account:** add the player's name to `banned` in `server.conf`
   and restart the server.

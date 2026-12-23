@@ -988,7 +988,7 @@ const char* Scene::main_action(const Model& m) const {
             case Action::quit: act = "Quit"; break;
             case Action::reset_settings: act = "Reset"; break;
             case Action::update: act = "Update"; break;
-            case Action::online_sign_in: act = "Sign in"; break;
+            case Action::online_sign_in: act = it.arg == kSignUp ? "Create" : it.arg == kRecover ? "Start" : "Sign in"; break;
             case Action::online_sign_out: act = "Sign out"; break;
             case Action::online_ranked: act = "Find a match"; break;
             case Action::online_profile:
@@ -1055,7 +1055,7 @@ void Scene::draw_footer(Canvas& c, const Model& m, const SceneState& s, float en
         std::vector<Hint> out;
         const bool person = m.panel_info() == InfoKind::person, talk = m.panel_info() == InfoKind::talk;
         const bool board = m.panel_info() == InfoKind::leaderboard && m.online().signed_in;
-        const char* const does = person ? "Options" : talk ? "Write" : board ? "See their profile" : nullptr;
+        const char* const does = m.panel_info() == InfoKind::recovery ? "Copy it" : person ? "Options" : talk ? "Write" : board ? "See their profile" : nullptr;
         if (does && pad) out.push_back({1, "", does});
         if (does && !pad) out.push_back({0, "Enter", does});
         if (talk) out.push_back({0, "Up  Down", "Scroll"});

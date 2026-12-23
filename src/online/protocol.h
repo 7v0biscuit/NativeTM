@@ -32,7 +32,12 @@ enum {
     ON_PICTURE_CLEAR = 20,
     ON_PICTURE_GET = 21,   /* name -> hash, size, kind: then ON_RAW wants */
     ON_INVITE = 22,        /* name, pool, build: invite them to a friendly match */
-    ON_INVITE_ANSWER = 23  /* name, answer (1 yes, with pool and build; 0 no) */
+    ON_INVITE_ANSWER = 23, /* name, answer (1 yes, with pool and build; 0 no) */
+    /* NativeTM's own accounts. The key is made from the password on the
+       player's PC (src/online/password.h): the server never sees the password. */
+    ON_SIGN_UP = 24,       /* name -> nothing if it is free; name, salt, key -> token, profile, recovery code */
+    ON_NAME_SIGN_IN = 25,  /* name -> its salt; name, key -> token, profile */
+    ON_RECOVER = 26        /* name, recovery code, salt, key -> token, profile, a new recovery code */
 };
 
 /* Events from the server. */
@@ -97,7 +102,11 @@ enum {
     ON_F_PART = 46,         /* bytes: u16 part number, then up to ON_PART_BYTES of the picture */
     ON_F_WANT = 47,         /* bytes: u16 part numbers */
     ON_F_ANSWER = 48,       /* u32 */
-    ON_F_PICTURE_LIMIT = 49 /* u32: the largest picture the server takes, in bytes */
+    ON_F_PICTURE_LIMIT = 49, /* u32: the largest picture the server takes, in bytes */
+    ON_F_SALT = 50,         /* bytes: 16 */
+    ON_F_KEY = 51,          /* bytes: 32 */
+    ON_F_RECOVERY = 52,     /* str: gets an account back when its password is lost */
+    ON_F_SIGN_UP = 53       /* u32 1: new accounts with a name and a password can be made */
 };
 
 #endif

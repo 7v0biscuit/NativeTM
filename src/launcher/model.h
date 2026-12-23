@@ -33,7 +33,8 @@ enum class Action {
     surprise,        // let the launcher pick one of the ready games and start it
     show_disc,       // open the folder a game's disc image is in
     update,          // download the newer NativeTM release and restart into it
-    online_sign_in,      // arg 0: Discord, 1: GitHub
+    online_sign_in,      // arg: a SignIn
+    copy_recovery,       // the recovery code on show, to the clipboard
     online_profile,      // fetch and show the player's own profile
     online_ranked,       // join the ranked queue
     online_leaderboard,  // arg -1: Level, 0: Ranked
@@ -89,11 +90,15 @@ enum : unsigned {
 // order its keys are listed ("L1  /  R1" gives l1 then r1). Empty for others.
 std::vector<unsigned> line_buttons(const std::string& label);
 enum PersonTie { kAdd, kAccept, kRemove, kBlock, kUnblock, kReport };
-enum class InfoKind { keyboard, gamepad, about, leaderboard, lobby, person, talk };
+enum class InfoKind { keyboard, gamepad, about, leaderboard, lobby, person, talk, recovery };
+// The ways into an account: Action::online_sign_in's arg.
+enum SignIn { kSignInDiscord, kSignInGitHub, kSignUp, kSignInName, kRecover };
 // What the Online category knows, kept up to date by the app.
 struct OnlineState {
     bool available = false;  // this build has a NativeTM server set up
     bool signed_in = false;
+    // Which ways of signing in the server takes, and whether it isn't there.
+    bool by_name = true, by_discord = true, by_github = true, silent = false;
     std::vector<bool> ranked_open;  // per game: it can be drawn in ranked play
     struct Unlock {
         int kind = 0, id = 0, level = 1;  // kind: 0 icon, 1 colour, 2 title
@@ -260,6 +265,9 @@ public:
     std::string info_heading() const;
     // Opens an info panel, as pressing its row does.
     void open_info(InfoKind kind);
+    // A new account's recovery code, on show until its page is closed.
+    void show_recovery(const std::string& code);
+    const std::string& recovery() const { return recovery_; }
 
     // Online: what the category shows, and the pages the app fetched.
     void set_online(const OnlineState& o);
@@ -302,6 +310,11 @@ public:
     // app gets the action once the text is long enough and Done is pressed.
     void ask_text(const std::string& title, const std::string& about, const std::string& start, int at_least, int at_most,
                   Action done, bool anything = false);
+    // What is being asked for is a password: dots stand for its letters.
+    void set_text_secret();
+    bool text_secret() const { return text_secret_; }
+    std::string text_shown() const;
+    void forget_text() { text_.assign(text_.size(), '\0'), text_.clear(); }
     bool text_anything() const { return text_any_; }
     const std::string& text() const { return text_; }
     const std::string& text_title() const { return text_title_; }
@@ -461,7 +474,8 @@ private:
     float talk_at_ = 0, talk_most_ = 0;
     std::string text_, text_title_, text_about_, text_note_;
     int text_least_ = 0, text_most_ = 16, text_key_ = 10;
-    bool text_shift_ = true, text_any_ = false;
+    bool text_shift_ = true, text_any_ = false, text_secret_ = false;
+    std::string recovery_;
     Action text_done_ = Action::none;
     long long update_bytes_ = 0;
 };

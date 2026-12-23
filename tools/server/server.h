@@ -41,6 +41,7 @@ public:
         uint64_t account = 0;  // 0 until signed in
         std::string token;     // the token this session signed in with
         std::string pending_provider, pending_user;  // a new sign-in waiting for a name
+        int sign_ups = 0;  // accounts this session made
         uint64_t opened_ms = 0;
         bool playing = false;   // this session is a match client: lobby events go to it
         bool watching = false;  // this session is a menu left open: ON_EV_PEOPLE goes to it
@@ -67,6 +68,8 @@ private:
     void reply_error(Client& c, const OnMsg& req, const std::string& why);
     void hello(Client& c, const OnMsg& req);
     void sign_in(Client& c, const OnMsg& req);
+    // Signs the session in as `a` and answers with its token and profile.
+    void let_in(Client& c, const OnMsg& req, Account& a, const std::string& recovery);
     void auth(Client& c, const OnMsg& req);
     void profile_get(Client& c, const OnMsg& req);
     void profile_set(Client& c, const OnMsg& req);
@@ -78,6 +81,12 @@ private:
     void match_result(Client& c, const OnMsg& req);
     void relay(Client& c, const OnMsg& raw);
     void leaderboard(Client& c, const OnMsg& req);
+
+    // accounts.cpp: accounts with a name and a password
+    void sign_up(Client& c, const OnMsg& req);
+    void name_sign_in(Client& c, const OnMsg& req);
+    void recover(Client& c, const OnMsg& req);
+    bool may_try(uint64_t account);  // false: too many wrong passwords just now
 
     // people.cpp: friends, messages, pictures and invites
     void watch(Client& c, const OnMsg& req);
@@ -121,6 +130,8 @@ private:
         uint64_t since;
     };
     std::map<uint64_t, Invite> invites_;  // by who asked
+    std::map<uint64_t, std::deque<int64_t>> wrong_tries_;  // by account
+    std::deque<int64_t> sign_ups_;                         // when accounts were made
     uint64_t last_flush_ = 0;
     uint8_t secret_[32];
     int64_t fixed_now_;

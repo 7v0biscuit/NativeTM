@@ -158,6 +158,7 @@ private:
     // A player's picture in a circle; without one, their letter on their colour.
     void draw_face(Canvas& c, const Face* face, const std::string& name, const std::string& colour, float cx, float cy, float r, float alpha);
     const Face* face_of(const SceneState& s, const Person* p) const;
+    void stage_recovery(Canvas& c, const Model& m, Rect card, float alpha);
     void stage_text(Canvas& c, const Model& m, const SceneState& s, Rect card, float alpha);
     // Its pieces. order: when a piece comes in, after the ones before it.
     float arrive(int order) const;

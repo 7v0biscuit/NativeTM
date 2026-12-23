@@ -661,7 +661,7 @@ add_executable(nativetm-launcher-snapshot launcher/snapshot.cpp)
 target_link_libraries(nativetm-launcher-snapshot PRIVATE nativetm_launcher nativetm_vehicles)
 add_test(NAME xmb_menu_draws_frames
          COMMAND nativetm-launcher-snapshot ${CMAKE_CURRENT_BINARY_DIR}/launcher_frames)
-set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 69 frames")
+set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 72 frames")
 # The menu is drawn on several threads: the same frames under a race checker.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   get_target_property(launcher_sources nativetm_launcher SOURCES)
@@ -739,6 +739,14 @@ if(Python3_FOUND)
   add_test(NAME server_signin
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/server/signin.py
                    $<TARGET_FILE:nativetm-server> $<TARGET_FILE:launcher_spin>)
+  add_test(NAME server_accounts
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/server/accounts.py
+                   $<TARGET_FILE:nativetm-server> $<TARGET_FILE:launcher_spin>)
+  set_tests_properties(server_accounts PROPERTIES TIMEOUT 120)
+  add_test(NAME server_oneclick
+           COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/server/oneclick.py
+                   $<TARGET_FILE:nativetm-server> $<TARGET_FILE:launcher_spin>)
+  set_tests_properties(server_oneclick PROPERTIES TIMEOUT 180)
 endif()
 if(Python3_FOUND)
   # Ranked lobbies with the duel test program (built above, with a result reader).

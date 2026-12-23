@@ -129,6 +129,8 @@ void Scene::draw_stage(Canvas& c, const Model& m, const SceneState& s, float sho
     c.set_clip(card);
     if (open == Model::Panel::text) {
         stage_text(c, m, s, card, alpha);
+    } else if (open == Model::Panel::info && m.panel_info() == InfoKind::recovery) {
+        stage_recovery(c, m, card, alpha);
     } else if (open == Model::Panel::info && m.panel_info() == InfoKind::lobby) {
         stage_lobby(c, m, s, card, alpha);
     } else if (open == Model::Panel::info && m.panel_info() == InfoKind::talk) {
@@ -1316,18 +1318,35 @@ void Scene::stage_vehicle(Canvas& c, const Model& m, const SceneState& s, Rect c
     }
 }
 
+void Scene::stage_recovery(Canvas& c, const Model& m, Rect card, float alpha) {
+    const float x = card.x + 26 * u_, room = card.w - 52 * u_;
+    float y = stage_title(c, card, Model::info_title(InfoKind::recovery), 36 * u_, alpha, room) + 30 * u_;
+    y = stage_words(c, "Write this down or save it somewhere. If you ever lose your password, it is the only way back into your account.", x, y, room, 1, alpha, 4) + 10 * u_;
+    const Rect box{x, y, room, 96 * u_};
+    fill_round_rect(c, box, 12 * u_, rgb(6, 4, 5), 0.7f * alpha);
+    stroke_round_rect(c, box, 12 * u_, 1.6f * u_, accent_, 0.9f * alpha);
+    glow(c, box.x + box.w * 0.5f, box.y + box.h * 0.5f, box.w * 0.4f, accent_, 0.18f * alpha);
+    // In the plain letters: a 0 and a D have to look different.
+    float px = 32 * u_;
+    while (px > 12 * u_ && fonts_.ui.width(m.recovery(), px) > room - 40 * u_) px -= u_;
+    fonts_.ui.draw(c, m.recovery(), px, x + (room - fonts_.ui.width(m.recovery(), px)) * 0.5f, box.y + box.h * 0.5f + fonts_.ui.ascent(px) * 0.36f, kInk, alpha);
+    y += box.h + 34 * u_;
+    y = stage_words(c, "It isn't shown again. The server only keeps a scrambled copy, so nobody can look it up for you.", x, y, room, 2, alpha, 3);
+    stage_words(c, "A new password comes with a new code, and this one stops working.", x, y + 4 * u_, room, 3, alpha, 3);
+}
+
 void Scene::stage_text(Canvas& c, const Model& m, const SceneState& s, Rect card, float alpha) {
     const float x = card.x + 26 * u_, room = card.w - 52 * u_;
     float y = stage_title(c, card, m.text_title(), 36 * u_, alpha, room) + 30 * u_;
     y = stage_words(c, m.text_about(), x, y, room, 1, alpha, 2) + 4 * u_;
     // What is being typed, with room left and a blinking caret. A message can
     // take several lines; the last ones show.
-    const bool letter = m.text_anything();
+    const bool letter = m.text_anything() && !m.text_secret();
     const Rect box{x, y, room, (letter ? 104 : 54) * u_};
     fill_round_rect(c, box, 10 * u_, rgb(6, 4, 5), 0.7f * alpha);
     stroke_round_rect(c, box, 10 * u_, 1.6f * u_, m.text_note().empty() ? accent_ : kAmber, 0.9f * alpha);
     const float px = (letter ? 17 : 27) * u_, step = 23 * u_, base = box.y + (letter ? 88 : 36) * u_;
-    std::vector<std::string> shown = letter ? wrap(fonts_.ui, m.text(), px, room - 40 * u_) : std::vector<std::string>{m.text()};
+    std::vector<std::string> shown = letter ? wrap(fonts_.ui, m.text(), px, room - 40 * u_) : std::vector<std::string>{m.text_shown()};
     if (shown.empty()) shown.push_back("");
     const size_t most = letter ? 3 : 1, from = shown.size() > most ? shown.size() - most : 0;
     float at = letter ? box.y + 28 * u_ : base;
@@ -1335,7 +1354,7 @@ void Scene::stage_text(Canvas& c, const Model& m, const SceneState& s, Rect card
     at -= step;
     const float tw = fonts_.ui.width(shown.back(), px);
     if (still_ || std::fmod(s.time, 1.0) < 0.55) fill_rect(c, {x + 19 * u_ + tw, at - px * 0.86f, 2.5f * u_, px * 1.05f}, kHot, alpha);
-    const std::string left = std::to_string(m.text().size()) + " / " + std::to_string(m.text_limit());
+    const std::string left = m.text_secret() ? std::string() : std::to_string(m.text().size()) + " / " + std::to_string(m.text_limit());
     fonts_.body.draw(c, left, 13 * u_, box.x + box.w - 14 * u_ - fonts_.body.width(left, 13 * u_), base - 4 * u_, kMuted, alpha);
     y += box.h + 22 * u_;
     fonts_.ui.draw(c, m.text_note(), 14 * u_, x, y, kAmber, alpha);

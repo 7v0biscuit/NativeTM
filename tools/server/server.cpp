@@ -95,6 +95,7 @@ void Server::hello(Client& c, const OnMsg& req) {
     on_put_str(&r, ON_F_GITHUB, config_.github_client_id.c_str());
     on_put_str(&r, ON_F_DISCORD_AUTH, authorize_url(config_, "discord").c_str());
     on_put_str(&r, ON_F_GITHUB_AUTH, authorize_url(config_, "github").c_str());
+    if (config_.sign_up) on_put_u32(&r, ON_F_SIGN_UP, 1);
     on_put_u32(&r, ON_F_PICTURE_LIMIT, uint32_t(config_.picture_limit_mb) << 20);
     on_peer_reply(c.peer, &c.t, &r);
 }
@@ -192,17 +193,22 @@ void Server::sign_in(Client& c, const OnMsg& req) {
     }
     c.pending_provider.clear();
     c.pending_user.clear();
-    if (banned(*a)) {
+    let_in(c, req, *a, "");
+}
+
+void Server::let_in(Client& c, const OnMsg& req, Account& a, const std::string& recovery) {
+    if (banned(a)) {
         reply_error(c, req, "this account can't go online any more");
         return;
     }
-    c.account = a->id;
-    c.token = store_.issue_token(a->id);
+    c.account = a.id;
+    c.token = store_.issue_token(a.id);
     save();
     OnMsg r;
     on_msg_init(&r, req.type, req.id);
     on_put_str(&r, ON_F_TOKEN, c.token.c_str());
-    put_profile(r, *a, c.account == a->id);
+    if (!recovery.empty()) on_put_str(&r, ON_F_RECOVERY, recovery.c_str());
+    put_profile(r, a, true);
     on_peer_reply(c.peer, &c.t, &r);
 }
 
@@ -493,6 +499,9 @@ void Server::handle(Client& c, const OnMsg& req) {
     switch (req.type) {
         case ON_HELLO: hello(c, req); break;
         case ON_SIGN_IN: sign_in(c, req); break;
+        case ON_SIGN_UP: sign_up(c, req); break;
+        case ON_NAME_SIGN_IN: name_sign_in(c, req); break;
+        case ON_RECOVER: recover(c, req); break;
         case ON_AUTH: auth(c, req); break;
         case ON_PROFILE_GET: profile_get(c, req); break;
         case ON_PROFILE_SET: profile_set(c, req); break;

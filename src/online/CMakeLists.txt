@@ -13,7 +13,7 @@ add_library(monocypher STATIC ${monocypher_SOURCE_DIR}/src/monocypher.c)
 target_include_directories(monocypher PUBLIC ${monocypher_SOURCE_DIR}/src)
 set_target_properties(monocypher PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-add_library(nativetm_online STATIC wire.c session.c request.c signin.c cli.c proc.c)
+add_library(nativetm_online STATIC wire.c session.c request.c signin.c password.c cli.c proc.c)
 set_source_files_properties(cli.c PROPERTIES COMPILE_DEFINITIONS
   "NATIVETM_SERVER=\"${NATIVETM_SERVER}\";NATIVETM_SERVER_KEY=\"${NATIVETM_SERVER_KEY}\"")
 target_include_directories(nativetm_online PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

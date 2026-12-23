@@ -144,7 +144,7 @@ Prefer the command line? Give NativeTM a disc image and it skips the menu: `Nati
 - **Friends and messages,** which wait for a friend who is offline.
 - **Friendly matches** by invitation, with no rating at stake.
 - **Block and report** when you need to.
-- **Sign in** with Discord or GitHub. There are no ports to open.
+- **Sign up in the menu** with a name and a password (from the next release), or sign in with Discord or GitHub. There are no ports to open.
 
 </td>
 </tr>

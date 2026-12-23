@@ -339,18 +339,28 @@ int run_launcher(const LauncherHost& host) {
         std::mutex mutex;
         std::vector<std::string> lines;
         std::string error;
-        bool wants_name = false;  // the sign-in is waiting for a name
+        nativetm::launcher::Asked asked = nativetm::launcher::Asked::nothing;  // what the sign-in is waiting for
+        std::string recovery;  // the code that came with the account
         Lobby lobby;
         bool lobby_changed = false;
     };
     auto feed = std::make_shared<OnlineFeed>();
     std::vector<bool> ranked_open;
     for (const GameSlot& g : model.games()) ranked_open.push_back(host.ranked_open && host.ranked_open(g.id));
+    // How the server signs people in, asked for while nobody is.
+    struct {
+        bool name = true, discord = true, github = true, silent = false;
+        double next = 0;
+    } ways;
     auto refresh_online = [&] {
         OnlineState o;
         o.available = host.online_available;
         o.signed_in = o.available && host.online_signed_in && host.online_signed_in();
         o.ranked_open = ranked_open;
+        o.by_name = ways.name;
+        o.by_discord = ways.discord;
+        o.by_github = ways.github;
+        o.silent = ways.silent;
         o.unlocks = host.unlocks;
         model.set_online(o);
         if (!o.signed_in) {
@@ -398,6 +408,14 @@ int run_launcher(const LauncherHost& host) {
                 if (ok && read_board(lines, rows)) page = {true, false, "", rows};
                 else if (!page.known) page.note = err.empty() ? "The leaderboard couldn't be read" : err;
                 model.set_board(board, page);
+            });
+        } else if (!signed_in && st.time >= ways.next) {
+            ways.next = st.time + 1e9;
+            fetch({"--sign-in-ways"}, [&](bool ok, const std::vector<std::string>& lines, const std::string&) {
+                for (const std::string& l : lines) nativetm::launcher::read_ways(l, ways.name, ways.discord, ways.github);
+                ways.silent = !ok;
+                ways.next = st.time + (ok ? 600 : 15);
+                refresh_online();
             });
         } else if (signed_in && want_profile) {
             want_profile = false;
@@ -1124,10 +1142,11 @@ int run_launcher(const LauncherHost& host) {
         }
         if (r.action == Action::online_name && naming) {
             naming = false;
-            offered_name = model.text();
-            if (host.answer_online) host.answer_online(offered_name);
+            if (!model.text_secret() && !model.text_anything()) offered_name = model.text();
+            if (host.answer_online) host.answer_online(model.text());
+            model.forget_text();
             st.busy_title = "Signing in";
-            set_status("Making your profile", false, 0);
+            set_status("One moment", false, 0);
             return;
         }
         switch (r.action) {  // the other players: none of these wait for anything
@@ -1159,6 +1178,10 @@ int run_launcher(const LauncherHost& host) {
             tell({"no", model.about()});
             return;
         }
+        case Action::copy_recovery:
+            if (SDL_SetClipboardText(model.recovery().c_str())) set_status("Copied. Paste it somewhere safe", false, 6);
+            else set_status("It couldn't be copied, so write it down", true, 8);
+            return;
         case Action::choose_picture:
             if (r.arg == 0) {
                 open_dialog(kForPicture);
@@ -1405,9 +1428,17 @@ int run_launcher(const LauncherHost& host) {
             std::vector<std::string> args;
             std::string doing;
             if (a == Action::online_sign_in) {
-                args = {"--sign-in", r.arg == 1 ? "github" : "discord"};
-                doing = std::string("Finish signing in in your browser. ") + (st.pad_hints ? "Circle" : "Esc") + " stops waiting.";
-                st.busy_title = std::string("Signing in with ") + (r.arg == 1 ? "GitHub" : "Discord");
+                using namespace nativetm::launcher;
+                if (r.arg == kSignInDiscord || r.arg == kSignInGitHub) {
+                    args = {"--sign-in", r.arg == kSignInGitHub ? "github" : "discord"};
+                    doing = std::string("Finish signing in in your browser. ") + (st.pad_hints ? "Circle" : "Esc") + " stops waiting.";
+                    st.busy_title = std::string("Signing in with ") + (r.arg == kSignInGitHub ? "GitHub" : "Discord");
+                } else {
+                    if (r.arg == kSignInName) args = {"--sign-in", "name"};
+                    else args = {r.arg == kSignUp ? "--sign-up" : "--recover"};
+                    doing = "Connecting";
+                    st.busy_title = r.arg == kSignUp ? "Your account" : r.arg == kRecover ? "A new password" : "Signing in";
+                }
                 st.busy_since = st.time;
             } else if (a == Action::online_sign_out) {
                 args = {"--sign-out"};
@@ -1421,7 +1452,8 @@ int run_launcher(const LauncherHost& host) {
                 std::lock_guard<std::mutex> lock(feed->mutex);
                 feed->lines.clear();
                 feed->error.clear();
-                feed->wants_name = false;
+                feed->asked = nativetm::launcher::Asked::nothing;
+                feed->recovery.clear();
             }
             offered_name.clear();
             naming = false;
@@ -1437,7 +1469,8 @@ int run_launcher(const LauncherHost& host) {
                             std::lock_guard<std::mutex> lock(feed->mutex);
                             feed->lines.push_back(l);
                             if (const std::string e = online_error(l); !e.empty()) feed->error = e;
-                            if (asks_for_name(l)) feed->wants_name = true;
+                            if (const auto what = nativetm::launcher::asked_for(l); what != nativetm::launcher::Asked::nothing) feed->asked = what;
+                            if (const std::string code = nativetm::launcher::recovery_code(l); !code.empty()) feed->recovery = code;
                         },
                         false, err);
                     if (code != 0 && err.empty()) {
@@ -1453,8 +1486,10 @@ int run_launcher(const LauncherHost& host) {
                     if (naming) model.close_panel();  // the server went away while the player was typing
                     naming = false;
                     OnlineProfile p;
+                    std::string code;
                     {
                         std::lock_guard<std::mutex> lock(feed->mutex);
+                        code.swap(feed->recovery);
                         if (ok) read_profile(feed->lines, p);
                     }
                     refresh_online();
@@ -1467,6 +1502,7 @@ int run_launcher(const LauncherHost& host) {
                     }
                     if (!p.name.empty() && a != Action::online_sign_out) model.set_profile(&p);
                     want_profile = p.name.empty();
+                    if (!code.empty()) model.show_recovery(code);
                     if (a != Action::online_look) want_board[0] = want_board[1] = true;
                     set_status(a == Action::online_sign_in    ? "Signed in" + (p.name.empty() ? std::string() : " as " + p.name)
                                : a == Action::online_sign_out ? std::string("Signed out")
@@ -1880,14 +1916,28 @@ int run_launcher(const LauncherHost& host) {
                 if (feed->lobby.me.empty() && model.profile()) feed->lobby.me = model.profile()->name;
                 model.set_lobby(feed->lobby);
             }
-            if (feed->wants_name && online_busy) {
-                feed->wants_name = false;
+            using nativetm::launcher::Asked;
+            if (const Asked what = feed->asked; what != Asked::nothing && online_busy) {
+                feed->asked = Asked::nothing;
                 naming = true;
                 st.busy_title.clear();
                 st.busy_since = st.time;
-                model.ask_text("Choose your name", "3 to 16 letters, digits, spaces, - and _. Everyone online sees it.", offered_name, 3, 16,
-                               Action::online_name);
-                model.set_text_note(offered_name.empty() ? "" : feed->error);  // why the last one wasn't taken
+                switch (what) {
+                case Asked::name: model.ask_text("Your name", "The one your account has.", offered_name, 3, 16, Action::online_name); break;
+                case Asked::password: model.ask_text("Your password", "For " + offered_name + ".", "", 1, 128, Action::online_name, true); break;
+                case Asked::new_password:
+                    model.ask_text("Choose a password", "8 letters or more. Anything goes, spaces too.", "", 8, 128, Action::online_name, true);
+                    break;
+                case Asked::password_again: model.ask_text("Once more", "Type the same password again.", "", 1, 128, Action::online_name, true); break;
+                case Asked::recovery:
+                    model.ask_text("Your recovery code", "The 16 letters and digits you got with your account.", "", 16, 40, Action::online_name, true);
+                    break;
+                default:
+                    model.ask_text("Choose your name", "3 to 16 letters, digits, spaces, - and _. Everyone online sees it.", offered_name, 3, 16,
+                                   Action::online_name);
+                }
+                if (what == Asked::password || what == Asked::new_password || what == Asked::password_again) model.set_text_secret();
+                model.set_text_note(feed->error);  // why the last answer wasn't taken
                 feed->error.clear();
                 st.status.clear();
             }

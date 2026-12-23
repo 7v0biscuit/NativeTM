@@ -271,9 +271,20 @@ std::vector<Item> Model::items(int category) const {
         const auto open = [&](size_t g) { return g < online_.ranked_open.size() && online_.ranked_open[g]; };
         const int t = tab_[kOnline];
         if (t < 3 && !online_.signed_in) {
-            section = "Sign in to play";
-            add(Icon::person, "Sign in with Discord", "Opens in your browser", Action::online_sign_in, 0);
-            add(Icon::person, "Sign in with GitHub", "Opens in your browser", Action::online_sign_in, 1);
+            const auto way = [&](bool has, Icon icon, const char* title, const char* about, int arg) {
+                add(icon, title, has ? about : "The server doesn't offer this yet", has ? Action::online_sign_in : Action::none, arg, has ? "" : "Not yet");
+            };
+            if (online_.silent) {
+                section = "Online";
+                add(Icon::globe, "The server isn't answering", "NativeTM keeps trying", Action::none, 0);
+            }
+            section = "New here";
+            way(online_.by_name, Icon::person, "Create an account", "Just a name and a password", kSignUp);
+            section = "Sign in";
+            way(online_.by_name, Icon::card, "Sign in", "With your name and password", kSignInName);
+            way(online_.by_discord, Icon::globe, "Sign in with Discord", "Opens in your browser", kSignInDiscord);
+            way(online_.by_github, Icon::globe, "Sign in with GitHub", "Opens in your browser", kSignInGitHub);
+            way(online_.by_name, Icon::reset, "Forgot your password?", "Your recovery code gets you back in", kRecover);
             break;
         }
         if (t == 0) {
@@ -786,6 +797,15 @@ Request Model::input(Input in) {
             panel_ = Panel::none;
             return {Action::online_leave, 0};
         }
+        if (panel_info_ == InfoKind::recovery) {
+            // Shown this once, so only Back closes it.
+            if (in == Input::confirm) return {Action::copy_recovery, 0};
+            if (in == Input::back) {
+                recovery_.clear();
+                panel_ = Panel::none;
+            }
+            return {};
+        }
         if (panel_info_ == InfoKind::leaderboard) {
             const std::vector<BoardRow>& rows = boards_[board_shown() == 1].board.rows;
             if (is_list_key(in)) {
@@ -1118,6 +1138,7 @@ const char* Model::info_title(InfoKind kind) {
     switch (kind) {
     case InfoKind::keyboard: return "Keyboard";
     case InfoKind::gamepad: return "Gamepad";
+    case InfoKind::recovery: return "Your recovery code";
     default: return "About NativeTM";
     }
 }
@@ -1162,6 +1183,7 @@ int Model::board_shown() const {
 void Model::ask_text(const std::string& title, const std::string& about, const std::string& start, int at_least, int at_most,
                      Action done, bool anything) {
     text_any_ = anything;
+    text_secret_ = false;
     text_ = start;
     text_title_ = title;
     text_about_ = about;
@@ -1173,6 +1195,24 @@ void Model::ask_text(const std::string& title, const std::string& about, const s
     text_shift_ = start.empty();
     panel_ = Panel::text;
     panel_open_ = 0;
+}
+
+void Model::set_text_secret() {
+    text_secret_ = true;
+    text_shift_ = false;
+}
+
+std::string Model::text_shown() const {
+    if (!text_secret_) return text_;
+    std::string dots;
+    for (const char c : text_)
+        if ((static_cast<unsigned char>(c) & 0xC0) != 0x80) dots += "\xE2\x80\xA2";
+    return dots;
+}
+
+void Model::show_recovery(const std::string& code) {
+    recovery_ = code;
+    open_info(InfoKind::recovery);
 }
 
 std::string Model::key_label(int key) const {
@@ -1217,7 +1257,7 @@ void Model::type_text(const std::string& utf8) {
 Request Model::finish_text() {
     if (panel_ != Panel::text) return {};
     std::string trimmed = text_;
-    while (!trimmed.empty() && trimmed.back() == ' ') trimmed.pop_back();
+    while (!text_secret_ && !trimmed.empty() && trimmed.back() == ' ') trimmed.pop_back();
     if (int(trimmed.size()) < text_least_) {
         text_note_ = text_least_ == 1 ? std::string("Write something first") : "At least " + std::to_string(text_least_) + " letters";
         return {};
@@ -1247,7 +1287,7 @@ void Model::text_input(Input in) {
         // A whole letter, however many bytes it takes.
         while (!text_.empty() && (static_cast<unsigned char>(text_.back()) & 0xC0) == 0x80) text_.pop_back();
         if (!text_.empty()) text_.pop_back();
-        if (text_.empty()) text_shift_ = true;
+        if (text_.empty()) text_shift_ = !text_secret_;
         return;
     case Input::prev_tab:
     case Input::next_tab: text_shift_ = !text_shift_; return;
@@ -1544,7 +1584,10 @@ Model::Detail Model::detail() const {
             d.about = it.detail + (it.detail.rfind("Needs", 0) == 0 ? ". Add one under Games first." : ".");
         break;
     case Action::online_sign_in:
-        d.about = "Your browser opens to sign you in. NativeTM never sees your password and only keeps your account's number.";
+        if (it.arg == kSignUp) d.about = "Pick a name nobody else has and a password. No e-mail, no browser. The name is what everyone online sees.";
+        else if (it.arg == kSignInName) d.about = "For an account made in NativeTM. Your password stays on this PC: the server only gets a key made from it.";
+        else if (it.arg == kRecover) d.about = "Type the recovery code you got with your account and choose a new password. Every PC signed in with the old one is signed out.";
+        else d.about = "Your browser opens to sign you in, or to make your account if you're new. NativeTM never sees that password and only keeps your account's number.";
         d.lines = {{"Ranked", "One rating and tier across all five games"}, {"Progress", "XP and levels, with colours and titles to unlock"},
                    {"Seasons", "A new one every three months"}};
         break;

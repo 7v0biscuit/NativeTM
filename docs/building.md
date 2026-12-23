@@ -23,7 +23,7 @@ D-pad or the left stick move; Enter, Space, Cross or Start choose; Esc,
 Backspace, Circle or a right click go back. The mouse points and clicks, and
 the wheel scrolls. F11 or Alt+Enter switches full screen.
 
-**Online** signs in with Discord or GitHub, shows your profile, finds a ranked
+**Online** makes an account with a name and a password or signs in with Discord or GitHub, shows your profile, finds a ranked
 match and opens the Level and Ranked leaderboards, which anyone can view.
 **Find a ranked match** gets every game you added a disc for ready, joins the
 queue and shows the lobby, bracket and each match's draw as they come; each
@@ -267,7 +267,7 @@ the boards from when each game had its own queue). `--leaderboard
 level` lists everyone by XP. `--profile NAME` shows anyone's profile;
 `--profile` alone shows your own. Neither needs signing in.
 
-The NativeTM download runs `--sign-in`, `--sign-out`, `--profile`,
+The NativeTM download runs `--sign-up`, `--recover`, `--sign-in`, `--sign-out`, `--profile`,
 `--profile-set` and `--leaderboard` without a disc, and keeps the sign-in in
 an `online` folder in your user data folder unless `--online-data DIR` says
 otherwise.

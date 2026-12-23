@@ -17,6 +17,32 @@ std::string temp_path(const char* name) {
 
 }  // namespace
 
+TEST(password_accounts_are_kept) {
+    const std::string path = temp_path("password.dat");
+    std::remove(path.c_str());
+    std::string err;
+    Store s;
+    CHECK(s.load(path, err));
+    Account* a = s.create_named("Rivet");
+    CHECK(a != nullptr);
+    Account* other = s.create_named("Moth");
+    CHECK(other != nullptr && other->provider_user != a->provider_user);
+    CHECK(s.create_named("rivet") == nullptr);
+    a->salt = "00112233445566778899aabbccddeeff";
+    a->key_hash = std::string(64, 'a');
+    a->recovery_hash = std::string(64, 'b');
+    CHECK(s.save(err));
+    Store t;
+    CHECK(t.load(path, err));
+    Account* b = t.by_name("RIVET");
+    CHECK(b != nullptr);
+    CHECK_EQ(b->salt, a->salt);
+    CHECK_EQ(b->key_hash, a->key_hash);
+    CHECK_EQ(b->recovery_hash, a->recovery_hash);
+    CHECK(t.by_name("Moth")->key_hash.empty());
+    std::remove(path.c_str());
+}
+
 TEST(save_and_load_round_trip) {
     const std::string path = temp_path("a.dat");
     std::remove(path.c_str());
