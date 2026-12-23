@@ -137,6 +137,12 @@ Vehicle car() {
 }
 }  // namespace
 
+// Closed again at once: Windows won't delete a file that is still open.
+static std::string contents_of(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
 TEST(only_the_close_whole_car_is_read) {
     const Vehicle v = car();
     CHECK_EQ(int(v.parts.size()), 4);  // body, wheel, flag, beam: no far level, wreck or effect
@@ -899,8 +905,7 @@ TEST(imported_vehicles_are_made_for_twisted_metal_3) {
     if (made.size() != 1) return;
     CHECK(asked.find("OUTLAW") != std::string::npos);  // it handles like the same driver's car there
     const std::filesystem::path folder = made[0].substr(2);
-    std::ifstream own(folder / "numbers.txt");
-    const std::string text{std::istreambuf_iterator<char>(own), {}};
+    const std::string text = contents_of(folder / "numbers.txt");
     CHECK(text == "name = OUTLAW 2\narmor = 7000\nengine_power = 900\nspecial = 8\n");
     CHECK(std::filesystem::file_size(folder / "car.bin") > 1000);
     std::filesystem::remove_all(dir);
@@ -1001,11 +1006,10 @@ TEST(imported_vehicles_are_made_for_twisted_metal_4) {
     CHECK_EQ(int(made.size()), 10);  // player 1's, the list of drivers, and eight for the computer
     if (made.size() != 10) return;
     CHECK(made[1].rfind("files=", 0) == 0 && made[2].rfind("c1=", 0) == 0);
-    std::ifstream own(std::filesystem::path(made[0].substr(2)) / "numbers.txt");
-    const std::string text{std::istreambuf_iterator<char>(own), {}};
+    const std::string text = contents_of(std::filesystem::path(made[0].substr(2)) / "numbers.txt");
     CHECK(text.find("driver = Axel \nfile = 1\n") != std::string::npos);  // not the game's own Axel
-    std::ifstream in(std::filesystem::path(made[1].substr(6)) / "DATA" / "MAIN.MR", std::ios::binary);
-    const Bytes changed{std::istreambuf_iterator<char>(in), {}};
+    const std::string written = contents_of(std::filesystem::path(made[1].substr(6)) / "DATA" / "MAIN.MR");
+    const Bytes changed(written.begin(), written.end());
     MrTree t;
     CHECK(read_mr_tree(changed, t));
     MrTree& now = *t.child("objects")->child("car")->child("characters");

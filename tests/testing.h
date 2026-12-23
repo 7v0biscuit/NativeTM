@@ -4,6 +4,7 @@
 //   int main() { return run_all_tests(); }
 #pragma once
 #include <cstdio>
+#include <exception>
 #include <functional>
 #include <sstream>
 #include <string>
@@ -75,7 +76,11 @@ inline int run_all_tests() {
     int failed_cases = 0;
     for (auto& c : testing::registry()) {
         int before = testing::failures();
-        c.fn();
+        try {
+            c.fn();
+        } catch (const std::exception& e) {
+            testing::fail(c.name, 0, std::string("stopped: ") + e.what());
+        }
         bool ok = testing::failures() == before;
         std::printf("[%s] %s\n", ok ? " OK " : "FAIL", c.name);
         if (!ok) ++failed_cases;
