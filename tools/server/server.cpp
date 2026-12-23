@@ -576,9 +576,14 @@ void Server::step() {
     for (uint64_t a : left) went_away(a);
 }
 
-void Server::run() {
-    for (;;) {
+void Server::run(const volatile std::sig_atomic_t* stop) {
+    while (!*stop) {
         step();
         net_sleep_ms(1);
     }
+    for (auto& [k, c] : clients_)
+        if (c->watching && c->account) social_.seen(c->account, now_s());
+    std::string err;
+    if (!social_.save(err)) std::fprintf(stderr, "[server] %s\n", err.c_str());
+    save();
 }

@@ -26,6 +26,8 @@ discord_client_secret = ...
 github_client_id = ...
 github_client_secret = ...
 queue_wait = 60                  # seconds before a lobby starts with 4 to 7 players
+picture_limit_mb = 16            # the largest profile picture
+banned =                         # names that can't go online any more
 # unlocks = unlocks.txt          # an edited unlock list, instead of the built-in one
 ```
 
@@ -109,14 +111,80 @@ The address can't be hidden completely: every player's NativeTM has to
 connect to it, so someone watching their own network traffic can see it. It
 stays out of the repository, the logs and the menus.
 
-## 5. Keeping it running
+## 5. Running it around the clock
 
-The server only needs to be running for people to play; it saves everything
-after every change, so it can be stopped and started at any time. Seasons
-end on their own (1 January, 1 April, 1 July and 1 October, UTC): the first
-start or request after a season ends gives out the badges and resets the
-ratings.
+The server saves everything as it happens, so it can be stopped and started
+at any time. Seasons end on their own (1 January, 1 April, 1 July and
+1 October, UTC). People can only play while the server **and** its tunnel are
+running, so for play at any hour both have to be on a machine that is always
+on. Two ways:
 
-To start it with the PC, use a systemd service on Linux, a login item on
-macOS, or a Task Scheduler task on Windows, each running the command from
-step 1 in the server's folder.
+### On a machine that isn't yours to switch off (a small cloud server)
+
+Any 64-bit Intel or AMD machine with Ubuntu 22.04 or newer will do; 1 GB of
+memory is plenty. The game data of players never goes through it, only their
+button presses, messages and profile pictures. As a rough guide, a match
+sends about 100 MB an hour.
+
+1. Copy the folder your server runs in now to the machine, so accounts and
+   the key come along. On your PC, with the machine's address for `ADDRESS`:
+
+   ```bash
+   scp -r C:\NativeTM-server ubuntu@ADDRESS:server
+   ```
+
+2. On the machine, download the setup script and run it:
+
+   ```bash
+   curl -fsSLO https://raw.githubusercontent.com/7v0biscuit/NativeTM/main/tools/server/setup-linux.sh
+   ```
+
+   ```bash
+   sudo bash setup-linux.sh --from ~/server
+   ```
+
+   From then on the server starts with the machine and starts again if it
+   ever stops. Once a day, around 10:00 UTC, it backs itself up (a week is
+   kept, in `/var/lib/nativetm-server/backups`) and moves to the newest
+   NativeTM release, going back by itself if that one doesn't run.
+
+3. Install the playit.gg agent there too, with
+   [playit.gg's guide for Linux](https://playit.gg/support/run-on-linux), and
+   assign your existing tunnel to it on the playit.gg website. The address
+   stays the same, so players notice nothing and no new release is needed.
+4. Stop the server and the playit.gg agent on your PC. Only one of the two
+   servers may run: accounts made on the other would be missing.
+
+To see what it says:
+
+```bash
+journalctl -u nativetm-server -f
+```
+
+Settings are in `/var/lib/nativetm-server/server.conf`; after changing them:
+
+```bash
+sudo systemctl restart nativetm-server
+```
+
+### On your own PC, whenever it is on
+
+Windows: put `start-with-windows.bat` (it is in the download's `server`
+folder) next to `nativetm-server.exe` and double-click it once. The server
+then starts with the PC, without a window and before anyone signs in, and
+starts again if it stops. `start-with-windows.bat remove` turns that off. The
+playit.gg agent for Windows can start with the PC as well.
+
+## 6. Players, pictures and messages
+
+- **Profile pictures** are kept exactly as players uploaded them, in
+  `nativetm-server.dat.pictures`, one file each. `picture_limit_mb` in
+  `server.conf` is the largest one taken (16 to begin with; 0 takes none).
+  Deleting a file there takes the picture down.
+- **Messages** between players are kept in `nativetm-server.dat.social`, the
+  last 200 of each conversation. They are encrypted on their way, but whoever
+  runs the server could read them there, and the menu says so.
+- **Reports:** when a player reports another, a line goes to
+  `nativetm-server.dat.reports.txt`, with the picture's file if there is one.
+- **Closing an account:** add the player's name to `banned` in `server.conf`
+  and restart the server.

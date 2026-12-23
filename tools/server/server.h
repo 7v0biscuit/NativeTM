@@ -2,6 +2,7 @@
 // player, requests answered as they arrive.
 #pragma once
 
+#include <csignal>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -25,7 +26,8 @@ public:
     ~Server();
     bool open(std::string& err);
     void step();  // reads and answers everything waiting, then returns
-    void run();   // step() forever
+    // step() until *stop, then saves what isn't saved yet.
+    void run(const volatile std::sig_atomic_t* stop);
 
     int64_t now_s() const;
     uint64_t now_ms() const;

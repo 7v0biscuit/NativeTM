@@ -145,6 +145,10 @@ jobs:
           server=$(find build/tools/server -maxdepth 2 -type f \( -name nativetm-server -o -name nativetm-server.exe \) | head -n 1)
           mkdir -p "$pkg/server"
           cp "$server" tools/server/unlocks.txt docs/online-server.md "$pkg/server/"
+          case "$RUNNER_OS" in
+            Linux) cp tools/server/setup-linux.sh "$pkg/server/" ;;
+            Windows) cp tools/server/start-with-windows.bat "$pkg/server/" ;;
+          esac
           cp README.md LICENSE docs/building.md "docs/releases/${TAG}.md" "$pkg/"
           # The compiler the player builds games with.
           py=$(command -v python3 || command -v python)

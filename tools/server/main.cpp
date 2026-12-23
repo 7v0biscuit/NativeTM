@@ -1,5 +1,6 @@
 // nativetm-server [--config FILE] [--now UNIX_SECONDS]
 // Without --config it uses server.conf in the current folder, writing one if needed.
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -61,6 +62,10 @@ static bool load_key(const std::string& path, uint8_t secret[32], std::string& e
     std::printf("[server] made a new key in %s (keep it private and backed up)\n", path.c_str());
     return true;
 }
+
+// Told to stop (Ctrl+C, or by the system): everything is saved first.
+static volatile std::sig_atomic_t g_stop = 0;
+static void stop(int) { g_stop = 1; }
 
 int main(int argc, char** argv) {
     std::string config_path;
@@ -124,5 +129,8 @@ int main(int argc, char** argv) {
         std::printf("[server] nobody can sign in yet: %s has no Discord or GitHub app\n", config_path.c_str());
     std::printf("[server] ready on UDP port %d\n", config.port);
     std::fflush(stdout);
-    server.run();
+    std::signal(SIGINT, stop);
+    std::signal(SIGTERM, stop);
+    server.run(&g_stop);
+    std::printf("[server] stopped\n");
 }

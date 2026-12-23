@@ -50,6 +50,37 @@ jobs:
           # software adapter (WARP) and must not skip.
           if [ "$RUNNER_OS" = "Windows" ]; then export NATIVETM_REQUIRE_D3D12=1 NATIVETM_D3D12_WARP=1; fi
           ctest --test-dir build -C Release --output-on-failure
+      # The server's own setup, for real: it has to run, and come back when it dies.
+      - name: The server runs around the clock (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo bash tools/server/setup-linux.sh --binary build/tools/server/nativetm-server
+          sudo systemctl kill -s KILL nativetm-server
+          sleep 6
+          systemctl is-active nativetm-server
+          sudo journalctl -u nativetm-server -n 20 --no-pager | grep "ready on UDP port 47631"
+          sudo systemctl stop nativetm-server
+          sudo journalctl -u nativetm-server -n 5 --no-pager | grep "\[server\] stopped"
+          sudo bash tools/server/setup-linux.sh --remove
+          sudo test -f /var/lib/nativetm-server/nativetm-server.key
+      - name: The server starts with the PC (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          NATIVETM_NO_PAUSE: 1
+        run: |
+          New-Item -ItemType Directory srv | Out-Null
+          $exe = Get-ChildItem build/tools/server -Recurse -Filter nativetm-server.exe | Select-Object -First 1
+          Copy-Item $exe.FullName, tools/server/start-with-windows.bat srv
+          cmd /c "srv\start-with-windows.bat"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Start-Sleep 5
+          if (-not (Get-Process nativetm-server -ErrorAction SilentlyContinue)) { Write-Host "it isn't running"; exit 1 }
+          if (-not (Test-Path srv/nativetm-server.key)) { Write-Host "it isn't running in its own folder"; exit 1 }
+          cmd /c "srv\start-with-windows.bat remove"
+          Start-Sleep 1
+          if (Get-Process nativetm-server -ErrorAction SilentlyContinue) { Write-Host "it is still running"; exit 1 }
+          exit 0
       - name: No server address is built in
         shell: bash
         run: |
