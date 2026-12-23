@@ -7,6 +7,9 @@
 #include "../testing.h"
 #include "backend.h"
 #include "gpu.h"
+extern "C" {
+#include "gpu_internal.h"
+}
 #include "imports.h"
 #include "psx_runtime.h"
 #include "show.h"
@@ -106,6 +109,29 @@ TEST(the_games_car_is_replaced_by_the_imported_one) {
     CHECK(green(px(135, 118)) && green(px(185, 60)));
     CHECK_EQ(int(px(160, 125)), 0);
     CHECK_EQ(int(px(120, 100)), 0);
+}
+
+TEST(the_games_drawing_settings_do_not_matter_and_stay) {
+    start(kPlace);
+    add(("1=" + vehicle("one")).c_str());
+    static CPUContext c;
+    look(c, 1024);
+    mem_write32(kNext, kFirst);
+    // Marking every pixel, leaving marked ones alone, and a texture window.
+    for (int y = 90; y < 110; ++y)
+        for (int x = 150; x < 170; ++x) gpu_vram()[y * 1024 + x] = 0x8000;
+    gpu_gp0_write(0xE1000009);
+    gpu_gp0_write(0xE2000C63);
+    gpu_gp0_write(0xE6000003);
+    CHECK_EQ(rt_import_show(kNext, 0), 1);
+    game_draws(c);
+    rt_import_shown();
+    draw_list();
+    CHECK(green(px(160, 100)));
+    CHECK_EQ(int(px(704, 256)), 0);  // the picture is stored as it is, see-through parts too
+    CHECK_EQ(int(g_gpu.texpage), 9);
+    CHECK_EQ(g_gpu.texwindow, 0xC63u);
+    CHECK(g_gpu.set_mask == 1 && g_gpu.check_mask == 1);
 }
 
 TEST(only_the_player_with_an_import_sees_one) {

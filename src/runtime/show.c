@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "gpu.h"
+#include "gpu_internal.h"
 #include "imports.h"
 #include "psx_runtime.h"
 
@@ -212,6 +213,26 @@ int show_exact(uint32_t addr, int32_t* x16, int32_t* y16) {
     return 1;
 }
 
+/* The game's own drawing settings are put aside while something is drawn in
+   the middle of its list: marked pixels and its texture window would spoil the
+   picture, and textured boxes after it still need the page the game set. */
+typedef struct {
+    uint32_t page, window, mask;
+} Settings;
+
+static Settings put_aside(void) {
+    const Settings was = {g_gpu.texpage, g_gpu.texwindow, (uint32_t)g_gpu.set_mask | (uint32_t)g_gpu.check_mask << 1};
+    word(0xE2000000u);
+    word(0xE6000000u);
+    return was;
+}
+
+static void put_back(Settings was) {
+    word(0xE1000000u | was.page);
+    word(0xE2000000u | was.window);
+    word(0xE6000000u | was.mask);
+}
+
 static void upload(int who) {
     const Shown* s = &s_shown[who];
     if (s_uploaded == who && s_picture_number - s_uploaded_at < 60) return;
@@ -395,11 +416,19 @@ int show_list(uint32_t head, uint32_t mask, int most) {
         const int second = picker();
         if (n && count) {
             const int k = (int)(n - s_note);
-            if (last[k] && last_at[k] == at) draw(n->who, &n->pose, (float)s_place.size, (float)s_place.up, (int)s_place.z_up);
+            if (last[k] && last_at[k] == at) {
+                const Settings was = put_aside();
+                draw(n->who, &n->pose, (float)s_place.size, (float)s_place.up, (int)s_place.z_up);
+                put_back(was);
+            }
         } else if (count && s_shown[second].faces && is_flat(at, count, s_place.flat_page, s_place.flat_corner)) {
+            const Settings was = put_aside();
             draw_flat(second, mem_read32(0x80000000u + at + 8), mem_read32(0x80000000u + at + 32));
+            put_back(was);
         } else if (count && s_shown[second].faces && is_flat(at, count, s_place.flat_name_page, s_place.flat_name_corner)) {
+            const Settings was = put_aside();
             draw_name(second, mem_read32(0x80000000u + at + 8), mem_read32(0x80000000u + at + 32));
+            put_back(was);
         } else {
             for (uint32_t i = 0; i < count; ++i) gpu_gp0_write_from(mem_read32(0x80000000u + at + 4 + 4 * i), at + 4 + 4 * i);
         }
