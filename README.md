@@ -6,13 +6,13 @@ Sharper picture, true widescreen, mods, and ranked matches online.
 </p>
 
 <p align="center">
-<a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.9/NativeTM-v0.9-windows-x64.zip"><img src="docs/images/download-windows.svg" width="240" alt="Download for Windows 10 and 11, 64-bit"></a>
-<a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.9/NativeTM-v0.9-linux-x64.zip"><img src="docs/images/download-linux.svg" width="240" alt="Download for Linux x64"></a>
-<a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.9/NativeTM-v0.9-macos-arm64.zip"><img src="docs/images/download-macos.svg" width="240" alt="Download for macOS on Apple Silicon"></a>
+<a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.10/NativeTM-v0.10-windows-x64.zip"><img src="docs/images/download-windows.svg" width="240" alt="Download for Windows 10 and 11, 64-bit"></a>
+<a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.10/NativeTM-v0.10-linux-x64.zip"><img src="docs/images/download-linux.svg" width="240" alt="Download for Linux x64"></a>
+<a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.10/NativeTM-v0.10-macos-arm64.zip"><img src="docs/images/download-macos.svg" width="240" alt="Download for macOS on Apple Silicon"></a>
 </p>
 
 <p align="center">
-<a href="docs/releases/v0.9.md">What's new in v0.9</a> &nbsp;·&nbsp;
+<a href="docs/releases/v0.10.md">What's new in v0.10</a> &nbsp;·&nbsp;
 <a href="#get-started">Get started</a> &nbsp;·&nbsp;
 <a href="#what-you-can-do">What you can do</a> &nbsp;·&nbsp;
 <a href="#roadmap">Roadmap</a> &nbsp;·&nbsp;
