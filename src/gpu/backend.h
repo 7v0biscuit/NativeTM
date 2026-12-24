@@ -15,6 +15,11 @@ typedef struct {
     int32_t x, y;
     uint8_t r, g, b;
     uint8_t u, v;
+    /* For frame smoothing only, renderers ignore it: the model point this
+       corner is (0: none known), its depth and its unrounded position. */
+    uint32_t point;
+    float depth;
+    int32_t exact_x, exact_y;
 } GpuVertex;
 
 enum {

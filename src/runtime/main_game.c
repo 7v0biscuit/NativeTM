@@ -501,8 +501,8 @@ static void on_frame(void) {
             if (s_frame_limit_on && !skipping && window_skip_picture(1000000000ull / (uint64_t)s_picture_hz)) continue;
             /* Picture k: the newest frame carried forward to its moment
                (frame smoothing), or the real frame. */
-            float t = gpu_predict_enabled() && !skipping ? gpu_predict_at(at[k]) : 0.0f;
-            int ahead = t > 0.0f && gpu_predict_begin(t) == 0;
+            const float t = gpu_predict_enabled() && !skipping ? gpu_predict_at(at[k]) : -1.0f;
+            int ahead = gpu_predict_begin(t) == 0;
             int w = 0, h = 0;
             int bytes = 3;
             GpuShown shown;
@@ -1282,6 +1282,7 @@ int main(int argc, char** argv) {
     }
     if (precise < 0) precise = s_hardware && scale > 1;
     gpu_set_precise_lookup(precise ? rt_precise_lookup : NULL);
+    gpu_set_copied_lookup(rt_vertex_from_gte, rt_copied_lookup, rt_vertex_middle);
     printf("[nativetm] precise vertices %s\n", precise ? "on" : "off");
     gte_set_widescreen(widescreen);
     gpu_set_widescreen_2d(widescreen ? rt_vertex_from_gte : NULL);
@@ -1332,6 +1333,7 @@ int main(int argc, char** argv) {
             if (!refresh_hz && hz > 240) hz = 240;
             if (hz >= 57 && hz <= 60) hz = 60; /* 59.94 and the like */
             s_picture_hz = hz;
+            gpu_set_point_lookup(rt_point_lookup);
             gpu_predict_enable(1);
             printf("[nativetm] frame smoothing: %d pictures a second\n", hz);
         }

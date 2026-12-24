@@ -38,6 +38,10 @@ void gpu_gp0_write_from(uint32_t word, uint32_t addr);
    offset) of a vertex word stored at `addr`. Returns 0 when it has none. */
 typedef int (*GpuPreciseLookup)(uint32_t addr, uint32_t word, int32_t* x16, int32_t* y16);
 void gpu_set_precise_lookup(GpuPreciseLookup fn);
+/* Optional hook, for frame smoothing: the model point a vertex word stored at
+   addr is the projection of (0: none), its depth and unrounded position. */
+typedef uint32_t (*GpuPointLookup)(uint32_t addr, uint32_t word, float* depth, int32_t* x16, int32_t* y16);
+void gpu_set_point_lookup(GpuPointLookup fn);
 /* Whether a vertex word read from addr is a screen position the GTE
    projected (1) or one the game made itself (0). */
 typedef int (*GpuFrom3dLookup)(uint32_t addr, uint32_t word);
@@ -49,6 +53,23 @@ void gpu_set_widescreen_2d(GpuFrom3dLookup fn);
    moved halfway toward the nearer edge of that area, so it keeps its size
    once the half is stretched to the full picture. 0 or NULL turns it off. */
 void gpu_set_split_2d(int mode, GpuFrom3dLookup fn);
+/* Some games copy projected positions about as plain numbers. `copied` finds a
+   recent projection to exactly the screen position in word; from_gte is the
+   test above. A shape's corners found this way count as projected when another
+   of its corners is known to be, or when all of them are found: one flat corner
+   may well be where some point is, but hardly a whole flat shape. */
+typedef struct GpuProjected {
+    int32_t x16, y16;
+    int precise;    /* x16/y16 are word unrounded, not a position further out */
+    uint32_t point; /* 0: unknown */
+    float depth;
+    int32_t middle16; /* the x it was projected around */
+} GpuProjected;
+typedef int (*GpuCopiedLookup)(uint32_t word, GpuProjected* out);
+/* The x, in sixteenths, that a vertex word read from addr was projected
+   around. Returns 0 when that isn't known. */
+typedef int (*GpuMiddleLookup)(uint32_t addr, uint32_t word, int32_t* middle16);
+void gpu_set_copied_lookup(GpuFrom3dLookup from_gte, GpuCopiedLookup copied, GpuMiddleLookup middle);
 void gpu_gp1_write(uint32_t word);
 uint32_t gpu_read(void);   /* GPUREAD */
 uint32_t gpu_status(void); /* GPUSTAT */

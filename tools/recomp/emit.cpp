@@ -828,7 +828,7 @@ private:
             case Op::MTC2: out_ << ind << "rt_mtc2(ctx, " << int(i.rd) << ", " << t << ");\n"; break;
             case Op::CTC2: out_ << ind << "rt_ctc2(ctx, " << int(i.rd) << ", " << t << ");\n"; break;
             case Op::GTE_CMD: out_ << ind << "rt_gte_command(ctx, " << hex(i.raw) << ");\n"; break;
-            case Op::LWC2: out_ << ind << "rt_mtc2(ctx, " << int(i.rt) << ", mem_read32(" << addr << "));\n"; break;
+            case Op::LWC2: out_ << ind << "rt_lwc2(ctx, " << int(i.rt) << ", " << addr << ");\n"; break;
             case Op::SWC2: out_ << ind << "rt_swc2(ctx, " << int(i.rt) << ", " << addr << ");\n"; break;
             case Op::INVALID:
                 out_ << ind << "rt_invalid(ctx, " << place(i.pc) << ", " << hex(i.raw) << ");\n";

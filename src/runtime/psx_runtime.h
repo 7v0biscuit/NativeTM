@@ -264,8 +264,17 @@ void rt_gte_command(CPUContext* ctx, uint32_t raw);
 /* SWC2: stores a GTE data register, remembering the unrounded position when
    it is a projected screen position (see precise.c). */
 void rt_swc2(CPUContext* ctx, int reg, uint32_t addr);
+/* LWC2: loads a GTE register from memory; a screen position the GTE projected
+   gets back what its rounding lost. */
+void rt_lwc2(CPUContext* ctx, int reg, uint32_t addr);
 /* Fits GpuPreciseLookup; `addr` is a physical address. */
 int rt_precise_lookup(uint32_t addr, uint32_t word, int32_t* x16, int32_t* y16);
+/* The same for the model point behind it (see gpu_set_point_lookup). */
+uint32_t rt_point_lookup(uint32_t addr, uint32_t word, float* depth, int32_t* x16, int32_t* y16);
+/* Fits GpuCopiedLookup (gpu.h): what was projected to exactly this screen
+   position a short while ago. */
+struct GpuProjected;
+int rt_copied_lookup(uint32_t word, struct GpuProjected* out);
 void rt_precise_reset(void);
 /* Screen positions read from the GTE into a CPU register (MFC2 of SXY0-2 or
    SXYP) are remembered for a moment; a 32-bit RAM write of one of them marks
@@ -276,6 +285,8 @@ void rt_precise_note_write(uint32_t addr, uint32_t value);
 /* Whether the word at addr is a screen position the GTE projected (stored
    with SWC2 and not changed since). For widescreen. */
 int rt_vertex_from_gte(uint32_t addr, uint32_t word);
+/* The x, in sixteenths, the vertex word at addr was projected around. */
+int rt_vertex_middle(uint32_t addr, uint32_t word, int32_t* middle16);
 
 /* ---- Controllers and memory cards ---- */
 /* Buttons, 1 = pressed, in the console's bit order. */

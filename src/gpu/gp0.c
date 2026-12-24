@@ -3,6 +3,7 @@
  * Words are assembled into packets here. Drawing packets become GpuVertex
  * lists handed to the backend; fills, copies and CPU transfers are applied to
  * the 1x VRAM copy and then reported to the backend so it can mirror them. */
+#include <stdlib.h>
 #include <string.h>
 
 #include "backend.h"
@@ -40,6 +41,10 @@ static GpuPreciseLookup s_precise;
 
 void gpu_set_precise_lookup(GpuPreciseLookup fn) { s_precise = fn; }
 
+static GpuPointLookup s_point;
+
+void gpu_set_point_lookup(GpuPointLookup fn) { s_point = fn; }
+
 /* Widescreen: what the game draws flat (not projected by the GTE) is narrowed
    by 3/4 around the middle of the display, so it keeps its proportions in a
    16:9 picture. */
@@ -48,6 +53,31 @@ static GpuFrom3dLookup s_wide2d;
 void gpu_set_widescreen_2d(GpuFrom3dLookup fn) { s_wide2d = fn; }
 
 static int s_split_mode;
+static GpuFrom3dLookup s_from_gte;
+static GpuCopiedLookup s_copied;
+static GpuMiddleLookup s_middle;
+
+void gpu_set_copied_lookup(GpuFrom3dLookup from_gte, GpuCopiedLookup copied, GpuMiddleLookup middle) {
+    s_from_gte = from_gte;
+    s_copied = from_gte ? copied : NULL;
+    s_middle = middle;
+}
+
+/* Which of a shape's n corners are copies of projected positions. */
+static void find_copies(const uint32_t* w, const int* at, int n, GpuProjected* copy, int* is_copy) {
+    int known = 0, found = 0;
+    for (int i = 0; i < n; ++i) is_copy[i] = 0;
+    if (!s_copied || !(s_precise || s_wide2d || s_split_mode || s_point)) return;
+    for (int i = 0; i < n; ++i) {
+        const uint32_t addr = g_gpu.cmd_addr[at[i]];
+        if (addr == GPU_NO_ADDR) continue;
+        if (s_from_gte(addr, w[at[i]])) ++known;
+        else found += is_copy[i] = s_copied(w[at[i]], &copy[i]) != 0;
+    }
+    if (!known && found < n)
+        for (int i = 0; i < n; ++i) is_copy[i] = 0;
+}
+
 static GpuFrom3dLookup s_split_fn;
 
 void gpu_set_split_2d(int mode, GpuFrom3dLookup fn) {
@@ -83,6 +113,8 @@ static void split_shape(GpuVertex* v, const int* flat, int n, int axis) {
         if (!flat[i]) continue;
         if (axis == 1) v[i].y = mid + (v[i].y - mid) / 2;
         else v[i].x = mid + (v[i].x - mid) / 2;
+        v[i].exact_x = v[i].x;
+        v[i].exact_y = v[i].y;
     }
 }
 
@@ -101,22 +133,73 @@ static int32_t narrow_x16(int32_t x16) {
     return mid16 + (x16 - mid16) * 3 / 4;
 }
 
-static GpuVertex make_vertex(uint32_t xy, uint32_t colour, uint32_t addr) {
+/* Widescreen: a piece the game projected around a place of its own, such as the
+   symbol in a gauge, moves with the display drawn around it. Returns by how
+   much, in sixteenths. */
+static int32_t moves_with_display(const uint32_t* w, const int* at, int n, const GpuProjected* copy, const int* is_copy) {
+    if (!s_wide2d || !s_middle) return 0;
+    for (int k = 0; k < 2 * n; ++k) { /* first those known for sure, then the copies */
+        const int i = k % n;
+        const uint32_t addr = g_gpu.cmd_addr[at[i]];
+        int32_t middle16;
+        if (k < n ? is_copy[i] || addr == GPU_NO_ADDR || !s_middle(addr, w[at[i]], &middle16) : !is_copy[i]) continue;
+        if (k >= n) middle16 = copy[i].middle16;
+        middle16 += g_gpu.offset_x * 16;
+        if (abs(middle16 - (g_gpu.area_x0 + g_gpu.area_x1 + 1) * 8) <= 8 * 16) return 0; /* the view's own middle */
+        return narrow_x16(middle16) - middle16;
+    }
+    return 0;
+}
+
+/* A point worked out to be at *exact (sixteenths) and drawn at `shown`. At the
+   limit of what the GTE can say, it is further out. Too near the eye the GTE's
+   division gives up, and the point lands elsewhere: a little off, it counts as
+   being where it is drawn, and otherwise as unknown (0). */
+static int place_drawn(int shown, float depth, int32_t* exact) {
+    const int off = abs(shown * 16 - *exact);
+    if (off <= 32 || shown <= -1000 || shown >= 1000) return 1;
+    *exact = shown * 16;
+    return off <= 24 * 16 && depth >= 100.0f;
+}
+
+/* copy: of what xy is a copy, or NULL. */
+static GpuVertex make_vertex(uint32_t xy, uint32_t colour, uint32_t addr, const GpuProjected* copy) {
     GpuVertex v;
     int32_t px, py;
     if (s_precise && addr != GPU_NO_ADDR && s_precise(addr, xy, &px, &py)) {
         v.x = px + g_gpu.offset_x * 16;
         v.y = py + g_gpu.offset_y * 16;
+    } else if (s_precise && copy && copy->precise) {
+        v.x = copy->x16 + g_gpu.offset_x * 16;
+        v.y = copy->y16 + g_gpu.offset_y * 16;
     } else {
         v.x = (sign11(xy) + g_gpu.offset_x) * 16;
         v.y = (sign11(xy >> 16) + g_gpu.offset_y) * 16;
     }
-    if (s_wide2d && (addr == GPU_NO_ADDR || !s_wide2d(addr, xy))) v.x = narrow_x16(v.x);
+    if (s_wide2d && !copy && (addr == GPU_NO_ADDR || !s_wide2d(addr, xy))) v.x = narrow_x16(v.x);
     v.r = (uint8_t)colour;
     v.g = (uint8_t)(colour >> 8);
     v.b = (uint8_t)(colour >> 16);
     v.u = 0;
     v.v = 0;
+    v.depth = 0.0f;
+    v.exact_x = v.x;
+    v.exact_y = v.y;
+    v.point = s_point && addr != GPU_NO_ADDR ? s_point(addr, xy, &v.depth, &px, &py) : 0;
+    if (!v.point && s_point && copy) {
+        v.point = copy->point;
+        v.depth = copy->depth;
+        px = copy->x16;
+        py = copy->y16;
+    }
+    if (v.point && !(place_drawn(sign11(xy), v.depth, &px) & place_drawn(sign11(xy >> 16), v.depth, &py))) {
+        v.point = 0;
+        v.depth = 0.0f;
+    }
+    if (v.point) {
+        v.exact_x = px + g_gpu.offset_x * 16;
+        v.exact_y = py + g_gpu.offset_y * 16;
+    }
     return v;
 }
 
@@ -251,10 +334,19 @@ static void do_polygon(const uint32_t* w) {
     uint16_t clut = 0;
     int k = 1;
     uint32_t colour = w[0];
+    int at[4], is_copy[4];
+    GpuProjected copy[4];
+    for (int i = 0; i < n; ++i) at[i] = 1 + i * (1 + tex + shaded);
+    find_copies(w, at, n, copy, is_copy);
+    const int32_t aside = moves_with_display(w, at, n, copy, is_copy);
     for (int i = 0; i < n; ++i) {
         if (shaded && i > 0) colour = w[k++];
-        v[i] = make_vertex(w[k], colour, g_gpu.cmd_addr[k]);
-        if (axis) flat[i] = is_flat(w[k], g_gpu.cmd_addr[k]);
+        v[i] = make_vertex(w[k], colour, g_gpu.cmd_addr[k], is_copy[i] ? &copy[i] : NULL);
+        if (aside && (is_copy[i] || s_wide2d(g_gpu.cmd_addr[k], w[k]))) {
+            v[i].x += aside;
+            v[i].exact_x += aside;
+        }
+        if (axis) flat[i] = !is_copy[i] && is_flat(w[k], g_gpu.cmd_addr[k]);
         k++;
         if (tex) {
             uint32_t uv = w[k++];
@@ -287,13 +379,16 @@ static void emit_line(uint32_t cmd, const GpuVertex* a, const GpuVertex* b) {
 
 static void do_line(const uint32_t* w) {
     int shaded = (w[0] & 0x10000000u) != 0;
-    GpuVertex a = make_vertex(w[1], w[0], g_gpu.cmd_addr[1]);
-    GpuVertex b = make_vertex(w[shaded ? 3 : 2], shaded ? w[2] : w[0], g_gpu.cmd_addr[shaded ? 3 : 2]);
+    const int at[2] = {1, shaded ? 3 : 2};
+    int is_copy[2];
+    GpuProjected copy[2];
+    find_copies(w, at, 2, copy, is_copy);
+    GpuVertex a = make_vertex(w[1], w[0], g_gpu.cmd_addr[1], is_copy[0] ? &copy[0] : NULL);
+    GpuVertex b = make_vertex(w[at[1]], shaded ? w[2] : w[0], g_gpu.cmd_addr[at[1]], is_copy[1] ? &copy[1] : NULL);
     const int axis = split_axis();
     if (axis) {
         GpuVertex v[2] = {a, b};
-        const int flat[2] = {is_flat(w[1], g_gpu.cmd_addr[1]),
-                             is_flat(w[shaded ? 3 : 2], g_gpu.cmd_addr[shaded ? 3 : 2])};
+        const int flat[2] = {!is_copy[0] && is_flat(w[1], g_gpu.cmd_addr[1]), !is_copy[1] && is_flat(w[at[1]], g_gpu.cmd_addr[at[1]])};
         split_shape(v, flat, 2, axis);
         a = v[0];
         b = v[1];
@@ -305,7 +400,7 @@ static void do_rect(const uint32_t* w) {
     uint32_t c = w[0] >> 24;
     int tex = (c & 0x04) != 0;
     int k = 1;
-    GpuVertex tl = make_vertex(w[k++], w[0], GPU_NO_ADDR); /* sprites stay on whole pixels */
+    GpuVertex tl = make_vertex(w[k++], w[0], GPU_NO_ADDR, NULL); /* sprites stay on whole pixels */
     uint16_t clut = 0;
     if (tex) {
         uint32_t uv = w[k++];
@@ -349,6 +444,8 @@ static void do_rect(const uint32_t* w) {
             q[i] = tl;
             q[i].x = (i & 1) ? x1 : x0;
             q[i].y = (i & 2) ? y1 : y0;
+            q[i].exact_x = q[i].x;
+            q[i].exact_y = q[i].y;
             int u = tl.u + ((i & 1) ? width : 0), vv = tl.v + ((i & 2) ? height : 0);
             q[i].u = (uint8_t)(u > 255 ? 255 : u);
             q[i].v = (uint8_t)(vv > 255 ? 255 : vv);
@@ -428,7 +525,7 @@ static void polyline_word(uint32_t word, uint32_t addr) {
         s_line_want_colour = 0;
         return;
     }
-    GpuVertex v = make_vertex(word, shaded ? s_line_colour : cmd, addr);
+    GpuVertex v = make_vertex(word, shaded ? s_line_colour : cmd, addr, NULL);
     if (s_line_have_prev) emit_line(cmd, &s_line_prev, &v);
     s_line_prev = v;
     s_line_have_prev = 1;

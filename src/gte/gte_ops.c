@@ -232,16 +232,21 @@ static void rtp(Op* o, int n) {
        is an ordinary one (no division overflow, no saturation). */
     int ok = !(o->flag & (1u << 17)) && flag_before == o->flag && raw[2] > 0;
     int32_t px = 0, py = 0;
-    if (ok) {
+    uint32_t point = 0;
+    if (raw[2] > 0) {
         double h = (double)(g->ctrl[26] & 0xFFFF), z = (double)raw[2];
         double fx = (int32_t)g->ctrl[24] / 65536.0 +
                     (double)raw[0] * h / z * (s_widescreen ? 0.75 : 1.0) * (s_squash == 2 ? 0.5 : 1.0);
         double fy = (int32_t)g->ctrl[25] / 65536.0 + (double)raw[1] * h / z * (s_squash == 1 ? 0.5 : 1.0);
-        ok = fx > rx - 1.5 && fx < rx + 1.5 && fy > ry - 1.5 && fy < ry + 1.5;
-        px = (int32_t)floor(fx * 16.0 + 0.5);
-        py = (int32_t)floor(fy * 16.0 + 0.5);
+        ok = ok && fx > rx - 1.5 && fx < rx + 1.5 && fy > ry - 1.5 && fy < ry + 1.5;
+        if (fabs(fx) < 16384.0 && fabs(fy) < 16384.0) {
+            px = (int32_t)floor(fx * 16.0 + 0.5);
+            py = (int32_t)floor(fy * 16.0 + 0.5);
+            /* Never 0, which stands for no point. */
+            point = (((uint32_t)(uint16_t)v[0] * 73856093u) ^ ((uint32_t)(uint16_t)v[1] * 19349663u) ^ ((uint32_t)(uint16_t)v[2] * 83492791u)) | 0x80000000u;
+        }
     }
-    gte_precise_push(g, ok, px, py);
+    gte_precise_push(g, ok, px, py, point, (float)((double)raw[2] / 4096.0));
     int64_t dq = mac0_check(o, q * lo16(g->ctrl[27]) + (int32_t)g->ctrl[28]);
     g->data[24] = (uint32_t)(int32_t)dq;
     set_ir0(o, dq >> 12);

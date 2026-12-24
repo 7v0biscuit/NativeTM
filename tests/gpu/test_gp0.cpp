@@ -288,6 +288,151 @@ TEST(widescreen_leaves_vertices_the_gte_projected) {
     CHECK_EQ(int(rec.tri_points[2].x), 280 * 16);  // a flat vertex in the same polygon still narrows
 }
 
+int no_middle(uint32_t, uint32_t, int32_t*) { return 0; }
+// Screen positions the game has copied about: found by where they are.
+int fake_copied(uint32_t word, GpuProjected* out) {
+    if (word != xy(160, 20) && word != xy(320, 40)) return 0;
+    *out = {int32_t(word & 0xFFFF) * 16 + 3, int32_t(word >> 16) * 16 - 2, 1, 0x80000009u, 700.0f, 160 * 16};
+    return 1;
+}
+uint32_t fake_point(uint32_t addr, uint32_t, float* depth, int32_t* x16, int32_t* y16) {
+    if (addr != 0x2004) return 0;
+    *depth = 500.0f;
+    *x16 = 1;
+    *y16 = 20 * 16;
+    return 0x80000001u;
+}
+void triangle_from(uint32_t base, uint32_t a, uint32_t b, uint32_t c) {
+    gpu_gp0_write_from(0x20FFFFFF, base);
+    gpu_gp0_write_from(a, base + 4);
+    gpu_gp0_write_from(b, base + 8);
+    gpu_gp0_write_from(c, base + 12);
+}
+
+TEST(copied_corners_count_when_another_is_known_to_be_projected) {
+    wide_start();
+    gpu_set_copied_lookup(fake_from_3d, fake_copied, no_middle);
+    gpu_set_point_lookup(fake_point);
+    triangle_from(0x2000, xy(0, 20), xy(160, 20), xy(320, 40));
+    gpu_set_copied_lookup(nullptr, nullptr, nullptr);
+    gpu_set_point_lookup(nullptr);
+    gpu_set_widescreen_2d(nullptr);
+    CHECK_EQ(int(rec.tri_points[2].x), 320 * 16);  // not narrowed: it's part of the scenery
+    CHECK_EQ(rec.tri_points[0].point, 0x80000001u);
+    CHECK_EQ(rec.tri_points[2].point, 0x80000009u);
+    CHECK_EQ(int(rec.tri_points[2].exact_x), 320 * 16 + 3);
+    CHECK(rec.tri_points[2].depth == 700.0f);
+}
+
+uint32_t point_too_near(uint32_t addr, uint32_t, float* depth, int32_t* x16, int32_t* y16) {
+    *depth = addr == 0x2010 ? 5.0f : 150.0f;
+    *x16 = addr == 0x2004 ? 270 * 16 : addr == 0x2008 ? -5000 * 16 : 22 * 16;
+    *y16 = addr == 0x2004 ? -58 * 16 : 20 * 16;
+    return 0x80000001u;
+}
+
+TEST(a_corner_drawn_where_it_is_not_has_no_point) {
+    // Too near the eye, the GTE's division gives up and it lands elsewhere.
+    wide_start();
+    gpu_set_point_lookup(point_too_near);
+    triangle_from(0x2000, xy(283, 193), 20u << 16 | (uint32_t(-1024) & 0xFFFF), xy(30, 20));
+    gpu_set_point_lookup(nullptr);
+    gpu_set_widescreen_2d(nullptr);
+    CHECK_EQ(rec.tri_points[0].point, 0u);
+    CHECK_EQ(int(rec.tri_points[0].exact_y), 193 * 16);
+    CHECK_EQ(rec.tri_points[1].point, 0x80000001u);  // at the limit of what can be said: further out
+    CHECK_EQ(int(rec.tri_points[1].exact_x), -5000 * 16);
+    CHECK_EQ(rec.tri_points[2].point, 0x80000001u);  // only a little off: it moves on from where it is seen
+    CHECK_EQ(int(rec.tri_points[2].exact_x), 30 * 16);
+    CHECK(rec.tri_points[2].depth == 150.0f);
+}
+
+TEST(a_corner_at_the_eye_has_no_point) {
+    wide_start();
+    gpu_set_point_lookup(point_too_near);
+    triangle_from(0x2008, xy(30, 20), xy(30, 20), xy(30, 20));  // the second one is at 5
+    gpu_set_point_lookup(nullptr);
+    gpu_set_widescreen_2d(nullptr);
+    CHECK_EQ(rec.tri_points[1].point, 0u);
+}
+
+// A symbol in a gauge at 280, 200: projected around there, not around 160.
+int first_from_3d(uint32_t addr, uint32_t) { return addr == 0x2004; }
+int symbol_copied(uint32_t word, GpuProjected* out) {
+    if (word == xy(270, 190)) return 0;
+    *out = {int32_t(word & 0xFFFF) * 16, int32_t(word >> 16) * 16, 1, 0x80000009u, 700.0f, 280 * 16};
+    return 1;
+}
+
+TEST(a_symbol_projected_into_a_gauge_moves_with_it) {
+    wide_start();
+    gpu_set_widescreen_2d(first_from_3d);
+    gpu_set_copied_lookup(first_from_3d, symbol_copied, no_middle);
+    triangle_from(0x2000, xy(270, 190), xy(290, 190), xy(280, 210));  // the first is known by its address
+    gpu_set_copied_lookup(nullptr, nullptr, nullptr);
+    gpu_set_widescreen_2d(nullptr);
+    // The gauge's middle goes from 280 to 250, and so does all of the symbol.
+    CHECK_EQ(int(rec.tri_points[0].x), 240 * 16);
+    CHECK_EQ(int(rec.tri_points[1].x), 260 * 16);
+    CHECK_EQ(int(rec.tri_points[2].x), 250 * 16);
+}
+
+int all_from_3d(uint32_t, uint32_t) { return 1; }
+
+int around_280(uint32_t, uint32_t, int32_t* middle16) {
+    *middle16 = 280 * 16;
+    return 1;
+}
+// Something in the scenery landed on the same pixels since.
+int scenery_copied(uint32_t word, GpuProjected* out) {
+    *out = {int32_t(word & 0xFFFF) * 16, int32_t(word >> 16) * 16, 1, 0x80000009u, 700.0f, 160 * 16};
+    return 1;
+}
+int32_t known_symbol_in_view(uint32_t left) {
+    wide_start();
+    gpu_gp0_write(0xE3000000 | left);
+    gpu_gp0_write(0xE4000000 | 239u << 10 | 319u);
+    gpu_set_widescreen_2d(all_from_3d);
+    gpu_set_copied_lookup(all_from_3d, scenery_copied, around_280);
+    triangle_from(0x2000, xy(270, 200), xy(290, 190), xy(280, 210));
+    gpu_set_copied_lookup(nullptr, nullptr, nullptr);
+    gpu_set_widescreen_2d(nullptr);
+    return rec.tri_points[0].x;
+}
+
+TEST(a_symbol_whose_corners_are_all_known_moves_too) { CHECK_EQ(known_symbol_in_view(0), 240 * 16); }
+
+TEST(a_view_beside_another_stays) {
+    // From 240 to 319, around its own middle: 280.
+    CHECK_EQ(known_symbol_in_view(240), 270 * 16);
+}
+
+TEST(a_flat_shape_with_a_corner_where_a_point_is_stays_flat) {
+    wide_start();
+    gpu_set_copied_lookup(fake_from_3d, fake_copied, no_middle);
+    gpu_set_point_lookup(fake_point);
+    triangle_from(0x3000, xy(0, 60), xy(160, 20), xy(320, 40));  // two of three
+    triangle_from(0x3000, xy(320, 40), xy(160, 20), xy(320, 40));  // every one: a copy
+    gpu_set_copied_lookup(nullptr, nullptr, nullptr);
+    gpu_set_point_lookup(nullptr);
+    gpu_set_widescreen_2d(nullptr);
+    CHECK_EQ(int(rec.tri_points[2].x), 280 * 16);
+    CHECK_EQ(rec.tri_points[2].point, 0u);
+    CHECK_EQ(int(rec.tri_points[3].x), 320 * 16);
+    CHECK_EQ(rec.tri_points[3].point, 0x80000009u);
+}
+
+TEST(copied_corners_get_their_unrounded_place) {
+    start();
+    gpu_set_precise_lookup(fake_lookup);
+    gpu_set_copied_lookup(fake_from_3d, fake_copied, no_middle);
+    triangle_from(0x2000, xy(0, 20), xy(160, 20), xy(320, 40));
+    gpu_set_copied_lookup(nullptr, nullptr, nullptr);
+    gpu_set_precise_lookup(nullptr);
+    CHECK_EQ(int(rec.tri_points[1].x), 160 * 16 + 3);
+    CHECK_EQ(int(rec.tri_points[1].y), 20 * 16 - 2);
+}
+
 TEST(widescreen_narrows_2d_rectangles_into_textured_triangles) {
     wide_start();
     gpu_gp0_write(0x60FFFFFF);  // flat rectangle, variable size

@@ -4,6 +4,7 @@
 #include "../recomp/exe_builder.h"
 #include "../testing.h"
 #include "psx_cpu_ops.h"
+#include "gpu.h"
 #include "psx_runtime.h"
 
 // The runtime looks up recompiled functions through recomp_lookup, which the
@@ -294,6 +295,96 @@ TEST(swc2_of_screen_xy_records_precise_position) {
     rt_swc2(&c, 9, 0x80003008);
     CHECK_EQ(mem_read32(0x80003008), 0x00000123u);
     CHECK(!rt_precise_lookup(0x3008, 0x00000123, &x, &y));
+}
+
+TEST(a_projected_position_is_found_again_by_its_value) {
+    rt_precise_reset();
+    CPUContext c{};
+    const auto store = [&](uint32_t xy, uint32_t point) {
+        c.gte.data[14] = xy;
+        c.gte.precise_x16[2] = int32_t(xy & 0xFFFF) * 16 + 5;
+        c.gte.precise_y16[2] = int32_t(xy >> 16) * 16;
+        c.gte.precise_valid[2] = 1;
+        c.gte.point[2] = point;
+        c.gte.depth[2] = 900.0f;
+        rt_swc2(&c, 14, 0x80003004u);
+    };
+    c.gte.ctrl[24] = 280u << 16;  // OFX
+    GpuProjected p{};
+    CHECK(!rt_copied_lookup(0x00140010, &p));
+    store(0x00140010, 0x80000007u);
+    CHECK(rt_copied_lookup(0x00140010, &p));
+    CHECK_EQ(p.point, 0x80000007u);
+    CHECK_EQ(p.x16, 16 * 16 + 5);
+    CHECK_EQ(p.precise, 1);
+    CHECK_EQ(p.middle16, 280 * 16);
+    int32_t middle = 0;
+    CHECK(rt_vertex_middle(0x80003004u, 0x00140010, &middle));
+    CHECK_EQ(middle, 280 * 16);
+    CHECK(!rt_vertex_middle(0x80003004u, 0x00140011, &middle));
+    CHECK(!rt_copied_lookup(0x00140011, &p));
+    // Read into a register, and stored by the game much later or not at all.
+    c.gte.data[14] = 0x00200030;
+    rt_precise_note_read(&c, 14, 0x00200030);
+    CHECK(rt_copied_lookup(0x00200030, &p));
+    CHECK_EQ(p.point, 0x80000007u);
+    for (uint32_t i = 0; i < 17000; ++i) store(0x00500000 + i % 200, 0x80000001u);
+    CHECK(!rt_copied_lookup(0x00140010, &p));  // long ago
+}
+
+TEST(a_point_off_the_screen_is_still_known) {
+    // The screen position is clamped, so it has no unrounded one; where the
+    // point really is still counts for how it moves.
+    rt_precise_reset();
+    CPUContext c{};
+    c.gte.data[14] = 0x001403FF;
+    c.gte.precise_x16[2] = 1500 * 16;
+    c.gte.precise_y16[2] = 20 * 16;
+    c.gte.precise_valid[2] = 0;
+    c.gte.point[2] = 0x80000007u;
+    c.gte.depth[2] = 90.0f;
+    rt_swc2(&c, 14, 0x80003004u);
+    int32_t x = 0, y = 0;
+    float depth = 0;
+    CHECK(!rt_precise_lookup(0x3004, 0x001403FF, &x, &y));
+    CHECK_EQ(rt_point_lookup(0x3004, 0x001403FF, &depth, &x, &y), 0x80000007u);
+    CHECK_EQ(x, 1500 * 16);
+}
+
+TEST(a_screen_xy_loaded_back_keeps_its_precise_position) {
+    // Projected once into a table, then loaded for each polygon that uses it
+    // and stored from there into the drawing command.
+    for (const uint32_t table : {0x80003004u, 0x1F800010u}) {
+        rt_precise_reset();
+        CPUContext c{};
+        c.gte.data[14] = 0x00140010;
+        c.gte.precise_x16[2] = 16 * 16 + 5;
+        c.gte.precise_y16[2] = 20 * 16 - 4;
+        c.gte.precise_valid[2] = 1;
+        c.gte.point[2] = 0x80000007u;
+        c.gte.depth[2] = 900.0f;
+        rt_swc2(&c, 14, table);
+        c.gte.precise_valid[2] = 0;
+        rt_lwc2(&c, 12, table);
+        CHECK_EQ(c.gte.data[12], 0x00140010u);
+        rt_swc2(&c, 12, 0x80104008);  // the drawing command, 1 MB further
+        int32_t x = 0, y = 0;
+        CHECK(rt_precise_lookup(0x104008, 0x00140010, &x, &y));
+        CHECK_EQ(x, 16 * 16 + 5);
+        CHECK_EQ(y, 20 * 16 - 4);
+        float depth = 0;
+        CHECK_EQ(rt_point_lookup(0x104008, 0x00140010, &depth, &x, &y), 0x80000007u);
+        CHECK(depth == 900.0f);
+        // Rewritten since: a plain number.
+        mem_write32(table, 0x00150010);
+        rt_lwc2(&c, 13, table);
+        CHECK_EQ(c.gte.data[13], 0x00150010u);
+        CHECK(!c.gte.precise_valid[1]);
+        // Any other register is only loaded.
+        mem_write32(table, 0x00001234);
+        rt_lwc2(&c, 0, table);
+        CHECK_EQ(c.gte.data[0], 0x00001234u);
+    }
 }
 
 TEST(swc2_of_screen_xy_marks_the_word_as_projected_even_without_a_precise_value) {

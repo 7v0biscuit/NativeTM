@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever the table below changes. */
-#define NATIVETM_PLUGIN_API_VERSION 18u
+#define NATIVETM_PLUGIN_API_VERSION 19u
 
 /* Runtime functions recompiled code calls that return a value:
    R(return type, name, parameters, arguments). */
@@ -65,6 +65,7 @@ extern "C" {
     V(rt_ctc2, (CPUContext * ctx, int reg, uint32_t value), (ctx, reg, value))         \
     V(rt_gte_command, (CPUContext * ctx, uint32_t raw), (ctx, raw))                    \
     V(rt_swc2, (CPUContext * ctx, int reg, uint32_t addr), (ctx, reg, addr))           \
+    V(rt_lwc2, (CPUContext * ctx, int reg, uint32_t addr), (ctx, reg, addr))           \
     V(rt_safe_point, (void), ())                                                       \
     V(rt_log_once, (const char* fmt, uint32_t value), (fmt, value))                    \
     V(rt_return_far, (uint32_t ra), (ra))

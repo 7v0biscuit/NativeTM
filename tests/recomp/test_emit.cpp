@@ -458,6 +458,16 @@ TEST(label_on_delay_slot_gets_its_own_copy) {
     CHECK(contains(e.code, "L_80010004:"));
 }
 
+TEST(lwc2_goes_through_runtime_helper) {
+    Asm a(kBase);
+    a.lwc2(13, 0x10, T0);
+    a.jr(RA);
+    a.nop();
+    auto e = emit(a, {}, "lwc2");
+    CHECK(e.ok);
+    CHECK(contains(e.code, "rt_lwc2(ctx, 13, ctx->t0 + 16);"));
+}
+
 TEST(swc2_goes_through_runtime_helper) {
     Asm a(kBase);
     a.swc2(14, 0x10, T0);

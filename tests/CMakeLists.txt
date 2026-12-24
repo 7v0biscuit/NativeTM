@@ -340,7 +340,7 @@ set_tests_properties(launcher_folder_has_no_disc PROPERTIES PASS_REGULAR_EXPRESS
 add_test(NAME launcher_rejects_missing_file COMMAND launcher_test ${CMAKE_CURRENT_BINARY_DIR}/nope.exe)
 set_tests_properties(launcher_rejects_missing_file PROPERTIES WILL_FAIL TRUE)
 
-foreach(t gpu_state gp0 soft_renderer frame predict)
+foreach(t gpu_state gp0 soft_renderer frame predict motion)
   add_executable(test_${t} gpu/test_${t}.cpp)
   target_link_libraries(test_${t} PRIVATE nativetm_gpu)
   add_test(NAME ${t} COMMAND test_${t})
