@@ -369,6 +369,7 @@ bool build_game_plugin(const BuildRequest& req, std::string& plugin_path, std::s
     const fs::path key_file = cache / "build.key", aside = cache / ("last-" + plugin_file_name());
     std::vector<CodeBlock> blocks;
     if (!load_code_blocks(req.captures_dir, blocks, err)) return false;
+    blocks.insert(blocks.end(), req.code_files.begin(), req.code_files.end());
     std::string key = cache_key(req, blocks);
     plugin_path = plugin.string();
     // Good when it was made from the same things and is still as it was made.

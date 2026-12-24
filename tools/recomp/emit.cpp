@@ -1027,8 +1027,8 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
     if (functions.empty()) table << (options.movable ? "    {0u, 0, 0u, 0u, 0u},\n" : options.module.empty() ? "    {0u, 0},\n" : "    {0u, 0, 0u, 0u},\n");
     table << "};\n\n";
     if (options.placed) {
-        // Modules the game has linked, the latest last. None is forgotten: each
-        // function is compared with memory before it runs.
+        // Modules the game has linked, the latest last. One stays until another
+        // is put over it, and each function is compared with memory before it runs.
         table << "static const struct { RecompFunc (*lookup)(uint32_t addr, uint32_t at); uint32_t size, first, whole; } recomp_units[] = {\n";
         for (const CodeModule* m : options.units)
             table << "    {unit_" << m->name << "_lookup, " << m->code.t_size << "u, " << hex(m->first) << ", " << hex(m->whole) << "},\n";
@@ -1040,12 +1040,15 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
               << "    const uint32_t first = recomp_sum(base, " << kModuleFirst << "u);\n"
               << "    for (uint32_t u = 0; u < sizeof(recomp_units) / sizeof(recomp_units[0]); ++u) {\n"
               << "        if (!recomp_units[u].size || recomp_units[u].first != first || recomp_sum(base, recomp_units[u].size) != recomp_units[u].whole) continue;\n"
-              << "        uint32_t k = 0;\n"
-              << "        while (k < recomp_place_count && (recomp_places[k].base != base || recomp_places[k].unit != u)) ++k;\n"
-              << "        if (k == 256) k = 0;  /* the oldest goes */\n"
-              << "        if (k == recomp_place_count) ++recomp_place_count;\n"
-              << "        for (; k + 1 < recomp_place_count; ++k) recomp_places[k] = recomp_places[k + 1];\n"
-              << "        recomp_places[k].base = base;\n        recomp_places[k].unit = u;\n        recomp_places[k].name = recomp_name;\n        return;\n    }\n}\n\n";
+              << "        /* What it covers is gone, like the last level's modules. */\n"
+              << "        uint32_t n = 0;\n"
+              << "        for (uint32_t k = 0; k < recomp_place_count; ++k)\n"
+              << "            if (recomp_places[k].base >= base + recomp_units[u].size || base >= recomp_places[k].base + recomp_units[recomp_places[k].unit].size)\n"
+              << "                recomp_places[n++] = recomp_places[k];\n"
+              << "        if (n == 256) {  /* the oldest goes */\n"
+              << "            for (uint32_t k = 1; k < n; ++k) recomp_places[k - 1] = recomp_places[k];\n            --n;\n        }\n"
+              << "        recomp_places[n].base = base;\n        recomp_places[n].unit = u;\n        recomp_places[n].name = recomp_name;\n"
+              << "        recomp_place_count = n + 1;\n        return;\n    }\n}\n\n";
     }
     if (options.placed) {
         // A name ends at a star. Two modules can hold the same code under

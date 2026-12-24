@@ -12,6 +12,13 @@ constexpr uint32_t kJrRa = 0x03E00008;
 constexpr uint32_t kSwRaA0 = 0xAC9F0000;  // sw ra, 0(a0)
 constexpr uint32_t kSwSpA0 = 0xAC9D0004;  // sw sp, 4(a0)
 
+// A jump to the BIOS: li r, 0xA0 (or 0xB0, 0xC0); jr r. It returns to the caller.
+bool is_bios_call(const PsxExe& exe, uint32_t a) {
+    if (!exe.contains(a) || !exe.contains(a - 4)) return false;
+    const Insn jr = decode(exe.word_at(a), a), li = decode(exe.word_at(a - 4), a - 4);
+    return jr.op == Op::JR && li.op == Op::ADDIU && li.rs == 0 && li.rt == jr.rs && (li.simm == 0xA0 || li.simm == 0xB0 || li.simm == 0xC0);
+}
+
 class Discovery {
 public:
     explicit Discovery(const PsxExe& exe) : exe_(exe), covered_(exe.text.size() / 4, false), reached_(exe.text.size() / 4, false) {}
@@ -20,6 +27,8 @@ public:
         if (addr % 4 != 0 || !exe_.contains(addr)) return;
         if (starts_.insert(addr).second) pending_.push_back(addr);
     }
+
+    bool could_start(uint32_t a, bool after_end) const { return a % 4 == 0 && exe_.contains(a) && (!after_end || at_boundary(a)) && plausible(a); }
 
     void run() {
         for (;;) {
@@ -101,8 +110,13 @@ private:
                     break;
                 } else if (i.op == Op::JALR) {
                     a += 8;
+                } else if (is_bios_call(exe_, a)) {
+                    break;
                 } else if (i.rs != 31) {
                     switches = true;
+                    if (!exe_.pc0)
+                        for (uint32_t t : table_cases(start, a))
+                            if (t > start) work.push_back(t);
                     a += 8;  // jr through a register: a jump table, its cases usually follow
                 } else {
                     break;  // jr ra: return
@@ -169,6 +183,46 @@ private:
         return out;
     }
 
+    // The cases of the switch at a, whose table's address may have been put in
+    // a register anywhere before it in the function: addu b, i, t; lw r, lo(b);
+    // jr r. Each case must be code close by.
+    std::vector<uint32_t> table_cases(uint32_t start, uint32_t a) const {
+        std::vector<uint32_t> out;
+        const int to = decode(exe_.word_at(a), a).rs;
+        const auto back = [&](uint32_t from, uint32_t most, const auto& fits) {
+            for (uint32_t b = from - 4, k = 0; b >= start && exe_.contains(b) && k < most; b -= 4, ++k)
+                if (fits(decode(exe_.word_at(b), b))) return b;
+            return 0u;
+        };
+        const uint32_t load = back(a, 6, [&](const Insn& i) { return i.op == Op::LW && i.rt == to; });
+        if (!load) return out;
+        const Insn lw = decode(exe_.word_at(load), load);
+        const uint32_t sum = back(load, 6, [&](const Insn& i) { return i.op == Op::ADDU && i.rd == lw.rs; });
+        const uint32_t check = back(a, 24, [](const Insn& i) { return i.op == Op::SLTIU; });
+        if (!sum || !check) return out;
+        const Insn add = decode(exe_.word_at(sum), sum);
+        const uint32_t count = static_cast<uint32_t>(decode(exe_.word_at(check), check).simm);
+        if (!count || count > 1024) return out;
+        for (const int r : {int(add.rs), int(add.rt)}) {
+            const uint32_t low = back(sum, 1u << 16, [&](const Insn& i) { return (i.op == Op::ADDIU || i.op == Op::ORI) && i.rt == r && i.rs != 0; });
+            if (!low) continue;
+            const Insn l = decode(exe_.word_at(low), low);
+            const uint32_t high = back(low, 1u << 16, [&](const Insn& i) { return i.op == Op::LUI && i.rt == l.rs; });
+            if (!high) continue;
+            const uint32_t table = (decode(exe_.word_at(high), high).uimm << 16) + (l.op == Op::ORI ? l.uimm : static_cast<uint32_t>(l.simm)) + static_cast<uint32_t>(lw.simm);
+            for (uint32_t k = 0; k < count; ++k) {
+                const uint32_t at = table + 4 * k, t = at % 4 || !exe_.contains(at) ? 0 : exe_.word_at(at);
+                if (t % 4 || !exe_.contains(t) || t + 0x10000 < start || t >= start + 0x10000 || decode(exe_.word_at(t), t).op == Op::INVALID) {
+                    out.clear();
+                    break;
+                }
+                out.push_back(t);
+            }
+            if (!out.empty()) return out;
+        }
+        return out;
+    }
+
     // A function cut short by the next one's start: where it branched or
     // jumped past that start (or a later piece back before it) becomes a function too, so the tail call the
     // branch turns into lands on one.
@@ -203,8 +257,12 @@ private:
         return !pending_.empty();
     }
 
-    // setjmp: stores ra, then sp, into the buffer a0 points to.
+    // setjmp: stores ra, then sp, into the buffer a0 points to, or has the
+    // BIOS do it: li t2, 0xA0; jr t2; li t1, 0x13.
     bool is_setjmp(uint32_t s) const {
+        if (exe_.contains(s) && exe_.contains(s + 8) && exe_.word_at(s) == 0x240A00A0 && exe_.word_at(s + 4) == 0x01400008 &&
+            exe_.word_at(s + 8) == 0x24090013)
+            return true;
         if (!exe_.contains(s) || exe_.word_at(s) != kSwRaA0) return false;
         for (uint32_t a = s + 4; a < s + 64 && exe_.contains(a); a += 4)
             if (exe_.word_at(a) == kSwSpA0) return true;
@@ -267,6 +325,16 @@ private:
         return after_return || after_padding;
     }
 
+    // Whether the function over a has no prologue of its own before it: in a
+    // code file, a table that reads as instructions can run into a function.
+    bool first_opening(uint32_t a) const {
+        auto s = starts_.upper_bound(a);
+        if (s == starts_.begin()) return false;
+        for (uint32_t b = *--s; b < a; b += 4)
+            if (exe_.word_at(b) >> 16 == 0x27BD && exe_.word_at(b) & 0x8000) return false;
+        return true;
+    }
+
     // Finds functions no traced code reached: by their "addiu sp, sp, -N"
     // prologue; then, for leaf functions without one, by a pointer to them
     // somewhere in the executable (function tables); then by plausible code
@@ -281,15 +349,16 @@ private:
             // a traced one: that trace ran on past its return (a jump to code
             // further on), and the functions after it would be lost in it.
             if (is_covered(a)) {
-                if (a >= exe_.t_addr + 8 && exe_.word_at(a - 8) == kJrRa) {
+                if ((a >= exe_.t_addr + 8 && exe_.word_at(a - 8) == kJrRa) || (!exe_.pc0 && first_opening(a) && plausible(a))) {
                     add(a);
                     found = true;
                 }
                 continue;
             }
             // Right after data that isn't code (text, tables), the code must
-            // also hold up on its own.
-            bool after_data = a > exe_.t_addr && decode(exe_.word_at(a - 4), a - 4).op == Op::INVALID;
+            // also hold up on its own. A code file has no start to go by, and
+            // the data in front of its code can look like anything.
+            bool after_data = !exe_.pc0 || (a > exe_.t_addr && decode(exe_.word_at(a - 4), a - 4).op == Op::INVALID);
             if (at_boundary(a) || (after_data && plausible(a))) {
                 add(a);
                 found = true;
@@ -328,6 +397,8 @@ private:
 };
 
 }  // namespace
+
+bool starts_function(const PsxExe& exe, uint32_t addr, bool after_end) { return Discovery(exe).could_start(addr, after_end); }
 
 std::vector<Function> discover_functions(const PsxExe& exe, const std::vector<uint32_t>& extra_entries) {
     Discovery d(exe);

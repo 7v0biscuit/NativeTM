@@ -65,6 +65,25 @@ bool parse_list(const std::string& text, std::vector<uint32_t>& out) {
     return true;
 }
 
+bool parse_code_files(const std::string& text, std::vector<CodeFile>& out) {
+    std::string t = trim(text);
+    if (t.size() < 2 || t.front() != '[' || t.back() != ']') return false;
+    out.clear();
+    std::stringstream ss(t.substr(1, t.size() - 2));
+    std::string item, one;
+    while (std::getline(ss, item, ',')) {
+        if (trim(item).empty()) continue;
+        if (!parse_string(trim(item), one)) return false;
+        const size_t gap = one.find(' ');
+        CodeFile f;
+        if (gap == std::string::npos || !parse_int(one.substr(0, gap), f.at) || f.at % 4) return false;
+        f.file = trim(one.substr(gap));
+        if (f.file.empty()) return false;
+        out.push_back(f);
+    }
+    return true;
+}
+
 }  // namespace
 
 static bool parse_signed(const std::string& s, int32_t& out) {
@@ -149,6 +168,7 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
             ok = parse_string(value, s) && parse_result_field(s, !winner, bytes, addr, v);
             if (ok) set_result_field(out.result, key.substr(7), bytes, addr, v);
         }
+        else if (key == "overlays.files") ok = parse_code_files(value, out.overlays);
         else if (key == "modules.files") ok = parse_string(value, out.modules.files) && out.modules.files.find("*.") != std::string::npos;
         else if (key == "modules.names") ok = parse_string(value, out.modules.names) && out.modules.names.find(':') != std::string::npos;
         else if (key == "modules.link") ok = parse_int(value, out.modules.link);

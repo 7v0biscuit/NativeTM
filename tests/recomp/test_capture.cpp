@@ -2,6 +2,7 @@
 // keeping them apart from it.
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 
 #include "../programs/asm.h"
@@ -253,6 +254,122 @@ TEST(calls_to_copies_that_differ_go_through_the_code_check) {
         CHECK(contains(code, indirect));
         CHECK(!contains(code, direct));
     }
+}
+
+
+
+// Code the game keeps in files on the disc: built before it ever runs.
+namespace {
+// Between returns and padding, so nothing but a call leads to it.
+void lone_leaf(Asm& a, const std::string& name, int value) {
+    a.nop(), a.nop();
+    a.label(name);
+    a.addiu(V0, ZERO, value), a.nop(), a.jr(RA), a.nop();
+}
+void caller(Asm& a, uint32_t to) {
+    a.addiu(SP, SP, -24), a.sw(RA, 16, SP);
+    a.jal_abs(to), a.nop();
+    a.lw(RA, 16, SP), a.nop(), a.jr(RA), a.addiu(SP, SP, 24);
+}
+std::string entry(uint32_t at) {
+    char b[32];
+    std::snprintf(b, sizeof b, "{0x%08Xu", at);
+    return b;
+}
+}  // namespace
+
+TEST(code_files_are_built_with_what_only_they_call) {
+    fs::path root = fs::temp_directory_path() / "nativetm_code_files";
+    fs::remove_all(root);
+    Asm m(kBase);
+    m.jr(RA), m.nop();
+    lone_leaf(m, "kept", 3);
+    ExeSpec spec;
+    spec.words = m.finish();
+    PsxExe exe;
+    std::string err;
+    CHECK(parse_psx_exe(build_exe(spec), exe, err));
+    const uint32_t kMenu = 0x80100000u, kLevel = 0x80110000u;
+    Asm level(kLevel);
+    level.word(0x11), level.word(0x80110001);
+    // A table that reads as instructions, with a function straight after it.
+    level.address_of("tabled");
+    for (int k = 0; k < 6; ++k) level.word(0x801A6098);
+    level.label("tabled"), level.word(0x801A6098), level.word(0x801A6098);
+    level.label("opened"), caller(level, kLevel + 0x4000);
+    lone_leaf(level, "part", 5);
+    // Only pointed to, after a jump; and only called, after a number.
+    level.j("part"), level.nop();
+    level.label("jumped"), level.addiu(V0, ZERO, 6), level.nop(), level.jr(RA), level.nop();
+    level.word(0x00470000);
+    level.label("numbered"), level.addiu(V0, ZERO, 7), level.nop(), level.jr(RA), level.nop();
+    level.address_of("jumped");
+    const uint32_t after_jump = level.addr_of("jumped"), after_data = level.addr_of("numbered");
+    const uint32_t part = level.addr_of("part"), kept = m.addr_of("kept");
+    Asm menu(kMenu);
+    menu.word(0x9);
+    caller(menu, kept);  // the main program's, which it never calls itself
+    caller(menu, part);  // the other file's
+    caller(menu, after_data);
+    const uint32_t first = kMenu + 4;
+    std::map<std::string, std::vector<uint8_t>> disc = {{"BIN/MENU.BIN", words(menu.finish())}, {"BIN/LEVEL.BIN", words(level.finish())}};
+    disc["BIN/LEVEL.BIN"].resize(disc["BIN/LEVEL.BIN"].size() + 4096);  // room, not code
+    const auto read = [&](const std::string& p, std::vector<uint8_t>& to) { return disc.count(p) && (to = disc[p], true); };
+    std::vector<CodeBlock> blocks;
+    CHECK(load_code_files({{kMenu, "BIN/MENU.BIN"}, {kLevel, "BIN/LEVEL.BIN"}}, read, blocks, err));
+    CHECK(blocks.size() == 2 && blocks[1].bytes.size() < 200);
+    // Captured while playing before: the same code isn't built twice.
+    std::vector<uint8_t> ram(0x1000);
+    const std::vector<uint8_t>& l = disc["BIN/LEVEL.BIN"];
+    std::copy(l.begin(), l.begin() + 200, ram.begin() + 0x800);
+    CodeBlock seen;
+    seen.base = kLevel - 0x800, seen.bytes = ram, seen.targets = {part};
+    blocks.push_back(seen);
+    RecompileResult r;
+    CHECK(recompile_program(exe, {}, {}, blocks, (root / "out").string(), r, err));
+    CHECK(r.blocks == 2 && modules(root / "out").size() == 2);
+    CHECK(contains(table(root / "out"), entry(kept)));
+    std::string all;
+    for (const std::string& name : modules(root / "out")) all += table(root / "out", name);
+    CHECK(contains(all, entry(part)) && contains(all, entry(first)));
+    CHECK(contains(all, entry(level.addr_of("opened"))));
+    CHECK(contains(all, entry(after_jump)) && contains(all, entry(after_data)));
+    CHECK(!load_code_files({{kMenu, "BIN/GONE.BIN"}}, read, blocks, err) && contains(err, "BIN/GONE.BIN"));
+}
+
+TEST(switch_cases_in_a_code_file_stay_in_their_function) {
+    fs::path root = fs::temp_directory_path() / "nativetm_code_switch";
+    fs::remove_all(root);
+    const uint32_t kLevel = 0x80110000u;
+    Asm a(kLevel);
+    a.word(0x12);
+    a.address_of("one"), a.address_of("two"), a.address_of("three");  // the table
+    a.label("open");
+    a.addiu(SP, SP, -24), a.sw(RA, 16, SP);
+    a.li(S6, kLevel + 4);  // its address, far from the jump
+    a.label("loop");
+    for (int k = 0; k < 24; ++k) a.addiu(V1, V1, 1);
+    a.sltiu(V0, A0, 3), a.beq(V0, ZERO, "done"), a.sll(V0, A0, 2), a.addu(V0, V0, S6), a.lw(V0, 0, V0), a.nop(), a.jr(V0), a.nop();
+    a.label("one"), a.j("done"), a.addiu(V1, ZERO, 1);
+    a.label("done"), a.lw(RA, 16, SP), a.nop(), a.jr(RA), a.addiu(SP, SP, 24);
+    a.label("two"), a.j("done"), a.addiu(V1, ZERO, 2);
+    a.label("three"), a.bne(A1, ZERO, "loop"), a.addiu(V1, ZERO, 3), a.j("done"), a.nop();
+    std::map<std::string, uint32_t> at;
+    for (const char* n : {"open", "one", "two", "three", "loop"}) at[n] = a.addr_of(n);
+    const auto read = [&](const std::string&, std::vector<uint8_t>& to) { return to = words(a.finish()), true; };
+    std::vector<CodeBlock> blocks;
+    std::string err;
+    CHECK(load_code_files({{kLevel, "BIN/LEVEL.BIN"}}, read, blocks, err));
+    RecompileResult r;
+    CHECK(recompile_program(program(), {}, {}, blocks, (root / "out").string(), r, err));
+    CHECK(r.blocks == 1 && r.block_functions == 1);
+    const std::string t = table(root / "out", modules(root / "out")[0]);
+    CHECK(contains(t, entry(at["open"])));
+    for (const char* n : {"one", "two", "three", "loop"}) CHECK(!contains(t, entry(at[n])));
+    const std::string code = slurp(root / "out" / modules(root / "out")[0] / "recomp_code_000.c");
+    char label[32];
+    std::snprintf(label, sizeof label, "case 0x%08Xu", at["three"]);
+    CHECK(contains(code, label));
 }
 
 int main() { return run_all_tests(); }

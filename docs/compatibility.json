@@ -37,7 +37,6 @@
     "sound_ran_dry": 0
    },
    "untested": [
-    "whole tournaments from start to end",
     "real graphics cards at 240 Hz",
     "two hours in a window at normal speed"
    ],
@@ -46,6 +45,10 @@
     "how": "unthrottled, no window, one two-player match and what follows it without input",
     "crashes": 0,
     "memory_growth_mb": 0
+   },
+   "tournament": {
+    "finished": true,
+    "how": "an automated player, one-player tournament to the ending and back to the title; its armor was topped up and its rivals' cut down"
    }
   },
   {
@@ -84,7 +87,6 @@
     "sound_ran_dry": 0
    },
    "untested": [
-    "whole tournaments from start to end",
     "real graphics cards at 240 Hz",
     "two hours in a window at normal speed"
    ],
@@ -93,6 +95,10 @@
     "how": "unthrottled, no window, one two-player match and what follows it without input",
     "crashes": 0,
     "memory_growth_mb": 0
+   },
+   "tournament": {
+    "finished": true,
+    "how": "an automated player, one-player tournament to the ending and back to the title; its armor was topped up and its rivals' cut down"
    }
   },
   {
@@ -131,7 +137,6 @@
     "sound_ran_dry": 0
    },
    "untested": [
-    "whole tournaments from start to end",
     "real graphics cards at 240 Hz",
     "two hours in a window at normal speed"
    ],
@@ -140,6 +145,10 @@
     "how": "unthrottled, no window, one two-player match and what follows it without input",
     "crashes": 0,
     "memory_growth_mb": 0
+   },
+   "tournament": {
+    "finished": true,
+    "how": "an automated player, one-player tournament to the ending and back to the title; its armor was topped up and its rivals' cut down"
    }
   },
   {
@@ -178,7 +187,6 @@
     "sound_ran_dry": 0
    },
    "untested": [
-    "whole tournaments from start to end",
     "real graphics cards at 240 Hz",
     "two hours in a window at normal speed"
    ],
@@ -187,6 +195,10 @@
     "how": "unthrottled, no window, one two-player match and what follows it without input",
     "crashes": 0,
     "memory_growth_mb": 0
+   },
+   "tournament": {
+    "finished": true,
+    "how": "an automated player, one-player tournament to the ending and back to the title; its armor was topped up and its rivals' cut down"
    }
   },
   {
@@ -225,7 +237,6 @@
     "sound_ran_dry": 0
    },
    "untested": [
-    "whole tournaments from start to end",
     "real graphics cards at 240 Hz",
     "two hours in a window at normal speed"
    ],
@@ -234,6 +245,10 @@
     "how": "unthrottled, no window, one two-player match and what follows it without input",
     "crashes": 0,
     "memory_growth_mb": 0
+   },
+   "tournament": {
+    "finished": true,
+    "how": "an automated player, one-player tournament to the ending and back to the title; its armor was topped up and its rivals' cut down"
    }
   }
  ]

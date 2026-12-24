@@ -1,5 +1,7 @@
 /* DMA controller: channels 0 and 1 (MDEC in/out), 2 (GPU), 3 (CD-ROM), 4 (SPU) and 6 (ordering-table clear).
-   Transfers run to completion as soon as they are started. */
+   Transfers run to completion as soon as they are started, but one to or from
+   the sound chip reports it only when a console would be done: games start it
+   and only then note that it is under way, for its interrupt to clear. */
 #include <string.h>
 
 #include "gpu.h"
@@ -12,6 +14,7 @@
 
 static uint32_t s_madr[7], s_bcr[7], s_chcr[7];
 static uint32_t s_dpcr = 0x07654321u, s_dicr;
+static uint64_t s_spu_done; /* when the sound transfer under way ends, or 0 */
 
 void dma_reset(void) {
     memset(s_madr, 0, sizeof(s_madr));
@@ -19,6 +22,7 @@ void dma_reset(void) {
     memset(s_chcr, 0, sizeof(s_chcr));
     s_dpcr = 0x07654321u;
     s_dicr = 0;
+    s_spu_done = 0;
 }
 
 #define RAM_WORDS (mem_ram_size() - 4)
@@ -104,6 +108,8 @@ static void run_cdrom(void) {
 /* Sound RAM: to the SPU (CHCR bit 0) or back. */
 static void run_spu(void) {
     uint32_t n = block_words(4);
+    /* 4 cycles a word. Time moves in steps, and the next may be just ahead. */
+    s_spu_done = rt_cycles() + 4u * n + CYCLES_PER_STEP;
     uint32_t addr = s_madr[4];
     for (uint32_t i = 0; i < n; ++i, addr += 4) {
         if (s_chcr[4] & 1) spu_dma_write(ram_rd(addr));
@@ -126,10 +132,21 @@ static void start(int ch) {
     if (ch == 0 || ch == 1) run_mdec(ch);
     else if (ch == 2) run_gpu();
     else if (ch == 3) run_cdrom();
-    else if (ch == 4) run_spu();
+    else if (ch == 4) {
+        if (s_spu_done) finish(4);
+        run_spu();
+        s_chcr[4] |= 1u << 24;
+        return;
+    }
     else if (ch == 6) run_otc();
     else rt_log_once("DMA channel %u started (not emulated)", (uint32_t)ch);
     finish(ch);
+}
+
+void dma_update(void) {
+    if (!s_spu_done || rt_cycles() < s_spu_done) return;
+    s_spu_done = 0;
+    finish(4);
 }
 
 uint32_t dma_read(uint32_t addr) {

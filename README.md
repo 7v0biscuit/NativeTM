@@ -29,15 +29,15 @@ NativeTM reads a game from your disc, translates its code to C and compiles it o
 
 ## The games
 
-NativeTM is an early development build. Twisted Metal has been played through. The other four get into matches and hold up in automated tests, but nobody has spent long evenings with them yet, so expect a few surprises.
+NativeTM is an early development build. An automated player has finished the one-player tournament in all five games, with its armor topped up so it could keep going. People have spent much less time with them, so expect a few surprises.
 
 | Game | Disc (USA) | State |
 | --- | --- | --- |
 | **Twisted Metal** (1995) | SCUS-94304 | 🟢 Playable |
-| **Twisted Metal 2** (1996) | SCUS-94306 | 🟡 Reaches matches |
-| **Twisted Metal III** (1998) | SCUS-94249 | 🟡 Reaches matches |
-| **Twisted Metal 4** (1999) | SCUS-94560 | 🟡 Reaches matches |
-| **Twisted Metal: Small Brawl** (2001) | SCUS-94642 | 🟡 Reaches matches |
+| **Twisted Metal 2** (1996) | SCUS-94306 | 🟢 Playable |
+| **Twisted Metal III** (1998) | SCUS-94249 | 🟢 Playable |
+| **Twisted Metal 4** (1999) | SCUS-94560 | 🟢 Playable |
+| **Twisted Metal: Small Brawl** (2001) | SCUS-94642 | 🟢 Playable |
 
 ## Get started
 

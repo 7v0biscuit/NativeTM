@@ -42,6 +42,13 @@ struct ModuleFiles {
     std::string names;    // where the main program's functions are listed: FILE:GROUP
 };
 
+// [overlays]: files = ["0xADDRESS BIN/FILE.BIN", ...]: code the game reads
+// from the disc into that place as it is.
+struct CodeFile {
+    uint32_t at = 0;
+    std::string file;
+};
+
 struct OnlineView {
     uint32_t split = 0;  // 1 top-bottom, 2 left-right
     uint32_t when_bytes = 0, when_addr = 0, when_value = 0;
@@ -90,6 +97,7 @@ struct RecompConfig {
     std::vector<StatDef> stats;
     ImportCalls imports;
     ModuleFiles modules;
+    std::vector<CodeFile> overlays;
     RankedMenu ranked;
 };
 

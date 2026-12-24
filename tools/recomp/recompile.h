@@ -15,11 +15,16 @@ struct CodeBlock {
     uint32_t base = 0;
     std::vector<uint8_t> bytes;
     std::vector<uint32_t> targets;  // addresses the game jumped to
+    bool from_disc = false;         // a whole code file, at the address the game reads it to
 };
 
 // Reads every ovl_*.bin in dir. Captures of the same bytes at the same address
 // become one block with several targets. A missing dir means no blocks.
 bool load_code_blocks(const std::string& dir, std::vector<CodeBlock>& out, std::string& err);
+
+// Adds each code file as a block; room left empty at its end is dropped.
+bool load_code_files(const std::vector<CodeFile>& files, const std::function<bool(const std::string&, std::vector<uint8_t>&)>& read,
+                     std::vector<CodeBlock>& out, std::string& err);
 
 struct RecompileResult {
     size_t functions = 0;  // in the main program

@@ -7,7 +7,6 @@
 #include "psx_io.h"
 #include "psx_runtime.h"
 
-#define CYCLES_PER_STEP 2000u
 #define CYCLES_PER_TIMER_READ 16u /* short: games read a counter twice and expect the same value */
 #define CYCLES_PER_FRAME 564480u
 #define CYCLES_PER_HBLANK 2146u
@@ -169,6 +168,7 @@ static void advance(uint64_t n) {
     timers_advance(s_cycles, s_cycles + n);
     s_cycles += n;
     cdrom_update();
+    dma_update();
     sio_update();
     bios_card_update();
     spu_update();

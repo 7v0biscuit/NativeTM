@@ -78,6 +78,21 @@ they stay on your machine and git ignores them.
 By hand, pass the folder to the recompiler:
 `nativetm-recomp recompile games/tm3/config.toml --captures captures/tm3`.
 
+### Code in files on the disc
+
+Small Brawl keeps its menus and each level's code in separate files, which take
+turns at the same place in RAM. When a file is loaded as it is, without being
+unpacked, its game's config can name it and where it goes, and it is recompiled
+with the main program:
+
+```toml
+[overlays]
+files = ["0x80165F68 BIN/SHELLCD.BIN", "0x801A2CA8 BIN/BALLEYCD.BIN"]
+```
+
+Functions are found from the calls, jump tables and addresses in the main
+program and in every file listed.
+
 ### Code a game links itself
 
 Twisted Metal 4 keeps most of its code in modules inside its data files and
@@ -269,10 +284,9 @@ whose results disagree is replayed once, then doesn't count. A player who
 leaves loses the match they are in. When the lobby ends, the standings are
 printed and NativeTM exits.
 
-The levels of Twisted Metal III, 4 and Small Brawl bring code of their own,
-which NativeTM converts on your PC. So that this never stops a match, it runs
-through every level of those games once before their first ranked queue, which
-takes a while; later queues start at once.
+Twisted Metal III unpacks some of its code while it runs. So that converting it
+never stops a match, NativeTM runs through that game's levels once before its
+first ranked queue, which takes a while; later queues start at once.
 
 A game's config says how to get to its levels, under `[ranked]`:
 
@@ -280,7 +294,7 @@ A game's config says how to get to its levels, under `[ranked]`:
 [ranked]
 levels = "Warehouse, Freeway, -, Arena"   # in the game's order; "-" is a locked one
 menu = "wait 1500, down, cross, right xlevel, cross, players left right cross until u8 0x8017BA64 == 1"
-unpacks = "yes"                           # levels bring code of their own
+unpacks = "yes"                           # code turns up as the game runs
 ```
 
 `src/runtime/menu_script.h` lists the steps. To try one without going online:

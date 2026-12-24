@@ -2,6 +2,7 @@
 #include "../testing.h"
 #include "backend.h"
 #include "gpu.h"
+#include "psx_io.h"
 #include "psx_runtime.h"
 
 extern "C" RecompFunc recomp_lookup(uint32_t) { return nullptr; }
@@ -111,6 +112,38 @@ TEST(dma_completion_sets_dicr_and_irq) {
     put32(0x2000, 0xFFFFFF);
     mem_write32(D2_CHCR, 0x01000401);
     CHECK((mem_read32(DICR) & (1u << 26)) == 0);
+}
+
+TEST(a_sound_transfer_takes_its_time) {
+    // Games start one and only then note that it is under way. Done any
+    // sooner, its interrupt would come before the note, which then stays.
+    start();
+    timing_reset();
+    static CPUContext ctx{};
+    ctx.cop0[12] = 0x401;
+    rt_set_context(&ctx);
+    mem_write32(0x1F801074, 1u << IRQ_DMA);
+    mem_write32(0x1F8010F4, (1u << 23) | (1u << 20));
+    mem_write32(0x1F8010C0, 0x1000);
+    mem_write32(0x1F8010C4, (0x40u << 16) | 0x10);  // 1024 words, 4 cycles each
+    mem_write32(0x1F8010C8, 0x01000201);
+    const uint64_t begun = rt_cycles();
+    CHECK(mem_read32(0x1F8010C8) & (1u << 24));
+    CHECK_EQ(irq_pending(), 0u);
+    rt_safe_point();
+    CHECK(mem_read32(0x1F8010C8) & (1u << 24));
+    CHECK_EQ(mem_read32(0x1F8010F4) >> 24, 0u);
+    for (int k = 0; k < 8 && (mem_read32(0x1F8010C8) & (1u << 24)); ++k) rt_safe_point();
+    CHECK(!(mem_read32(0x1F8010C8) & (1u << 24)));
+    CHECK(mem_read32(0x1F8010F4) & (1u << 28));
+    CHECK(rt_cycles() - begun >= 4096 && rt_cycles() - begun <= 12000);
+
+    // Another one started meanwhile does not lose the first one's end.
+    mem_write32(0x1F8010F4, (1u << 23) | (1u << 20) | (1u << 28));
+    mem_write32(0x1F8010C8, 0x01000201);
+    mem_write32(0x1F8010C8, 0x01000201);
+    CHECK(mem_read32(0x1F8010F4) & (1u << 28));
+    CHECK(mem_read32(0x1F8010C8) & (1u << 24));
 }
 
 TEST(byte_writes_to_dicr_change_only_their_byte) {

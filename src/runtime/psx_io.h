@@ -15,6 +15,9 @@ void io_write(uint32_t phys, uint32_t value, int width);
 void dma_reset(void);
 uint32_t dma_read(uint32_t addr);
 void dma_write(uint32_t addr, uint32_t v);
+void dma_update(void); /* ends the sound transfer whose time has come */
+
+#define CYCLES_PER_STEP 2000u /* how far time moves at a safe point */
 
 /* Interrupt controller (I_STAT 0x1F801070, I_MASK 0x1F801074). */
 enum { IRQ_VBLANK = 0, IRQ_GPU = 1, IRQ_CDROM = 2, IRQ_DMA = 3, IRQ_TIMER0 = 4 };

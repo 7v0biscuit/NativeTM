@@ -236,6 +236,54 @@ TEST(code_after_a_setjmp_call_is_also_an_entry) {
     CHECK(has(fs, kBase + 40, kBase + 60));
 }
 
+TEST(code_after_a_call_to_the_bios_setjmp_is_also_an_entry) {
+    Asm a(kBase);
+    a.addiu(SP, SP, -24);
+    a.sw(RA, 16, SP);
+    a.jal("setjmp");
+    a.nop();
+    a.beq(V0, ZERO, "skip");  // kBase + 16
+    a.nop();
+    a.label("skip");
+    a.lw(RA, 16, SP);
+    a.nop();
+    a.jr(RA);
+    a.addiu(SP, SP, 24);
+    a.label("setjmp");  // A(0x13)
+    a.addiu(T2, ZERO, 0xA0);
+    a.jr(T2);
+    a.addiu(T1, ZERO, 0x13);
+    auto fs = discover_functions(make_exe(a), {});
+    CHECK(has(fs, kBase + 16, kBase + 40));
+}
+
+TEST(a_bios_call_ends_its_function) {
+    // B(0x28), then a function only a table points to: the call never comes
+    // back here, so what follows it is its own function.
+    Asm a(kBase);
+    a.jal("stub");
+    a.nop();
+    a.jr(RA);
+    a.nop();
+    a.label("stub");  // kBase + 16
+    a.addiu(T2, ZERO, 0xB0);
+    a.jr(T2);
+    a.addiu(T1, ZERO, 0x28);
+    a.nop();
+    a.lui(V1, 0x801F);  // kBase + 32
+    a.lw(V1, 0x100, V1);
+    a.addiu(SP, SP, -24);
+    a.sw(RA, 16, SP);
+    a.lw(RA, 16, SP);
+    a.nop();
+    a.jr(RA);
+    a.addiu(SP, SP, 24);
+    a.word(kBase + 32);
+    auto fs = discover_functions(make_exe(a), {});
+    CHECK(has(fs, kBase + 16, kBase + 28));
+    CHECK(has(fs, kBase + 32, kBase + 64));
+}
+
 TEST(finds_function_after_a_return_without_a_leading_prologue) {
     // Registered at run time (an interrupt callback): no call, no pointer in
     // the data, and the stack frame is set up after a global is loaded.

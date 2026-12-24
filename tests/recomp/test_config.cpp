@@ -313,6 +313,16 @@ TEST(parses_modules_and_named_cars) {
     CHECK(!load_config(write_config("nogroup", "[modules]\nnames = \"DATA/MAIN.MR\"\n").string(), c, err));
 }
 
+TEST(parses_code_files) {
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(write_config("overlays", "[overlays]\nfiles = [\"0x80165F68 BIN/MENU.BIN\",\n  \"0x801A2CA8 BIN/ONE.BIN\"]\n").string(), c, err));
+    CHECK(c.overlays.size() == 2 && c.overlays[0].at == 0x80165F68u && c.overlays[1].at == 0x801A2CA8u);
+    CHECK(c.overlays.size() == 2 && c.overlays[0].file == "BIN/MENU.BIN" && c.overlays[1].file == "BIN/ONE.BIN");
+    for (const char* wrong : {"[\"BIN/MENU.BIN\"]", "[\"0x80165F69 BIN/MENU.BIN\"]", "[\"0x80165F68\"]", "\"0x80165F68 A\""})
+        CHECK(!load_config(write_config("overlayswrong", std::string("[overlays]\nfiles = ") + wrong + "\n").string(), c, err));
+}
+
 TEST(another_release_keeps_nothing_that_is_an_address) {
     const std::string hash(64, 'a');
     auto p = write_config("release", "[game]\nname = \"G\"\nprogram = \"" + hash + "\"\n[functions]\nentries = [0x80010000]\n[patches]\ncode = [0x80010000, 0]\n");

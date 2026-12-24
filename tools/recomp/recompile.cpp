@@ -79,6 +79,24 @@ bool load_code_blocks(const std::string& dir, std::vector<CodeBlock>& out, std::
     return true;
 }
 
+bool load_code_files(const std::vector<CodeFile>& files, const std::function<bool(const std::string&, std::vector<uint8_t>&)>& read,
+                     std::vector<CodeBlock>& out, std::string& err) {
+    for (const CodeFile& f : files) {
+        CodeBlock b;
+        b.base = f.at;
+        b.from_disc = true;
+        if (!read(f.file, b.bytes)) {
+            err = "the disc has no " + f.file;
+            return false;
+        }
+        size_t n = b.bytes.size() / 4 * 4;
+        while (n >= 4 && !le32(b.bytes, n - 4)) n -= 4;
+        b.bytes.resize(n);
+        if (n) out.push_back(std::move(b));
+    }
+    return true;
+}
+
 namespace {
 
 // The source with comments and string literals blanked out.
@@ -175,17 +193,28 @@ bool same_bytes(const CodeBlock& b, uint32_t a, const uint8_t* bytes, uint32_t n
 //   function the tracing missed: it becomes an entry of the main program;
 // - a block whose targets all lie past the program's end drops the copy of
 //   the program in front of it;
+// - a target in a code file from the disc belongs to that file;
 // - blocks share targets they both hold the same code for.
 void sort_out_blocks(const PsxExe& exe, std::vector<CodeBlock>& blocks, std::vector<uint32_t>& main_entries) {
     const uint32_t end = exe.t_addr + exe.t_size;
     constexpr uint32_t kSame = 64;
-    std::vector<CodeBlock> kept;
+    std::vector<CodeBlock> kept, files;
+    for (CodeBlock& b : blocks)
+        if (b.from_disc) files.push_back(b);
     for (CodeBlock& b : blocks) {
+        if (b.from_disc) continue;
         std::vector<uint32_t> targets;
         for (uint32_t t : b.targets) {
             uint32_t n = std::min<uint32_t>(kSame, end > t ? end - t : 0);
             if (exe.contains(t) && n >= 8 && same_bytes(b, t, exe.text.data() + (t - exe.t_addr), n))
                 main_entries.push_back(t);
+            else if (const auto f = std::find_if(files.begin(), files.end(), [&](const CodeBlock& d) {
+                         if (t < d.base || t - d.base >= d.bytes.size()) return false;
+                         const size_t left = std::min(d.base + d.bytes.size(), b.base + b.bytes.size()) - t;
+                         return left >= 8 && same_bytes(d, t, b.bytes.data() + (t - b.base), static_cast<uint32_t>(std::min<size_t>(kSame, left)));
+                     });
+                     f != files.end())
+                f->targets.push_back(t);
             else
                 targets.push_back(t);
         }
@@ -231,6 +260,33 @@ void sort_out_blocks(const PsxExe& exe, std::vector<CodeBlock>& blocks, std::vec
             }
         if (!dup) blocks.push_back(std::move(b));
     }
+    blocks.insert(blocks.begin(), files.begin(), files.end());
+}
+
+// Whether it jumps through a register to somewhere other than its caller.
+bool has_switch(const PsxExe& exe, const Function& f) {
+    for (uint32_t a = f.start; a < f.end && exe.contains(a); a += 4)
+        if ((exe.word_at(a) & 0xFC1FFFFFu) == 8 && exe.word_at(a) != 0x03E00008u) return true;
+    return false;
+}
+
+// Where the code of some functions leads: calls, jumps, and addresses it puts
+// together itself (which may be data).
+void references(const PsxExe& exe, const std::vector<Function>& functions, std::set<uint32_t>& calls, std::set<uint32_t>& pointers) {
+    for (const Function& f : functions) {
+        uint32_t high[32] = {};
+        for (uint32_t a = f.start; a < f.end && exe.contains(a); a += 4) {
+            const uint32_t w = exe.word_at(a), op = w >> 26, rs = w >> 21 & 31, rt = w >> 16 & 31;
+            const uint32_t to = (a & 0xF0000000u) | (w & 0x03FFFFFFu) << 2;
+            if (op == 3) calls.insert(to);
+            else if (op == 2 && (to < f.start || to >= f.end)) pointers.insert(to);
+            else if (op == 15) high[rt] = w << 16;
+            else if (op == 9 && high[rs]) pointers.insert(high[rs] + static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(w))));
+        }
+    }
+    // Tables of functions.
+    for (uint32_t a = exe.t_addr; exe.contains(a); a += 4)
+        if (exe.word_at(a) >> 24 == 0x80) pointers.insert(exe.word_at(a));
 }
 
 }  // namespace
@@ -343,7 +399,7 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
     std::vector<std::vector<Function>> unit_functions;
     for (const CodeModule* m : main_options.units) unit_functions.push_back(discover_functions(m->code, m->entries));
     for (const CodeBlock& b : blocks) main_options.overlay_modules.push_back(module_name(b));
-    std::vector<Function> functions = discover_functions(exe, entries);
+    std::vector<Function> functions;
 
     struct Block {
         PsxExe exe;
@@ -351,19 +407,70 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
         std::string module;
     };
     std::vector<Block> parts;
+    std::vector<std::vector<uint32_t>> part_entries;
     for (const CodeBlock& b : blocks) {
         Block part;
-        part.exe.pc0 = b.targets.front();
+        part.exe.pc0 = b.from_disc ? 0 : b.targets.front();
         part.exe.gp0 = exe.gp0;
         part.exe.t_addr = b.base;
         part.exe.t_size = static_cast<uint32_t>(b.bytes.size());
         part.exe.text = b.bytes;
-        std::vector<uint32_t> block_entries = b.targets;
-        for (uint32_t e : entries)
-            if (part.exe.contains(e)) block_entries.push_back(e);
-        part.functions = discover_functions(part.exe, block_entries);
         part.module = module_name(b);
         parts.push_back(std::move(part));
+        part_entries.push_back(b.targets);
+        if (!b.from_disc)
+            for (uint32_t e : entries)
+                if (parts.back().exe.contains(e)) part_entries.back().push_back(e);
+    }
+    // Code files call each other and the main program, which may have
+    // functions only they use: look again with what each round turned up.
+    const bool files = std::any_of(blocks.begin(), blocks.end(), [](const CodeBlock& b) { return b.from_disc; });
+    for (int round = 0;; ++round) {
+        functions = discover_functions(exe, entries);
+        for (size_t i = 0; i < parts.size(); ++i) parts[i].functions = discover_functions(parts[i].exe, part_entries[i]);
+        if (!files || round == 8) break;
+        bool more = false;
+        const auto lead = [&](const std::set<uint32_t>& from, bool called, const PsxExe& to, const std::vector<Function>& has,
+                              std::vector<uint32_t>& into) {
+            for (auto t = from.lower_bound(to.t_addr); t != from.end() && to.contains(*t); ++t) {
+                if (std::find(into.begin(), into.end(), *t) != into.end()) continue;
+                // A call proves a function. An address can be of data, so
+                // inside known code it takes a clear start.
+                const auto next = std::upper_bound(has.begin(), has.end(), *t, [](uint32_t at, const Function& x) { return at < x.start; });
+                const bool inside = next != has.begin() && *t < std::prev(next)->end;
+                if ((inside && std::prev(next)->start == *t) || !starts_function(to, *t, inside && !called)) continue;
+                if (inside && !called && has_switch(to, *std::prev(next))) continue;  // one of its cases
+                into.push_back(*t);
+                more = true;
+            }
+        };
+        const auto follow = [&](const PsxExe& code, const std::vector<Function>& has, size_t self) {
+            std::set<uint32_t> calls, pointers;
+            references(code, has, calls, pointers);
+            for (const bool called : {true, false}) {
+                std::set<uint32_t>& from = called ? calls : pointers;
+                // Files take turns at the same place: one's own code comes
+                // first, and into the others only a clear start counts.
+                if (self < parts.size()) {
+                    std::set<uint32_t> own;
+                    for (uint32_t t : from)
+                        if (code.contains(t)) own.insert(t);
+                    if (blocks[self].from_disc) lead(own, called, code, parts[self].functions, part_entries[self]);
+                    for (uint32_t t : own) from.erase(t);
+                }
+                lead(from, called, exe, functions, entries);
+                for (size_t i = 0; i < parts.size(); ++i) {
+                    if (i == self || !blocks[i].from_disc) continue;
+                    const bool shared = std::any_of(parts.begin(), parts.end(), [&](const Block& o) {
+                        return &o != &parts[i] && o.exe.t_addr < parts[i].exe.t_addr + parts[i].exe.t_size && parts[i].exe.t_addr < o.exe.t_addr + o.exe.t_size;
+                    });
+                    lead(from, called && !shared, parts[i].exe, parts[i].functions, part_entries[i]);
+                }
+            }
+        };
+        follow(exe, functions, parts.size());
+        for (size_t i = 0; i < parts.size(); ++i) follow(parts[i].exe, parts[i].functions, i);
+        if (!more) break;
     }
 
     // Copies of a function in several blocks that differ anywhere in its code

@@ -517,11 +517,12 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
         std::fflush(stdout);
         forget_addresses(cfg);
     }
+    const auto read = [&](const std::string& p, std::vector<uint8_t>& to) { return read_disc_file(*disc, files, p, to); };
+    if (!load_code_files(cfg.overlays, read, s.req.code_files, err)) return false;
     if (cfg.modules.placed) {
         PsxExe program;
         std::vector<std::string> paths;
         for (const DiscFile& f : files) paths.push_back(f.path);
-        const auto read = [&](const std::string& p, std::vector<uint8_t>& to) { return read_disc_file(*disc, files, p, to); };
         if (!parse_psx_exe(s.req.exe, program, err) || !load_modules(cfg.modules, program, paths, read, s.req.modules, err)) return false;
     }
     disc.reset();

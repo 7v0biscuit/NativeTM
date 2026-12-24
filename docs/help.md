@@ -46,7 +46,7 @@ xattr -dr com.apple.quarantine NativeTM-folder
 
 ## Playing online
 
-**What do I need for ranked?** An account, and the disc of at least one of the games. A lobby starts with 4 to 8 players. Twisted Metal III and Small Brawl run through their levels once before your first match, which can take a good while.
+**What do I need for ranked?** An account, and the disc of at least one of the games. A lobby starts with 4 to 8 players. Twisted Metal III runs through its levels once before your first match, which can take a good while.
 
 **I lost my password.** Choose **Forgot your password?** and enter the recovery code you got when you signed up.
 

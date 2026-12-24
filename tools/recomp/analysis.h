@@ -10,6 +10,10 @@ struct Function {
     uint32_t end = 0;  // exclusive
 };
 
+// Whether addr holds up as code to its own return; with after_end, only just
+// after another function's return or padding.
+bool starts_function(const PsxExe& exe, uint32_t addr, bool after_end);
+
 // Traces code from the entry point and extra_entries, following branches,
 // jumps and calls. Functions reached only through pointers are found by their
 // prologue (addiu sp, sp, -N) or must be listed in extra_entries.

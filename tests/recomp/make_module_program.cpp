@@ -36,12 +36,14 @@ struct Module {
     std::vector<Place> places;
 };
 
+constexpr uint32_t kPointed = 0x58, kSame = 0x64;  // two functions with the same code
+
 // start: calls its own function, one outside, and one through a pointer.
 Module module() {
     Module m;
     Asm a(0);
     const auto moved = [&](uint32_t how, uint32_t whole = 0, bool outside = false) { m.places.push_back({a.here(), how, whole, outside}); };
-    constexpr uint32_t kData = 0x64, kPointer = 0x68, kMore = 0x6C;
+    constexpr uint32_t kData = kSame + 12, kPointer = kData + 4, kMore = kData + 8;
     a.addiu(SP, SP, -24);
     a.sw(RA, 16, SP);
     moved(kHigh, kMore), a.lui(T2, 0);
@@ -69,10 +71,15 @@ Module module() {
     a.addiu(V0, V0, 60);
     a.jr(RA);
     a.addiu(V0, V0, 40);
+    a.label("same");
+    a.addiu(V0, V0, 60);
+    a.jr(RA);
+    a.addiu(V0, V0, 40);
     if (a.here() != kData) std::fprintf(stderr, "the data is at %X\n", a.here());
     a.word(41);
     moved(kWord), a.address_of("pointed");
     a.word(1000);
+    moved(kWord), a.address_of("same");
     m.code = a.finish();
     return m;
 }
@@ -145,7 +152,7 @@ int main(int argc, char** argv) {
     if (argc != 2) return 2;
     const fs::path dir = argv[1];
     const Module m = module();
-    constexpr uint32_t kOne = 0x80100000u, kTwo = 0x8012B458u, kList = 0x80140000u, kWhere = 0x80140100u, kCount = 0x80140104u;
+    constexpr uint32_t kOne = 0x80100000u, kTwo = 0x8012B458u, kThree = kTwo - (kSame - kPointed), kList = 0x80140000u, kWhere = 0x80140100u, kCount = 0x80140104u;
 
     // Each call returns the number of failures so far in s7.
     Asm a(0x80010000u);
@@ -186,6 +193,13 @@ int main(int argc, char** argv) {
     link("part", kTwo, "two");   // the same name takes the first one's place
     left(1, 0x80010000u);
     start(kTwo);
+    // The next level puts another module over it, and what is waiting there is
+    // the new one's, even if the old one had the same code at that address.
+    link("twin", kThree, "three");
+    waiting(kThree + kSame, 0x80010000u);
+    link("part", kOne, "one");
+    left(2, kThree + kSame);
+    start(kThree), start(kOne);
     a.move(V0, S7), a.lw(RA, 28, SP), a.jr(RA), a.addiu(SP, SP, 32);
 
     const uint32_t size = uint32_t(m.code.size());
@@ -212,6 +226,7 @@ int main(int argc, char** argv) {
     const uint32_t outside = a.addr_of("double");
     data("one", linked(m, kOne, outside));
     data("two", linked(m, kTwo, outside));
+    data("three", linked(m, kThree, outside));
     Bytes main_file;
     word(main_file, 0xCCCC0067u);
     for (const char* name : {"part", "twin"}) {
