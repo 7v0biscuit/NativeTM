@@ -47,9 +47,9 @@ static int car_slot(uint32_t* keys, uint32_t key) {
 /* Counters that count updates, kept at the original pace: one that counts
    up only moves on once per 3-tick step, and a timer that was just set gets
    3 times the updates. Checked once per update. */
-static void counter_up(uint32_t addr, int16_t* last, int* seen) {
+static void counter_step(uint32_t addr, int16_t* last, int* seen, int dir) {
     int16_t v = (int16_t)mem_read16(addr);
-    if (*seen && v == *last + 1 && mem_read32(CLOCK) % 3u != 0) {
+    if (*seen && v == *last + dir && mem_read32(CLOCK) % 3u != 0) {
         v = *last;
         mem_write16(addr, (uint16_t)v);
     }
@@ -66,6 +66,7 @@ static void slow_counters(void) {
     } list[] = {
         {PLAYER_CAR + 0x26Eu, 2, UP},    /* updates since a reset, checked against 3 */
         {PLAYER_CAR + 0x490u, 4, TIMER}, /* a timer set in updates */
+        {PLAYER_CAR + 0x45Au, 2, DOWN},  /* a weapon reload, counted down each update */
         {0x8018E9A8u, 2, UP},            /* a repeating count of updates */
         {0x8019C730u, 2, DOWN},          /* a countdown of about 2 seconds, set when something happens */
     };
@@ -178,17 +179,40 @@ void func_8010A7DC(CPUContext* ctx) {
 }
 
 /* Each computer car's update, called once per update with its record: its
-   own "updates since a reset" counter (checked against 3) moves on once per
-   3-tick step, as at the original pace. */
+   own "updates since a reset" counter (checked against 3) and a weapon
+   reload move on once per 3-tick step, as at the original pace. */
 void original_func_8011A3A8(CPUContext* ctx);
 void func_8011A3A8(CPUContext* ctx) {
     if (at_60()) {
         static uint32_t keys[CARS];
-        static int16_t last[CARS];
-        static int seen[CARS];
+        static int16_t last[CARS][2];
+        static int seen[CARS][2];
         const uint32_t car = ctx->r[4];
         const int i = car_slot(keys, car);
-        counter_up(car + 0x15Eu, &last[i], &seen[i]);
+        counter_step(car + 0x15Eu, &last[i][0], &seen[i][0], 1);
+        counter_step(car + 0x516u, &last[i][1], &seen[i][1], -1);
     }
     original_func_8011A3A8(ctx);
+}
+
+/* Two cars touching: the contact handler takes armour from both every update
+   they stay in contact, at about the same amount each time, so contact cost
+   3 times as much a second at 60. Its armour damage is kept to the ticks the
+   original pace updates on; the rest of the contact still runs every update. */
+static int in_contact;
+
+void original_func_80115D14(CPUContext* ctx);
+void func_80115D14(CPUContext* ctx) {
+    in_contact = 1;
+    original_func_80115D14(ctx);
+    in_contact = 0;
+}
+
+void original_func_80118988(CPUContext* ctx);
+void func_80118988(CPUContext* ctx) {
+    if (in_contact && at_60() && mem_read32(CLOCK) % 3u != 0) {
+        ctx->r[2] = 0;
+        return;
+    }
+    original_func_80118988(ctx);
 }
