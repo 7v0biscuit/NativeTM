@@ -119,17 +119,42 @@ car record at `0x801A1914`):
 - The camera update for each player view (`0x8014408C`) also writes a heading,
   of the camera.
 
+Handling values, found with a watchpoint on the car record:
+
+- `0x80125710` refills about 20 handling values of each car every update.
+  Five base values are multiplied by 60 divided by the rate the game measured
+  (a halfword at `0x8018E892`: 20 or 60), so they come out 3 times larger at
+  the original pace. Other values are derived from those five, among them the
+  steering lock (offset 212 of the handling block).
+- That is right for amounts per update, such as how much speed or steering
+  changes in one update. It is wrong for limits: at 60 updates a second the
+  steering lock is a third of the original, which is the main reason the car
+  turns weakly.
+- Acceleration and braking are amounts per update applied to a speed that is
+  itself per update, so in true units they would need the factor twice. As
+  built they get it once, so speeding up is quicker at 60 and braking measured
+  weaker.
+- A scratch wrapper around `0x80125710` (one of NativeTM's code mods, local
+  only) that puts the steering lock back to its original size took turning
+  from about a quarter of the original per second to about 1.4 times it. The
+  rest of the gap is not explained yet: the field taken for the steering angle
+  did not behave like one, so the map of the car record is still partly wrong.
+
 Next actions:
 
-1. Read how `0x80112208` builds the turn rate, and make each part follow the
-   step so the turn per second matches at both paces.
-2. Find the code that decides when computer cars fire and how much damage hits
+1. Map the car record properly: which offsets hold the steering angle, the
+   speed and the turn rate, with a watchpoint on each and the per-tick values
+   at both paces.
+2. Sort each handling value into rate, limit or acceleration, and correct it
+   by the tick count to the power that matches (1, 0 or 2) in a correction
+   wrapper, until turn, distance, acceleration and braking per second match.
+3. Find the code that decides when computer cars fire and how much damage hits
    do, with the same watchpoint method on the player's armour.
-3. For each, scale what it does by the tick count, or run it only once every 3
+4. For each, scale what it does by the tick count, or run it only once every 3
    ticks where the original rhythm must stay.
-4. Repeat the comparison for weapons, pickups, damage, AI, timers and the
+5. Repeat the comparison for weapons, pickups, damage, AI, timers and the
    camera until every measure matches per second within a stated tolerance.
-5. Then offer it as a setting with the original pace kept as the default.
+6. Then offer it as a setting with the original pace kept as the default.
 
 ### Twisted Metal 2, III, 4 and Small Brawl
 
@@ -144,5 +169,7 @@ then gives both copies the same buttons, one at the original cap and one with
 the cap at 60. It reads the player's car once a second (position, speed,
 heading, armour) and the computer cars' armour. `who.py` attaches a debugger to
 the forked game and records which recompiled functions write a chosen
-address while buttons are held. Both are scratch tooling for now and will
+address while buttons are held. `m.py` compares turning, distance and braking
+per second, and takes a list of handling values to correct, which a scratch
+code mod applies after `0x80125710`. All are scratch tooling for now and will
 move into `tools/` once they cover more than the first game.
