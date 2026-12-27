@@ -6,7 +6,7 @@
    a second, so each update is a step of 3 ticks. Raising its update cap to
    60 makes each step 1 tick. Most of the game scales by the step already;
    what follows corrects the parts that count updates instead of time, each
-   measured against the original pace (see REMASTER_TASKS.md).
+   measured against the original pace.
 
    Every number here is an address or a record offset in the USA program
    (the [game] program hash in config.toml); another release drops this file. */
