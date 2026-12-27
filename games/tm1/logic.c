@@ -65,7 +65,9 @@ static void slow_counters(void) {
         int size, kind;
     } list[] = {
         {PLAYER_CAR + 0x26Eu, 2, UP},    /* updates since a reset, checked against 3 */
-        {PLAYER_CAR + 0x490u, 4, TIMER}, /* a timer set in updates */
+        {PLAYER_CAR + 0x490u, 2, TIMER}, /* a timer set in updates */
+        {PLAYER_CAR + 0x492u, 2, UP},    /* a repeating count to 80 that paces its weapons and driving */
+        {PLAYER_CAR + 0x48Eu, 2, DOWN},  /* a countdown in updates */
         {PLAYER_CAR + 0x45Au, 2, DOWN},  /* a weapon reload, counted down each update */
         {0x8018E9A8u, 2, UP},            /* a repeating count of updates */
         {0x8019C730u, 2, DOWN},          /* a countdown of about 2 seconds, set when something happens */
@@ -181,18 +183,20 @@ void func_8010A7DC(CPUContext* ctx) {
 }
 
 /* Each computer car's update, called once per update with its record: its
-   own "updates since a reset" counter (checked against 3) and a weapon
-   reload move on once per 3-tick step, as at the original pace. */
+   own "updates since a reset" counter (checked against 3), a weapon reload
+   and a repeating count to 80 that paces its driving move on once per 3-tick
+   step, as at the original pace. */
 void original_func_8011A3A8(CPUContext* ctx);
 void func_8011A3A8(CPUContext* ctx) {
     if (at_60()) {
         static uint32_t keys[CARS];
-        static int16_t last[CARS][2];
-        static int seen[CARS][2];
+        static int16_t last[CARS][3];
+        static int seen[CARS][3];
         const uint32_t car = ctx->r[4];
         const int i = car_slot(keys, car);
         counter_step(car + 0x15Eu, &last[i][0], &seen[i][0], 1);
         counter_step(car + 0x516u, &last[i][1], &seen[i][1], -1);
+        counter_step(car + 0x54Eu, &last[i][2], &seen[i][2], 1);
     }
     original_func_8011A3A8(ctx);
 }
