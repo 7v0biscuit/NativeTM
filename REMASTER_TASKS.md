@@ -105,19 +105,31 @@ below):
 | Turn per second, steering right | about 620 | about 360 | Wrong: steering does not follow the tick count |
 | Player armour after 1.5 s parked | 113 | 97 | Wrong: damage taken grows with the update rate, most likely the computer cars' attacks |
 
-The car update for each player view (`0x8014408C`) is the camera, not the
-steering. The code that turns the car is not found yet.
+Steering, found with a watchpoint on the heading (offset `0x230` of the player's
+car record at `0x801A1914`):
+
+- `0x80113A78` moves each car once per update: position plus velocity, angles
+  plus turn rate, without looking at the step. Both rates are amounts per
+  update. That is right for speed, which the game already scales by the step.
+- The turn rate is worked out in `0x80112208` (the car update, called from
+  `0x80151318`), which reads the step twice. At 60 updates a second the turn
+  rate per 60 Hz tick is about half the original, and it builds up about six
+  times more slowly. Most likely the turn rate is smoothed towards a target by
+  a fixed amount each update, but this is not confirmed yet.
+- The camera update for each player view (`0x8014408C`) also writes a heading,
+  of the camera.
 
 Next actions:
 
-1. Find the code that turns the player's car and the code that decides when
-   computer cars fire, using a watchpoint on the heading at offset `0x230` of the
-   car record (player car at `0x801A1914`).
-2. For each, scale what it does by the tick count, or run it only once every 3
+1. Read how `0x80112208` builds the turn rate, and make each part follow the
+   step so the turn per second matches at both paces.
+2. Find the code that decides when computer cars fire and how much damage hits
+   do, with the same watchpoint method on the player's armour.
+3. For each, scale what it does by the tick count, or run it only once every 3
    ticks where the original rhythm must stay.
-3. Repeat the comparison for weapons, pickups, damage, AI, timers and the
+4. Repeat the comparison for weapons, pickups, damage, AI, timers and the
    camera until every measure matches per second within a stated tolerance.
-4. Then offer it as a setting with the original pace kept as the default.
+5. Then offer it as a setting with the original pace kept as the default.
 
 ### Twisted Metal 2, III, 4 and Small Brawl
 
@@ -130,5 +142,7 @@ already run 30 updates a second and use different engines.
 build): it starts a match, forks the running game twice at the same moment,
 then gives both copies the same buttons, one at the original cap and one with
 the cap at 60. It reads the player's car once a second (position, speed,
-heading, armour) and the computer cars' armour. It is scratch tooling for now
-and will move into `tools/` once it covers more than the first game.
+heading, armour) and the computer cars' armour. `who.py` attaches a debugger to
+the forked game and records which recompiled functions write a chosen
+address while buttons are held. Both are scratch tooling for now and will
+move into `tools/` once they cover more than the first game.
