@@ -47,20 +47,29 @@ static int car_slot(uint32_t* keys, uint32_t key) {
 /* Counters that count updates, kept at the original pace: one that counts
    up only moves on once per 3-tick step, and a timer that was just set gets
    3 times the updates. Checked once per update. */
-#define COMPUTER_CAR 0x801A2104u /* the first computer car */
+static void counter_up(uint32_t addr, int16_t* last, int* seen) {
+    int16_t v = (int16_t)mem_read16(addr);
+    if (*seen && v == *last + 1 && mem_read32(CLOCK) % 3u != 0) {
+        v = *last;
+        mem_write16(addr, (uint16_t)v);
+    }
+    *last = v;
+    *seen = 1;
+}
+
+/* The player's car. */
 static void slow_counters(void) {
     static const struct {
         uint32_t addr;
         int size, timer;
     } list[] = {
-        {PLAYER_CAR + 0x26Eu, 2, 0},   /* player: updates since a reset, checked against 3 */
-        {COMPUTER_CAR + 0x15Eu, 2, 0}, /* computer car: the same */
-        {PLAYER_CAR + 0x490u, 4, 1},   /* player: a timer set in updates */
+        {PLAYER_CAR + 0x26Eu, 2, 0}, /* updates since a reset, checked against 3 */
+        {PLAYER_CAR + 0x490u, 4, 1}, /* a timer set in updates */
     };
-    static int32_t last[3];
+    static int32_t last[2];
     static int seen;
     const int new_step = mem_read32(CLOCK) % 3u == 0;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 2; ++i) {
         const uint32_t a = list[i].addr;
         int32_t v = list[i].size == 2 ? (int16_t)mem_read16(a) : (int32_t)mem_read32(a);
         if (seen) {
@@ -161,4 +170,20 @@ void original_func_8010A7DC(CPUContext* ctx);
 void func_8010A7DC(CPUContext* ctx) {
     original_func_8010A7DC(ctx);
     if (at_60()) ctx->r[2] = (uint32_t)((int32_t)ctx->r[2] / 3);
+}
+
+/* Each computer car's update, called once per update with its record: its
+   own "updates since a reset" counter (checked against 3) moves on once per
+   3-tick step, as at the original pace. */
+void original_func_8011A3A8(CPUContext* ctx);
+void func_8011A3A8(CPUContext* ctx) {
+    if (at_60()) {
+        static uint32_t keys[CARS];
+        static int16_t last[CARS];
+        static int seen[CARS];
+        const uint32_t car = ctx->r[4];
+        const int i = car_slot(keys, car);
+        counter_up(car + 0x15Eu, &last[i], &seen[i]);
+    }
+    original_func_8011A3A8(ctx);
 }

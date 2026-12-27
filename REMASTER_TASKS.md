@@ -244,6 +244,10 @@ Where it stands (27 December 2026):
   the computer car's "updates since a reset" (offsets `0x26E` and `0x15E` of
   their records, checked against 3) and a player timer set in updates (offset
   `0x490`), plus the game-wide update counter its readers see.
+- Holding the computer car's throttle for 6 seconds from two starts gives
+  the same ground per second at both paces (2,388 against 2,122 and 1,864
+  against 1,911 over the whole run), so its physics match; the extra
+  distance below comes from where its driving takes it.
 - With the setting built in from the disc, the 6 driving patterns give the
   same numbers as the scratch version, so nothing was lost moving it:
 
@@ -264,8 +268,9 @@ Next actions:
 
 1. Find why the computer car covers more ground at 60, and why the player's
    wheel reaches full lock later at top speed.
-2. Levels with more than one computer car: the counters above name only the
-   first car; find the record size between cars and cover them all.
+2. Levels with more than one computer car: the counter fix now follows each
+   computer car's own update (`0x8011A3A8`, called once per update with its
+   record), so it covers every car. Still to check on a level with several.
 3. Pickups, fire and other damage over time, the countdown, respawns, and
    two memory counters whose readers are not found yet (`0x8019C730`,
    `0x8018E9A8`).
