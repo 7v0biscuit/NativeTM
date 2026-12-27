@@ -221,16 +221,32 @@ Handling values, found with a watchpoint on the car record:
   starts are the worst, at nearly 3 times the distance. Shots per second and
   armour lost per second, from 8 longer starts, were within the spread of the
   original (1.99 against 1.93, and 4.49 against 3.62).
-- Not found yet: whether its steering choice compares the heading error with
-  a per-update amount, or a timer counts updates, or its physics respond
-  differently to the same controls. The next test holds its controls fixed at
-  both paces and compares the result, the same way the player's handling was
-  checked.
+- Holding the computer car's controls fixed at both paces (throttle is
+  control byte 4, steering byte 2, a hard turn byte 3) separates its physics
+  from its choices. Throttle alone gives the same distance per second (474
+  against 440). Steering does not: with the same wheel angle it turned about
+  2.5 times as far per second and covered 2.7 times the ground.
+- The cause is in its physics, not its choices: unlike the player's car, the
+  computer car keeps its speed in 3-tick units at both paces (about 2,100 at
+  both), so its turn rate, worked out from that speed in the same routine as
+  the player's (`0x80112A1C`), comes out 3 times too big per update at 60.
+  Its straight-line movement is scaled elsewhere, which is why throttle alone
+  matched.
+- A scratch correction that keeps a third of the computer car's turn rate at
+  60 (with the leftover carried) brings the hard turn to 15,029 against
+  16,003 per second. Two problems remain with it: while it slides through
+  that turn it still covers 2.6 times the ground, and with normal steering
+  the wheel now stops at 256 instead of 462, so it turns too little.
+- The test harness had been switching the turn-rate correction off without
+  saying so, so the reaction and 8-start comparisons above ran without it.
+  The player was parked in those, so it mostly affects the computer car.
 
 Next actions:
 
-1. Hold the computer car's controls fixed at both paces to tell its physics
-   apart from its choices, then find why it steers three times as often.
+1. Find where the computer car's sliding movement and steering lock use its
+   3-tick speed, and correct those like the turn rate, until held controls
+   give the same turning and distance per second at both paces. Then repeat
+   the reaction comparison with every correction on.
 2. Find why the wheel reaches full lock later at top speed.
 3. Turn the scratch correction into a proper setting: the list of values and
    powers in `games/tm1/config.toml`, applied by the runtime (not a mod), on
