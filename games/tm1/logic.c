@@ -216,3 +216,13 @@ void func_80118988(CPUContext* ctx) {
     }
     original_func_80118988(ctx);
 }
+
+/* The heavier weapons (7 and 16 armour a hit) live a number of updates and
+   move a fixed step each update, so at 60 they flew 3 times as fast and lasted
+   a third as long. Their update runs on the original pace's ticks only, so
+   they move, last and hit exactly as before. */
+void original_func_801111B8(CPUContext* ctx);
+void func_801111B8(CPUContext* ctx) {
+    if (at_60() && mem_read32(CLOCK) % 3u != 0) return;
+    original_func_801111B8(ctx);
+}
