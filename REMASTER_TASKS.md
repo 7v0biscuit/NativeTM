@@ -260,6 +260,17 @@ Where it stands (27 December 2026):
 
   All four are within the spread between patterns. Distance is still the
   highest at about 1.3 times.
+- Two game-wide counters also counted updates: a repeating count at
+  `0x8018E9A8` and a countdown of about 2 seconds at `0x8019C730` that starts
+  when something happens in the match. Both ran 3 times as fast at 60; both
+  now move at the original rate (10 per half second at each pace). What
+  reads them is not found yet.
+- With those added, the 6 patterns give distance 522 against 498, turning
+  578 against 541, shots 1.85 against 1.98 and armour lost 3.87 against
+  2.38. One pattern (circling right) lost 11.2 armour a second at 60 and
+  sets most of that average; the others are inside the original's spread of
+  1.2 to 5.3. The "firing" pattern turned out identical to "straight" at
+  both paces, so there are really 5 different patterns.
 - The camera, with the computer car held still, keeps the same distance and
   angle at both paces; in turns its angle trails by about 0.1 to 0.2 seconds
   at 60. No threefold effect.
@@ -271,9 +282,7 @@ Next actions:
 2. Levels with more than one computer car: the counter fix now follows each
    computer car's own update (`0x8011A3A8`, called once per update with its
    record), so it covers every car. Still to check on a level with several.
-3. Pickups, fire and other damage over time, the countdown, respawns, and
-   two memory counters whose readers are not found yet (`0x8019C730`,
-   `0x8018E9A8`).
+3. Pickups, fire and other damage over time, the countdown and respawns.
 4. A whole tournament played at 60 with the automated player, compared with
    the original pace for time taken and damage.
 5. Then Twisted Metal 2 the same way.

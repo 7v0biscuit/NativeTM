@@ -57,24 +57,29 @@ static void counter_up(uint32_t addr, int16_t* last, int* seen) {
     *seen = 1;
 }
 
-/* The player's car. */
+/* The player's car and two game-wide counters. */
+enum { UP, DOWN, TIMER };
 static void slow_counters(void) {
     static const struct {
         uint32_t addr;
-        int size, timer;
+        int size, kind;
     } list[] = {
-        {PLAYER_CAR + 0x26Eu, 2, 0}, /* updates since a reset, checked against 3 */
-        {PLAYER_CAR + 0x490u, 4, 1}, /* a timer set in updates */
+        {PLAYER_CAR + 0x26Eu, 2, UP},    /* updates since a reset, checked against 3 */
+        {PLAYER_CAR + 0x490u, 4, TIMER}, /* a timer set in updates */
+        {0x8018E9A8u, 2, UP},            /* a repeating count of updates */
+        {0x8019C730u, 2, DOWN},          /* a countdown of about 2 seconds, set when something happens */
     };
-    static int32_t last[2];
+    enum { N = sizeof list / sizeof list[0] };
+    static int32_t last[N];
     static int seen;
     const int new_step = mem_read32(CLOCK) % 3u == 0;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < N; ++i) {
         const uint32_t a = list[i].addr;
         int32_t v = list[i].size == 2 ? (int16_t)mem_read16(a) : (int32_t)mem_read32(a);
         if (seen) {
-            if (!list[i].timer && v == last[i] + 1 && !new_step) v = last[i];
-            if (list[i].timer && v > last[i]) v *= 3;
+            if (list[i].kind == UP && v == last[i] + 1 && !new_step) v = last[i];
+            if (list[i].kind == DOWN && v == last[i] - 1 && !new_step) v = last[i];
+            if (list[i].kind == TIMER && v > last[i]) v *= 3;
             if (list[i].size == 2) mem_write16(a, (uint16_t)v);
             else mem_write32(a, (uint32_t)v);
         }
