@@ -134,20 +134,46 @@ Handling values, found with a watchpoint on the car record:
   itself per update, so in true units they would need the factor twice. As
   built they get it once, so speeding up is quicker at 60 and braking measured
   weaker.
-- A scratch wrapper around `0x80125710` (one of NativeTM's code mods, local
-  only) that puts the steering lock back to its original size took turning
-  from about a quarter of the original per second to about 1.4 times it. The
-  rest of the gap is not explained yet: the field taken for the steering angle
-  did not behave like one, so the map of the car record is still partly wrong.
+- The player's car record starts at `0x801A179C` (computer cars at
+  `0x801A2104`, `0x5DC` apart). From `+0x380`: steering angle (halfword), speed
+  per update at `+0x398`, heading at `+0x3A8`, turn rate at `+0x3B4`. The
+  handling block is at `+0x138`.
+- A scratch correction (one of NativeTM's code mods around `0x80125710`, local
+  only) multiplies chosen handling values by a power of the tick count after
+  the game fills them, and carries the rounding leftover from one update to
+  the next. The game keeps whole numbers, and at 60 updates a second a drag of
+  1.67 per update otherwise becomes 1.
+- With the steering lock (offset 212) put back to its original size and the
+  acceleration, braking and drag values (160, 164, 188) and the two derived
+  from the steering rate (236, 240) divided by 3, short tests from the same
+  moment, lined up on game time, give at 60 updates a second against the
+  original:
+
+  | Test (0.6 s) | Start 400 | Start 548 (top speed) |
+  | --- | --- | --- |
+  | Accelerate | 520 against 511 | 546 against 544 |
+  | Brake | 220, same | 368, same |
+  | Coast | 340, same | 488, same |
+  | Turbo | 781 against 780 | 806 against 803 |
+  | Steer: turned | 389 against 413 | 303 against 386 |
+  | Steer: speed after | 451 against 511 | 519 against 544 |
+
+- What is left is speed scrub in turns. `0x8011406C` takes the drag value off
+  the speed while the wheels are turned past a grip limit, after the top speed
+  limit has been applied. Divided by 3 that is right for coasting but too
+  strong here, so the car slows in turns and turns less, most at top speed.
+- Switching to 60 mid-match applies the old tick count once more, so game time
+  jumps 2 ticks (33 ms) ahead once. Harmless, but tests must line up on game
+  time.
 
 Next actions:
 
-1. Map the car record properly: which offsets hold the steering angle, the
-   speed and the turn rate, with a watchpoint on each and the per-tick values
-   at both paces.
-2. Sort each handling value into rate, limit or acceleration, and correct it
-   by the tick count to the power that matches (1, 0 or 2) in a correction
-   wrapper, until turn, distance, acceleration and braking per second match.
+1. Give the turn scrub in `0x8011406C` its own correction, so the drag value
+   it uses keeps the original amount per second at the top speed limit, then
+   repeat the steering tests at several speeds and with the wheels straight.
+2. Turn the scratch correction into a proper setting: the list of values and
+   powers in `games/tm1/config.toml`, applied by the runtime (not a mod), on
+   for every car, off in online matches unless both players use it.
 3. Find the code that decides when computer cars fire and how much damage hits
    do, with the same watchpoint method on the player's armour.
 4. For each, scale what it does by the tick count, or run it only once every 3
