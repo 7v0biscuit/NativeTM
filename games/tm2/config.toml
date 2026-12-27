@@ -175,3 +175,8 @@ weapons.fire_missile = "set 0x80105738"
 weapons.homing_missile = "set 0x80105460"
 weapons.power_missile = "set 0x80105650"
 weapons.napalm = "set 0x8010558C"
+
+[logic]
+# Corrections that keep the game logic right at 60 updates a second
+# (--game-logic 60). Built in under any code mods.
+source = "logic.c"

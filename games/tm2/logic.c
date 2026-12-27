@@ -1,0 +1,107 @@
+/* Twisted Metal 2: corrections that keep the game logic right at 60 updates
+   a second (--game-logic 60). Built in under any player mods; does nothing at
+   the original pace.
+
+   The game measures time in 60ths of a second and normally runs 20 updates
+   a second, so each update is a step of 3 ticks. Raising its update cap to
+   60 makes each step 1 tick. Most of the game scales by the step already;
+   what follows corrects the parts that count updates instead of time, each
+   measured against the original pace.
+
+   Every number here is an address or a record offset in the USA program
+   (the [game] program hash in config.toml); another release drops this file. */
+#include "recomp.h"
+
+#define CAP 0x801809E8u   /* updates a second the game allows (20 on the disc) */
+#define CLOCK 0x801809ECu /* game time in ticks */
+#define RATE 0x8017EBFAu  /* updates a second the game measured */
+
+#define PLAYER_CAR 0x80187B10u
+
+static int at_60(void) { return rt_logic_rate() == 60u && (int16_t)mem_read16(RATE) == 60; }
+
+/* x / 3, rounded down, with what is left kept for next time, so that a small
+   amount added each update still adds up the same per second. */
+static int32_t third(int32_t x, int32_t* left) {
+    const int64_t total = (int64_t)x + *left;
+    int64_t q = total / 3;
+    if (total < 0 && q * 3 != total) --q;
+    *left = (int32_t)(total - q * 3);
+    return (int32_t)q;
+}
+
+/* One slot of state per record, found by its address. */
+#define SLOTS 16
+static int slot_of(uint32_t* keys, uint32_t key) {
+    int i = 0;
+    while (i < SLOTS - 1 && keys[i] != 0 && keys[i] != key) ++i;
+    keys[i] = key;
+    return i;
+}
+
+/* A counter the game moves by one each update: at 60, keep only the moves
+   that land on the original pace's ticks. */
+static void counter_step(uint32_t addr, int16_t* last, int* seen, int dir) {
+    int16_t v = (int16_t)mem_read16(addr);
+    if (*seen && v == *last + dir && mem_read32(CLOCK) % 3u != 0) {
+        v = *last;
+        mem_write16(addr, (uint16_t)v);
+    }
+    *last = v;
+    *seen = 1;
+}
+
+/* Once per update: works out the step and the measured rate. A repeating
+   count to 200 also moves once per update. */
+void func_80155214(CPUContext* ctx) {
+    static int16_t last;
+    static int seen;
+    if (rt_logic_rate() == 60u) {
+        if (at_60()) counter_step(0x80180B40u, &last, &seen, 1);
+        mem_write32(CAP, 60u);
+    }
+    original_func_80155214(ctx);
+}
+
+/* The number of updates so far, read by the computer cars' driving: kept in
+   original updates. */
+void func_80155370(CPUContext* ctx) {
+    original_func_80155370(ctx);
+    if (at_60()) ctx->r[2] /= 3u;
+}
+
+/* Fills in a car's handling numbers each update (a0 = the handling block,
+   a1 = the computer car's record, 0 for the player). The game cuts some to a
+   third at 60. Speed is also stored a third as large, so the speed-up, the
+   coasting slowdown and the brake (+180, +176, +204) need a ninth. The
+   steering lock (+100), the wheel's speed-up near lock (+98) and the wheel
+   angle past which the car slows (+112) stay at full size. The same call
+   moves two counters on each car once per update. */
+void func_800FF878(CPUContext* ctx) {
+    static uint32_t keys[SLOTS];
+    static int32_t left[SLOTS][3];
+    static int16_t last[SLOTS][2];
+    static int seen[SLOTS][2];
+    const uint32_t handling = ctx->r[4];
+    const uint32_t car = ctx->r[5];
+    original_func_800FF878(ctx);
+    if (!at_60()) return;
+    const int i = slot_of(keys, handling);
+    static const uint32_t ninth[3] = {176u, 180u, 204u};
+    for (int k = 0; k < 3; ++k) {
+        const uint32_t a = handling + ninth[k];
+        mem_write32(a, (uint32_t)third((int32_t)mem_read32(a), &left[i][k]));
+    }
+    static const uint32_t full[3] = {98u, 100u, 112u};
+    for (int k = 0; k < 3; ++k) {
+        const uint32_t a = handling + full[k];
+        mem_write16(a, (uint16_t)(int16_t)((int16_t)mem_read16(a) * 3));
+    }
+    if (car == 0) {
+        counter_step(PLAYER_CAR + 0x006u, &last[i][0], &seen[i][0], -1);
+        counter_step(PLAYER_CAR + 0x7F6u, &last[i][1], &seen[i][1], 1);
+    } else {
+        counter_step(car + 0x82Eu, &last[i][0], &seen[i][0], -1);
+        counter_step(car + 0x836u, &last[i][1], &seen[i][1], 1);
+    }
+}
