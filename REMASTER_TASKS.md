@@ -194,7 +194,7 @@ Handling values, found with a watchpoint on the car record:
   against 22. The rest of that gap comes from the computer cars driving
   differently, below.
 
-#### Computer cars and shots (`PARTIAL`, scratch only)
+#### Computer cars and shots (`IMPLEMENTED_UNVERIFIED`, scratch only)
 
 - The first level has one computer car, at `0x801A2104`: handling block at
   `+524`, physics at `+1084`, world x and z at `+0x444` and `+0x448`, heading
@@ -206,47 +206,37 @@ Handling values, found with a watchpoint on the car record:
 - Its update, `0x8011A3A8`, runs its driving choices and its movement
   together: the movement is called from inside the choice routines, so the
   choices cannot be run less often on their own.
-- With every correction above applied to all cars and the computer car's
-  update running every update, 6 starts of 6 seconds each, player parked:
+- Test method matters here. Most tests switch a copy of the match to 60
+  partway through. Anything moving at that moment keeps its speed in the old
+  3-tick size, which made the computer car look as if it turned 2.5 times too
+  fast and slid 2.7 times as far. Those results, and the reaction numbers
+  built on them, were artefacts and are gone. The comparisons below use a
+  copy that has run at 60 from its first match update (`prep60.py`).
+- From that clean start, with every correction applied to the computer car
+  exactly as to the player's (handling values, turn rate, weapon cooldowns,
+  shot speed), averages over 10 seconds with the player driving 6 different
+  patterns (parked, straight, circling left and right, zigzag, firing):
 
-  | Measure (mean of 6) | Original | Full 60 |
+  | Measure (mean of 6) | Original | 60 |
   | --- | --- | --- |
-  | Distance per second | 374 | 531 |
-  | Turning per second (4096 to a turn) | 510 | 943 |
-  | Steering control held | 6% of updates | 17% of updates |
-  | Throttle control held | 41% of updates | 45% of updates |
+  | Computer car distance per second | 498 | 642 |
+  | Computer car turning per second | 541 | 593 |
+  | Shots per second | 1.98 | 1.55 |
+  | Player armour lost per second | 2.38 | 1.97 |
 
-  So at 60 it steers about three times as much of the time, turns about 1.85
-  times as far per second and covers about 1.4 times the ground. The first two
-  starts are the worst, at nearly 3 times the distance. Shots per second and
-  armour lost per second, from 8 longer starts, were within the spread of the
-  original (1.99 against 1.93, and 4.49 against 3.62).
-- Holding the computer car's controls fixed at both paces (throttle is
-  control byte 4, steering byte 2, a hard turn byte 3) separates its physics
-  from its choices. Throttle alone gives the same distance per second (474
-  against 440). Steering does not: with the same wheel angle it turned about
-  2.5 times as far per second and covered 2.7 times the ground.
-- The cause is in its physics, not its choices: unlike the player's car, the
-  computer car keeps its speed in 3-tick units at both paces (about 2,100 at
-  both), so its turn rate, worked out from that speed in the same routine as
-  the player's (`0x80112A1C`), comes out 3 times too big per update at 60.
-  Its straight-line movement is scaled elsewhere, which is why throttle alone
-  matched.
-- A scratch correction that keeps a third of the computer car's turn rate at
-  60 (with the leftover carried) brings the hard turn to 15,029 against
-  16,003 per second. Two problems remain with it: while it slides through
-  that turn it still covers 2.6 times the ground, and with normal steering
-  the wheel now stops at 256 instead of 462, so it turns too little.
-- The test harness had been switching the turn-rate correction off without
-  saying so, so the reaction and 8-start comparisons above ran without it.
-  The player was parked in those, so it mostly affects the computer car.
+  Each pattern varies a lot (distance 371 to 656 at the original pace), so
+  turning, shots and damage are within the spread. Distance is about 1.4
+  spreads higher at 60, which is the one to watch. Leaving the turn-rate
+  correction off for the computer car was worse: 2.8 times the damage.
+- Holding its controls fixed from a clean start (throttle is control byte 4)
+  gives the same distance per second at both paces (209 against 237). Held
+  steering is harder to compare, because other parts of its driving reset
+  the wheel and set its speed directly whatever the controls say.
 
 Next actions:
 
-1. Find where the computer car's sliding movement and steering lock use its
-   3-tick speed, and correct those like the turn rate, until held controls
-   give the same turning and distance per second at both paces. Then repeat
-   the reaction comparison with every correction on.
+1. Survey every counter that counts updates (timers that tick once per
+   update), by comparing memory at both paces, and stretch each at 60.
 2. Find why the wheel reaches full lock later at top speed.
 3. Turn the scratch correction into a proper setting: the list of values and
    powers in `games/tm1/config.toml`, applied by the runtime (not a mod), on
