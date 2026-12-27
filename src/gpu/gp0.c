@@ -151,17 +151,6 @@ static int32_t moves_with_display(const uint32_t* w, const int* at, int n, const
     return 0;
 }
 
-/* A point worked out to be at *exact (sixteenths) and drawn at `shown`. At the
-   limit of what the GTE can say, it is further out. Too near the eye the GTE's
-   division gives up, and the point lands elsewhere: a little off, it counts as
-   being where it is drawn, and otherwise as unknown (0). */
-static int place_drawn(int shown, float depth, int32_t* exact) {
-    const int off = abs(shown * 16 - *exact);
-    if (off <= 32 || shown <= -1000 || shown >= 1000) return 1;
-    *exact = shown * 16;
-    return off <= 24 * 16 && depth >= 100.0f;
-}
-
 /* copy: of what xy is a copy, or NULL. */
 static GpuVertex make_vertex(uint32_t xy, uint32_t colour, uint32_t addr, const GpuProjected* copy) {
     GpuVertex v;
@@ -191,10 +180,6 @@ static GpuVertex make_vertex(uint32_t xy, uint32_t colour, uint32_t addr, const 
         v.depth = copy->depth;
         px = copy->x16;
         py = copy->y16;
-    }
-    if (v.point && !(place_drawn(sign11(xy), v.depth, &px) & place_drawn(sign11(xy >> 16), v.depth, &py))) {
-        v.point = 0;
-        v.depth = 0.0f;
     }
     if (v.point) {
         v.exact_x = px + g_gpu.offset_x * 16;
@@ -324,6 +309,19 @@ static int oversized(const GpuVertex* v) {
     return maxx - minx > 1023 * 16 || maxy - miny > 511 * 16;
 }
 
+static int s_true_textures;
+
+void gpu_set_true_textures(int on) { s_true_textures = on; }
+
+/* Some corners aren't drawn where they are, which bends what they belong to:
+   one further out than the GTE can say is cut off at the limit, and a game that
+   splits a piece in two may put the new corner in the wrong place (rt_halved).
+   They go where they are. */
+static void put_right(GpuVertex* v) {
+    if (abs(v->exact_x - v->x) > 32) v->x = v->exact_x;
+    if (abs(v->exact_y - v->y) > 32) v->y = v->exact_y;
+}
+
 static void do_polygon(const uint32_t* w) {
     uint32_t c = w[0] >> 24;
     int n = (c & 0x08) ? 4 : 3;
@@ -364,8 +362,16 @@ static void do_polygon(const uint32_t* w) {
     if (raw) s.flags |= GPU_RAW;
     if (shaded) s.flags |= GPU_GOURAUD;
     if (!g_gpu.backend || !g_gpu.backend->triangle) return;
-    for (int t = 0; t + 3 <= n; ++t)
-        if (!oversized(v + t)) g_gpu.backend->triangle(g_gpu.backend->self, &s, v + t);
+    /* What the console skips goes by where it would draw it. */
+    const int skip[2] = {oversized(v), n == 4 && oversized(v + 1)};
+    for (int i = 0; i < n; ++i) put_right(&v[i]);
+    const uint8_t flags = s.flags;
+    for (int t = 0; t + 3 <= n; ++t) {
+        if (skip[t]) continue;
+        const int known = v[t].depth > 0.0f && v[t + 1].depth > 0.0f && v[t + 2].depth > 0.0f;
+        s.flags = (uint8_t)(flags | (tex && known && s_true_textures ? GPU_PERSPECTIVE : 0));
+        g_gpu.backend->triangle(g_gpu.backend->self, &s, v + t);
+    }
 }
 
 static void emit_line(uint32_t cmd, const GpuVertex* a, const GpuVertex* b) {

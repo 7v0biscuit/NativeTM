@@ -106,6 +106,18 @@ TEST(a_game_with_a_file_for_each_kind_of_car_asks_for_imported_ones) {
     CHECK(contains(e.code, "ctx->t4 = mem_read32(ctx->a0 + 24);"));
 }
 
+TEST(halved_ground_is_put_right) {
+    Asm a(kBase);
+    a.jr(RA);
+    a.nop();
+    EmitOptions opt;
+    opt.imports.halved.at = kBase;
+    opt.imports.halved.corners = 0x80012340, opt.imports.halved.middles = 0x80012350;
+    auto e = emit(a, opt, "halved");
+    CHECK(e.ok);
+    CHECK(contains(e.code, "rt_halved(0x80012340u, 0x80012350u);"));
+}
+
 TEST(the_games_loader_asks_for_imported_vehicles_first) {
     Asm a(kBase);
     a.jr(RA);

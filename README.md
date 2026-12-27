@@ -53,7 +53,7 @@ The menu works with a keyboard, a mouse or a controller, and NativeTM can keep i
 
 <img src="docs/images/menu-picture.webp" align="right" width="440" alt="The Widescreen setting, with a drawing of the wider view">
 
-Play at up to 8 times the original resolution in true 16:9, which shows more on both sides instead of stretching the picture. The wobble that PlayStation models are known for is gone.
+Play at up to 8 times the original resolution in true 16:9, which shows more on both sides instead of stretching the picture. The wobble PlayStation models are known for is gone, and so are the textures that bend and swim as you drive.
 
 Motion is smoothed up to 240 Hz without speeding up the game, at whatever rate your screen has, and your controller is read at the last moment to keep the delay low.
 

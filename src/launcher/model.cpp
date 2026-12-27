@@ -21,6 +21,7 @@ Icon setting_icon(const char* key) {
         {"filter", Icon::pixels},        {"fullscreen", Icon::fullscreen}, {"frame-limit", Icon::gauge},
         {"smoothing", Icon::motion},     {"picture-rate", Icon::motion}, {"vsync", Icon::motion},     {"late-input", Icon::bolt},
         {"cpu-speed", Icon::chip},       {"true-colour", Icon::colour}, {"precise-vertices", Icon::vertices},
+        {"true-textures", Icon::floor},
         {"motion", Icon::monitor},       {"updates", Icon::import},     {"rebuild", Icon::wrench},        {"online-vehicles", Icon::car},
     };
     for (const Pair& p : pairs)
@@ -137,6 +138,8 @@ Model::Model(bool windows) {
          0, 0, false},
         {"precise-vertices", "Precise vertices", "Stops the wobble PlayStation 3D is known for.", "--precise-vertices",
          tri, 0, 0, false},
+        {"true-textures", "True textures", "Textures stay put on roads, walls and cars. On the PlayStation they bent and swam as you moved.",
+         "--true-textures", {{"On", "on"}, {"Off", "off"}}, 0, 0, false},
         {"online-vehicles", "Imported vehicles online",
          "Lets you and the other player each bring an imported vehicle. You both need the disc of the game it comes from.",
          "--online-vehicles", {{"On", "on"}, {"Off", "off"}}, 0, 0, false},
@@ -195,7 +198,7 @@ std::vector<Item> Model::items(int category) const {
             std::vector<const char*> keys;
         };
         static const std::vector<Group> tabs_of[] = {
-            {{"Screen", {"renderer", "fullscreen", "widescreen", "filter"}}, {"Detail", {"scale", "true-colour", "precise-vertices"}}},
+            {{"Screen", {"renderer", "fullscreen", "widescreen", "filter"}}, {"Detail", {"scale", "true-colour", "precise-vertices", "true-textures"}}},
             {{"Smoothness", {"smoothing", "picture-rate", "vsync", "frame-limit"}}, {"Response", {"late-input", "cpu-speed"}}},
             {},
             {{"This menu", {"motion", "updates"}}, {"Games", {"online-vehicles", "rebuild"}}}};

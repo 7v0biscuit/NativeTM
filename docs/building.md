@@ -211,6 +211,7 @@ machine; never add it to the repository.
 | `--scale 1`–`8` | Internal resolution as a multiple of the console's (default 4). Direct3D 12 and Vulkan. |
 | `--true-colour on` / `off` | Keep full 8-bit colour instead of the console's 5 bits per channel (default: on above 1×). Direct3D 12 and Vulkan. |
 | `--precise-vertices on` / `off` | Draw 3D vertices at the 3D maths chip's unrounded positions instead of whole pixels, which stops polygons wobbling as they move (default: on for Direct3D 12 and Vulkan above 1×; the software renderer always uses whole pixels). |
+| `--true-textures on` / `off` | Draw textures in perspective, so they lie flat on roads, walls and cars instead of bending and swimming as the camera moves (default: on, with every renderer). |
 | `--memcard1 FILE` / `--memcard2 FILE` | Memory card files for the two slots (default `memcard1.mcd` and `memcard2.mcd` in the current folder; created and formatted if missing; `none` leaves a slot empty). |
 | `--headless` | No window: for tests and servers. Without it the game opens a window (SDL3) showing the picture at 4:3, scaled to fit. |
 | `--fullscreen` | Open the window full screen. |

@@ -52,6 +52,14 @@ menu = "wait 1500, down, cross, wait 130, p2 cross, wait 100, players left right
 
 # Numbers a stats mod can change (docs/modding.md): "set" is the instruction
 # that stores one when a car is set up, "s32" one in the program's data.
+# Near the camera the game halves each piece of ground, putting the new corners
+# half way on the screen, which bends the texture. This is where it does: the
+# function, where its corners are listed, and where the new ones are.
+[halved]
+at = 0x8010A1B4
+corners = 0x8018EE48
+middles = 0x8019B3E0
+
 # How car select draws the car a player is picking, for showing an imported
 # one instead: the function, where its next shape goes, whose pick it is, how
 # big a car is, and which instruction has its name where.

@@ -43,11 +43,6 @@ typedef struct {
     PredCamera camera;
 } PredFrame;
 
-/* The first game works out most of its ground's corners itself, so their depth
-   isn't known. Where the known corners of a texture lie on one flat surface,
-   the others get the depth it has there, and count as points of it. */
-void motion_flat_ground(PredShape* shapes, int n);
-
 /* Finds the motion of each of cur's nc shapes since prev. Shapes made of model
    points are told apart by them; the rest pair by texture and nearness. What
    has just come into view moves as the scenery does. shown: how many steps

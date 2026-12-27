@@ -69,6 +69,9 @@ typedef int (*GpuCopiedLookup)(uint32_t word, GpuProjected* out);
 /* The x, in sixteenths, that a vertex word read from addr was projected
    around. Returns 0 when that isn't known. */
 typedef int (*GpuMiddleLookup)(uint32_t addr, uint32_t word, int32_t* middle16);
+/* Draw textures in perspective where the depth of every corner is known
+   (gpu_set_point_lookup), instead of evenly over the screen as the console does. */
+void gpu_set_true_textures(int on);
 void gpu_set_copied_lookup(GpuFrom3dLookup from_gte, GpuCopiedLookup copied, GpuMiddleLookup middle);
 void gpu_gp1_write(uint32_t word);
 uint32_t gpu_read(void);   /* GPUREAD */

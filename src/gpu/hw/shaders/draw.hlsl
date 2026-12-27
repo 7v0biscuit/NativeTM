@@ -16,6 +16,7 @@ PUSH_CONSTANTS {
 #define F_DITHER 16u
 #define F_SET_MASK 32u
 #define F_CHECK_MASK 64u
+#define F_PERSPECTIVE 128u
 #define F_OPAQUE_PART 1024u  // textured semi pass 1: texels without bit 15
 #define F_SEMI_PART 2048u    // textured semi pass 2: texels with bit 15
 
@@ -26,14 +27,14 @@ TEXTURE_T0 Texture2D<float4> sample_vram REGISTER_T0;
 struct VsIn {
     LOC(0) float2 pos : POSITION;
     LOC(1) uint4 colour : COLOR;
-    LOC(2) float2 uv : TEXCOORD0;
+    LOC(2) float3 uv : TEXCOORD0;   // and how near this corner is: 1 for the nearest
     LOC(3) uint3 info : TEXCOORD1;  // texpage | clut << 16, texture window, flags
 };
 
 struct VsOut {
     float4 pos : SV_Position;
     LOC(0) noperspective float3 colour : COLOR;
-    LOC(1) noperspective float2 uv : TEXCOORD0;
+    LOC(1) noperspective float3 uv : TEXCOORD0;
     LOC(2) nointerpolation uint3 info : TEXCOORD1;
 };
 
@@ -43,7 +44,8 @@ VsOut vs_main(VsIn i) {
     float2 fb = i.pos * s + 0.5;
     o.pos = float4(fb.x / (512.0 * s) - 1.0, CLIP_Y(fb.y / (256.0 * s) - 1.0), 0.0, 1.0);
     o.colour = float3(i.colour.rgb);
-    o.uv = i.uv;
+    // What spreads evenly over the screen, in perspective, is this.
+    o.uv = float3(i.uv.xy * i.uv.z, i.uv.z);
     o.info = i.info;
     return o;
 }
@@ -117,7 +119,8 @@ float4 ps_main(VsOut i) : SV_Target {
     int d = (flags & F_DITHER) && true_colour == 0u ? kDither[(n.y & 3u) * 4u + (n.x & 3u)] : 0;
 
     if (flags & F_TEXTURED) {
-        uint t = fetch_texel(i.uv, i.info.x & 0xFFFFu, i.info.x >> 16, i.info.y);
+        float2 uv = (flags & F_PERSPECTIVE) ? i.uv.xy / i.uv.z : i.uv.xy;
+        uint t = fetch_texel(uv, i.info.x & 0xFFFFu, i.info.x >> 16, i.info.y);
         if (t == 0u) discard;
         if ((flags & F_OPAQUE_PART) && (t & 0x8000u)) discard;
         if ((flags & F_SEMI_PART) && !(t & 0x8000u)) discard;

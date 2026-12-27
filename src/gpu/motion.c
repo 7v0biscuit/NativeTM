@@ -11,7 +11,10 @@
 #include <string.h>
 
 /* Drawn at the limit of what the GTE can say, though it is further out. */
-static int at_limit(const GpuVertex* v) { return abs(v->exact_x - v->x) > 32 || abs(v->exact_y - v->y) > 32; }
+static int at_limit(const GpuVertex* v) {
+    const int far_out = 1000 * 16;
+    return abs(v->exact_x - v->x) > 32 || abs(v->exact_y - v->y) > 32 || abs(v->x) > far_out || abs(v->y) > far_out;
+}
 
 static int corner_count(int kind) { return kind == PRED_TRI ? 3 : kind == PRED_LINE ? 2 : 0; }
 
@@ -292,140 +295,6 @@ static void find_camera(Pair* pairs, int n, Camera* best) {
     int close;
     const double right = right_about(best, pairs, n, &close);
     best->ok = close >= 12 && close * 10 >= n && right >= 4.0;
-}
-
-/* ---- flat ground -------------------------------------------------------- */
-
-#define PLANE_TRIES 48
-#define PLANE_SAMPLES 64
-
-typedef struct {
-    double x, y, inv; /* on the screen, and 1 / depth */
-} OnScreen;
-
-/* 1 / depth over a flat surface is k[0] + k[1] * x + k[2] * y. */
-static int on_plane(const double k[3], const OnScreen* p) { return fabs(k[0] + k[1] * p->x + k[2] * p->y - p->inv) < 0.03 * p->inv; }
-
-static int plane_through(const OnScreen* a, const OnScreen* b, const OnScreen* c, double k[3]) {
-    const double d = (b->x - a->x) * (c->y - a->y) - (b->y - a->y) * (c->x - a->x);
-    if (fabs(d) < 200.0) return 0; /* too close to a line to tell */
-    k[1] = ((b->inv - a->inv) * (c->y - a->y) - (b->y - a->y) * (c->inv - a->inv)) / d;
-    k[2] = ((b->x - a->x) * (c->inv - a->inv) - (b->inv - a->inv) * (c->x - a->x)) / d;
-    k[0] = a->inv - k[1] * a->x - k[2] * a->y;
-    return 1;
-}
-
-/* The plane nearly all of the n corners lie on. */
-static int find_plane(const OnScreen* all, int n, double best[3]) {
-    int most = 0;
-    memset(best, 0, 3 * sizeof *best);
-    uint32_t r = 7;
-    const int step = (n + PLANE_SAMPLES - 1) / PLANE_SAMPLES, samples = (n + step - 1) / step;
-    for (int t = 0; t < PLANE_TRIES; ++t) {
-        int pick[3];
-        for (int i = 0; i < 3; ++i) {
-            r = r * 1103515245u + 12345u;
-            pick[i] = (int)((r >> 8) % (uint32_t)n);
-        }
-        double k[3];
-        if (!plane_through(&all[pick[0]], &all[pick[1]], &all[pick[2]], k)) continue;
-        int fit = 0;
-        for (int i = 0; i < n; i += step) fit += on_plane(k, &all[i]);
-        if (fit > most) {
-            most = fit;
-            memcpy(best, k, sizeof k);
-        }
-    }
-    if (most * 10 < samples * 9) return 0;
-    /* Settled by all of those on it. The far ones count less: their depth is
-       coarse against 1 / depth. */
-    double a[3][3] = {{0}}, b[3] = {0};
-    for (int i = 0; i < n; ++i) {
-        if (!on_plane(best, &all[i])) continue;
-        const double v[3] = {1.0, all[i].x / 100.0, all[i].y / 100.0};
-        for (int p = 0; p < 3; ++p) {
-            for (int q = 0; q < 3; ++q) a[p][q] += v[p] * v[q];
-            b[p] += v[p] * all[i].inv;
-        }
-    }
-    const double d = a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) +
-                     a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
-    if (fabs(d) < 1e-6) return 0;
-    double k[3];
-    for (int c = 0; c < 3; ++c) {
-        double m[3][3];
-        memcpy(m, a, sizeof m);
-        for (int p = 0; p < 3; ++p) m[p][c] = b[p];
-        k[c] = (m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
-                m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])) / d;
-    }
-    best[0] = k[0];
-    best[1] = k[1] / 100.0;
-    best[2] = k[2] / 100.0;
-    return 1;
-}
-
-#define GROUNDS 16
-
-/* A corner worked out here. Those of the GTE have the top bit. */
-#define GROUND_POINT 0x40000000u
-static int is_ground(const GpuVertex* v) { return v->point && !(v->point & 0x80000000u); }
-
-void motion_flat_ground(PredShape* shapes, int n) {
-    /* Textures with corners of both kinds. */
-    struct {
-        uint16_t texpage, clut;
-        int known, unknown;
-    } g[GROUNDS];
-    int count = 0;
-    for (int i = 0; i < n; ++i) {
-        const PredShape* s = &shapes[i];
-        if (s->kind != PRED_TRI || !(s->s.flags & GPU_TEXTURED)) continue;
-        int k = 0;
-        while (k < count && (g[k].texpage != s->s.texpage || g[k].clut != s->s.clut)) ++k;
-        if (k == GROUNDS) continue;
-        if (k == count) {
-            g[count].texpage = s->s.texpage;
-            g[count].clut = s->s.clut;
-            g[count].known = g[count].unknown = 0;
-            ++count;
-        }
-        for (int c = 0; c < 3; ++c) ++*(s->v[c].point ? &g[k].known : &g[k].unknown);
-    }
-    for (int k = 0; k < count; ++k) {
-        if (g[k].known < 24 || g[k].unknown < 12) continue;
-        OnScreen* all = (OnScreen*)malloc((size_t)g[k].known * sizeof *all);
-        if (!all) return;
-        int have = 0;
-        for (int i = 0; i < n; ++i) {
-            const PredShape* s = &shapes[i];
-            if (s->kind != PRED_TRI || !(s->s.flags & GPU_TEXTURED) || s->s.texpage != g[k].texpage || s->s.clut != g[k].clut) continue;
-            for (int c = 0; c < 3; ++c)
-                if (s->v[c].point && s->v[c].depth > 1.0f) {
-                    const OnScreen one = {s->v[c].exact_x / 16.0, s->v[c].exact_y / 16.0, 1.0 / s->v[c].depth};
-                    all[have++] = one;
-                }
-        }
-        double plane[3];
-        if (have >= 24 && find_plane(all, have, plane)) {
-            for (int i = 0; i < n; ++i) {
-                PredShape* s = &shapes[i];
-                if (s->kind != PRED_TRI || !(s->s.flags & GPU_TEXTURED) || s->s.texpage != g[k].texpage || s->s.clut != g[k].clut) continue;
-                double inv[3];
-                int ok = 1;
-                for (int c = 0; c < 3; ++c) {
-                    inv[c] = plane[0] + plane[1] * s->v[c].exact_x / 16.0 + plane[2] * s->v[c].exact_y / 16.0;
-                    ok &= s->v[c].point != 0 || (inv[c] > 1e-5 && inv[c] < 0.1);
-                }
-                for (int c = 0; ok && c < 3; ++c)
-                    if (!s->v[c].point) {
-                        s->v[c].point = GROUND_POINT | (uint32_t)(s->s.texpage & 0xFFF) << 15 | (s->s.clut & 0x7FFF);
-                        s->v[c].depth = (float)(1.0 / inv[c]);
-                    }
-            }
-        }
-        free(all);
-    }
 }
 
 /* ---- pairing ------------------------------------------------------------ */
@@ -821,15 +690,15 @@ static void fill_in(Finder* f) {
         const PredShape* s = &f->cur[i];
         PredMotion* m = &f->out[i];
         const int n = corner_count(s->kind);
-        int from = -1, missing = 0, ground = 0;
+        int from = -1, missing = 0;
         const PredShape* of = s;
         const PredMotion* by = m;
         for (int c = 0; c < n; ++c) {
             if (m->how[c] == MOTION_SPACE) from = c;
-            if (m->how[c] == MOTION_NONE && s->v[c].point) *(is_ground(&s->v[c]) ? &ground : &missing) = 1;
+            if (m->how[c] == MOTION_NONE && s->v[c].point) missing = 1;
         }
-        if (!missing && !ground) continue;
-        if (missing && from < 0) {
+        if (!missing) continue;
+        if (from < 0) {
             const int k = nearest_part(f, i, &from);
             if (k >= 0) of = &f->cur[k], by = &f->out[k];
         }
@@ -837,7 +706,7 @@ static void fill_in(Finder* f) {
             if (m->how[c] != MOTION_NONE || !s->v[c].point) continue;
             double e[3];
             const int still = f->camera.ok && earlier(&f->camera, &s->v[c], e);
-            if (from >= 0 && !is_ground(&s->v[c])) {
+            if (from >= 0) {
                 double k[3];
                 const int scenery = still && earlier(&f->camera, &of->v[from], k) &&
                                     hypot(k[0] - by->x[from] / 16.0, k[1] - by->y[from] / 16.0) < 2.0;
@@ -924,11 +793,14 @@ static void borrow(Finder* f) {
 }
 
 /* a + (a - b) * t for a corner now at a, a step earlier at b, both with their
-   depth: straight on through space, though not up to the eye itself. */
-static void onward(const double a[3], const double b[3], double t, double out[2]) {
+   depth: straight on through space, though not up to the eye itself. Returns
+   how deep it is there. */
+static double onward(const double a[3], const double b[3], double t, double out[2]) {
     const double closer = b[2] - a[2];
     if (closer * t > a[2] * 0.75) t = a[2] * 0.75 / closer; /* as far as that */
-    for (int k = 0; k < 2; ++k) out[k] = a[k] + b[2] * (a[k] - b[k]) * t / (a[2] - closer * t);
+    const double z = a[2] - closer * t;
+    for (int k = 0; k < 2; ++k) out[k] = a[k] + b[2] * (a[k] - b[k]) * t / z;
+    return z;
 }
 
 /* Eases a correction: whole when small, never more than a few pixels. */
@@ -1143,7 +1015,6 @@ void motion_find(const PredFrame* before, const PredShape* cur, int nc, float sh
                 continue;
             }
             for (int c = 0; c < corner_count(cur[i].kind); ++c) {
-                if (is_ground(&cur[i].v[c]) && f.camera.ok) continue; /* the camera says it best */
                 m->x[c] = p->v[c].exact_x;
                 m->y[c] = p->v[c].exact_y;
                 m->z[c] = p->v[c].depth;
@@ -1216,7 +1087,8 @@ void motion_move(const PredShape* cur, const PredMotion* m, float t, PredShape* 
         if (m->how[c] == MOTION_SPACE) {
             const double a[3] = {v->exact_x / 16.0, v->exact_y / 16.0, m->z_now[c]}, b[3] = {m->x[c] / 16.0, m->y[c] / 16.0, m->z[c]};
             double to[2];
-            onward(a, b, t, to);
+            const double z = onward(a, b, t, to);
+            if (v->depth > 0.0f) out->v[c].depth = (float)z;
             dx = to[0] * 16.0 - v->exact_x;
             dy = to[1] * 16.0 - v->exact_y;
         }

@@ -981,7 +981,7 @@ int main(int argc, char** argv) {
             passthrough.push_back(a);
             // Options that take a value keep it with them.
             static const char* with_value[] = {"--filter", "--screenshot", "--frames",
-                                               "--renderer", "--scale", "--true-colour", "--precise-vertices",
+                                               "--renderer", "--scale", "--true-colour", "--precise-vertices", "--true-textures",
                                                "--widescreen", "--frame-limit", "--smoothing", "--refresh-rate", "--vsync", "--late-input",
                                                "--cpu-speed", "--input",
                                                "--dump", "--dump-every", "--memcard1", "--memcard2",

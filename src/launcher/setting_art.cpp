@@ -148,6 +148,32 @@ void Scene::draw_setting_art(Canvas& c, Rect r, const Option& o, float at, doubl
             line(c, p[i][0], p[i][1], p[i + 4][0], p[i + 4][1], 1.6f * u_, kInk, 0.85f * alpha);
         }
         caption(exact ? "Steady" : "Wobbles", r.x + 42 * u_, r.y + r.h - 12 * u_, 0.9f);
+    } else if (key == "true-textures") {
+        // Two triangles of chequered road. Spread evenly over the screen, the
+        // pattern breaks along the line where they meet.
+        const bool flat = value != "off";
+        const float top = r.y + 18 * u_, bottom = r.y + r.h - 34 * u_, far_w = 34 * u_, near_w = r.w * 0.40f;
+        const float roll = still_ ? 0.3f : std::fmod(t * 0.5f, 2.f);
+        const Rect box{mx - near_w, top, near_w * 2, bottom - top};
+        c.shade(box, [&](float x, float y) {
+            const float half = far_w + (near_w - far_w) * (y - top) / (bottom - top);
+            return std::max((std::fabs(x - mx) - half) * 0.9f, std::max(top - y, y - bottom));
+        }, [&](float x, float y, float& a) {
+            const float down = std::clamp((y - top) / (bottom - top), 0.f, 1.f), half = far_w + (near_w - far_w) * down;
+            float across = (x - mx) / half * 0.5f + 0.5f, along = down * near_w / half;  // 0 far away, 1 near
+            if (!flat) {
+                // The corners are far left, far right, near left and near right.
+                const float px = x - mx, k = down;
+                if (px > far_w - (far_w + near_w) * k) across = 1 - (far_w + (near_w - far_w) * k - px) / (2 * near_w), along = down;
+                else across = (px + far_w + (near_w - far_w) * k) / (2 * far_w), along = down;
+            }
+            const int tile = int(std::floor(across * 4)) + int(std::floor(along * 6 - roll + 8));
+            Color col = tile & 1 ? kEmber : rgb(70, 26, 44);
+            col = scale(col, 0.55f + 0.45f * down);
+            a *= alpha;
+            return col;
+        });
+        caption(flat ? "Lies flat" : "Bends", r.x + 42 * u_, r.y + r.h - 12 * u_, 0.9f);
     } else if (key == "smoothing") {
         // The same drive twice: the game's own steps above, the chosen way below.
         const float span = r.w - 120 * u_, x0 = r.x + 60 * u_;

@@ -285,6 +285,12 @@ void rt_precise_note_write(uint32_t addr, uint32_t value);
 /* Whether the word at addr is a screen position the GTE projected (stored
    with SWC2 and not changed since). For widescreen. */
 int rt_vertex_from_gte(uint32_t addr, uint32_t word);
+/* A game that halves a projected four-cornered piece itself puts the new corners
+   where the middle is on the screen, though they are the middle of its texture:
+   in space, that is elsewhere. corners: the addresses of its four corner words;
+   middles: five words, half way between corners 0 and 2, 1 and 0, 1 and 3, 3
+   and 2, and in the centre. Remembers where each of those really is. */
+void rt_halved(uint32_t corners, uint32_t middles);
 /* The x, in sixteenths, the vertex word at addr was projected around. */
 int rt_vertex_middle(uint32_t addr, uint32_t word, int32_t* middle16);
 

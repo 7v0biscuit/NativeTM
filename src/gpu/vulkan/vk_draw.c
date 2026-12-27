@@ -32,7 +32,7 @@ static int make_pipeline(VkRenderer* r, VkPipeline* out) {
     VkVertexInputAttributeDescription attr[4] = {
         {0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(HwVertex, x)},
         {1, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(HwVertex, r)},
-        {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(HwVertex, u)},
+        {2, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(HwVertex, u)},
         {3, 0, VK_FORMAT_R32G32B32_UINT, offsetof(HwVertex, tex)},
     };
     VkPipelineVertexInputStateCreateInfo vin = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};

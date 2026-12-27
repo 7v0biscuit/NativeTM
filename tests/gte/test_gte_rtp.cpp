@@ -1,5 +1,6 @@
 // Perspective transformation and the depth commands, with values worked out
 // by hand from the documented formulas.
+#include <cstdlib>
 #include <cstring>
 
 #include "../testing.h"
@@ -109,6 +110,39 @@ TEST(rtps_division_overflow) {
     // 0x1FFFF * 100 >> 16 = 199
     CHECK_EQ(gte_read_data(&g, 14), pair(199, 0));
     CHECK_EQ(flag(g), (1u << 17) | (1u << 31));
+}
+
+TEST(what_is_too_near_counts_as_half_of_h_away) {
+    // The chip draws it as if it were there, even from behind the eye.
+    for (const int z : {900, 400, 1, -300}) {
+        Gte g = setup();
+        vertex(&g, 0, 101, -33, z);
+        gte_command(&g, RTPS);
+        float depth = 0;
+        int32_t x = 0, y = 0;
+        CHECK(gte_point(&g, 2, &depth, &x, &y) != 0);
+        const float want = z == 900 ? 900.0f : 500.0f;
+        CHECK(depth > want - 0.1f && depth < want + 0.1f);
+        const uint32_t shown = gte_read_data(&g, 14);
+        CHECK(std::abs(x - int16_t(shown) * 16) <= 32);
+        CHECK(std::abs(y - int16_t(shown >> 16) * 16) <= 32);
+        CHECK(gte_precise_sxy(&g, 2, &x, &y));
+    }
+}
+
+TEST(a_near_point_keeps_its_place_though_the_chip_rounds_its_depth) {
+    Gte g = setup();
+    gte_write_ctrl(&g, 26, 100);
+    gte_write_ctrl(&g, 7, 60);  // z + 60
+    gte_write_ctrl(&g, 4, 0x0FC0);  // z a little short of whole
+    vertex(&g, 0, 300, 0, 1);
+    gte_command(&g, RTPS);
+    float depth = 0;
+    int32_t x = 0, y = 0;
+    CHECK(gte_point(&g, 2, &depth, &x, &y) != 0);
+    CHECK(depth > 60.9f && depth < 61.0f);
+    CHECK(gte_precise_sxy(&g, 2, &x, &y));
+    CHECK(x > 491 * 16 && x < 494 * 16);  // 300 * 100 / 60.98
 }
 
 TEST(rtps_screen_x_saturates) {

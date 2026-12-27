@@ -126,6 +126,8 @@ static void soft_triangle(void* self, const GpuDrawState* st, const GpuVertex vi
     int y1 = clamp(maxy >> 4, st->clip_y0 - 1, st->clip_y1);
     int own0 = owns_edge(v1, v2), own1 = owns_edge(v2, v0), own2 = owns_edge(v0, v1);
     int gouraud = (st->flags & GPU_GOURAUD) != 0;
+    const int in_space = (st->flags & GPU_TEXTURED) && (st->flags & GPU_PERSPECTIVE);
+    const double k0 = in_space ? 1.0 / v0->depth : 0.0, k1 = in_space ? 1.0 / v1->depth : 0.0, k2 = in_space ? 1.0 / v2->depth : 0.0;
     for (int y = y0; y <= y1; ++y) {
         for (int x = x0; x <= x1; ++x) {
             int64_t px = (int64_t)x * 16, py = (int64_t)y * 16;
@@ -136,7 +138,14 @@ static void soft_triangle(void* self, const GpuDrawState* st, const GpuVertex vi
             int r = v0->r, g = v0->g, b = v0->b;
             if (gouraud) { r = LERP(r); g = LERP(g); b = LERP(b); }
             int u = 0, v = 0;
-            if (st->flags & GPU_TEXTURED) { u = LERP(u); v = LERP(v); }
+            if (in_space) {
+                const double a = (double)w0 * k0, b1 = (double)w1 * k1, c = (double)w2 * k2, all = a + b1 + c;
+                u = (int)((a * v0->u + b1 * v1->u + c * v2->u) / all + 0.0001);
+                v = (int)((a * v0->v + b1 * v1->v + c * v2->v) / all + 0.0001);
+            } else if (st->flags & GPU_TEXTURED) {
+                u = LERP(u);
+                v = LERP(v);
+            }
 #undef LERP
             shade(s, st, x, y, r, g, b, u, v);
         }

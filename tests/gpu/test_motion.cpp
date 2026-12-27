@@ -199,6 +199,24 @@ TEST(scenery_is_carried_on_through_space) {
     CHECK(most < 8);
 }
 
+TEST(depth_goes_along_with_a_corner) {
+    PredShape s = tri(100, 100);
+    for (auto& v : s.v) v.point = 0x80000001u, v.depth = 200.0f;
+    PredMotion m{};
+    for (int c = 0; c < 3; ++c) {
+        m.how[c] = MOTION_SPACE;
+        m.x[c] = s.v[c].exact_x;
+        m.y[c] = s.v[c].exact_y;
+        m.z_now[c] = 200.0f;
+        m.z[c] = 240.0f;  // it came 40 closer
+    }
+    CHECK(std::fabs(moved(s, m, 0.5f).v[1].depth - 180.0f) < 0.01f);
+    for (float& z : m.z) z = 900.0f;
+    CHECK(moved(s, m, 1.0f).v[1].depth >= 49.9f);  // never up to the eye
+    for (auto& v : s.v) v.depth = 0.0f;
+    CHECK(moved(s, m, 0.5f).v[1].depth == 0.0f);  // unknown stays unknown
+}
+
 TEST(what_comes_into_view_moves_with_the_scenery) {
     const Eye a{0, 0, 0}, b{0, 40, 0}, c{0, 80, 0};
     const double at[3][3] = {{200, 100, 700}, {200, -50, 700}, {350, 100, 700}};
@@ -280,45 +298,6 @@ TEST(a_newly_split_piece_does_not_take_a_far_tile_for_its_own) {
     const PredShape out = moved(cur.back(), find(prev, cur).m.back(), 1.0f), real = face(c, near, 90, false);
     for (int i = 0; i < 3; i += 2) CHECK(std::hypot(out.v[i].x - real.v[i].x, out.v[i].y - real.v[i].y) < 2 * 16);
     CHECK(out.v[1].y > cur.back().v[1].y + 5 * 16);  // and the one between them isn't left behind
-}
-
-// Ground tiles, some with corners the game worked out by itself.
-std::vector<PredShape> ground(const Eye& e, double bump = 0) {
-    std::vector<PredShape> s;
-    for (int i = 0; i < 80; ++i) {
-        const double x = -300 + 75 * (i % 8), z = 400 + 80 * (i / 8);
-        const double at[3][3] = {{x, 180 - bump * (i % 5), z}, {x + 75, 180, z}, {x, 180, z + 80}};
-        s.push_back(face(e, at, 33));
-        s.back().s.texpage = 0x18;
-        if (i % 3) for (auto& v : s.back().v) unpoint(v);
-    }
-    return s;
-}
-
-TEST(flat_ground_gives_its_unknown_corners_a_depth) {
-    const Eye a{0, 0, 0}, b{0, 60, 0.01}, c{0, 120, 0.02};
-    auto prev = street(a), cur = street(b), next = street(c);
-    const size_t n = cur.size();
-    for (const PredShape& s : ground(a)) prev.push_back(s);
-    for (const PredShape& s : ground(b)) cur.push_back(s);
-    for (const PredShape& s : ground(c)) next.push_back(s);
-    PredShape hud = tri(150, 200);
-    cur.push_back(hud);
-    prev.push_back(hud);
-    motion_flat_ground(prev.data(), int(prev.size()));
-    motion_flat_ground(cur.data(), int(cur.size()));
-    CHECK_EQ(cur.back().v[0].point, 0u);  // another texture: not of the ground
-    const auto f = find(prev, cur);
-    double most = 0;
-    for (size_t i = n; i + 1 < cur.size(); ++i) most = std::fmax(most, furthest(moved(cur[i], f.m[i], 1.0f), next[i]));
-    CHECK(most < 6);
-    CHECK(furthest(moved(hud, f.m.back(), 1.0f), hud) < 0.1);
-}
-
-TEST(ground_that_is_not_flat_stays_as_it_is) {
-    auto s = ground({0, 0, 0}, 25);
-    motion_flat_ground(s.data(), int(s.size()));
-    CHECK_EQ(s[1].v[0].point, 0u);
 }
 
 TEST(the_scenery_is_not_mistaken_for_the_players_car) {

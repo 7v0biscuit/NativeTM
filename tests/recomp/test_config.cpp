@@ -270,6 +270,15 @@ TEST(parses_the_other_split_and_the_ranked_menu) {
     CHECK(!load_config(write_config("otheronly", "[online]\nsplit_other_when = \"u8 0x80100000 == 3\"\n").string(), c, err));
 }
 
+TEST(parses_halved_ground) {
+    RecompConfig c;
+    std::string err;
+    CHECK(load_config(write_config("halved", "[halved]\nat = 0x80010000\ncorners = 0x80010010\nmiddles = 0x80010020\n").string(), c, err));
+    CHECK(c.imports.halved.at == 0x80010000u && c.imports.halved.corners == 0x80010010u && c.imports.halved.middles == 0x80010020u);
+    forget_addresses(c);
+    CHECK(c.imports.halved.at == 0u);
+}
+
 TEST(parses_modules_and_named_cars) {
     RecompConfig c;
     std::string err;

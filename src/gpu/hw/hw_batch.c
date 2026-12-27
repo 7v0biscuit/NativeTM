@@ -168,6 +168,7 @@ static HwVertex make(const GpuDrawState* st, float x, float y, int cr, int cg, i
     v.a = 0;
     v.u = u;
     v.v = vv;
+    v.near_by = 1.0f;
     v.tex = (uint32_t)st->texpage | ((uint32_t)st->clut << 16);
     v.window = st->texwindow;
     v.flags = (uint32_t)st->flags | ((uint32_t)st->semi_mode << 8);
@@ -198,6 +199,12 @@ void hw_triangle(HwBatch* b, const GpuDrawState* st, const GpuVertex v[3]) {
     HwVertex o[3];
     for (int i = 0; i < 3; ++i)
         o[i] = make(st, (float)v[i].x / 16.0f, (float)v[i].y / 16.0f, v[i].r, v[i].g, v[i].b, v[i].u, v[i].v);
+    if (st->flags & GPU_PERSPECTIVE) {
+        float nearest = v[0].depth;
+        for (int i = 1; i < 3; ++i)
+            if (v[i].depth < nearest) nearest = v[i].depth;
+        for (int i = 0; i < 3; ++i) o[i].near_by = nearest / v[i].depth;
+    }
     draw_prim(b, st, o, 3, x0 / 16.0f, y0 / 16.0f, x1 / 16.0f, y1 / 16.0f);
 }
 

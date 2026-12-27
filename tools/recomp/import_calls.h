@@ -29,7 +29,15 @@ struct ShownCar {
 // The C for such a place, or nothing when it isn't one.
 std::string packets_place(const std::string& s);
 
+// [halved]: a function that halves a projected piece of ground on the screen:
+// where it finds the piece's four corners and the five new ones (see rt_halved
+// in psx_runtime.h).
+struct HalvedPieces {
+    uint32_t at = 0, corners = 0, middles = 0;
+};
+
 struct ImportCalls {
+    HalvedPieces halved;
     ShownCar show;
     // Games that load a model and its textures for each driver. load is the
     // function for reading a file; the others are the addresses its calls

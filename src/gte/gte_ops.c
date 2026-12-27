@@ -155,6 +155,12 @@ static void build_unr(void) {
     unr_ready = 1;
 }
 
+/* What IR1 and IR2 can hold of an unshifted sum. */
+static double at_most(int64_t raw) {
+    const double most = 32767.0 * 4096.0;
+    return (double)raw > most ? most : (double)raw < -most ? -most : (double)raw;
+}
+
 /* H / SZ3 as 1.16 fixed point, the way the chip approximates it. */
 static uint32_t divide(Op* o, uint32_t h, uint32_t sz3) {
     if (h >= sz3 * 2) {
@@ -229,24 +235,36 @@ static void rtp(Op* o, int n) {
     g->data[14] = (uint32_t)(uint16_t)rx | (uint32_t)(uint16_t)ry << 16;
     /* The same projection without rounding: the unshifted sums are view-space
        x, y, z times 0x1000 whatever sf is. Kept only where the rounded result
-       is an ordinary one (no division overflow, no saturation). */
-    int ok = !(o->flag & (1u << 17)) && flag_before == o->flag && raw[2] > 0;
+       is on the screen as it says (no saturation). */
+    int ok = flag_before == o->flag && (g->ctrl[26] & 0xFFFF);
     int32_t px = 0, py = 0;
     uint32_t point = 0;
-    if (raw[2] > 0) {
-        double h = (double)(g->ctrl[26] & 0xFFFF), z = (double)raw[2];
+    float depth = 0.0f;
+    if (g->ctrl[26] & 0xFFFF) {
+        /* Nothing is projected from nearer than half of H, however near or
+           behind the eye it is: there the chip's division gives its most. A
+           game that has the camera that close is built around how that looks. */
+        const double h = (double)(g->ctrl[26] & 0xFFFF), least = h * 4096.0 * 65536.0 / 131071.0;
+        const double z = (double)raw[2] < least ? least : (double)raw[2] > 65535.0 * 4096.0 ? 65535.0 * 4096.0 : (double)raw[2];
+        depth = (float)(z / 4096.0);
         double fx = (int32_t)g->ctrl[24] / 65536.0 +
-                    (double)raw[0] * h / z * (s_widescreen ? 0.75 : 1.0) * (s_squash == 2 ? 0.5 : 1.0);
-        double fy = (int32_t)g->ctrl[25] / 65536.0 + (double)raw[1] * h / z * (s_squash == 1 ? 0.5 : 1.0);
-        ok = ok && fx > rx - 1.5 && fx < rx + 1.5 && fy > ry - 1.5 && fy < ry + 1.5;
-        if (fabs(fx) < 16384.0 && fabs(fy) < 16384.0) {
+                    at_most(raw[0]) * h / z * (s_widescreen ? 0.75 : 1.0) * (s_squash == 2 ? 0.5 : 1.0);
+        double fy = (int32_t)g->ctrl[25] / 65536.0 + at_most(raw[1]) * h / z * (s_squash == 1 ? 0.5 : 1.0);
+        /* The chip cuts x, y and z to whole numbers first, which close to the
+           eye is worth pixels. Anything beyond that isn't this point. */
+        const double cut = 1.5 + h * 4096.0 / z, by_z = 4096.0 / z;
+        const double off_x = cut + fabs(fx - (int32_t)g->ctrl[24] / 65536.0) * by_z, off_y = cut + fabs(fy - (int32_t)g->ctrl[25] / 65536.0) * by_z;
+        const int here = (fabs(fx - rx) < off_x || (rx == -1024 && fx < rx) || (rx == 1023 && fx > rx)) &&
+                         (fabs(fy - ry) < off_y || (ry == -1024 && fy < ry) || (ry == 1023 && fy > ry));
+        ok = ok && here;
+        if (here) {
             px = (int32_t)floor(fx * 16.0 + 0.5);
             py = (int32_t)floor(fy * 16.0 + 0.5);
             /* Never 0, which stands for no point. */
             point = (((uint32_t)(uint16_t)v[0] * 73856093u) ^ ((uint32_t)(uint16_t)v[1] * 19349663u) ^ ((uint32_t)(uint16_t)v[2] * 83492791u)) | 0x80000000u;
         }
     }
-    gte_precise_push(g, ok, px, py, point, (float)((double)raw[2] / 4096.0));
+    gte_precise_push(g, ok, px, py, point, depth);
     int64_t dq = mac0_check(o, q * lo16(g->ctrl[27]) + (int32_t)g->ctrl[28]);
     g->data[24] = (uint32_t)(int32_t)dq;
     set_ir0(o, dq >> 12);

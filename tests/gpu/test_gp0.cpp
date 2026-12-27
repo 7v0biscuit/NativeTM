@@ -324,36 +324,32 @@ TEST(copied_corners_count_when_another_is_known_to_be_projected) {
     CHECK(rec.tri_points[2].depth == 700.0f);
 }
 
-uint32_t point_too_near(uint32_t addr, uint32_t, float* depth, int32_t* x16, int32_t* y16) {
-    *depth = addr == 0x2010 ? 5.0f : 150.0f;
-    *x16 = addr == 0x2004 ? 270 * 16 : addr == 0x2008 ? -5000 * 16 : 22 * 16;
-    *y16 = addr == 0x2004 ? -58 * 16 : 20 * 16;
+uint32_t far_out(uint32_t addr, uint32_t, float* depth, int32_t* x16, int32_t* y16) {
+    *depth = 150.0f;
+    *x16 = addr == 0x2004 ? 5000 * 16 : addr == 0x2008 ? 31 * 16 : 90 * 16;
+    *y16 = 20 * 16;
     return 0x80000001u;
 }
 
-TEST(a_corner_drawn_where_it_is_not_has_no_point) {
-    // Too near the eye, the GTE's division gives up and it lands elsewhere.
-    wide_start();
-    gpu_set_point_lookup(point_too_near);
-    triangle_from(0x2000, xy(283, 193), 20u << 16 | (uint32_t(-1024) & 0xFFFF), xy(30, 20));
+TEST(a_corner_cut_off_at_the_limit_goes_where_it_is) {
+    start();
+    gpu_set_point_lookup(far_out);
+    triangle_from(0x2000, xy(1010, 20), xy(30, 20), xy(30, 20));
     gpu_set_point_lookup(nullptr);
-    gpu_set_widescreen_2d(nullptr);
-    CHECK_EQ(rec.tri_points[0].point, 0u);
-    CHECK_EQ(int(rec.tri_points[0].exact_y), 193 * 16);
-    CHECK_EQ(rec.tri_points[1].point, 0x80000001u);  // at the limit of what can be said: further out
-    CHECK_EQ(int(rec.tri_points[1].exact_x), -5000 * 16);
-    CHECK_EQ(rec.tri_points[2].point, 0x80000001u);  // only a little off: it moves on from where it is seen
-    CHECK_EQ(int(rec.tri_points[2].exact_x), 30 * 16);
-    CHECK(rec.tri_points[2].depth == 150.0f);
+    CHECK_EQ(int(rec.tri_points[0].x), 5000 * 16);
+    CHECK(rec.tri_points[0].depth == 150.0f);
+    CHECK_EQ(int(rec.tri_points[1].x), 30 * 16);  // the console's own rounding
+    CHECK(rec.tri_points[1].depth == 150.0f);
+    CHECK_EQ(int(rec.tri_points[2].x), 90 * 16);  // put there by the game itself, wrongly
 }
 
-TEST(a_corner_at_the_eye_has_no_point) {
-    wide_start();
-    gpu_set_point_lookup(point_too_near);
-    triangle_from(0x2008, xy(30, 20), xy(30, 20), xy(30, 20));  // the second one is at 5
+TEST(what_the_console_skips_stays_skipped) {
+    // Too wide by where the console puts its corners: not drawn, wherever they are.
+    start();
+    gpu_set_point_lookup(far_out);
+    triangle_from(0x2000, xy(1023, 20), 20u << 16 | (uint32_t(-10) & 0xFFFF), xy(30, 20));
     gpu_set_point_lookup(nullptr);
-    gpu_set_widescreen_2d(nullptr);
-    CHECK_EQ(rec.tri_points[1].point, 0u);
+    CHECK_EQ(rec.triangles, 0);
 }
 
 // A symbol in a gauge at 280, 200: projected around there, not around 160.
@@ -420,6 +416,33 @@ TEST(a_flat_shape_with_a_corner_where_a_point_is_stays_flat) {
     CHECK_EQ(rec.tri_points[2].point, 0u);
     CHECK_EQ(int(rec.tri_points[3].x), 320 * 16);
     CHECK_EQ(rec.tri_points[3].point, 0x80000009u);
+}
+
+uint32_t all_points(uint32_t addr, uint32_t word, float* depth, int32_t* x16, int32_t* y16) {
+    if (addr == 0x500C) return 0;
+    *depth = 200.0f + float(addr & 0xFF);
+    *x16 = int32_t(word & 0xFFFF) * 16;
+    *y16 = int32_t(word >> 16) * 16;
+    return 0x80000001u + addr;
+}
+int perspective_at(uint32_t base, uint32_t command) {
+    gpu_gp0_write_from(command, base);
+    for (uint32_t i = 0; i < 3; ++i) {
+        gpu_gp0_write_from(xy(int(i) * 20, int(i & 1) * 30), base + 4 + i * 8);
+        gpu_gp0_write_from(0, base + 8 + i * 8);
+    }
+    return (rec.last.flags & GPU_PERSPECTIVE) != 0;
+}
+
+TEST(textures_go_in_perspective_when_every_corner_has_a_depth) {
+    start();
+    gpu_set_point_lookup(all_points);
+    gpu_set_true_textures(1);
+    CHECK_EQ(perspective_at(0x4000, 0x24808080), 1);
+    CHECK_EQ(perspective_at(0x5000, 0x24808080), 0);  // one corner of unknown depth
+    gpu_set_true_textures(0);
+    CHECK_EQ(perspective_at(0x4000, 0x24808080), 0);
+    gpu_set_point_lookup(nullptr);
 }
 
 TEST(copied_corners_get_their_unrounded_place) {

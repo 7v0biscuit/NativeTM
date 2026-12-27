@@ -58,11 +58,12 @@ TEST(writing_sxy_drops_the_precise_value) {
     CHECK(!gte_precise_sxy(&g, 1, &x16, &y16));
 }
 
-TEST(division_overflow_has_no_precise_value) {
+TEST(a_point_too_near_to_divide_has_a_precise_value_too) {
     Gte g = setup();
-    project(&g, 100, 0, 400);
-    int32_t x16, y16;
-    CHECK(!gte_precise_sxy(&g, 2, &x16, &y16));
+    project(&g, 101, 0, 400);  // drawn as if at H / 2 = 500
+    int32_t x16 = 0, y16 = 0;
+    CHECK(gte_precise_sxy(&g, 2, &x16, &y16));
+    CHECK(x16 > 201 * 16 && x16 <= 202 * 16);
 }
 
 TEST(saturated_positions_have_no_precise_value) {

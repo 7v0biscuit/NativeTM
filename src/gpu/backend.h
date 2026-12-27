@@ -15,10 +15,10 @@ typedef struct {
     int32_t x, y;
     uint8_t r, g, b;
     uint8_t u, v;
+    float depth; /* 0: not known. For GPU_PERSPECTIVE */
     /* For frame smoothing only, renderers ignore it: the model point this
-       corner is (0: none known), its depth and its unrounded position. */
+       corner is (0: none known) and its unrounded position. */
     uint32_t point;
-    float depth;
     int32_t exact_x, exact_y;
 } GpuVertex;
 
@@ -30,6 +30,10 @@ enum {
     GPU_DITHER = 1 << 4,
     GPU_SET_MASK = 1 << 5,
     GPU_CHECK_MASK = 1 << 6,
+    /* Texture coordinates follow the surface into the distance, by the depth
+       of its corners, all known. The console spreads them evenly over the
+       screen, which bends textures and makes them swim. */
+    GPU_PERSPECTIVE = 1 << 7,
 };
 
 typedef struct {

@@ -88,6 +88,36 @@ TEST(textured_8bit_and_15bit) {
     CHECK_EQ(int(px(20, 10)), 0x1234);
 }
 
+namespace {
+// A 15-bit texture whose colour at (u, v) is u + 1, drawn as a flat strip that
+// goes away from the viewer to the right: three times as far there.
+int strip_texel(int x, bool in_space) {
+    start();
+    for (int y = 0; y < 256; ++y)
+        for (int u = 0; u < 256; ++u) vram()[y * 1024 + 512 + u] = uint16_t(u + 1);
+    GpuDrawState s{};
+    s.texpage = 8 | (2 << 7);
+    s.clip_x1 = 1023;
+    s.clip_y1 = 511;
+    s.flags = uint8_t(GPU_TEXTURED | GPU_RAW | (in_space ? GPU_PERSPECTIVE : 0));
+    GpuVertex v[3]{};
+    v[1].x = 200 * 16;
+    v[2].y = 200 * 16;
+    v[0].depth = v[2].depth = 100.0f;
+    v[1].depth = 300.0f;
+    v[1].u = 200;
+    gpu_backend()->triangle(gpu_backend()->self, &s, v);
+    return px(x, 0) - 1;
+}
+}  // namespace
+
+TEST(a_texture_follows_its_surface_into_the_distance) {
+    CHECK_EQ(strip_texel(100, false), 100);  // the console's way: evenly over the screen
+    CHECK_EQ(strip_texel(100, true), 50);    // half way across is a quarter of the way along
+    CHECK_EQ(strip_texel(0, true), 0);
+    CHECK_EQ(strip_texel(150, true), 100);
+}
+
 TEST(transparent_texel_skipped) {
     start();
     uint16_t clut = put_clut();

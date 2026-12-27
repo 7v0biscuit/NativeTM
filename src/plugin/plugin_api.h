@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever the table below changes. */
-#define NATIVETM_PLUGIN_API_VERSION 19u
+#define NATIVETM_PLUGIN_API_VERSION 20u
 
 /* Runtime functions recompiled code calls that return a value:
    R(return type, name, parameters, arguments). */
@@ -48,6 +48,7 @@ extern "C" {
     V(rt_import_driver, (CPUContext * ctx), (ctx))                                     \
     V(rt_import_shown, (void), ())                                                    \
     V(rt_import_engine, (uint32_t car), (car))                                        \
+    V(rt_halved, (uint32_t corners, uint32_t middles), (corners, middles))             \
     V(rt_import_lookup, (CPUContext * ctx), (ctx))                                     \
     V(rt_import_cars, (uint32_t names, uint32_t players, uint32_t count), (names, players, count)) \
     V(rt_import_match, (CPUContext * ctx, uint32_t p, uint32_t c, uint32_t n, uint32_t b), (ctx, p, c, n, b)) \

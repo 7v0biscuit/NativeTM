@@ -186,6 +186,9 @@ bool load_config(const std::string& path, RecompConfig& out, std::string& err) {
             ok = parse_string(value, s) &&
                  parse_result_field(s, true, out.online.other_bytes, out.online.other_addr, out.online.other_value);
         }
+        else if (key == "halved.at") ok = parse_int(value, out.imports.halved.at);
+        else if (key == "halved.corners") ok = parse_int(value, out.imports.halved.corners);
+        else if (key == "halved.middles") ok = parse_int(value, out.imports.halved.middles);
         else if (key == "show.car") ok = parse_int(value, out.imports.show.car);
         else if (key == "show.from") ok = parse_list(value, out.imports.show.from);
         else if (key == "show.module") ok = parse_string(value, out.imports.show.module);

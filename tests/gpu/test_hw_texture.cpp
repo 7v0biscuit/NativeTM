@@ -66,6 +66,37 @@ TEST(textures_4_8_15_bit_match) {
     });
 }
 
+TEST(textures_in_perspective_match) {
+    const auto draw = [] {
+        load_textures();
+        GpuDrawState s{};
+        s.clip_x1 = 511;
+        s.clip_y1 = 255;
+        const uint32_t pages[3] = {texpage(kPage4, 0), texpage(kPage8, 1), texpage(kPage15, 2)};
+        for (int k = 0; k < 3; ++k) {
+            s.texpage = uint16_t(pages[k]);
+            s.clut = k == 0 ? kClut4 : kClut8;
+            s.flags = GPU_TEXTURED | GPU_RAW | GPU_PERSPECTIVE;
+            GpuVertex v[3]{};
+            const int x = 10 + k * 160;
+            v[0].x = x * 16, v[0].y = 10 * 16, v[0].depth = 150.0f;
+            v[1].x = (x + 140) * 16, v[1].y = 40 * 16, v[1].depth = 1700.0f, v[1].u = 250, v[1].v = 7;
+            v[2].x = (x + 20) * 16, v[2].y = 230 * 16, v[2].depth = 90.0f, v[2].u = 3, v[2].v = 240;
+            gpu_backend()->triangle(gpu_backend()->self, &s, v);
+        }
+        gpu_sync_vram(0, 0, 1024, 512);
+    };
+    gpu_init(soft_renderer_create(gpu_vram()));
+    draw();
+    const std::vector<uint16_t> want = vram_snapshot();
+    GpuBackend* b = hw_or_skip(1);
+    gpu_init(b);
+    draw();
+    // Single against double precision: a texel's edge may fall the other way.
+    CHECK(compare_vram(want.data(), gpu_vram(), 0) < 60);
+    HW_DESTROY(b);
+}
+
 TEST(texture_window_matches) {
     check_matches_soft([] {
         full_area();

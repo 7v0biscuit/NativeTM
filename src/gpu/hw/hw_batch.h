@@ -16,11 +16,12 @@ extern "C" {
 /* Native-pixel rectangle inside VRAM (no wrapping). */
 typedef struct { int x, y, w, h; } HwRect;
 
-/* One vertex as the draw shader reads it (36 bytes). */
+/* One vertex as the draw shader reads it (40 bytes). */
 typedef struct {
     float x, y;      /* native pixels */
     uint8_t r, g, b, a;
     float u, v;      /* texel units */
+    float near_by;   /* 1 at the corner nearest the eye, less further away; 1 without perspective */
     uint32_t tex;    /* texpage | clut << 16 */
     uint32_t window; /* E2 bits */
     uint32_t flags;  /* GpuDrawState flags | semi_mode << 8 | HW_* pass bits */

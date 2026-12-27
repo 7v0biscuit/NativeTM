@@ -380,6 +380,24 @@ void draw_icon(Canvas& c, Icon icon, float cx, float cy, float s, Color col, flo
             return std::min(d, std::min(disc(x, y, 0, -0.62f, 0.19f), disc(std::fabs(x), y, 0.66f, 0.54f, 0.19f)));
         });
         break;
+    case Icon::floor:  // tiles running into the distance
+        pen.fill([](float x, float y) {
+            static const float ground[8] = {-0.34f, -0.50f, 0.34f, -0.50f, 0.92f, 0.58f, -0.92f, 0.58f};
+            return poly(x, y, ground);
+        }, 0.30f);
+        pen.fill([](float x, float y) {
+            float d = 1e3f;
+            for (int i = 0; i < 4; ++i) {
+                const float k = float(i) / 1.5f - 1.f;
+                d = std::min(d, bar(x, y, 0.34f * k, -0.50f, 0.92f * k, 0.58f, 0.055f));
+            }
+            for (const float v : {-0.50f, -0.24f, 0.58f}) {
+                const float w = 0.34f + 0.58f * (v + 0.50f) / 1.08f;
+                d = std::min(d, bar(x, y, -w, v, w, v, 0.055f));
+            }
+            return d;
+        });
+        break;
     case Icon::remove:
         pen.fill([](float x, float y) {
             const float ax = std::fabs(x), ay = std::fabs(y);

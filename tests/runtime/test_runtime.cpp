@@ -1,3 +1,4 @@
+#include <set>
 #include <cstring>
 #include <string>
 
@@ -328,7 +329,7 @@ TEST(a_projected_position_is_found_again_by_its_value) {
     rt_precise_note_read(&c, 14, 0x00200030);
     CHECK(rt_copied_lookup(0x00200030, &p));
     CHECK_EQ(p.point, 0x80000007u);
-    for (uint32_t i = 0; i < 17000; ++i) store(0x00500000 + i % 200, 0x80000001u);
+    for (uint32_t i = 0; i < 70000; ++i) store(0x00500000 + i % 200, 0x80000001u);
     CHECK(!rt_copied_lookup(0x00140010, &p));  // long ago
 }
 
@@ -416,6 +417,70 @@ TEST(screen_xy_read_into_a_register_and_stored_counts_as_projected) {
     gte_write_data(&c.gte, 9, 0x00000123);     // not a screen position
     mem_write32(0x8000300C, rt_mfc2(&c, 9));
     CHECK(!rt_vertex_from_gte(0x300C, 0x00000123));
+}
+
+namespace {
+void project_to(CPUContext& c, uint32_t addr, uint32_t word, uint32_t point, float depth, int32_t x16, int32_t y16) {
+    gte_write_data(&c.gte, 14, word);
+    c.gte.precise_valid[2] = 1;
+    c.gte.precise_x16[2] = x16;
+    c.gte.precise_y16[2] = y16;
+    c.gte.point[2] = point;
+    c.gte.depth[2] = depth;
+    rt_swc2(&c, 14, addr);
+}
+}  // namespace
+
+TEST(no_corner_is_forgotten_among_the_thousands_of_a_frame) {
+    mem_reset();
+    rt_precise_reset();
+    CPUContext c{};
+    const auto word = [](uint32_t i) { return (i * 7 % 320) | (i * 13 / 320 % 240) << 16 | (i / 4000) << 9; };
+    std::set<uint32_t> all;
+    for (uint32_t i = 0; i < 6000; ++i) {
+        all.insert(word(i));
+        project_to(c, 0x80003000 + (i & 1023) * 4, word(i), 0x80000001u, 100.0f, 0, 0);
+    }
+    uint32_t lost = 0;
+    GpuProjected p;
+    for (uint32_t w : all) lost += !rt_copied_lookup(w, &p);
+    CHECK(all.size() > 3000);
+    CHECK_EQ(lost, 0u);
+}
+
+TEST(half_way_between_two_corners_is_half_way_in_space) {
+    // The first game halves its ground where the middle is on the screen.
+    mem_reset();
+    rt_precise_reset();
+    CPUContext c{};
+    const uint32_t at[4] = {0x80004000, 0x80004004, 0x80004008, 0x8000400C}, mid = 0x80005000, list = 0x80006000;
+    const auto xy = [](int x, int y) { return uint32_t(x & 0xFFFF) | uint32_t(y) << 16; };
+    // Two near corners and, three times as far, two others.
+    project_to(c, at[0], xy(0, 200), 0x80000011u, 100.0f, 0, 200 * 16);
+    project_to(c, at[1], xy(300, 200), 0x80000012u, 100.0f, 300 * 16, 200 * 16);
+    project_to(c, at[2], xy(100, 100), 0x80000013u, 300.0f, 100 * 16, 100 * 16);
+    project_to(c, at[3], xy(200, 100), 0x80000014u, 300.0f, 200 * 16, 100 * 16);
+    for (uint32_t i = 0; i < 4; ++i) mem_write32(list + i * 4, at[i]);
+    const uint32_t words[5] = {xy(50, 150), xy(150, 200), xy(250, 150), xy(150, 100), xy(150, 150)};
+    for (uint32_t i = 0; i < 5; ++i) mem_write32(mid + i * 4, words[i]);
+    rt_halved(list, mid);
+    GpuProjected p{};
+    CHECK(rt_copied_lookup(words[0], &p));
+    CHECK(p.depth == 200.0f);
+    CHECK_EQ(p.x16, 75 * 16);   // the further one counts for more
+    CHECK_EQ(p.y16, 125 * 16);
+    const uint32_t point = p.point;
+    CHECK(rt_copied_lookup(words[1], &p));
+    CHECK(p.depth == 100.0f);
+    CHECK_EQ(p.x16, 150 * 16);  // equally far: where the game put it
+    CHECK(p.point != point && p.point != 0);
+    CHECK(rt_copied_lookup(words[4], &p));
+    CHECK(p.depth == 200.0f);
+    CHECK_EQ(p.y16, 125 * 16);
+    // Words that aren't those corners' middles are left alone.
+    mem_write32(mid, xy(77, 20));
+    rt_halved(list, mid);
+    CHECK(!rt_copied_lookup(xy(77, 20), &p));
 }
 
 int main() { return run_all_tests(); }

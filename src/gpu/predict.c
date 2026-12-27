@@ -258,7 +258,6 @@ void gpu_predict_flip(void) {
     P.eased = 0;
     if (P.newest_ok) {
         const PredFrame before = {P.prev.shapes, P.prev_motion_ok ? P.prev_motion : NULL, P.prev.n, P.prev_camera};
-        motion_flat_ground(P.newest.shapes, P.newest.n);
         motion_find(&before, P.newest.shapes, P.newest.n, shown, P.motion, &P.camera);
         for (int i = 0; i < P.newest.n && !P.eased; ++i)
             for (int c = 0; c < 3; ++c) P.eased |= P.motion[i].off_x[c] != 0.0f || P.motion[i].off_y[c] != 0.0f;

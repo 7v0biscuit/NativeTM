@@ -336,6 +336,8 @@ private:
     void import_hooks() {
         const ImportCalls& g = g_imports;
         const uint32_t at = f_.start;
+        if (g.halved.at && at == g.halved.at)
+            out_ << "    rt_halved(" << hex(g.halved.corners) << ", " << hex(g.halved.middles) << ");\n";
         if (g.load && at == g.load)  // a file of an imported vehicle comes from NativeTM
             out_ << "    if (rt_import(ctx, " << hex(g.textures) << ", " << hex(g.computer_textures) << ", " << hex(g.models) << ", "
                  << hex(g.computer_models) << ")) {\n        rt_return(ctx->ra);\n        return;\n    }\n";
