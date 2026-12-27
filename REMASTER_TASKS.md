@@ -158,29 +158,66 @@ Handling values, found with a watchpoint on the car record:
   | Steer: turned | 389 against 413 | 303 against 386 |
   | Steer: speed after | 451 against 511 | 519 against 544 |
 
-- What is left is speed scrub in turns. `0x8011406C` takes the drag value off
-  the speed while the wheels are turned past a grip limit, after the top speed
-  limit has been applied. Divided by 3 that is right for coasting but too
-  strong here, so the car slows in turns and turns less, most at top speed.
-- Switching to 60 mid-match applies the old tick count once more, so game time
-  jumps 2 ticks (33 ms) ahead once. Harmless, but tests must line up on game
-  time.
+- The turn rate is worked out from the speed and the wheel angle each update,
+  and its rounding loses up to a whole unit. At the original pace that loss
+  happens once every 3 ticks, at 60 every tick, so the car turned less. The
+  scratch correction works out what the original would turn over 3 ticks,
+  with its rounding, and spreads it over the 3 updates. Speed scrub in turns
+  (`0x8011406C`) turned out to be right without its own correction.
+- Steering after these changes, against the original:
+
+  | Test | Original | At 60 |
+  | --- | --- | --- |
+  | 0.6 s from speed 400: turned | 413 | 420 |
+  | 0.6 s from top speed: turned | 386 | 326 |
+  | 1.5 s from top speed: turned | 1,922 | 1,830 |
+  | 1.5 s from top speed: speed after | 490 | 499 |
+
+  At top speed the wheel reaches full lock a few ticks later at 60, which
+  accounts for most of the short test's gap. Not solved yet.
+- Hitting a wall at turbo speed costs the same armour at both paces (7, then
+  4), at the same moment.
+
+#### Weapons and shots (`IMPLEMENTED_UNVERIFIED`, scratch only)
+
+- Each car's weapon cooldown is a halfword at `+1112` (player) or `+1300`
+  (computer) from the car record, counted down once per update by
+  `0x80132B78`; a second timer sits 54 bytes on. Shots are made by
+  `0x8010D6DC` into a table of 40 slots, 60 bytes each, at `0x8019B584`:
+  position at `+0`, velocity at `+24`, updates left at `+40`. `0x8010DDF0`
+  moves every shot by its velocity once per update.
+- So at 60 the computer cars fired about 3.5 times as often (81 shots against
+  22 over the same game time) and shots flew 3 times as fast.
+- With new cooldowns made 3 times as long and new shots given a third of the
+  velocity and 3 times the updates, shots fly at the original speed per tick
+  (about 85 to 117 units against 88 to 117) and the shot count fell to 32
+  against 22. The rest of that gap comes from the computer cars driving
+  differently, below.
+
+#### Computer cars (`NOT_STARTED`)
+
+- From the first 0.4 seconds of a match the computer cars drive a different
+  path at 60, with or without the handling corrections. Their driving
+  decisions run once per update and nothing scales them yet. Until that is
+  fixed, any test longer than about a second diverges, because the cars meet
+  the player at other times and places.
 
 Next actions:
 
-1. Give the turn scrub in `0x8011406C` its own correction, so the drag value
-   it uses keeps the original amount per second at the top speed limit, then
-   repeat the steering tests at several speeds and with the wheels straight.
-2. Turn the scratch correction into a proper setting: the list of values and
+1. Find the per-update parts of the computer cars' driving (aim, throttle,
+   steering choices, reaction timers) and correct them like the weapons,
+   until a computer car's path in the first seconds matches the original.
+2. Find why the wheel reaches full lock later at top speed.
+3. Turn the scratch correction into a proper setting: the list of values and
    powers in `games/tm1/config.toml`, applied by the runtime (not a mod), on
    for every car, off in online matches unless both players use it.
-3. Find the code that decides when computer cars fire and how much damage hits
-   do, with the same watchpoint method on the player's armour.
-4. For each, scale what it does by the tick count, or run it only once every 3
-   ticks where the original rhythm must stay.
-5. Repeat the comparison for weapons, pickups, damage, AI, timers and the
-   camera until every measure matches per second within a stated tolerance.
-6. Then offer it as a setting with the original pace kept as the default.
+4. Find the other per-update parts: pickups, fire and other damage over time,
+   timers and the camera, with the same watchpoint method, and correct each
+   by the tick count, or run it only once every 3 ticks where the original
+   rhythm must stay.
+5. Repeat the comparison until every measure matches per second within a
+   stated tolerance, then offer it as a setting with the original pace kept
+   as the default.
 
 ### Twisted Metal 2, III, 4 and Small Brawl
 
