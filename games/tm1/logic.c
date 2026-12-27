@@ -100,8 +100,9 @@ void func_8010F260(CPUContext* ctx) {
 }
 
 /* Each car's handling values, refilled every update for its record. The
-   refill already scales some of them by the step; at 60 the steering lock is
-   worked out from one of those and comes out a third of its size, and the
+   refill already scales some of them by the step; at 60 the steering lock and
+   the wheel angle past which the car slows are worked out from those and come
+   out a third of their size, and the
    acceleration, braking and drag values need the step once more. */
 void original_func_80125710(CPUContext* ctx);
 void func_80125710(CPUContext* ctx) {
@@ -112,6 +113,7 @@ void func_80125710(CPUContext* ctx) {
     static int32_t left[CARS][3];
     const int i = car_slot(keys, handling);
     mem_write32(handling + 212u, (uint32_t)((int32_t)mem_read32(handling + 212u) * 3));
+    mem_write32(handling + 236u, (uint32_t)((int32_t)mem_read32(handling + 236u) * 3));
     static const uint32_t thirds[3] = {160u, 164u, 188u};
     for (int k = 0; k < 3; ++k)
         mem_write32(handling + thirds[k], (uint32_t)third((int32_t)mem_read32(handling + thirds[k]), &left[i][k]));
