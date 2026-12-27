@@ -56,6 +56,15 @@ extern "C" RecompFunc recomp_lookup(uint32_t addr) {
 }
 extern "C" const uint32_t recomp_entry_pc = 0x80010000;
 
+TEST(game_logic_keeps_the_original_pace_unless_set) {
+    CHECK_EQ(int(rt_logic_rate()), 0);
+    rt_set_logic_rate(60);
+    CHECK_EQ(int(rt_logic_rate()), 60);
+    rt_set_logic_rate(45);  // only the original pace and 60 are known
+    CHECK_EQ(int(rt_logic_rate()), 0);
+    rt_set_logic_rate(0);
+}
+
 TEST(vblank_raised_every_frame) {
     start(0);
     for (int i = 0; i < 281; ++i) rt_safe_point();  // 562 000 cycles

@@ -140,6 +140,7 @@ struct ModFile {
     std::string copy;  // file name in the output folder
     std::vector<std::string> names;
     std::string before, after;  // what the copy gets around the mod's text
+    bool built_in = false;      // comes with NativeTM, not from the player
 };
 
 // Mods that replace the same function stack, in file name order: the last one
@@ -162,14 +163,22 @@ void stack_mods(std::vector<ModFile>& mods) {
         }
 }
 
-void read_mods(const std::string& dir, std::vector<ModFile>& mods) {
+void read_mods(const std::string& dir, const std::vector<std::string>& built_in, std::vector<ModFile>& mods) {
     std::error_code ec;
-    if (dir.empty() || !fs::is_directory(dir, ec)) return;
     std::vector<fs::path> files;
-    for (const auto& e : fs::directory_iterator(dir, ec))
-        if (e.is_regular_file() && e.path().extension() == ".c") files.push_back(e.path());
+    if (!dir.empty() && fs::is_directory(dir, ec))
+        for (const auto& e : fs::directory_iterator(dir, ec))
+            if (e.is_regular_file() && e.path().extension() == ".c") files.push_back(e.path());
     std::sort(files.begin(), files.end());
     std::set<std::string> copies;
+    for (const std::string& b : built_in) {
+        std::ifstream in(b, std::ios::binary);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        ModFile m{b, "mod_built_in_" + safe_stem(b) + ".c", mod_function_names(ss.str()), "", "", true};
+        copies.insert(m.copy);
+        mods.push_back(std::move(m));
+    }
     for (const fs::path& f : files) {
         std::ifstream in(f, std::ios::binary);
         std::stringstream ss;
@@ -353,13 +362,19 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
                        const std::vector<uint32_t>& skip, const std::vector<CodeBlock>& captured,
                        const std::string& out_dir, RecompileResult& result, std::string& err,
                        const std::string& mods_dir, int cpu_speed, const ResultReader& result_reader,
-                       const OnlineView& online, const std::vector<StatDef>& stats, const ImportCalls& imports, const ModuleSet& modules) {
+                       const OnlineView& online, const std::vector<StatDef>& stats, const ImportCalls& imports, const ModuleSet& modules,
+                       const std::vector<std::string>& built_in) {
     result = RecompileResult{};
     std::vector<uint32_t> entries = config_entries;
     std::vector<CodeBlock> blocks = captured;
     sort_out_blocks(exe, blocks, entries);
     std::vector<ModFile> mods;
-    read_mods(mods_dir, mods);
+    for (const std::string& b : built_in)
+        if (!fs::is_regular_file(b)) {
+            err = "cannot find " + b + ", which comes with NativeTM for this game";
+            return false;
+        }
+    read_mods(mods_dir, built_in, mods);
 
     EmitOptions main_options;
     main_options.skip = skip;
@@ -512,6 +527,7 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
         }
     main_options.overrides = overrides;
     for (const ModFile& m : mods) main_options.extra_sources.push_back(m.copy);
+    main_options.code_mods = static_cast<size_t>(std::count_if(mods.begin(), mods.end(), [](const ModFile& m) { return !m.built_in; }));
 
     if (!emit_c(exe, functions, out_dir, main_options, err)) return false;
     result.functions = functions.size();
@@ -564,7 +580,7 @@ bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& config_en
             err = "mods: cannot copy " + m.source.string() + ": " + ec.message();
             return false;
         }
-        result.mods++;
+        (m.built_in ? result.built_in : result.mods)++;
     }
 
     // Remove overlay folders this run no longer writes.

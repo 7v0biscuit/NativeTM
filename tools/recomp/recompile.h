@@ -31,6 +31,7 @@ struct RecompileResult {
     size_t blocks = 0;
     size_t block_functions = 0;
     size_t mods = 0;       // mod files built in
+    size_t built_in = 0;   // files that come with NativeTM for the game, built in under the mods
     size_t modules = 0, module_functions = 0;
 };
 
@@ -48,13 +49,16 @@ bool mod_template(const std::string& generated_dir, const std::string& function,
 // block goes in out_dir/ovl_<checksum>/. Overlay folders from earlier runs
 // that are no longer needed are removed. Each *.c file in mods_dir (if set)
 // is copied in as mod_<name>.c, and the functions it defines replace the
-// recompiled ones, which stay available as original_<name>.
+// recompiled ones, which stay available as original_<name>. Each file in
+// built_in is built in first, as mod_built_in_<name>.c, so a player's mod of
+// the same function wraps it; it does not count as one of the player's mods.
 bool recompile_program(const PsxExe& exe, const std::vector<uint32_t>& entries, const std::vector<uint32_t>& skip,
                        const std::vector<CodeBlock>& blocks, const std::string& out_dir, RecompileResult& result,
                        std::string& err, const std::string& mods_dir = "", int cpu_speed = 0,
                        const ResultReader& result_reader = ResultReader{},
                        const OnlineView& online = OnlineView{}, const std::vector<StatDef>& stats = {},
-                       const ImportCalls& imports = ImportCalls{}, const ModuleSet& modules = {});
+                       const ImportCalls& imports = ImportCalls{}, const ModuleSet& modules = {},
+                       const std::vector<std::string>& built_in = {});
 
 // Finds a game's modules, given every path on its disc and a way to read one.
 bool load_modules(const ModuleFiles& where, const PsxExe& exe, const std::vector<std::string>& paths,

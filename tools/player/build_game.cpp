@@ -154,7 +154,13 @@ std::string cache_key(const BuildRequest& req, const std::vector<CodeBlock>& blo
         h = fnv1a(h, m.name.data(), m.name.size());
         h = fnv1a(h, &m.whole, sizeof m.whole);
     }
-    // Mods: their names and contents, so adding or editing one rebuilds.
+    // Files that come with NativeTM and mods: their names and contents, so
+    // adding or editing one rebuilds.
+    for (const std::string& b : req.built_in) {
+        std::string name = fs::path(b).filename().string(), text = read_text(b);
+        h = fnv1a(h, name.data(), name.size());
+        h = fnv1a(h, text.data(), text.size());
+    }
     std::error_code ec;
     if (!req.mods_dir.empty() && fs::is_directory(req.mods_dir, ec)) {
         std::vector<fs::path> mods;
@@ -449,7 +455,7 @@ static bool build_locked(const BuildRequest& req, const std::vector<CodeBlock>& 
         }
     }
     if (!recompile_program(exe, req.entries, req.skip, blocks, src.string(), result, err, req.mods_dir, req.cpu_speed,
-                           req.result, req.online, stats, req.imports, req.modules)) return false;
+                           req.result, req.online, stats, req.imports, req.modules, req.built_in)) return false;
     progress("Recompiled " + std::to_string(result.functions) + " functions" +
              (result.blocks ? " and " + std::to_string(result.block_functions) + " in " +
                                   std::to_string(result.blocks) + " unpacked code blocks"

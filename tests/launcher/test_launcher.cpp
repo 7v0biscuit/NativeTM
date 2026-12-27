@@ -707,6 +707,14 @@ TEST(low_latency_input_is_a_setting_that_defaults_to_on) {
     CHECK(m.game_args() == want);
 }
 
+TEST(game_logic_is_a_setting_that_defaults_to_the_original_pace) {
+    Model m(false);
+    CHECK(m.game_args().empty());
+    m.set_option("game-logic", 1);
+    const std::vector<std::string> want = {"--game-logic", "60"};
+    CHECK(m.game_args() == want);
+}
+
 TEST(game_args_leave_out_defaults) {
     Model m(false);
     CHECK(m.game_args().empty());

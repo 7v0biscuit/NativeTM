@@ -279,6 +279,14 @@ TEST(parses_halved_ground) {
     CHECK(c.imports.halved.at == 0u);
 }
 
+TEST(parses_the_game_logic_file) {
+    RecompConfig c;
+    std::string err;
+    const fs::path cfg = write_config("logic", "[logic]\nsource = \"logic.c\"\n");
+    CHECK(load_config(cfg.string(), c, err));
+    CHECK(fs::path(c.logic_source) == (cfg.parent_path() / "logic.c").lexically_normal());
+}
+
 TEST(parses_modules_and_named_cars) {
     RecompConfig c;
     std::string err;

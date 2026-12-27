@@ -35,6 +35,10 @@
                          "none" for an empty slot)
      --true-textures on|off  textures lie flat on their surface instead of
                            bending and swimming (default: on)
+     --game-logic original|60  run the game's logic at its own pace, or 60
+                           times a second where the game has the corrections
+                           for it (the first Twisted Metal so far); online always
+                           use the original pace (default: original)
      --precise-vertices on|off  draw 3D vertices at the GTE's unrounded
                          positions instead of whole pixels, which stops
                          polygons wobbling (default: on for Direct3D 12 and
@@ -608,6 +612,7 @@ static int usage(const char* prog) {
             "       [--frames N] [--dump DIR] [--dump-ram DIR] [--file-mods DIR] [--stats FILE] [--vehicle WHO=DIR] [--dump-every N] [--hash-every N]\n"
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off] [--true-textures on|off]\n"
+            "       [--game-logic original|60]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
             "       [--frame-limit on|off] [--smoothing predict|off] [--refresh-rate HZ] [--vsync on|off]\n"
             "       [--late-input on|off]\n"
@@ -918,7 +923,7 @@ int main(int argc, char** argv) {
 #endif
         "software"};
     const char* renderer = defaults[0];
-    int scale = 4, true_colour = -1, renderer_chosen = 0, precise = -1, true_textures = 1;
+    int scale = 4, true_colour = -1, renderer_chosen = 0, precise = -1, true_textures = 1, game_logic = 0;
     const char* memcards[2] = {"memcard1.mcd", "memcard2.mcd"};
     int headless = 0, fullscreen = 0, filter_linear = 0;
     const char* screenshot = NULL;
@@ -1136,6 +1141,14 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "[nativetm] --precise-vertices needs on or off\n");
                 return 1;
             }
+        } else if (strcmp(a, "--game-logic") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "original") == 0) game_logic = 0;
+            else if (strcmp(v, "60") == 0) game_logic = 60;
+            else {
+                fprintf(stderr, "[nativetm] --game-logic needs original or 60\n");
+                return 1;
+            }
         } else if (strcmp(a, "--true-textures") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
             if (strcmp(v, "on") == 0) true_textures = 1;
@@ -1297,6 +1310,14 @@ int main(int argc, char** argv) {
     gpu_set_true_textures(true_textures);
     if (true_textures) gpu_set_point_lookup(rt_point_lookup);
     printf("[nativetm] true textures %s\n", true_textures ? "on" : "off");
+    /* Both players of an online match must run the same logic, so it keeps
+       the game's own pace there. */
+    if (s_online && game_logic) {
+        printf("[nativetm] game logic: online matches use the original pace\n");
+        game_logic = 0;
+    }
+    rt_set_logic_rate((uint32_t)game_logic);
+    printf("[nativetm] game logic %s\n", game_logic ? "60 updates a second" : "at the original pace");
     gte_set_widescreen(widescreen);
     gpu_set_widescreen_2d(widescreen ? rt_vertex_from_gte : NULL);
     printf("[nativetm] widescreen %s\n", widescreen ? "on (16:9)" : "off");

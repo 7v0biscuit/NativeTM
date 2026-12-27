@@ -1002,7 +1002,7 @@ bool emit_c(const PsxExe& exe, const std::vector<Function>& functions, const std
                   << (d.file.empty() ? std::string("0") : "\"" + d.file + "\"") << ", " << d.offset << "u},\n";
         if (options.stats.empty()) table << "    {0, 0u, 0u, 0, 0, 0u},\n";
         table << "};\nconst uint32_t recomp_stat_count = " << options.stats.size() << "u;\n";
-        table << "const uint32_t recomp_code_mods = " << options.extra_sources.size() << "u;\n\n";
+        table << "const uint32_t recomp_code_mods = " << options.code_mods << "u;\n\n";
         for (const std::string& m : options.overlay_modules) table << "RecompFunc " << m << "_lookup(uint32_t addr);\n";
         for (const CodeModule* m : options.units) table << "RecompFunc unit_" << m->name << "_lookup(uint32_t addr, uint32_t at);\n";
         table << "static const struct { uint32_t addr; RecompFunc fn; } recomp_table[] = {\n";

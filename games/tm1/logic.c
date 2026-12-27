@@ -1,0 +1,164 @@
+/* Twisted Metal: corrections that keep the game logic right at 60 updates a
+   second (--game-logic 60). Built in under any player mods; does nothing at
+   the original pace.
+
+   The game measures time in 60ths of a second and normally runs 20 updates
+   a second, so each update is a step of 3 ticks. Raising its update cap to
+   60 makes each step 1 tick. Most of the game scales by the step already;
+   what follows corrects the parts that count updates instead of time, each
+   measured against the original pace (see REMASTER_TASKS.md).
+
+   Every number here is an address or a record offset in the USA program
+   (the [game] program hash in config.toml); another release drops this file. */
+#include "recomp.h"
+
+#define CAP 0x8018E82Cu   /* updates a second the game allows (20 on the disc) */
+#define CLOCK 0x8018E830u /* game time in ticks */
+#define RATE 0x8018E892u  /* updates a second the game measured */
+
+#define PLAYER_CAR 0x801A179Cu
+#define PLAYER_HANDLING (PLAYER_CAR + 312u)
+#define SHOTS 0x8019B584u
+#define SHOT_COUNT 40
+#define SHOT_SIZE 60u
+
+static int at_60(void) { return rt_logic_rate() == 60u && (int16_t)mem_read16(RATE) == 60; }
+
+/* x / 3, rounded down, with what is left kept for next time, so that a small
+   amount added each update still adds up the same per second. */
+static int32_t third(int32_t x, int32_t* left) {
+    const int64_t total = (int64_t)x + *left;
+    int64_t q = total / 3;
+    if (total < 0 && q * 3 != total) --q;
+    *left = (int32_t)(total - q * 3);
+    return (int32_t)q;
+}
+
+/* One slot of state per car record, found by its address. */
+#define CARS 16
+static int car_slot(uint32_t* keys, uint32_t key) {
+    int i = 0;
+    while (i < CARS && keys[i] && keys[i] != key) ++i;
+    if (i == CARS) i = 0;
+    keys[i] = key;
+    return i;
+}
+
+/* Counters that count updates, kept at the original pace: one that counts
+   up only moves on once per 3-tick step, and a timer that was just set gets
+   3 times the updates. Checked once per update. */
+#define COMPUTER_CAR 0x801A2104u /* the first computer car */
+static void slow_counters(void) {
+    static const struct {
+        uint32_t addr;
+        int size, timer;
+    } list[] = {
+        {PLAYER_CAR + 0x26Eu, 2, 0},   /* player: updates since a reset, checked against 3 */
+        {COMPUTER_CAR + 0x15Eu, 2, 0}, /* computer car: the same */
+        {PLAYER_CAR + 0x490u, 4, 1},   /* player: a timer set in updates */
+    };
+    static int32_t last[3];
+    static int seen;
+    const int new_step = mem_read32(CLOCK) % 3u == 0;
+    for (int i = 0; i < 3; ++i) {
+        const uint32_t a = list[i].addr;
+        int32_t v = list[i].size == 2 ? (int16_t)mem_read16(a) : (int32_t)mem_read32(a);
+        if (seen) {
+            if (!list[i].timer && v == last[i] + 1 && !new_step) v = last[i];
+            if (list[i].timer && v > last[i]) v *= 3;
+            if (list[i].size == 2) mem_write16(a, (uint16_t)v);
+            else mem_write32(a, (uint32_t)v);
+        }
+        last[i] = v;
+    }
+    seen = 1;
+}
+
+/* The shot update runs once per update: the place to raise the cap. */
+void original_func_8010F260(CPUContext* ctx);
+void func_8010F260(CPUContext* ctx) {
+    if (rt_logic_rate() == 60u) {
+        if (at_60()) slow_counters();
+        mem_write32(CAP, 60u);
+    }
+    original_func_8010F260(ctx);
+}
+
+/* Each car's handling values, refilled every update for its record. The
+   refill already scales some of them by the step; at 60 the steering lock is
+   worked out from one of those and comes out a third of its size, and the
+   acceleration, braking and drag values need the step once more. */
+void original_func_80125710(CPUContext* ctx);
+void func_80125710(CPUContext* ctx) {
+    const uint32_t handling = ctx->r[4];
+    original_func_80125710(ctx);
+    if (!at_60()) return;
+    static uint32_t keys[CARS];
+    static int32_t left[CARS][3];
+    const int i = car_slot(keys, handling);
+    mem_write32(handling + 212u, (uint32_t)((int32_t)mem_read32(handling + 212u) * 3));
+    static const uint32_t thirds[3] = {160u, 164u, 188u};
+    for (int k = 0; k < 3; ++k)
+        mem_write32(handling + thirds[k], (uint32_t)third((int32_t)mem_read32(handling + thirds[k]), &left[i][k]));
+
+}
+
+/* The turn rate, worked out from the speed and the wheel each update, loses
+   up to a unit to rounding each time: once per 3 ticks at the original pace,
+   every tick at 60. What the original turns over 3 ticks, rounding and all,
+   is spread over the 3 updates instead. */
+void original_func_80112A1C(CPUContext* ctx);
+void func_80112A1C(CPUContext* ctx) {
+    const uint32_t car = ctx->r[4];
+    const int player = (ctx->r[5] & 0xFFu) != 0;
+    original_func_80112A1C(ctx);
+    if (!at_60()) return;
+    const uint32_t physics = car + (player ? 896u : 1084u), handling = car + (player ? 312u : 524u);
+    const int32_t speed = (int32_t)mem_read32(physics + 24u), wheel = (int16_t)mem_read16(physics);
+    const int32_t div = (int32_t)mem_read32(handling + 124u);
+    if (div == 0 || (speed / 32) * wheel / div != (int32_t)mem_read32(physics + 52u)) return;
+    static uint32_t keys[CARS];
+    static int32_t left[CARS];
+    const int i = car_slot(keys, car);
+    const int32_t three = ((3 * speed) / 32) * wheel / div;
+    mem_write32(physics + 52u, (uint32_t)third(three, &left[i]));
+}
+
+/* Weapon cooldowns count updates: one that was just set lasts 3 times the
+   updates at 60, so it takes as long as before. */
+void original_func_80132B78(CPUContext* ctx);
+void func_80132B78(CPUContext* ctx) {
+    const uint32_t w = ctx->r[4] + ((ctx->r[5] & 0xFFu) ? 1112u : 1300u);
+    const int16_t c0 = (int16_t)mem_read16(w), d0 = (int16_t)mem_read16(w + 54u);
+    original_func_80132B78(ctx);
+    if (!at_60()) return;
+    const int16_t c1 = (int16_t)mem_read16(w), d1 = (int16_t)mem_read16(w + 54u);
+    if (c1 > c0) mem_write16(w, (uint16_t)(int16_t)(c1 * 3));
+    if (d1 > d0) mem_write16(w + 54u, (uint16_t)(int16_t)(d1 * 3));
+}
+
+/* Shots move by their velocity once per update and live a number of updates:
+   a new one moves a third as far per update and lives 3 times as many. */
+void original_func_8010D6DC(CPUContext* ctx);
+void func_8010D6DC(CPUContext* ctx) {
+    int32_t before[SHOT_COUNT];
+    for (int i = 0; i < SHOT_COUNT; ++i) before[i] = (int32_t)mem_read32(SHOTS + SHOT_SIZE * (uint32_t)i + 40u);
+    original_func_8010D6DC(ctx);
+    if (!at_60()) return;
+    for (int i = 0; i < SHOT_COUNT; ++i) {
+        const uint32_t s = SHOTS + SHOT_SIZE * (uint32_t)i;
+        const int32_t life = (int32_t)mem_read32(s + 40u);
+        if (before[i] > 0 || life <= 0) continue;
+        mem_write32(s + 40u, (uint32_t)(life * 3));
+        for (uint32_t k = 0; k < 3; ++k)
+            mem_write32(s + 24u + 4u * k, (uint32_t)((int32_t)mem_read32(s + 24u + 4u * k) / 3));
+    }
+}
+
+/* The game-wide update counter: its readers (the computer cars' driving among
+   them) see the count the original pace would have reached. */
+void original_func_8010A7DC(CPUContext* ctx);
+void func_8010A7DC(CPUContext* ctx) {
+    original_func_8010A7DC(ctx);
+    if (at_60()) ctx->r[2] = (uint32_t)((int32_t)ctx->r[2] / 3);
+}

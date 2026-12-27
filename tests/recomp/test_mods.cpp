@@ -104,6 +104,38 @@ TEST(two_mods_can_change_the_same_function) {
     CHECK(contains(a, body));
 }
 
+// A file that comes with NativeTM for a game (such as its game logic timing)
+// is built in first, so a player's mod of the same function wraps it, and it
+// does not count as one of the player's mods.
+TEST(a_built_in_file_goes_under_the_players_mods) {
+    fs::path root = fs::temp_directory_path() / "nativetm_mods_built_in";
+    fs::remove_all(root);
+    fs::create_directories(root / "mods");
+    const char* body = "#include \"recomp.h\"\nvoid func_80010010(CPUContext* ctx) { original_func_80010010(ctx); ctx->v0 += 1; }\n";
+    std::ofstream(root / "logic.c") << body;
+    std::ofstream(root / "mods" / "a.c") << body;
+    RecompileResult r;
+    std::string err;
+    PsxExe exe = program();
+    CHECK(recompile_program(exe, {}, {}, {}, (root / "out").string(), r, err, (root / "mods").string(), 0, ResultReader{},
+                            OnlineView{}, {}, ImportCalls{}, ModuleSet{}, {(root / "logic.c").string()}));
+    CHECK_EQ(int(r.mods), 1);
+    CHECK_EQ(int(r.built_in), 1);
+    const std::string logic = slurp(root / "out" / "mod_built_in_logic.c"), a = slurp(root / "out" / "mod_a.c");
+    CHECK(contains(logic, "#define func_80010010 mod_built_in_logic_func_80010010\n"));
+    CHECK(contains(a, "#define original_func_80010010 mod_built_in_logic_func_80010010\n"));
+    CHECK(contains(slurp(root / "out" / "recomp_funcs.c"), "const uint32_t recomp_code_mods = 1u;"));
+
+    // On its own it replaces the function and still is not a player's mod.
+    fs::remove(root / "mods" / "a.c");
+    CHECK(recompile_program(exe, {}, {}, {}, (root / "out").string(), r, err, (root / "mods").string(), 0, ResultReader{},
+                            OnlineView{}, {}, ImportCalls{}, ModuleSet{}, {(root / "logic.c").string()}));
+    CHECK_EQ(int(r.mods), 0);
+    CHECK_EQ(int(r.built_in), 1);
+    CHECK(!fs::exists(root / "out" / "mod_a.c"));
+    CHECK(contains(slurp(root / "out" / "recomp_funcs.c"), "const uint32_t recomp_code_mods = 0u;"));
+}
+
 TEST(a_mod_that_replaces_nothing_is_an_error) {
     fs::path root = fs::temp_directory_path() / "nativetm_mods_bad";
     fs::remove_all(root);

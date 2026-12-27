@@ -22,6 +22,12 @@ uint32_t rt_loop_cycles;
 uint32_t rt_loop_step = CYCLES_PER_STEP;
 uint32_t rt_cpu_speed = 1;
 
+/* Game logic pace: 0 for the game's own, or 60 updates a second. A game's
+   built-in logic file reads this to switch its corrections on. */
+static uint32_t s_logic_rate;
+void rt_set_logic_rate(uint32_t rate) { s_logic_rate = rate == 60u ? 60u : 0u; }
+uint32_t rt_logic_rate(void) { return s_logic_rate; }
+
 void rt_set_cpu_speed(int speed) {
     if (speed < 1 || speed > 8) speed = 1;
     rt_cpu_speed = (uint32_t)speed;

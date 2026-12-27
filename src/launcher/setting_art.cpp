@@ -244,6 +244,18 @@ void Scene::draw_setting_art(Canvas& c, Rect r, const Option& o, float at, doubl
             fill_round_rect(c, bar, 4 * u_, kInk, 0.1f * alpha);
             if (k > 0) fill_round_rect(c, bar, 4 * u_, mix(kEmber, kHot, float(i) / 12.f), k * alpha * (still_ ? 0.95f : 0.8f + 0.15f * std::sin(t * 5.f + float(i))));
         }
+    } else if (key == "game-logic") {
+        // One second of updates as ticks along a line: 20 at the original
+        // pace, 60 at the faster one, with a dot running along them.
+        const int n = value == "60" ? 60 : 20;
+        const float x0 = r.x + 40 * u_, x1 = r.x + r.w - 40 * u_, w = (x1 - x0) / float(n);
+        line(c, x0, my, x1, my, 1.6f * u_, kInk, 0.35f * alpha);
+        const float run = still_ ? 0.4f : std::fmod(t * 0.5f, 1.f);
+        for (int i = 0; i < n; ++i) {
+            const float x = x0 + w * (float(i) + 0.5f), lit = float(i) <= run * float(n) ? 1.f : 0.f;
+            line(c, x, my - 12 * u_, x, my + 12 * u_, (n == 60 ? 1.6f : 3.f) * u_, lit > 0 ? kHot : kInk, (0.3f + 0.6f * lit) * alpha);
+        }
+        caption(n == 60 ? "60 updates a second" : "20 updates a second", mx, my + 46 * u_, 0.8f);
     } else if (key == "renderer") {
         // What gets tried, in order.
         std::vector<std::string> chain;

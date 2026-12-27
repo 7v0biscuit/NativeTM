@@ -187,3 +187,8 @@ weapons.fire_wall = "s32 0x8018E920"
 weapons.mine = "s32 0x8018E918"
 weapons.tacks = "s32 0x8018E91C"
 weapons.special_recharge = "s32 0x8018E924"
+
+[logic]
+# Corrections that keep the game logic right at 60 updates a second
+# (--game-logic 60). Built in under any code mods.
+source = "logic.c"

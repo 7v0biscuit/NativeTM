@@ -99,6 +99,11 @@ struct RecompConfig {
     ModuleFiles modules;
     std::vector<CodeFile> overlays;
     RankedMenu ranked;
+    // [logic] source: a C file that comes with NativeTM for this game and is
+    // built in under any player mods, such as the corrections that keep its
+    // game logic right at 60 updates a second. It holds program addresses, so
+    // another release of the game drops it.
+    std::string logic_source;
 };
 
 // For another release of the game: forgets everything that is an address in

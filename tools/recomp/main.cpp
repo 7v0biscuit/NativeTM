@@ -45,7 +45,7 @@ int recompile(const std::string& exe_path, const std::string& out_dir, const std
               const std::string& captures_dir, const std::string& mods_dir, int cpu_speed = 0,
               const ResultReader& reader = ResultReader{}, const OnlineView& online = OnlineView{},
               const std::vector<StatDef>& stats = {}, const ImportCalls& imports = ImportCalls{}, const ModuleFiles& modules = {},
-              const std::vector<CodeFile>& files = {}) {
+              const std::vector<CodeFile>& files = {}, const std::string& logic_source = "") {
     std::string err;
     std::vector<uint8_t> data;
     PsxExe exe;
@@ -72,7 +72,7 @@ int recompile(const std::string& exe_path, const std::string& out_dir, const std
     if (!load_modules(modules, exe, paths, read, units, err) || !load_code_blocks(captures_dir, blocks, err) ||
         !load_code_files(files, read, blocks, err) ||
         !recompile_program(exe, entries, skip, blocks, out_dir, result, err, mods_dir, cpu_speed, reader, online,
-                           stats, imports, units)) {
+                           stats, imports, units, logic_source.empty() ? std::vector<std::string>{} : std::vector<std::string>{logic_source})) {
         std::fprintf(stderr, "recompile: %s\n", err.c_str());
         return 1;
     }
@@ -105,7 +105,7 @@ int cmd_recompile(int argc, char** argv) {
             return 1;
         }
         return recompile(cfg.exe_path, cfg.output_dir, cfg.entries, cfg.skip, cfg.code_patches, captures, mods, cfg.cpu_speed,
-                         cfg.result, cfg.online, cfg.stats, cfg.imports, cfg.modules, cfg.overlays);
+                         cfg.result, cfg.online, cfg.stats, cfg.imports, cfg.modules, cfg.overlays, cfg.logic_source);
     }
     std::string exe, out, mods;
     std::vector<uint32_t> entries;

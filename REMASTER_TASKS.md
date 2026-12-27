@@ -53,7 +53,7 @@ No project called "Twisted Metal Ultimate" was found.
 
 | Area | TM1 | TM2 | TM3 | TM4 | Small Brawl | Evidence and notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| Game logic faster than the original | PARTIAL | NOT_STARTED | NOT_STARTED | NOT_STARTED | NOT_STARTED | See "Game logic timing" below |
+| Game logic faster than the original | IMPLEMENTED_UNVERIFIED | NOT_STARTED | NOT_STARTED | NOT_STARTED | NOT_STARTED | Game logic setting, 60 a second, off by default; see "Game logic timing" below |
 | Original timing mode | VERIFIED | VERIFIED | VERIFIED | VERIFIED | VERIFIED | Same game state at 30, 60, 120, 144, 165 and 240 pictures a second, and after stalls (`docs/compatibility.json`) |
 | In-between pictures (frame smoothing) | VERIFIED | VERIFIED | VERIFIED | VERIFIED | VERIFIED | Software and lavapipe; labelled as smoothing, not as game updates |
 | Textures in perspective | VERIFIED | VERIFIED | VERIFIED | VERIFIED | VERIFIED | 98 to 100% of the textured screen; before and after frames on software and lavapipe |
@@ -233,21 +233,45 @@ Handling values, found with a watchpoint on the car record:
   steering is harder to compare, because other parts of its driving reset
   the wheel and set its speed directly whatever the controls say.
 
+Where it stands (27 December 2026):
+
+- The corrections are now a real setting: **Game logic** in the launcher
+  (`--game-logic original|60`), off by default, always off in online matches.
+  They live in `games/tm1/logic.c`, named by `[logic] source` in the game's
+  settings, and are built in under any code mods. The file does nothing at
+  the original pace.
+- It also keeps three update counters at the original pace: the player's and
+  the computer car's "updates since a reset" (offsets `0x26E` and `0x15E` of
+  their records, checked against 3) and a player timer set in updates (offset
+  `0x490`), plus the game-wide update counter its readers see.
+- With the setting built in from the disc, the 6 driving patterns give the
+  same numbers as the scratch version, so nothing was lost moving it:
+
+  | Measure (mean of 6) | Original | 60 |
+  | --- | --- | --- |
+  | Computer car distance per second | 498 | 627 |
+  | Computer car turning per second | 541 | 579 |
+  | Shots per second | 1.98 | 1.60 |
+  | Player armour lost per second | 2.38 | 2.75 |
+
+  All four are within the spread between patterns. Distance is still the
+  highest at about 1.3 times.
+- The camera, with the computer car held still, keeps the same distance and
+  angle at both paces; in turns its angle trails by about 0.1 to 0.2 seconds
+  at 60. No threefold effect.
+
 Next actions:
 
-1. Survey every counter that counts updates (timers that tick once per
-   update), by comparing memory at both paces, and stretch each at 60.
-2. Find why the wheel reaches full lock later at top speed.
-3. Turn the scratch correction into a proper setting: the list of values and
-   powers in `games/tm1/config.toml`, applied by the runtime (not a mod), on
-   for every car, off in online matches unless both players use it.
-4. Find the other per-update parts: pickups, fire and other damage over time,
-   timers and the camera, with the same watchpoint method, and correct each
-   by the tick count, or run it only once every 3 ticks where the original
-   rhythm must stay.
-5. Repeat the comparison until every measure matches per second within a
-   stated tolerance, then offer it as a setting with the original pace kept
-   as the default.
+1. Find why the computer car covers more ground at 60, and why the player's
+   wheel reaches full lock later at top speed.
+2. Levels with more than one computer car: the counters above name only the
+   first car; find the record size between cars and cover them all.
+3. Pickups, fire and other damage over time, the countdown, respawns, and
+   two memory counters whose readers are not found yet (`0x8019C730`,
+   `0x8018E9A8`).
+4. A whole tournament played at 60 with the automated player, compared with
+   the original pace for time taken and damage.
+5. Then Twisted Metal 2 the same way.
 
 ### Twisted Metal 2, III, 4 and Small Brawl
 

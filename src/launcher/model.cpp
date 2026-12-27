@@ -21,7 +21,7 @@ Icon setting_icon(const char* key) {
         {"filter", Icon::pixels},        {"fullscreen", Icon::fullscreen}, {"frame-limit", Icon::gauge},
         {"smoothing", Icon::motion},     {"picture-rate", Icon::motion}, {"vsync", Icon::motion},     {"late-input", Icon::bolt},
         {"cpu-speed", Icon::chip},       {"true-colour", Icon::colour}, {"precise-vertices", Icon::vertices},
-        {"true-textures", Icon::floor},
+        {"true-textures", Icon::floor},  {"game-logic", Icon::gauge},
         {"motion", Icon::monitor},       {"updates", Icon::import},     {"rebuild", Icon::wrench},        {"online-vehicles", Icon::car},
     };
     for (const Pair& p : pairs)
@@ -140,6 +140,10 @@ Model::Model(bool windows) {
          tri, 0, 0, false},
         {"true-textures", "True textures", "Textures stay put on roads, walls and cars. On the PlayStation they bent and swam as you moved.",
          "--true-textures", {{"On", "on"}, {"Off", "off"}}, 0, 0, false},
+        {"game-logic", "Game logic",
+         "How often the game works out what happens. 60 a second makes cars and controls respond sooner. The first Twisted Metal only "
+         "for now, and still being tuned. Online matches always use the original pace.",
+         "--game-logic", {{"Original pace", "original"}, {"60 a second", "60"}}, 0, 0, false},
         {"online-vehicles", "Imported vehicles online",
          "Lets you and the other player each bring an imported vehicle. You both need the disc of the game it comes from.",
          "--online-vehicles", {{"On", "on"}, {"Off", "off"}}, 0, 0, false},
@@ -199,7 +203,7 @@ std::vector<Item> Model::items(int category) const {
         };
         static const std::vector<Group> tabs_of[] = {
             {{"Screen", {"renderer", "fullscreen", "widescreen", "filter"}}, {"Detail", {"scale", "true-colour", "precise-vertices", "true-textures"}}},
-            {{"Smoothness", {"smoothing", "picture-rate", "vsync", "frame-limit"}}, {"Response", {"late-input", "cpu-speed"}}},
+            {{"Smoothness", {"smoothing", "picture-rate", "vsync", "frame-limit"}}, {"Response", {"late-input", "cpu-speed", "game-logic"}}},
             {},
             {{"This menu", {"motion", "updates"}}, {"Games", {"online-vehicles", "rebuild"}}}};
         const int t = tab_[kSettings];

@@ -92,6 +92,10 @@ extern const uint32_t recomp_stat_count;
 extern const uint32_t recomp_code_mods;
 /* What such an instruction stores: value, unless a mod changes this stat. */
 uint32_t rt_stat(uint32_t index, uint32_t value);
+/* The game logic pace the player chose: 0 for the game's own, or 60 for 60
+   updates a second (read by a game's built-in logic file). */
+uint32_t rt_logic_rate(void);
+void rt_set_logic_rate(uint32_t rate);
 
 /* Imported vehicles: a driver of a match gets a vehicle made from another game's
    (--vehicle). The games deal with their cars in two ways.

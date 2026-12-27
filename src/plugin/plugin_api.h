@@ -14,7 +14,7 @@ extern "C" {
 #endif
 
 /* Bumped whenever the table below changes. */
-#define NATIVETM_PLUGIN_API_VERSION 20u
+#define NATIVETM_PLUGIN_API_VERSION 21u
 
 /* Runtime functions recompiled code calls that return a value:
    R(return type, name, parameters, arguments). */
@@ -23,6 +23,7 @@ extern "C" {
     R(uint16_t, mem_read16, (uint32_t addr), (addr))                       \
     R(uint32_t, mem_read32, (uint32_t addr), (addr))                       \
     R(uint32_t, rt_stat, (uint32_t index, uint32_t value), (index, value)) \
+    R(uint32_t, rt_logic_rate, (void), ())                                 \
     R(int, rt_import, (CPUContext * ctx, uint32_t t, uint32_t ct, uint32_t m, uint32_t cm), (ctx, t, ct, m, cm)) \
     R(uint32_t, rt_import_special, (uint32_t driver, uint32_t car), (driver, car)) \
     R(uint32_t, rt_import_listed, (uint32_t addr), (addr))                 \

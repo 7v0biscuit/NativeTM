@@ -533,6 +533,7 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
     s.req.online = cfg.online;
     s.req.imports = cfg.imports;
     s.req.stats = cfg.stats;
+    if (!cfg.logic_source.empty()) s.req.built_in.push_back(cfg.logic_source);
     s.req.code_patches = cfg.code_patches;
     s.req.config_text = read_text(config_path);
     s.req.cache_dir = (data_dir() / s.game->id).string();
@@ -981,7 +982,7 @@ int main(int argc, char** argv) {
             passthrough.push_back(a);
             // Options that take a value keep it with them.
             static const char* with_value[] = {"--filter", "--screenshot", "--frames",
-                                               "--renderer", "--scale", "--true-colour", "--precise-vertices", "--true-textures",
+                                               "--renderer", "--scale", "--true-colour", "--precise-vertices", "--true-textures", "--game-logic",
                                                "--widescreen", "--frame-limit", "--smoothing", "--refresh-rate", "--vsync", "--late-input",
                                                "--cpu-speed", "--input",
                                                "--dump", "--dump-every", "--memcard1", "--memcard2",

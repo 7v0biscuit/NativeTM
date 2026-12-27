@@ -30,6 +30,7 @@ struct BuildRequest {
     std::string sdk_dir;                 // holds include/ and plugin_stub.c
     std::string captures_dir;            // code blocks the runtime captured (ovl_*.bin)
     std::string mods_dir;                // *.c code mods to build in (see docs/modding.md)
+    std::vector<std::string> built_in;   // files that come with NativeTM for the game, built in under the mods
     bool force = false;                  // rebuild even if the cache matches
     const std::atomic<bool>* stop = nullptr;  // set to true to give up; err is then "stopped"
     uint64_t space_needed = 300u << 20;  // free disk space a build asks for

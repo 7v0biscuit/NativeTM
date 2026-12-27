@@ -425,6 +425,12 @@ and those in Twisted Metal 4's modules `unit_<module>_func_<address>`. Their mod
 go in the same folder. Where a game kept the names of its functions, as
 Twisted Metal 4 did, they are in comments above them.
 
+Some games come with a file of their own that NativeTM builds in under your
+mods, named in the game's `[logic]` setting (the first Twisted Metal's
+`games/tm1/logic.c` keeps its game logic right at 60 updates a second). If
+your mod replaces one of the same functions, its `original_` call runs that
+file's version, which then runs the game's.
+
 ## Rules and tips
 
 - A mod can only replace functions the game has. The build stops with the
