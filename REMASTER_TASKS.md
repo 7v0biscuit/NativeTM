@@ -197,37 +197,38 @@ Handling values, found with a watchpoint on the car record:
 #### Computer cars and shots (`IMPLEMENTED_UNVERIFIED`, scratch only)
 
 - The first level has one computer car, at `0x801A2104` (handling block at
-  `+524`, physics at `+1084`). Its update, `0x8011A3A8`, runs both its driving
-  choices and its movement: the movement (`0x80113DB0`) is called from inside
-  the choice routines, so the two cannot be split by running the choices less
-  often. Two tries that did that left the car driving too far per second.
-- What works is running the whole computer car update, and the shot update
-  (`0x8010F260`), at the original pace inside a 60 match: once per 3-tick
-  step, with the game's step and rate shown as 3 and 20 while they run and put
-  back afterwards. They then behave exactly as at the original pace, while the
-  player's car runs every update. The scratch shot speed correction is not
-  needed with this. The weapon cooldown correction still is, because the
-  weapon code runs outside the computer car's update.
-- Averages over 10 seconds of play from 8 different starts, player parked:
+  `+524`, physics at `+1084`, world position x and z at `+0x34` and `+0x38`).
+  An earlier version of these notes measured its distance from `+1084+56`,
+  which is not its position; those distance numbers were wrong and are gone.
+- Its update, `0x8011A3A8`, runs its driving choices and its movement
+  together: the movement is called from inside the choice routines, so the
+  choices cannot be run less often on their own.
+- With every correction above applied to all cars (handling, turn rate,
+  weapon cooldowns, shot speed) and the computer car's own update running
+  every update, averages over 10 seconds of play from 8 different starts,
+  player parked:
 
-  | Measure | Original | 60 with these parts at the original pace |
-  | --- | --- | --- |
-  | Computer car distance per second | 955 (spread 515) | 1,115 (spread 349) |
-  | Shots per second | 1.93 (spread 0.66) | 1.80 (spread 0.58) |
-  | Armour lost per second | 3.62 (spread 2.13) | 2.66 (spread 2.40) |
+  | Measure | Original | Full 60 | Hybrid |
+  | --- | --- | --- | --- |
+  | Computer car distance per second | 585 (spread 171) | 685 (spread 189) | 634 (spread 208) |
+  | Shots per second | 1.93 (spread 0.66) | 1.99 (spread 0.84) | 1.80 (spread 0.58) |
+  | Armour lost per second | 3.62 (spread 2.13) | 4.49 (spread 3.45) | 2.66 (spread 2.40) |
 
-  The two paces are within each other's spread on every measure. Paths still
-  differ from second to second, because the player's car and the world no
-  longer meet at exactly the same moments.
-- So this is a hybrid: the player's car runs at 60, the computer cars and
-  shots at 20. The picture of them stays smooth through frame smoothing, but
-  their logic is not faster than the original.
-- The player's handling tests give the same results with this on.
+  "Hybrid" runs the computer car's update and the shots once per 3-tick step,
+  shown the original timing while they run. Both are within the spread of
+  the original on every measure. Full 60 is the one kept: the computer car's
+  logic really runs 60 times a second. With 8 starts and this much spread, a
+  real difference of up to about 25% in distance or damage cannot be ruled
+  out yet; more starts would narrow that.
+- Still unchecked for the computer car: how fast it reacts (turning towards
+  the player, choosing to fire, backing out when stuck), which runs once per
+  update and could be quicker at 60 without changing these averages much.
 
 Next actions:
 
-1. Decide whether the hybrid is the goal for the computer cars, or whether
-   their update should also run at 60 with per-system corrections.
+1. Run more starts to narrow the computer car comparison, and measure its
+   reaction times (from the player coming into view to turning and firing)
+   at both paces.
 2. Find why the wheel reaches full lock later at top speed.
 3. Turn the scratch correction into a proper setting: the list of values and
    powers in `games/tm1/config.toml`, applied by the runtime (not a mod), on
