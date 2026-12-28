@@ -426,9 +426,9 @@ go in the same folder. Where a game kept the names of its functions, as
 Twisted Metal 4 did, they are in comments above them.
 
 Some games come with a file of their own that NativeTM builds in under your
-mods, named in the game's `[logic]` setting (`games/tm1/logic.c` and
-`games/tm2/logic.c` keep the first two games' logic right at 60 updates a
-second). If
+mods, named in the game's `[logic]` setting (`games/tm1/logic.c`,
+`games/tm2/logic.c` and `games/tm3/logic.c` keep the first three games'
+logic right at 60 updates a second). If
 your mod replaces one of the same functions, its `original_` call runs that
 file's version, which then runs the game's.
 

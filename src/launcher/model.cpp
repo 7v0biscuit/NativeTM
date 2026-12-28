@@ -141,7 +141,7 @@ Model::Model(bool windows) {
         {"true-textures", "True textures", "Textures stay put on roads, walls and cars. On the PlayStation they bent and swam as you moved.",
          "--true-textures", {{"On", "on"}, {"Off", "off"}}, 0, 0, false},
         {"game-logic", "Game logic",
-         "How often the game works out what happens. 60 a second makes cars and controls respond sooner. Twisted Metal and Twisted Metal 2 "
+         "How often the game works out what happens. 60 a second makes cars and controls respond sooner. The first three games "
          "only for now, and still being tuned. Online matches always use the original pace.",
          "--game-logic", {{"Original pace", "original"}, {"60 a second", "60"}}, 0, 0, false},
         {"online-vehicles", "Imported vehicles online",

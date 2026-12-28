@@ -239,3 +239,8 @@ weapons.mortar_blast = "set 0x8002D168"
 weapons.remote_bomb_damage = "set 0x8002D194"
 weapons.lightning_damage = "set 0x8002D1F8"
 weapons.energy_beam_damage = "set 0x8002D18C"
+
+[logic]
+# Corrections that keep the game logic right at 60 updates a second
+# (--game-logic 60). Built in under any code mods.
+source = "logic.c"
