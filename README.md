@@ -114,7 +114,7 @@ More than 150 automated tests run on Windows and Linux after every change, and o
 | Project | Direction |
 | --- | --- |
 | **Twisted Metal** | **Playable.** Menus, matches, sound and saves, with the one-player tournament finished by an automated player. Game logic at 60 is the furthest along of the five. Next: longer play by people. |
-| **Twisted Metal 2** | **Playable in testing.** The one-player tournament finishes. Game logic at 60 matches the original in straight driving, steering and computer car speeds. Next: weapons, pickups and turbo at 60. |
+| **Twisted Metal 2** | **Playable in testing.** The one-player tournament finishes. Game logic at 60 matches the original in straight driving, steering, computer car speeds, the gun's rate of fire and how fast missiles fly. Next: computer cars attack less at 60 than on the console; then pickups and turbo. |
 | **Twisted Metal III** | **Playable in testing.** The one-player tournament finishes. Game logic at 60 is in, still being tuned. Next: specials, jumps and pickups at 60. |
 | **Twisted Metal 4** | **Playable in testing.** The one-player tournament finishes. Game logic at 60 is in: your car steers as on the console, and computer cars move on the console's own updates. Next: specials and other levels at 60. |
 | **Twisted Metal: Small Brawl** | **Playable in testing.** The one-player tournament finishes. Game logic at 60 is in, with handling, the gun, hazards and computer car steering at the original pace. Next: the last differences in computer cars at 60, and the online HUD. |

@@ -410,6 +410,12 @@ set_tests_properties(launcher_rejects_bad_widescreen PROPERTIES WILL_FAIL TRUE)
 add_test(NAME launcher_cpu_speed
          COMMAND display_test --headless --renderer software --frames 1 --cpu-speed 2 ${display_exe})
 set_tests_properties(launcher_cpu_speed PROPERTIES PASS_REGULAR_EXPRESSION "cpu speed 2x")
+add_test(NAME launcher_logic60_cpu_speed
+         COMMAND display_test --headless --renderer software --frames 1 --game-logic 60 ${display_exe})
+set_tests_properties(launcher_logic60_cpu_speed PROPERTIES PASS_REGULAR_EXPRESSION "cpu speed 8x")
+add_test(NAME launcher_logic60_keeps_chosen_cpu_speed
+         COMMAND display_test --headless --renderer software --frames 1 --game-logic 60 --cpu-speed 2 ${display_exe})
+set_tests_properties(launcher_logic60_keeps_chosen_cpu_speed PROPERTIES PASS_REGULAR_EXPRESSION "cpu speed 2x")
 add_test(NAME launcher_rejects_bad_cpu_speed COMMAND display_test --cpu-speed 9 ${display_exe})
 set_tests_properties(launcher_rejects_bad_cpu_speed PROPERTIES WILL_FAIL TRUE)
 add_test(NAME launcher_rejects_bad_frame_limit COMMAND display_test --frame-limit maybe ${display_exe})

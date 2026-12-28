@@ -212,7 +212,7 @@ machine; never add it to the repository.
 | `--true-colour on` / `off` | Keep full 8-bit colour instead of the console's 5 bits per channel (default: on above 1×). Direct3D 12 and Vulkan. |
 | `--precise-vertices on` / `off` | Draw 3D vertices at the 3D maths chip's unrounded positions instead of whole pixels, which stops polygons wobbling as they move (default: on for Direct3D 12 and Vulkan above 1×; the software renderer always uses whole pixels). |
 | `--true-textures on` / `off` | Draw textures in perspective, so they lie flat on roads, walls and cars instead of bending and swimming as the camera moves (default: on, with every renderer). |
-| `--game-logic original` / `60` | Run the game's logic at its own pace or 60 times a second, for games that come with the corrections for it in a `[logic]` file (all five games; Small Brawl also runs its code at CPU speed 8 at 60). Online matches always use the original pace (default: original). |
+| `--game-logic original` / `60` | Run the game's logic at its own pace or 60 times a second, for games that come with the corrections for it in a `[logic]` file (all five games; at 60 the game's code runs at CPU speed 8 unless `--cpu-speed` says otherwise). Online matches always use the original pace (default: original). |
 | `--memcard1 FILE` / `--memcard2 FILE` | Memory card files for the two slots (default `memcard1.mcd` and `memcard2.mcd` in the current folder; created and formatted if missing; `none` leaves a slot empty). |
 | `--headless` | No window: for tests and servers. Without it the game opens a window (SDL3) showing the picture at 4:3, scaled to fit. |
 | `--fullscreen` | Open the window full screen. |
@@ -230,7 +230,7 @@ machine; never add it to the repository.
 | `--vsync on` / `off` | Show each picture as the screen starts a new one, so that none is torn in two (default off). |
 | `--input FILE` | Press buttons from a script instead of a controller, for unattended runs. Each line is `FRAME [p2] BUTTON...` (or `none`); the buttons stay held until that port's next line. Buttons: `up down left right cross circle square triangle start select l1 l2 r1 r2 l3 r3`. |
 | `--widescreen on` / `off` | Show the 3D view at 16:9 (default off). The game's 3D is projected 3/4 as wide and the window shows the picture at 16:9, so you see more to the sides. What the game draws flat (menus, HUD) keeps its proportions, in the middle 4:3 of the screen. |
-| `--cpu-speed 1`–`8` | Run the game's code as if the CPU were N times the console's (default 4, or the game's own `[runtime] cpu_speed`), so busy scenes keep up. Loops that only wait keep the console's timing. |
+| `--cpu-speed 1`–`8` | Run the game's code as if the CPU were N times the console's (default 4, or the game's own `[runtime] cpu_speed`, or 8 with `--game-logic 60`), so busy scenes keep up. Loops that only wait keep the console's timing. |
 | `--dump-audio FILE` | Save everything the game played (44100 Hz stereo, 16-bit) as a WAV file. |
 | `--net-host [PORT]` | Play online as controller 1, waiting for the other player on UDP `PORT` (default 47631). |
 | `--net-join HOST:PORT` | Play online as controller 2 against a host. |

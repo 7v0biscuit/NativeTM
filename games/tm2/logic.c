@@ -105,3 +105,50 @@ void func_800FF878(CPUContext* ctx) {
         counter_step(car + 0x836u, &last[i][1], &seen[i][1], 1);
     }
 }
+
+
+/* True once for each original tick (every 3 of the game clock) that has
+   passed since the caller's last update. */
+static int crossed(uint32_t* last) {
+    const uint32_t t = mem_read32(CLOCK) / 3u;
+    const int r = t != *last;
+    *last = t;
+    return r;
+}
+
+/* Makes a shot or a weapon (a0 = what to make). The gun asks for one each
+   update its trigger is held (the call from 0x80103AB4, s1 = the gun), 20 a
+   second on the console; at 60 it gets one only on updates that cross an
+   original tick. */
+void original_func_800D3244(CPUContext* ctx);
+void func_800D3244(CPUContext* ctx) {
+    static uint32_t last[SLOTS], keys[SLOTS];
+    if (rt_logic_rate() == 60u && ctx->ra == 0x80103AB4u && !crossed(&last[slot_of(keys, ctx->r[17])])) return;
+    original_func_800D3244(ctx);
+}
+
+/* Draws the gun's tracer and muzzle effects when the trigger asked for a
+   shot this update (a0 = the gun): once per original tick at 60, like the
+   shot itself. */
+void original_func_80104F70(CPUContext* ctx);
+void func_80104F70(CPUContext* ctx) {
+    static uint32_t last[SLOTS], keys[SLOTS];
+    if (rt_logic_rate() == 60u && !crossed(&last[slot_of(keys, ctx->r[4])])) return;
+    original_func_80104F70(ctx);
+}
+
+/* Weapons in flight (missiles, mines and the like) and effects (the gun's
+   tracers among them) move by fixed amounts per update: at 60 they update
+   only on updates that cross an original tick. */
+void original_func_800DC348(CPUContext* ctx);
+void func_800DC348(CPUContext* ctx) {
+    static uint32_t last;
+    if (rt_logic_rate() == 60u && !crossed(&last)) return;
+    original_func_800DC348(ctx);
+}
+void original_func_800D87B4(CPUContext* ctx);
+void func_800D87B4(CPUContext* ctx) {
+    static uint32_t last;
+    if (rt_logic_rate() == 60u && !crossed(&last)) return;
+    original_func_800D87B4(ctx);
+}

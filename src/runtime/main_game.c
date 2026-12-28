@@ -1294,6 +1294,10 @@ int main(int argc, char** argv) {
     gte_set_widescreen(widescreen);
     gpu_set_widescreen_2d(widescreen ? rt_vertex_from_gte : NULL);
     printf("[nativetm] widescreen %s\n", widescreen ? "on (16:9)" : "off");
+    /* At 60 the game does three updates' work in the time of one, so unless
+       a speed was chosen it gets the fastest CPU: at the usual speed busy
+       moments (firing, explosions) don't fit and it drops to 30 for a while. */
+    if (cpu_speed == 0 && game_logic) cpu_speed = 8;
     if (cpu_speed == 0) cpu_speed = GAME_CPU_SPEED >= 1 && GAME_CPU_SPEED <= 8 ? (int)GAME_CPU_SPEED : 4;
     rt_set_cpu_speed(cpu_speed);
     printf("[nativetm] cpu speed %dx\n", cpu_speed);
