@@ -1,6 +1,6 @@
 # Contributing to NativeTM
 
-Thanks for helping. Bug reports, testing on your own discs and pull requests are all welcome.
+Thanks for helping. Bug reports, testing on your own discs and pull requests are all welcome. Check the [development status](docs/status.md) and [known issues](docs/known-issues.md) before starting on something.
 
 ## The one hard rule: no game data
 

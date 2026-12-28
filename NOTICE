@@ -1,0 +1,33 @@
+NativeTM
+
+NativeTM's own code is under the MIT License (see LICENSE). It uses or ships
+the following third-party work, whose notices and licenses still apply.
+
+SDL 3 (release-3.4.20), by Sam Lantinga and contributors, zlib License.
+https://github.com/libsdl-org/SDL
+Downloaded when NativeTM is built and linked into it.
+
+Monocypher 4.0.2, by Loup Vaillant and contributors, BSD 2-Clause or CC0.
+https://github.com/LoupVaillant/Monocypher
+Downloaded when NativeTM is built; used for online accounts and messages.
+
+glslang (vulkan-sdk-1.3.296.0), by the Khronos Group and contributors,
+BSD 3-Clause and related licenses.
+https://github.com/KhronosGroup/glslang
+Used only while building, to compile the Vulkan shaders. It is not shipped.
+
+stb_image and stb_truetype, by Sean Barrett, public domain or MIT.
+https://github.com/nothings/stb
+Included in third_party/stb.
+
+Bangers, by Vernon Adams, and Inter, by Rasmus Andersson, SIL Open Font
+License 1.1. Included in third_party/fonts with their licenses.
+
+Zig 0.13.0, by the Zig Software Foundation and contributors, MIT License.
+https://ziglang.org
+Shipped in the compiler folder of each download, to build the games on the
+player's PC.
+
+Twisted Metal is a trademark of Sony Interactive Entertainment. NativeTM is a
+fan project, not affiliated with or endorsed by Sony. It contains nothing from
+the games: each player builds them from their own discs.

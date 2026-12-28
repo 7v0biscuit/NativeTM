@@ -107,7 +107,7 @@ More than 150 automated tests run on Windows and Linux after every change, and o
 - **Windows SmartScreen warns about an unrecognised app.** Choose *More info*, then *Run anyway*.
 - **Twisted Metal III rebuilds on its first launch** as it finds code the game unpacks while running. This is expected.
 
-[Full help page](docs/help.md)
+[Full known-issues guide](docs/known-issues.md) · [Help page](docs/help.md)
 
 ## Roadmap
 
@@ -125,12 +125,12 @@ The [detailed roadmap](docs/design/roadmap.md) has the rest. Got an idea? [Sugge
 
 ## Support
 
-- Read the [release notes](docs/releases/v0.11.md) for what changed in each build.
+- Read the [release notes](docs/releases/v0.11.md) for what changed in each build, and the [known issues](docs/known-issues.md) for workarounds.
 - When you [report a problem](https://github.com/7v0biscuit/NativeTM/issues/new/choose), include your system, the game, what you were doing, and `nativetm.log` from your user data folder: `%APPDATA%\NativeTM` on Windows, `~/.local/share/NativeTM` on Linux, or `~/Library/Application Support/NativeTM` on macOS. [Where your files are](docs/help.md#where-your-files-are)
-- Find [build instructions](docs/building.md), the [modding guide](docs/modding.md), the [online server guide](docs/online-server.md), [contribution guidelines](CONTRIBUTING.md) and the rest of the [docs](docs/README.md).
+- Find [build instructions](docs/building.md), [development status](docs/status.md), the [modding guide](docs/modding.md), the [online server guide](docs/online-server.md), [contribution guidelines](CONTRIBUTING.md) and the rest of the [docs](docs/README.md).
 
 ## License
 
-NativeTM's code is under the [MIT License](LICENSE). The license doesn't cover the games, which belong to their owners. The menu's fonts, Bangers and Inter, use the [SIL Open Font License](third_party/fonts).
+NativeTM's code is under the [MIT License](LICENSE). The license doesn't cover the games, which belong to their owners. Third-party credits are in [NOTICE](NOTICE).
 
 *Twisted Metal* is a trademark of Sony Interactive Entertainment. NativeTM is a fan project, not affiliated with or endorsed by Sony.
