@@ -76,12 +76,13 @@ void func_80155370(CPUContext* ctx) {
    coasting slowdown and the brake (+180, +176, +204) need a ninth. The
    steering lock (+100), the wheel's speed-up near lock (+98) and the wheel
    angle past which the car slows (+112) stay at full size. The same call
-   moves two counters on each car once per update. */
+   moves two counters on each car once per update, and the player's turbo
+   meter drains by one each update turbo is held. */
 void func_800FF878(CPUContext* ctx) {
     static uint32_t keys[SLOTS];
     static int32_t left[SLOTS][3];
-    static int16_t last[SLOTS][2];
-    static int seen[SLOTS][2];
+    static int16_t last[SLOTS][3];
+    static int seen[SLOTS][3];
     const uint32_t handling = ctx->r[4];
     const uint32_t car = ctx->r[5];
     original_func_800FF878(ctx);
@@ -100,12 +101,29 @@ void func_800FF878(CPUContext* ctx) {
     if (car == 0) {
         counter_step(PLAYER_CAR + 0x006u, &last[i][0], &seen[i][0], -1);
         counter_step(PLAYER_CAR + 0x7F6u, &last[i][1], &seen[i][1], 1);
+        counter_step(PLAYER_CAR + 0x7FAu, &last[i][2], &seen[i][2], -1); /* turbo meter */
     } else {
         counter_step(car + 0x82Eu, &last[i][0], &seen[i][0], -1);
         counter_step(car + 0x836u, &last[i][1], &seen[i][1], 1);
     }
 }
 
+
+/* Counts how many updates a car (a0; a1 = 1 for the player) has been
+   settled, at +0x244 in the player's record and +0xE8 in a computer car's;
+   from 3 the game saves where it is as the spot to put it back if it falls
+   off. Kept in original updates, so the spot is saved as late. */
+void original_func_800E2DD0(CPUContext* ctx);
+void func_800E2DD0(CPUContext* ctx) {
+    static uint32_t keys[SLOTS];
+    static int16_t last[SLOTS];
+    static int seen[SLOTS];
+    const uint32_t car = ctx->r[4], settled = car + ((ctx->r[5] & 0xFFu) ? 0x244u : 0xE8u);
+    original_func_800E2DD0(ctx);
+    if (!at_60()) return;
+    const int i = slot_of(keys, car);
+    counter_step(settled, &last[i], &seen[i], 1);
+}
 
 /* True once for each original tick (every 3 of the game clock) that has
    passed since the caller's last update. */
@@ -151,4 +169,14 @@ void func_800D87B4(CPUContext* ctx) {
     static uint32_t last;
     if (rt_logic_rate() == 60u && !crossed(&last)) return;
     original_func_800D87B4(ctx);
+}
+
+/* Particle effects (sparks, smoke and the like, 150 slots): each update
+   moves every particle by its speed and steps its animation. At 60 they
+   update only on updates that cross an original tick. */
+void original_func_80110A40(CPUContext* ctx);
+void func_80110A40(CPUContext* ctx) {
+    static uint32_t last;
+    if (rt_logic_rate() == 60u && !crossed(&last)) return;
+    original_func_80110A40(ctx);
 }
