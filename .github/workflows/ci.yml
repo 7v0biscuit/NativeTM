@@ -20,7 +20,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.systems || '["ubuntu-latest", "windows-latest"]') }}
+        # Linux stays on 24.04: on 26.04 (ubuntu-latest since December 2026)
+        # the Vulkan tests and the player crash at start; newest-linux below
+        # shows where.
+        os: ${{ fromJSON(inputs.systems || '["ubuntu-24.04", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       # This repository uses SHA-256 object IDs, which actions/checkout cannot
@@ -158,6 +161,34 @@ jobs:
         with:
           name: hashes-${{ runner.os }}
           path: hashes-${{ runner.os }}.txt
+
+  # Ubuntu's newest release and its newer Vulkan driver. Not required to pass
+  # yet: it runs the tests that crash there under gdb and prints where.
+  newest-linux:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Check out
+        shell: bash
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          git fetch --depth=1 origin "${{ github.ref }}"
+          git checkout --detach FETCH_HEAD
+      - name: Install Vulkan driver, shader compiler, X11 headers and gdb
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers glslang-tools libx11-dev libxext-dev gdb
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Where it crashes
+        shell: bash
+        run: |
+          for t in "^vk_vram$" "^launcher_runs_executable$"; do
+            cmd=$(ctest --test-dir build -N -V -R "$t" | sed -n 's/.*Test command: //p' | tr -d '"')
+            echo "== $t: $cmd"
+            gdb -q -batch -ex run -ex "thread apply all bt 12" --args $cmd 2>&1 | grep -vE "^\[(New|Thread) " | tail -60
+          done
 
   determinism-compare:
     needs: determinism

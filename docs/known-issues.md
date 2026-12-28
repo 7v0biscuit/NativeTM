@@ -13,8 +13,8 @@ the setting is still being tuned:
 
 - **Small Brawl:** computer cars drive a little further and fight each other a
   little less than at the original pace.
-- **Twisted Metal 2:** computer cars hit you much less often than at the
-  original pace, so fights are easier.
+- **Twisted Metal 2:** computer cars may hit you a little less often than at
+  the original pace. They fight each other just as much.
 - **Twisted Metal 4:** computer cars move only on the console's own updates, 30
   times a second, so they look less smooth than your own car.
 - **All games:** special weapons, pickups, turbo and most arenas haven't been
