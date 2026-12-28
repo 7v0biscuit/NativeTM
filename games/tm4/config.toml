@@ -517,3 +517,8 @@ ammo_limits.auto_lob = "s32 0x27E74 DATA/GAME.MR"
 
 driving.gravity = "s32 0x28154 DATA/GAME.MR"
 driving.ramming_damage = "s32 0x27EAC DATA/GAME.MR"
+
+[logic]
+# Corrections that keep the game logic right at 60 updates a second
+# (--game-logic 60). Built in under any code mods.
+source = "logic.c"

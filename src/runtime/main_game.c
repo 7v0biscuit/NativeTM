@@ -37,7 +37,7 @@
                            bending and swimming (default: on)
      --game-logic original|60  run the game's logic at its own pace, or 60
                            times a second where the game has the corrections
-                           for it (the first three Twisted Metal games so far);
+                           for it (the first four Twisted Metal games so far);
                            online always use the original pace (default:
                            original)
      --precise-vertices on|off  draw 3D vertices at the GTE's unrounded
