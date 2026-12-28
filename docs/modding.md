@@ -427,8 +427,8 @@ Twisted Metal 4 did, they are in comments above them.
 
 Some games come with a file of their own that NativeTM builds in under your
 mods, named in the game's `[logic]` setting (`games/tm1/logic.c` to
-`games/tm4/logic.c` keep the first four games' logic right at 60 updates
-a second). If
+`games/tm4/logic.c` and `games/smallbrawl/logic.c` keep each game's logic
+right at 60 updates a second). If
 your mod replaces one of the same functions, its `original_` call runs that
 file's version, which then runs the game's.
 

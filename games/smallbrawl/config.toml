@@ -242,3 +242,8 @@ weapons.freeze_speed = "set 0x8018B8E0 0x25974 BIN/GAMECOCD.BIN"
 weapons.land_mine_damage = "set 0x8018BA60 0x25AF4 BIN/GAMECOCD.BIN"
 weapons.lobbed_bomb_damage = "set 0x8018BB98 0x25C2C BIN/GAMECOCD.BIN"
 weapons.lobbed_bomb_speed = "set 0x8018BBB4 0x25C48 BIN/GAMECOCD.BIN"
+
+[logic]
+# Corrections that keep the game logic right at 60 updates a second
+# (--game-logic 60). Built in under any code mods.
+source = "logic.c"

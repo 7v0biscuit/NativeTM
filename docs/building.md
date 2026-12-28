@@ -212,7 +212,7 @@ machine; never add it to the repository.
 | `--true-colour on` / `off` | Keep full 8-bit colour instead of the console's 5 bits per channel (default: on above 1×). Direct3D 12 and Vulkan. |
 | `--precise-vertices on` / `off` | Draw 3D vertices at the 3D maths chip's unrounded positions instead of whole pixels, which stops polygons wobbling as they move (default: on for Direct3D 12 and Vulkan above 1×; the software renderer always uses whole pixels). |
 | `--true-textures on` / `off` | Draw textures in perspective, so they lie flat on roads, walls and cars instead of bending and swimming as the camera moves (default: on, with every renderer). |
-| `--game-logic original` / `60` | Run the game's logic at its own pace or 60 times a second, for games that come with the corrections for it in a `[logic]` file (Twisted Metal, Twisted Metal 2, Twisted Metal III and Twisted Metal 4 so far). Online matches always use the original pace (default: original). |
+| `--game-logic original` / `60` | Run the game's logic at its own pace or 60 times a second, for games that come with the corrections for it in a `[logic]` file (all five games; Small Brawl also runs its code at CPU speed 8 at 60). Online matches always use the original pace (default: original). |
 | `--memcard1 FILE` / `--memcard2 FILE` | Memory card files for the two slots (default `memcard1.mcd` and `memcard2.mcd` in the current folder; created and formatted if missing; `none` leaves a slot empty). |
 | `--headless` | No window: for tests and servers. Without it the game opens a window (SDL3) showing the picture at 4:3, scaled to fit. |
 | `--fullscreen` | Open the window full screen. |

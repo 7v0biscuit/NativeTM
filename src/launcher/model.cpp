@@ -141,8 +141,8 @@ Model::Model(bool windows) {
         {"true-textures", "True textures", "Textures stay put on roads, walls and cars. On the PlayStation they bent and swam as you moved.",
          "--true-textures", {{"On", "on"}, {"Off", "off"}}, 0, 0, false},
         {"game-logic", "Game logic",
-         "How often the game works out what happens. 60 a second makes cars and controls respond sooner. The first four games "
-         "only for now, and still being tuned. Online matches always use the original pace.",
+         "How often the game works out what happens. 60 a second makes cars and controls respond sooner. All five games, "
+         "still being tuned. Online matches always use the original pace.",
          "--game-logic", {{"Original pace", "original"}, {"60 a second", "60"}}, 0, 0, false},
         {"online-vehicles", "Imported vehicles online",
          "Lets you and the other player each bring an imported vehicle. You both need the disc of the game it comes from.",
