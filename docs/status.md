@@ -40,9 +40,9 @@ and memory cards. All five games share it.
 - **Graphics:** Direct3D 12, Vulkan and a software renderer, up to 8 times the
   original resolution, true 16:9, steady models and textures drawn in
   perspective.
-- **Timing:** each game runs at its original speed. Frame smoothing draws
-  pictures between updates up to 240 Hz, and the Game logic setting can run the
-  game's own updates 60 times a second, with a file of corrections per game
+- **Timing:** each game runs at its original speed, and every picture shown is
+  one the game drew. The Game logic setting can run the game's own updates 60
+  times a second, with a file of corrections per game
   (`games/<game>/logic.c`).
 - **Mods:** stats, file and code mods, and vehicles from any of the five games
   in any other. [Modding guide](modding.md)

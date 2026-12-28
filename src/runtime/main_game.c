@@ -74,7 +74,6 @@
 #include "show.h"
 #include "stats.h"
 #include "imports.h"
-#include "predict.h"
 #include "result.h"
 #include "lockstep.h"
 #include "meet.h"
@@ -454,8 +453,8 @@ static int s_exit_on_result;
 static const char* s_result_file;
 
 
-/* Pictures shown a second (frame smoothing), 60 without it. */
-static int s_picture_hz = 60;
+/* One picture for every console refresh, 60 a second. */
+static const uint64_t kRefreshNs = 1000000000ull / 60;
 /* Read the controllers as late as the next frame allows (window only). */
 static int s_late_input;
 
@@ -481,7 +480,6 @@ static void on_frame(void) {
     ++s_frame;
     if (s_hardware) replace_lost_renderer();
     count_update();
-    gpu_predict_vblank();
     /* While the menus go by themselves they go as fast as they can, silent
        and with only a glimpse of the picture. */
     const int skipping = s_have_menu && menu_script_busy(&s_menu);
@@ -502,21 +500,14 @@ static void on_frame(void) {
 #ifdef NATIVETM_HAVE_WINDOW
     if (s_window_open && s_late_input) window_frame_done();
     if (s_window_open) {
-        float at[PICTURES_MAX] = {0};
-        const int pictures = skipping ? s_frame % 10 == 0 : pacer_pictures((uint64_t)s_frame, s_picture_hz, at);
-        for (int k = 0; k < pictures; ++k) {
-            if (s_frame_limit_on && !skipping && window_skip_picture(1000000000ull / (uint64_t)s_picture_hz)) continue;
-            /* Picture k: the newest frame carried forward to its moment
-               (frame smoothing), or the real frame. */
-            const float t = gpu_predict_enabled() && !skipping ? gpu_predict_at(at[k]) : -1.0f;
-            int ahead = gpu_predict_begin(t) == 0;
+        const int show = skipping ? s_frame % 10 == 0 : 1;
+        if (show && !(s_frame_limit_on && !skipping && window_skip_picture(kRefreshNs))) {
             int w = 0, h = 0;
             int bytes = 3;
             GpuShown shown;
             const int direct = picture_on_card(&shown);
             const uint8_t* picture = direct ? NULL : window_frame(&w, &h, &bytes);
-            if (ahead) gpu_predict_end();
-            if (s_frame_limit_on && !skipping) window_wait_frame(1000000000ull / (uint64_t)s_picture_hz);
+            if (s_frame_limit_on && !skipping) window_wait_frame(kRefreshNs);
             if (direct) {
                 const int drew = window_present_shared(shown.image, shown.w, shown.h, shown.serial) == 0;
 #ifdef NATIVETM_HAVE_D3D12
@@ -527,10 +518,9 @@ static void on_frame(void) {
                 window_present(picture, w, h, bytes);
             }
         }
-        if (!pictures && s_frame_limit_on && !skipping) window_wait_until(pacer_early_ns((uint64_t)s_frame, s_picture_hz));
         /* Online play waits on the other player each frame, and an input
            script sets the pads itself: reading late gains nothing there. */
-        if (s_late_input && !s_online && !s_have_input && !skipping) window_wait_for_input(pacer_early_ns((uint64_t)s_frame + 1, s_picture_hz));
+        if (s_late_input && !s_online && !s_have_input && !skipping) window_wait_for_input(0);
         if (window_poll()) {
             printf("[nativetm] window closed\n");
             stop(0);
@@ -615,7 +605,7 @@ static int usage(const char* prog) {
             "       [--true-colour on|off] [--precise-vertices on|off] [--true-textures on|off]\n"
             "       [--game-logic original|60]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
-            "       [--frame-limit on|off] [--smoothing predict|off] [--refresh-rate HZ] [--vsync on|off]\n"
+            "       [--frame-limit on|off] [--vsync on|off]\n"
             "       [--late-input on|off]\n"
             "       [--input FILE] [--widescreen on|off]\n"
             "       [--cpu-speed 1-8] [--net-host [PORT] | --net-join HOST:PORT] [--net-delay 0-8]\n"
@@ -858,7 +848,6 @@ static void replace_lost_renderer(void) {
         s_hardware = 0;
         s_renderer_name = "software";
         gpu_set_precise_lookup(NULL);
-        gpu_predict_enable(0);
         printf("[nativetm] carrying on with the software renderer\n");
     }
     if (s_window_open) use_scaled_reads(s_scale_asked);
@@ -940,8 +929,6 @@ int main(int argc, char** argv) {
     const char* stats_file = NULL;
     int vehicles = 0;
     int frame_limit = 1;
-    int smoothing = 1; /* predicted in-between frames (window only) */
-    int refresh_hz = 0; /* 0: ask the screen */
     int vsync = 0;
     int late_input = 1; /* read the controllers just in time (window only) */
     for (int i = 1; i < argc; ++i) {
@@ -983,14 +970,6 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "[nativetm] --frame-limit needs on or off\n");
                 return 2;
             }
-        } else if (strcmp(a, "--smoothing") == 0 && i + 1 < argc) {
-            const char* v = argv[++i];
-            if (strcmp(v, "predict") == 0) smoothing = 1;
-            else if (strcmp(v, "off") == 0) smoothing = 0;
-            else {
-                fprintf(stderr, "[nativetm] --smoothing takes predict or off, not %s\n", v);
-                return 2;
-            }
         } else if (strcmp(a, "--late-input") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
             if (strcmp(v, "on") == 0) late_input = 1;
@@ -1006,13 +985,6 @@ int main(int argc, char** argv) {
                 return 1;
             }
             vsync = strcmp(v, "on") == 0;
-        } else if (strcmp(a, "--refresh-rate") == 0 && i + 1 < argc) {
-            char* end = NULL;
-            refresh_hz = (int)strtol(argv[++i], &end, 10);
-            if (!end || *end || refresh_hz < 30 || refresh_hz > 500) {
-                fprintf(stderr, "[nativetm] --refresh-rate needs a rate from 30 to 500 Hz\n");
-                return 2;
-            }
         } else if (strcmp(a, "--dump-audio") == 0 && i + 1 < argc) {
             audio_path = argv[++i];
         } else if (strcmp(a, "--own-view") == 0 && i + 1 < argc) {
@@ -1362,16 +1334,6 @@ int main(int argc, char** argv) {
         s_window_open = 1;
         window_set_vsync(vsync);
         s_frame_limit_on = frame_limit;
-        if (smoothing && frame_limit) {
-            /* Pictures per console refresh: as many as the screen shows. */
-            int hz = refresh_hz ? refresh_hz : window_refresh_hz();
-            if (!refresh_hz && hz > 240) hz = 240;
-            if (hz >= 57 && hz <= 60) hz = 60; /* 59.94 and the like */
-            s_picture_hz = hz;
-            gpu_set_point_lookup(rt_point_lookup);
-            gpu_predict_enable(1);
-            printf("[nativetm] frame smoothing: %d pictures a second\n", hz);
-        }
         s_late_input = late_input && frame_limit;
         s_screenshot = screenshot;
         use_scaled_reads(scale);
@@ -1381,8 +1343,6 @@ int main(int argc, char** argv) {
     (void)filter_linear;
     (void)screenshot;
     (void)frame_limit;
-    (void)smoothing;
-    (void)refresh_hz;
     (void)late_input;
     if (!headless) {
         printf("[nativetm] this build has no window support (use --headless)\n");

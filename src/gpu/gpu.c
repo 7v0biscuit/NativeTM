@@ -2,7 +2,6 @@
 
 #include "backend.h"
 #include "gpu_internal.h"
-#include "predict.h"
 
 GpuState g_gpu;
 uint16_t g_vram[GPU_VRAM_HEIGHT * GPU_VRAM_WIDTH];
@@ -28,7 +27,7 @@ void gpu_reset(void) {
     gpu_gp0_reset();
 }
 
-GpuBackend* gpu_backend(void) { return gpu_predict_real(g_gpu.backend); }
+GpuBackend* gpu_backend(void) { return g_gpu.backend; }
 
 void gpu_sync_vram(int x, int y, int w, int h) {
     if (g_gpu.backend && g_gpu.backend->sync_read) g_gpu.backend->sync_read(g_gpu.backend->self, x, y, w, h);
@@ -51,10 +50,8 @@ void gpu_gp1_write(uint32_t word) {
         case 0x04: g_gpu.dma_direction = (int)(v & 3); break;
         case 0x05: {
             const int x = (int)(v & 0x3FF), y = (int)((v >> 10) & 0x1FF);
-            const int moved = x != g_gpu.display_x || y != g_gpu.display_y;
             g_gpu.display_x = x;
             g_gpu.display_y = y;
-            if (moved) gpu_predict_flip();
             break;
         }
         case 0x06: case 0x07: break; /* display ranges: not needed for output */

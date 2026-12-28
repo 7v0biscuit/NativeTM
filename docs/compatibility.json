@@ -9,18 +9,9 @@
    "program_sha256": "e806e22cb8103f56cccad1819623c563fff1ce76523e42ec78c5d57375fd13e4",
    "timing": {
     "console_refresh_hz": 60,
-    "game_logic": "native pace, driven by the 60 Hz refresh; not 240 Hz",
-    "pictures_hz": "30 to 240, predicted between updates",
-    "updates_per_second_in_a_match": 20,
-    "same_game_state_checked_at_hz": [
-     30,
-     60,
-     120,
-     144,
-     165,
-     240
-    ],
-    "same_game_state_after_stalls": "240 Hz with the program frozen 12 times for 0.5 to 2 s"
+    "game_logic": "native pace, driven by the 60 Hz refresh, or 60 updates a second with Game logic at 60",
+    "pictures_hz": "60, the pictures the game drew",
+    "updates_per_second_in_a_match": 20
    },
    "renderers": [
     "dx12",
@@ -28,16 +19,7 @@
     "software"
    ],
    "audio": "SDL3, 44100 Hz stereo, 50 ms queue",
-   "measured_240hz": {
-    "where": "4-core Linux container without a graphics card, software renderer, 1x, 4400 frames of menus and a two-player match",
-    "pictures_per_second": 228.5,
-    "slowest_1_percent": 113.3,
-    "p99_ms": 8.4,
-    "game_speed_percent": 100.0,
-    "sound_ran_dry": 0
-   },
    "untested": [
-    "real graphics cards at 240 Hz",
     "two hours in a window at normal speed"
    ],
    "long_run": {
@@ -59,18 +41,9 @@
    "program_sha256": "12864f090a02c94b8b6e6d21d40119c12e59fd5a7327db4f80052c7e674e1bac",
    "timing": {
     "console_refresh_hz": 60,
-    "game_logic": "native pace, driven by the 60 Hz refresh; not 240 Hz",
-    "pictures_hz": "30 to 240, predicted between updates",
-    "updates_per_second_in_a_match": 20,
-    "same_game_state_checked_at_hz": [
-     30,
-     60,
-     120,
-     144,
-     165,
-     240
-    ],
-    "same_game_state_after_stalls": "240 Hz with the program frozen 12 times for 0.5 to 2 s"
+    "game_logic": "native pace, driven by the 60 Hz refresh, or 60 updates a second with Game logic at 60",
+    "pictures_hz": "60, the pictures the game drew",
+    "updates_per_second_in_a_match": 20
    },
    "renderers": [
     "dx12",
@@ -78,16 +51,7 @@
     "software"
    ],
    "audio": "SDL3, 44100 Hz stereo, 50 ms queue",
-   "measured_240hz": {
-    "where": "4-core Linux container without a graphics card, software renderer, 1x, 4400 frames of menus and a two-player match",
-    "pictures_per_second": 234.6,
-    "slowest_1_percent": 114.9,
-    "p99_ms": 8.5,
-    "game_speed_percent": 100.0,
-    "sound_ran_dry": 0
-   },
    "untested": [
-    "real graphics cards at 240 Hz",
     "two hours in a window at normal speed"
    ],
    "long_run": {
@@ -109,18 +73,9 @@
    "program_sha256": "c3318fde2878ff86f91030f99a2c89119f35c538c90e2e0694460380fd04a29f",
    "timing": {
     "console_refresh_hz": 60,
-    "game_logic": "native pace, driven by the 60 Hz refresh; not 240 Hz",
-    "pictures_hz": "30 to 240, predicted between updates",
-    "updates_per_second_in_a_match": 30,
-    "same_game_state_checked_at_hz": [
-     30,
-     60,
-     120,
-     144,
-     165,
-     240
-    ],
-    "same_game_state_after_stalls": "240 Hz with the program frozen 12 times for 0.5 to 2 s"
+    "game_logic": "native pace, driven by the 60 Hz refresh, or 60 updates a second with Game logic at 60",
+    "pictures_hz": "60, the pictures the game drew",
+    "updates_per_second_in_a_match": 30
    },
    "renderers": [
     "dx12",
@@ -128,16 +83,7 @@
     "software"
    ],
    "audio": "SDL3, 44100 Hz stereo, 50 ms queue",
-   "measured_240hz": {
-    "where": "4-core Linux container without a graphics card, software renderer, 1x, 4400 frames of menus and a two-player match",
-    "pictures_per_second": 234.5,
-    "slowest_1_percent": 164.7,
-    "p99_ms": 5.9,
-    "game_speed_percent": 100.0,
-    "sound_ran_dry": 0
-   },
    "untested": [
-    "real graphics cards at 240 Hz",
     "two hours in a window at normal speed"
    ],
    "long_run": {
@@ -159,18 +105,9 @@
    "program_sha256": "a449ad01f9a4b1fe3d0a9182cd63dc3a174fcb63971e5e73e7412e34c6532be5",
    "timing": {
     "console_refresh_hz": 60,
-    "game_logic": "native pace, driven by the 60 Hz refresh; not 240 Hz",
-    "pictures_hz": "30 to 240, predicted between updates",
-    "updates_per_second_in_a_match": 30,
-    "same_game_state_checked_at_hz": [
-     30,
-     60,
-     120,
-     144,
-     165,
-     240
-    ],
-    "same_game_state_after_stalls": "240 Hz with the program frozen 12 times for 0.5 to 2 s"
+    "game_logic": "native pace, driven by the 60 Hz refresh, or 60 updates a second with Game logic at 60",
+    "pictures_hz": "60, the pictures the game drew",
+    "updates_per_second_in_a_match": 30
    },
    "renderers": [
     "dx12",
@@ -178,16 +115,7 @@
     "software"
    ],
    "audio": "SDL3, 44100 Hz stereo, 50 ms queue",
-   "measured_240hz": {
-    "where": "4-core Linux container without a graphics card, software renderer, 1x, 4400 frames of menus and a two-player match",
-    "pictures_per_second": 233.5,
-    "slowest_1_percent": 150.9,
-    "p99_ms": 6.35,
-    "game_speed_percent": 100.0,
-    "sound_ran_dry": 0
-   },
    "untested": [
-    "real graphics cards at 240 Hz",
     "two hours in a window at normal speed"
    ],
    "long_run": {
@@ -209,18 +137,9 @@
    "program_sha256": "6019ff738c916081f75e49844cca72b9ce67b22b40e02c6bc2a9fabfd1274ce1",
    "timing": {
     "console_refresh_hz": 60,
-    "game_logic": "native pace, driven by the 60 Hz refresh; not 240 Hz",
-    "pictures_hz": "30 to 240, predicted between updates",
-    "updates_per_second_in_a_match": 20,
-    "same_game_state_checked_at_hz": [
-     30,
-     60,
-     120,
-     144,
-     165,
-     240
-    ],
-    "same_game_state_after_stalls": "240 Hz with the program frozen 12 times for 0.5 to 2 s"
+    "game_logic": "native pace, driven by the 60 Hz refresh, or 60 updates a second with Game logic at 60",
+    "pictures_hz": "60, the pictures the game drew",
+    "updates_per_second_in_a_match": 20
    },
    "renderers": [
     "dx12",
@@ -228,16 +147,7 @@
     "software"
    ],
    "audio": "SDL3, 44100 Hz stereo, 50 ms queue",
-   "measured_240hz": {
-    "where": "4-core Linux container without a graphics card, software renderer, 1x, 4400 frames of menus and a two-player match",
-    "pictures_per_second": 240.0,
-    "slowest_1_percent": 211.0,
-    "p99_ms": 4.55,
-    "game_speed_percent": 100.0,
-    "sound_ran_dry": 0
-   },
    "untested": [
-    "real graphics cards at 240 Hz",
     "two hours in a window at normal speed"
    ],
    "long_run": {

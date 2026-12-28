@@ -19,7 +19,7 @@ Icon setting_icon(const char* key) {
     static const Pair pairs[] = {
         {"renderer", Icon::monitor},     {"scale", Icon::resolution},   {"widescreen", Icon::widescreen},
         {"filter", Icon::pixels},        {"fullscreen", Icon::fullscreen}, {"frame-limit", Icon::gauge},
-        {"smoothing", Icon::motion},     {"picture-rate", Icon::motion}, {"vsync", Icon::motion},     {"late-input", Icon::bolt},
+        {"vsync", Icon::motion},     {"late-input", Icon::bolt},
         {"cpu-speed", Icon::chip},       {"true-colour", Icon::colour}, {"precise-vertices", Icon::vertices},
         {"true-textures", Icon::floor},  {"game-logic", Icon::gauge},
         {"motion", Icon::monitor},       {"updates", Icon::import},     {"rebuild", Icon::wrench},        {"online-vehicles", Icon::car},
@@ -122,12 +122,6 @@ Model::Model(bool windows) {
         {"fullscreen", "Full screen", "Open the game full screen.", "--fullscreen", on_off, 0, 0, true},
         {"frame-limit", "Frame limit", "Keeps the game at the speed it ran on the PlayStation. Turning it off makes everything run fast.", "--frame-limit",
          {{"On", "on"}, {"Off, as fast as possible", "off"}}, 0, 0, false},
-        {"smoothing", "Frame smoothing",
-         "Adds pictures between the game's own, so it moves smoothly on a fast screen. It adds no delay.",
-         "--smoothing", {{"Predict ahead", "predict"}, {"Off", "off"}}, 0, 0, false},
-        {"picture-rate", "Pictures a second", "How many pictures frame smoothing makes. The game itself keeps its own speed.",
-         "--refresh-rate", {{"Match the screen", "auto"}, {"30", "30"}, {"60", "60"}, {"120", "120"}, {"144", "144"}, {"165", "165"}, {"240", "240"}},
-         0, 0, false},
         {"vsync", "Vertical sync", "Stops the picture tearing in two on fast turns. It can add a little delay.", "--vsync", on_off, 0, 0, false},
         {"late-input", "Low-latency input",
          "Checks your controller at the last moment, so what you press shows up sooner.",
@@ -203,7 +197,7 @@ std::vector<Item> Model::items(int category) const {
         };
         static const std::vector<Group> tabs_of[] = {
             {{"Screen", {"renderer", "fullscreen", "widescreen", "filter"}}, {"Detail", {"scale", "true-colour", "precise-vertices", "true-textures"}}},
-            {{"Smoothness", {"smoothing", "picture-rate", "vsync", "frame-limit"}}, {"Response", {"late-input", "cpu-speed", "game-logic"}}},
+            {{"Timing", {"vsync", "frame-limit"}}, {"Response", {"late-input", "cpu-speed", "game-logic"}}},
             {},
             {{"This menu", {"motion", "updates"}}, {"Games", {"online-vehicles", "rebuild"}}}};
         const int t = tab_[kSettings];

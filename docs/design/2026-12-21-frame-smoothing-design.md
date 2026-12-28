@@ -1,5 +1,8 @@
 # Frame smoothing: predicted in-between frames
 
+> Taken out after v0.11. Wrong guesses about where computer cars were going
+> made them jump, so NativeTM now shows only the pictures each game draws.
+
 ## Why
 
 Each game keeps its original pace (Twisted Metal 1 updates at most 20 times

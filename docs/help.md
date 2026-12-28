@@ -26,13 +26,13 @@ xattr -dr com.apple.quarantine NativeTM-folder
 
 **The car won't move in Twisted Metal.** Accelerate with Up on the D-pad. Cross doesn't do it; that's how the original controls work.
 
-**Does it make the games faster?** No, they run at their original speed. Only the picture is smoother. If a fast turn or an explosion looks slightly off, turn **Frame smoothing** off under Settings.
+**Does it make the games faster?** No, they run at their original speed, and every picture is one the game drew. **Game logic** at 60 makes them update more often, still at their original speed.
 
 **Which renderer should I use?** The automatic choice is fine. Vulkan has had the most testing. Direct3D 12 hasn't been tried on many real graphics cards yet. On a Mac, Vulkan needs MoltenVK, and without it NativeTM draws in software.
 
 **The game stopped with `no recompiled function at XXXXXXXX`.** It reached code NativeTM didn't find. Please report it with that number. If you build NativeTM yourself, you can [add the address](building.md#current-state) and carry on.
 
-**The picture isn't smooth.** Lower **Resolution** or **Pictures a second** under Settings. When your PC can't draw every picture, NativeTM leaves some out so the game keeps its speed.
+**The picture isn't smooth.** Lower **Resolution** under Settings. When your PC can't draw every picture, NativeTM leaves some out so the game keeps its speed.
 
 **It says my disc has another release.** NativeTM's settings are made for one release of each game (for example Rev 1 of Twisted Metal III and 4). Another release still plays, but without vehicle imports, stats mods or online play, and it hasn't been tested.
 

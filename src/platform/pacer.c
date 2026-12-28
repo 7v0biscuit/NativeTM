@@ -20,21 +20,6 @@ int pacer_skip(FramePacer* p, uint64_t now_ns, uint64_t period_ns) {
     return 1;
 }
 
-int pacer_pictures(uint64_t frame, int hz, float at[PICTURES_MAX]) {
-    int n = 0;
-    const uint64_t rate = (uint64_t)hz;
-    for (uint64_t p = (frame * rate + 59) / 60; p * 60 < (frame + 1) * rate && n < PICTURES_MAX; ++p)
-        at[n++] = (float)(p * 60 - frame * rate) / (float)hz;
-    return n;
-}
-
-uint64_t pacer_early_ns(uint64_t frame, int hz) {
-    float at[PICTURES_MAX];
-    for (uint64_t ahead = 0; ahead < 4; ++ahead)
-        if (pacer_pictures(frame + ahead, hz, at)) return ahead * 1000000000ull / 60;
-    return 0;
-}
-
 uint64_t pacer_until_ns(const FramePacer* p, uint64_t now_ns, uint64_t early_ns) {
     return p->next_ns > now_ns + early_ns ? p->next_ns - now_ns - early_ns : 0;
 }

@@ -218,9 +218,7 @@ int vkr_vram_create(VkRenderer* r) {
         make_image(r, 1024, 512, VK_FORMAT_R16_UINT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                    &r->native) ||
         make_image(r, 1024, 512, rgba, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                   &r->down) ||
-        make_image(r, r->width, r->height, rgba, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                   &r->keep))
+                   &r->down))
         return -1;
 
     VkAttachmentDescription at = {0};
@@ -265,9 +263,9 @@ int vkr_vram_create(VkRenderer* r) {
 
     /* Move every image to GENERAL and clear VRAM to zero, like the 1x copy. */
     vkctx_begin(&r->ctx);
-    VkImageMemoryBarrier ib[5];
-    VkImage imgs[5] = {r->vram.img, r->sample.img, r->native.img, r->down.img, r->keep.img};
-    for (int i = 0; i < 5; ++i) {
+    VkImageMemoryBarrier ib[4];
+    VkImage imgs[4] = {r->vram.img, r->sample.img, r->native.img, r->down.img};
+    for (int i = 0; i < 4; ++i) {
         VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
         b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -304,7 +302,6 @@ void vkr_vram_destroy(VkRenderer* r) {
     free_image(r, &r->sample);
     free_image(r, &r->native);
     free_image(r, &r->down);
-    free_image(r, &r->keep);
     free_image(r, &r->show);
     free_image(r, &r->show_before);
     free_buffer(r, &r->staging);
@@ -424,31 +421,6 @@ void vkr_copy(void* self, int sx, int sy, int dx, int dy, int w, int h) {
                    (uint32_t)n, to_vram);
     vkr_barrier(r);
     hw_mark_dirty(&r->batch, dx, dy, w, h);
-}
-
-/* Frame smoothing: the shown area goes aside and comes back exactly. */
-static void keep_copy(VkRenderer* r, VkImage from, VkImage to, int x, int y, int w, int h) {
-    HwRect pieces[4];
-    const int n = hw_split(x, y, w, h, pieces);
-    VkImageCopy c[4];
-    for (int i = 0; i < n; ++i) c[i] = scaled_copy(r, pieces[i].x, pieces[i].y, pieces[i].x, pieces[i].y, pieces[i].w, pieces[i].h);
-    hw_emit(&r->batch);
-    vkr_end_pass(r);
-    vkctx_begin(&r->ctx);
-    vkr_barrier(r);
-    vkCmdCopyImage(r->ctx.cmd, from, VK_IMAGE_LAYOUT_GENERAL, to, VK_IMAGE_LAYOUT_GENERAL, (uint32_t)n, c);
-    vkr_barrier(r);
-}
-
-void vkr_save_region(void* self, int x, int y, int w, int h) {
-    VkRenderer* r = (VkRenderer*)self;
-    keep_copy(r, r->vram.img, r->keep.img, x, y, w, h);
-}
-
-void vkr_restore_region(void* self, int x, int y, int w, int h) {
-    VkRenderer* r = (VkRenderer*)self;
-    keep_copy(r, r->keep.img, r->vram.img, x, y, w, h);
-    hw_mark_dirty(&r->batch, x, y, w, h);
 }
 
 void vkr_write(void* self, int x, int y, int w, int h) {

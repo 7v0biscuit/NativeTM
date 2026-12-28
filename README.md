@@ -68,7 +68,7 @@ NativeTM recognises which game is on each disc and remembers it. [Before you pla
 
 Play at up to 8 times the original resolution in true 16:9, which shows more on both sides instead of stretching the picture. The wobble PlayStation models are known for is gone, and textures are drawn in perspective, so they no longer bend and swim as you drive. Direct3D 12 and Vulkan do the drawing, with a software renderer for PCs that have neither.
 
-**Frame smoothing** draws pictures between the game's own updates at whatever rate your screen has, up to 240 Hz, without speeding up the game. Your controller is read at the last moment to keep the delay low.
+Every picture you see is one the game really drew, at its original speed. Your controller is read at the last moment to keep the delay low, and **Game logic** at 60 makes each game update on every refresh.
 
 ### Mods and imported vehicles
 
@@ -101,7 +101,7 @@ More than 150 automated tests run on Windows and Linux after every change, and o
 ## Known issues and workarounds
 
 - **A game feels wrong at Game logic 60.** Set **Game logic** back to *Original pace*. Special weapons, pickups and most arenas haven't been checked at 60 yet.
-- **The picture can still jump** when a game suddenly swings its own camera, and a thin dark line can flicker on the road in Twisted Metal III. Frame smoothing hasn't been tried on a real high-refresh screen yet.
+- **A thin dark line can flicker on the road** in Twisted Metal III.
 - **In the online view,** Small Brawl's HUD keeps its size but is spaced out, so the radar shows in two pieces.
 - **macOS won't open NativeTM or its compiler.** The download isn't signed: run `xattr -dr com.apple.quarantine` on the unzipped folder once. Vulkan needs MoltenVK installed; without it NativeTM uses its software renderer.
 - **Windows SmartScreen warns about an unrecognised app.** Choose *More info*, then *Run anyway*.

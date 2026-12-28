@@ -41,7 +41,6 @@ typedef struct VkRenderer {
     VkImg sample;  /* copy of vram the shaders read (hazards, copies) */
     VkImg native;  /* 1x R16_UINT staging for uploads */
     VkImg down;    /* 1x RGBA8 target for read-back */
-    VkImg keep;    /* an area of vram kept aside while a predicted frame is drawn */
     VkRenderPass pass;
     VkFramebuffer vram_fb, down_fb;
     VkFramebuffer current_fb; /* inside a render pass when non-null */
@@ -91,7 +90,5 @@ void vkr_fill(void* self, int x, int y, int w, int h, uint16_t colour);
 void vkr_copy(void* self, int sx, int sy, int dx, int dy, int w, int h);
 void vkr_write(void* self, int x, int y, int w, int h);
 void vkr_sync_read(void* self, int x, int y, int w, int h);
-void vkr_save_region(void* self, int x, int y, int w, int h);
-void vkr_restore_region(void* self, int x, int y, int w, int h);
 
 #endif

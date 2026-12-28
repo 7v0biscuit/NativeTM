@@ -691,14 +691,6 @@ TEST(windows_only_offers_direct3d_on_windows) {
     CHECK_EQ(int(other.option("renderer").choices.size()), 3);
 }
 
-TEST(frame_smoothing_is_a_setting_that_defaults_to_predict) {
-    Model m(false);
-    CHECK(m.game_args().empty());
-    m.set_option("smoothing", 1);
-    const std::vector<std::string> want = {"--smoothing", "off"};
-    CHECK(m.game_args() == want);
-}
-
 TEST(low_latency_input_is_a_setting_that_defaults_to_on) {
     Model m(false);
     CHECK(m.game_args().empty());

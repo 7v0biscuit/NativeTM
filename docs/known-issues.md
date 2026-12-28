@@ -20,16 +20,9 @@ the setting is still being tuned:
 If a game feels wrong, set **Game logic** back to *Original pace*. Online
 matches always use the original pace, whatever the setting says.
 
-## Frame smoothing
+## Twisted Metal III road line
 
-Frame smoothing draws pictures between the game's own updates. It doesn't speed
-the game up or add delay.
-
-- The picture can still jump when a game suddenly swings its own camera.
-- A thin dark line can flicker on the road in Twisted Metal III.
-- It hasn't been tried on a real high-refresh screen yet.
-
-Set **Frame smoothing** to *Off* to see each game's own pictures only.
+A thin dark line can flicker on the road in Twisted Metal III.
 
 ## Online
 

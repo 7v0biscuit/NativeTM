@@ -19,8 +19,8 @@ and the frame-rate work also need changes per game.
 6. Widescreen (done in the runtime: 3D view and flat 2D drawing)
 7. Each game running, at its original speed: all five reach matches (done);
    longer play-testing of each is next
-8. Smooth, low-latency play: predicted in-between frames up to 240 Hz and
-   late controller reading (done)
+8. Low-latency play: late controller reading (done). Predicted in-between
+   frames were tried and taken out, because wrong guesses made cars jump
 9. Mod support: replacement assets (textures, sounds, music, movies),
    gameplay data changes (vehicles, weapons, levels) and code mods
    - Stats mods: vehicle and weapon numbers in a text file (done for

@@ -174,20 +174,6 @@ void Scene::draw_setting_art(Canvas& c, Rect r, const Option& o, float at, doubl
             return col;
         });
         caption(flat ? "Lies flat" : "Bends", r.x + 42 * u_, r.y + r.h - 12 * u_, 0.9f);
-    } else if (key == "smoothing") {
-        // The same drive twice: the game's own steps above, the chosen way below.
-        const float span = r.w - 120 * u_, x0 = r.x + 60 * u_;
-        const float go = still_ ? 0.55f : std::fmod(t * 0.28f, 1.f);
-        const float stepped = std::floor(go * 26.f) / 26.f;
-        for (int row = 0; row < 2; ++row) {
-            const float y = r.y + r.h * (row ? 0.86f : 0.42f), k = row && choice == 0 ? go : stepped;
-            line(c, x0 - 40 * u_, y, x0 + span + 40 * u_, y, line_w, kInk, 0.18f * alpha);
-            for (int g = 1; g < 5; ++g)
-                block_car(c, x0 + span * (k - float(g) * (row && choice == 0 ? 0.008f : 0.0385f)), y, 50 * u_, row ? kEmber : rgb(150, 140, 140), 0.10f * alpha);
-            block_car(c, x0 + span * k, y, 50 * u_, row ? rgb(236, 90, 80) : rgb(170, 160, 160), alpha);
-            fonts_.body.draw(c, row ? (choice == 0 ? "On your screen" : "On your screen: the same") : "The game's own steps", 12.5f * u_, r.x + 14 * u_,
-                             y - r.h * 0.3f, kWarm, 0.8f * alpha);
-        }
     } else if (key == "vsync") {
         // A picture with a post in it: cut and shifted without, whole with.
         const float w = 150 * u_, h = r.h * 0.62f, x = mx - w * 0.5f, y = r.y + 14 * u_;
@@ -196,18 +182,6 @@ void Scene::draw_setting_art(Canvas& c, Rect r, const Option& o, float at, doubl
         line(c, x + w * slide, y + 4 * u_, x + w * slide, y + h * 0.5f, 7 * u_, kEmber, alpha);
         line(c, x + w * slide - gap, y + h * 0.5f, x + w * slide - gap, y + h - 4 * u_, 7 * u_, kEmber, alpha);
         big(choice == 1 ? "WHOLE" : "CAN TEAR", mx, r.y + r.h - 16 * u_, 20 * u_, 1.f);
-    } else if (key == "picture-rate") {
-        // A second as a row of strokes, one for each picture (every fourth shown).
-        static const int rates[] = {0, 30, 60, 120, 144, 165, 240};
-        const int hz = rates[std::clamp(choice, 0, 6)], n = (hz ? hz : 240) / 4;
-        const float x0 = r.x + 60 * u_, span = r.w - 120 * u_, y = r.y + r.h * 0.4f;
-        const float go = still_ ? 0.6f : std::fmod(t * 0.25f, 1.f);
-        for (int i = 0; i < n; ++i) {
-            const float at_x = (float(i) + 0.5f) / float(n);
-            const bool past = at_x < go;
-            line(c, x0 + span * at_x, y - 16 * u_, x0 + span * at_x, y + 16 * u_, 1.6f * u_, past ? kEmber : kInk, (past ? 0.9f : 0.25f) * alpha);
-        }
-        big(hz ? std::to_string(hz) + " A SECOND" : std::string("AS FAST AS YOUR SCREEN"), mx, r.y + r.h - 20 * u_, 22 * u_, 1.f);
     } else if (key == "frame-limit") {
         const bool on = choice == 0;
         const float R = r.h * 0.38f, cy = r.y + r.h * 0.66f;
