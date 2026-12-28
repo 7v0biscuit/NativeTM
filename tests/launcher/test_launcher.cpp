@@ -1253,10 +1253,11 @@ static int system_category(const Model& m) {
     return -1;
 }
 
-TEST(updates_setting_defaults_to_ask_first) {
+TEST(updates_setting_has_three_choices) {
     Model m(false);
     const Option& o = m.option("updates");
-    CHECK_EQ(o.choices[size_t(o.value)].second, std::string("ask"));
+    CHECK_EQ(o.choices[size_t(o.value)].second, std::string("auto"));
+    m.set_option("updates", 0);
     CHECK(!m.updates_automatic());
     CHECK(!m.updates_off());
     m.set_option("updates", 1);
@@ -1551,6 +1552,31 @@ TEST(a_look_earned_by_rank_says_which_rank) {
     CHECK_EQ(m.menu().size(), size_t(3));
     if (m.menu().size() != 3) return;
     CHECK(!m.menu()[1].locked && m.menu()[2].locked && m.menu()[2].value == "Reach Champion");
+}
+
+TEST(updates_install_automatically_by_default) {
+    Model fresh(false);
+    CHECK(fresh.updates_automatic());
+    CHECK(fresh.save().find("updates=auto\n") != std::string::npos);
+    // A file saved before updates installed themselves held the old default,
+    // "ask": it becomes automatic once.
+    Model old(false);
+    old.load("updates=ask\n");
+    CHECK(old.updates_automatic());
+    // Asking first, chosen after that, is kept.
+    Model chose(false);
+    chose.load(fresh.save());
+    CHECK(chose.updates_automatic());
+    Model asks(false);
+    asks.load("updates=ask\nupdates.auto=1\n");
+    CHECK(!asks.updates_automatic() && !asks.updates_off());
+    Model again(false);
+    again.load(asks.save());
+    CHECK(!again.updates_automatic() && !again.updates_off());
+    // Off stays off, from either kind of file.
+    Model off(false);
+    off.load("updates=off\n");
+    CHECK(off.updates_off());
 }
 
 int main() { return run_all_tests(); }

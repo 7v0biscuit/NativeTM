@@ -1619,7 +1619,11 @@ int run_launcher(const LauncherHost& host) {
         std::string err;
     };
     auto check = std::make_shared<UpdateCheck>();
-    if (host.check_update && !model.updates_off()) {
+    // Checks once when the menu opens, then every hour while it stays open.
+    const double kRecheckSecs = 3600;
+    double next_check = kRecheckSecs;
+    auto start_check = [&] {
+        check = std::make_shared<UpdateCheck>();
         std::thread([check, fn = host.check_update] {
             nativetm::launcher::update::Release r;
             std::string err;
@@ -1630,9 +1634,11 @@ int run_launcher(const LauncherHost& host) {
             check->release = r;
             check->err = err;
         }).detach();
-    } else {
+    };
+    if (host.check_update && !model.updates_off())
+        start_check();
+    else
         check->done = true;
-    }
     bool check_seen = false;
 
     // Gamepad sticks: a push past the threshold moves once, then repeats.
@@ -1933,6 +1939,12 @@ int run_launcher(const LauncherHost& host) {
                 } else if (!check->err.empty()) {
                     std::fprintf(stderr, "[nativetm] update check: %s\n", check->err.c_str());
                 }
+            }
+        } else if (!update_found && st.time >= next_check) {
+            next_check = st.time + kRecheckSecs;
+            if (host.check_update && !model.updates_off()) {
+                check_seen = false;
+                start_check();
             }
         }
 

@@ -151,8 +151,8 @@ Model::Model(bool windows) {
          {{"Full", "full"}, {"Reduced", "reduced"}}, 0, 0, false},
         {"rebuild", "Rebuild games", "Builds a game from its disc again the next time you start it. Worth a try if one stops working.", "",
          {{"Only when needed", "auto"}, {"On next start", "next"}}, 0, 0, false},
-        {"updates", "Updates", "Checks GitHub for a newer NativeTM each time the menu opens.", "",
-         {{"Ask first", "ask"}, {"Install automatically", "auto"}, {"Off", "off"}}, 0, 0, false},
+        {"updates", "Updates", "Checks GitHub for a newer NativeTM when the menu opens and every hour after.", "",
+         {{"Ask first", "ask"}, {"Install automatically", "auto"}, {"Off", "off"}}, 1, 1, false},
     };
     tab_.assign(categories_.size(), 0);
     item_.assign(categories_.size(), 0);
@@ -1383,6 +1383,8 @@ std::string Model::save() const {
     std::ostringstream out;
     out << "# NativeTM launcher settings\n";
     for (const Option& o : options_) out << o.key << '=' << o.choices[size_t(o.value)].second << '\n';
+    // Marks a file saved since updates could install themselves by default.
+    out << "updates.auto=1\n";
     for (const GameSlot& g : games_)
         if (!g.disc.empty()) out << "disc." << g.id << '=' << g.disc << '\n';
     for (const GameSlot& g : games_)
@@ -1396,6 +1398,7 @@ std::string Model::save() const {
 void Model::load(const std::string& text) {
     std::istringstream in(text);
     std::string line;
+    bool auto_default_seen = false;
     while (std::getline(in, line)) {
         while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
         if (line.empty() || line[0] == '#') continue;
@@ -1424,6 +1427,10 @@ void Model::load(const std::string& text) {
             }
             continue;
         }
+        if (key == "updates.auto") {
+            auto_default_seen = true;
+            continue;
+        }
         if (key.rfind("disc.", 0) == 0) {
             for (GameSlot& g : games_)
                 if (key.substr(5) == g.id) g.disc = value;
@@ -1435,6 +1442,11 @@ void Model::load(const std::string& text) {
                 if (o.choices[c].second == value) o.value = int(c);
         }
     }
+    // Files saved before updates installed themselves hold the old default,
+    // "Ask first"; those now update automatically. Off stays off.
+    if (!auto_default_seen)
+        for (Option& o : options_)
+            if (std::string(o.key) == "updates" && o.choices[size_t(o.value)].second == "ask") o.value = 1;
     dirty_ = false;
 }
 
