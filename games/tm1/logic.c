@@ -233,3 +233,13 @@ void func_801111B8(CPUContext* ctx) {
     if (at_60() && mem_read32(CLOCK) % 3u != 0) return;
     original_func_801111B8(ctx);
 }
+
+/* Animated pictures step through their frames in 0x800FE7E8: a count at
+   +14 up to the delay at +6, then the next frame. At 60 it runs only on
+   updates that fall on an original tick, so they animate at the original
+   speed. It only counts; the drawing happens elsewhere. */
+void original_func_800FE7E8(CPUContext* ctx);
+void func_800FE7E8(CPUContext* ctx) {
+    if (at_60() && mem_read32(CLOCK) % 3u != 0) return;
+    original_func_800FE7E8(ctx);
+}
