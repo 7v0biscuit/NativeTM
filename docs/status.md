@@ -22,7 +22,7 @@ in each of them. People have played them much less.
 | **Twisted Metal 2** | Playable in testing | Driving, steering, computer car speeds, the gun, missiles and turbo checked; computer cars may hit you a little less |
 | **Twisted Metal III** | Playable in testing | Driving, computer cars and turbo checked; still being tuned |
 | **Twisted Metal 4** | Playable in testing | Driving, steering and computer cars checked |
-| **Twisted Metal: Small Brawl** | Playable in testing | Handling, gun, hazards and computer car steering checked; computer cars still drive a little further |
+| **Twisted Metal: Small Brawl** | Playable in testing | Handling, gun, hazards, computer car steering and arena effects checked; computer cars still drive a little further |
 
 ## Recompiler and runtime
 

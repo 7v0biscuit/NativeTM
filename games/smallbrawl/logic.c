@@ -124,3 +124,46 @@ void ovl_9B5A94DA_func_80179060(CPUContext* ctx) {
     if (s_steer[k] & 1) mem_write16(car + 874, 1);
     if (s_steer[k] & 2) mem_write16(car + 876, 1);
 }
+
+/* Scrolling and spinning world effects move by a fixed amount each update:
+   eight scroll positions (0x801A7D6C to 0x801A7DA0, advanced by 0x801AC46C),
+   a spin angle that turns 100 a step (0x801A2058) and a second spinner
+   (0x801A63C0). At 60 each moves a third as far
+   a step, carrying the rest, so they turn and scroll at the original speed. */
+static const uint16_t SCROLL[8] = {0x7D6Cu, 0x7D74u, 0x7D7Cu, 0x7D88u, 0x7D90u, 0x7D98u, 0x7D9Cu, 0x7DA0u};
+void original_func_801AC46C(CPUContext* ctx);
+void func_801AC46C(CPUContext* ctx) {
+    static int32_t left[8];
+    int32_t was[8];
+    if (!at_60()) { original_func_801AC46C(ctx); return; }
+    for (int i = 0; i < 8; ++i) was[i] = (int32_t)mem_read32(0x801A0000u + SCROLL[i]);
+    original_func_801AC46C(ctx);
+    for (int i = 0; i < 8; ++i) {
+        const int32_t d = (int32_t)mem_read32(0x801A0000u + SCROLL[i]) - was[i];
+        mem_write32(0x801A0000u + SCROLL[i], (uint32_t)(was[i] + third(d, &left[i])));
+    }
+}
+
+#define SPIN 0x801A2058u
+void original_ovl_E3E1CF4E_func_8019BF60(CPUContext* ctx);
+void ovl_E3E1CF4E_func_8019BF60(CPUContext* ctx) {
+    static int32_t left;
+    if (at_60()) {
+        /* the routine adds 100 and then builds the turn from the angle, so
+           take the difference off first and the turn is built from the
+           third-speed angle */
+        const int16_t a = (int16_t)mem_read16(SPIN);
+        mem_write16(SPIN, (uint16_t)(a + third(100, &left) - 100));
+    }
+    original_ovl_E3E1CF4E_func_8019BF60(ctx);
+}
+
+void original_ovl_0BD0AFAD_func_801A446C(CPUContext* ctx);
+void ovl_0BD0AFAD_func_801A446C(CPUContext* ctx) {
+    static int32_t left;
+    if (!at_60()) { original_ovl_0BD0AFAD_func_801A446C(ctx); return; }
+    const int16_t was = (int16_t)mem_read16(0x801A63C0u);
+    original_ovl_0BD0AFAD_func_801A446C(ctx);
+    const int32_t d = (int16_t)(uint16_t)((int16_t)mem_read16(0x801A63C0u) - was);
+    if (d <= 4000 && d >= -4000) mem_write16(0x801A63C0u, (uint16_t)(was + third(d, &left)));
+}
