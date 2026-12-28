@@ -143,17 +143,18 @@ void func_80112A1C(CPUContext* ctx) {
     mem_write32(physics + 52u, (uint32_t)third(three, &left[i]));
 }
 
-/* Weapon cooldowns count updates: one that was just set lasts 3 times the
-   updates at 60, so it takes as long as before. */
+/* The gun's cooldown (a0 = the car) counts down once per update and lets
+   the next shot go one update after it reaches 0. At 60 a new cooldown of c
+   lasts 3 * (c + 1) updates, the same time as before. (Its heat, 54 bytes
+   on, already falls by game time and needs nothing.) */
 void original_func_80132B78(CPUContext* ctx);
 void func_80132B78(CPUContext* ctx) {
     const uint32_t w = ctx->r[4] + ((ctx->r[5] & 0xFFu) ? 1112u : 1300u);
-    const int16_t c0 = (int16_t)mem_read16(w), d0 = (int16_t)mem_read16(w + 54u);
+    const int16_t c0 = (int16_t)mem_read16(w);
     original_func_80132B78(ctx);
     if (!at_60()) return;
-    const int16_t c1 = (int16_t)mem_read16(w), d1 = (int16_t)mem_read16(w + 54u);
-    if (c1 > c0) mem_write16(w, (uint16_t)(int16_t)(c1 * 3));
-    if (d1 > d0) mem_write16(w + 54u, (uint16_t)(int16_t)(d1 * 3));
+    const int16_t c1 = (int16_t)mem_read16(w);
+    if (c1 > c0) mem_write16(w, (uint16_t)(int16_t)(c1 * 3 + 2));
 }
 
 /* Shots move by their velocity once per update and live a number of updates:
