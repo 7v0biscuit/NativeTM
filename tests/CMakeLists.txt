@@ -506,6 +506,18 @@ if(NATIVETM_VULKAN)
     add_test(NAME vk_${t} COMMAND test_vk_${t})
     set_tests_properties(vk_${t} PROPERTIES SKIP_RETURN_CODE 77)
   endforeach()
+  # The same programs under Khronos's validation layer, where it is installed:
+  # any mistake it reports fails the test, even one a driver lets through.
+  find_file(NATIVETM_VK_VALIDATION VkLayer_khronos_validation.json
+            PATHS /usr/share/vulkan/explicit_layer.d /usr/local/share/vulkan/explicit_layer.d NO_DEFAULT_PATH)
+  if(NATIVETM_VK_VALIDATION)
+    foreach(t renderer vram draw texture blend)
+      add_test(NAME vk_${t}_validated COMMAND test_vk_${t})
+      set_tests_properties(vk_${t}_validated PROPERTIES SKIP_RETURN_CODE 77
+                           ENVIRONMENT "VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation"
+                           FAIL_REGULAR_EXPRESSION "Validation Error")
+    endforeach()
+  endif()
 endif()
 
 if(NATIVETM_D3D12)

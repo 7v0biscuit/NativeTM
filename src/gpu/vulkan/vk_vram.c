@@ -263,9 +263,10 @@ int vkr_vram_create(VkRenderer* r) {
 
     /* Move every image to GENERAL and clear VRAM to zero, like the 1x copy. */
     vkctx_begin(&r->ctx);
-    VkImageMemoryBarrier ib[4];
-    VkImage imgs[4] = {r->vram.img, r->sample.img, r->native.img, r->down.img};
-    for (int i = 0; i < 4; ++i) {
+    VkImage imgs[] = {r->vram.img, r->sample.img, r->native.img, r->down.img};
+    enum { IMAGES = sizeof imgs / sizeof imgs[0] };
+    VkImageMemoryBarrier ib[IMAGES];
+    for (int i = 0; i < IMAGES; ++i) {
         VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
         b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -279,7 +280,7 @@ int vkr_vram_create(VkRenderer* r) {
         ib[i] = b;
     }
     vkCmdPipelineBarrier(r->ctx.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL,
-                         0, NULL, 5, ib);
+                         0, NULL, IMAGES, ib);
     VkClearColorValue zero = {{0}};
     VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     vkCmdClearColorImage(r->ctx.cmd, r->vram.img, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
