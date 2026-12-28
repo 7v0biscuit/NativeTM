@@ -167,3 +167,19 @@ void ovl_0BD0AFAD_func_801A446C(CPUContext* ctx) {
     const int32_t d = (int16_t)(uint16_t)((int16_t)mem_read16(0x801A63C0u) - was);
     if (d <= 4000 && d >= -4000) mem_write16(0x801A63C0u, (uint16_t)(was + third(d, &left)));
 }
+
+/* Each update 0x8017548C writes the controls into a 35-slot history (the
+   slot number at +28 in the record it is given, the slots from +67) and
+   reads button codes from it. At 60 that history covered only a third of
+   the time, so codes had to be entered three times as fast. Between
+   original ticks the slot number is put back one first, so the newest slot
+   is rewritten instead and the history keeps 35 original updates. */
+void original_ovl_9B5A94DA_func_8017548C(CPUContext* ctx);
+void ovl_9B5A94DA_func_8017548C(CPUContext* ctx) {
+    const uint32_t rec = ctx->r[4];
+    if (between_ticks() && rec >= 0x80010000u && rec < 0x80200000u) {
+        const uint32_t i = mem_read32(rec + 28u);
+        if (i < 35u) mem_write32(rec + 28u, (i + 34u) % 35u);
+    }
+    original_ovl_9B5A94DA_func_8017548C(ctx);
+}
