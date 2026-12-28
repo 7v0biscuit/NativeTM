@@ -11,8 +11,8 @@ out what happens 60 times a second instead of its own 20 or 30. Each game comes
 with corrections that keep cars, weapons and timers at their original speed, but
 the setting is still being tuned:
 
-- **Small Brawl:** computer cars ram and shoot each other more often than at the
-  original pace, so they lose armour faster.
+- **Small Brawl:** computer cars drive a little further and fight each other a
+  little less than at the original pace.
 - **Twisted Metal 4:** cars turn a little further than at the original pace.
 - **All games:** special weapons, pickups, turbo and most arenas haven't been
   checked at 60 yet.

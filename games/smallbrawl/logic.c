@@ -8,13 +8,16 @@
    follows corrects the parts that count updates instead of time. Speed
    changes keep a third of their size, and objects (pickups, bullets,
    hazards, effects), car-to-car collisions, lasting effects on a car and the
-   gun's fire cycle run on every third update, the original pace.
+   gun's fire cycle run on every third update, the original pace. A
+   computer car decides which way to steer on those updates too, and keeps
+   steering that way until the next one, as it did for a whole update at the
+   original pace.
 
    A step of 1 every refresh needs the game code to run at 8 times the
    console's CPU speed, so at 60 the CPU speed is set to 8.
 
-   Still being tuned: computer cars ram and shoot each other more often than
-   at the original pace.
+   Still being tuned: computer cars drive a little further and fight a
+   little less than at the original pace.
 
    Every number here is an address or a record offset in the USA program and
    its code blocks (the [game] program hash in config.toml); another release
@@ -98,4 +101,26 @@ void ovl_9B5A94DA_func_8016E85C(CPUContext* ctx) {
 void original_ovl_9B5A94DA_func_8017B040(CPUContext* ctx);
 void ovl_9B5A94DA_func_8017B040(CPUContext* ctx) {
     if (!between_ticks()) original_ovl_9B5A94DA_func_8017B040(ctx);
+}
+
+/* A computer car's steering decision (a0 + 60 = the car): it compares where
+   it is heading with where it wants to go and sets its steer left (+874) or
+   steer right (+876) control. Between original updates it keeps steering the
+   way it decided last time. */
+static uint8_t s_steer[MAX_CARS];
+void original_ovl_9B5A94DA_func_80179060(CPUContext* ctx);
+void ovl_9B5A94DA_func_80179060(CPUContext* ctx) {
+    const uint32_t car = mem_read32(ctx->a0 + 60);
+    const uint32_t k = (car - CARS) / CAR_SIZE;
+    if (!at_60() || car < CARS || k >= MAX_CARS) {
+        original_ovl_9B5A94DA_func_80179060(ctx);
+        return;
+    }
+    if (!between_ticks()) {
+        original_ovl_9B5A94DA_func_80179060(ctx);
+        s_steer[k] = (uint8_t)((mem_read16(car + 874) != 0) | (mem_read16(car + 876) != 0) << 1);
+        return;
+    }
+    if (s_steer[k] & 1) mem_write16(car + 874, 1);
+    if (s_steer[k] & 2) mem_write16(car + 876, 1);
 }
