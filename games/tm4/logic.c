@@ -180,3 +180,28 @@ void original_unit_w_neon_func_900019A8(CPUContext* ctx);
 void unit_w_neon_func_900019A8(CPUContext* ctx) { if (!skip_object()) original_unit_w_neon_func_900019A8(ctx); }
 void original_unit_w_oil_func_9000094C(CPUContext* ctx);
 void unit_w_oil_func_9000094C(CPUContext* ctx) { if (!skip_object()) original_unit_w_oil_func_9000094C(ctx); }
+
+/* A car's animation timer: 0x9000839C counts updates at +0xF0C up to the
+   delay at +0xF0E, then moves the frame number it points to at +0xF10 on by
+   one. At 60, a step taken on an odd update is put back, so the frames
+   change as often as at the original pace. */
+void original_unit_o_car_func_9000839C(CPUContext* ctx);
+void unit_o_car_func_9000839C(CPUContext* ctx) {
+    const uint32_t car = ctx->r[4];
+    if (!at_60() || !odd_tick() || car < 0x80010000u || car > 0x801F0000u) {
+        original_unit_o_car_func_9000839C(ctx);
+        return;
+    }
+    const uint16_t count = mem_read16(car + 0xF0Cu);
+    const uint32_t frame_at = mem_read32(car + 0xF10u);
+    const int frame_ok = frame_at >= 0x80010000u && frame_at < 0x80200000u;
+    const uint16_t frame = frame_ok ? mem_read16(frame_at) : 0;
+    original_unit_o_car_func_9000839C(ctx);
+    if (mem_read32(car + 0xF10u) != frame_at) return;
+    const uint16_t c2 = mem_read16(car + 0xF0Cu);
+    if (c2 == (uint16_t)(count + 1u)) mem_write16(car + 0xF0Cu, count);
+    else if (c2 == 0u && frame_ok && mem_read16(frame_at) == (uint16_t)(frame + 1u)) {
+        mem_write16(car + 0xF0Cu, count);
+        mem_write16(frame_at, frame);
+    }
+}
