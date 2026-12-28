@@ -47,10 +47,15 @@ and the frame-rate work also need changes per game.
 
 ## Game speed
 
-Every game's logic runs at its original pace, and the smoothness comes from
-drawing more pictures, not from running the game faster.
+By default every game's logic runs at its original pace, and the smoothness
+comes from drawing more pictures, not from running the game faster.
 
-An earlier plan was to run the logic itself 240 times a second. Twisted Metal
-was tried at 60 (the disc caps it at 20) and played too fast, because friction,
-steering, computer drivers and animation move a fixed amount per update. The
-cap is back, and the picture is filled in between updates instead.
+The Game logic setting can run it 60 times a second instead (done for all five
+games, still being tuned). Raising a game's own update limit alone made it play
+too fast, because friction, steering, computer drivers, weapons and timers move
+a fixed amount per update. Each game has a file of corrections
+(`games/<game>/logic.c`) that keeps those at the original speed. Still open:
+computer cars in Small Brawl fight each other too often, cars in Twisted Metal 4
+turn a little too far, and specials, pickups and most arenas haven't been
+checked at 60. Online matches always use the original pace. Going past 60 is
+not planned: the picture already fills in up to 240 Hz.

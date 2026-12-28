@@ -1,131 +1,82 @@
-<p align="center"><img src="docs/images/nativetm-banner.svg" width="900" alt="NativeTM: Twisted Metal, recompiled"></p>
+<h1 align="center"><img src="docs/images/nativetm-banner.svg" width="900" alt="NativeTM: Twisted Metal, recompiled"></h1>
 
 <p align="center">
-Play the five PlayStation Twisted Metal games as real programs on your PC.<br>
-Sharper picture, true widescreen, mods, and ranked matches online.
+  <strong>The five PlayStation Twisted Metal games on Windows, Linux and macOS</strong><br>
+  An independent fan project that recompiles each game from your own disc into a native program.
 </p>
 
 <p align="center">
-<a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.10/NativeTM-v0.10-windows-x64.zip"><img src="docs/images/download-windows.svg" width="240" alt="Download for Windows 10 and 11, 64-bit"></a>
-<a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.10/NativeTM-v0.10-linux-x64.zip"><img src="docs/images/download-linux.svg" width="240" alt="Download for Linux x64"></a>
-<a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.10/NativeTM-v0.10-macos-arm64.zip"><img src="docs/images/download-macos.svg" width="240" alt="Download for macOS on Apple Silicon"></a>
+  <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.11/NativeTM-v0.11-windows-x64.zip"><img src="https://img.shields.io/badge/Download%20for%20Windows-B3261E?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.11/NativeTM-v0.11-linux-x64.zip"><img src="https://img.shields.io/badge/Download%20for%20Linux-B3261E?style=for-the-badge&amp;logo=linux&amp;logoColor=white" alt="Download for Linux"></a>
+  <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.11/NativeTM-v0.11-macos-arm64.zip"><img src="https://img.shields.io/badge/Download%20for%20macOS-B3261E?style=for-the-badge&amp;logo=apple&amp;logoColor=white" alt="Download for macOS"></a>
 </p>
 
 <p align="center">
-<a href="docs/releases/v0.10.md">What's new in v0.10</a> &nbsp;·&nbsp;
-<a href="#get-started">Get started</a> &nbsp;·&nbsp;
-<a href="#what-you-can-do">What you can do</a> &nbsp;·&nbsp;
-<a href="#roadmap">Roadmap</a> &nbsp;·&nbsp;
-<a href="docs/help.md">Help</a> &nbsp;·&nbsp;
-<a href="https://github.com/7v0biscuit/NativeTM/issues/new/choose">Report a problem</a>
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#inside-nativetm">Features</a> ·
+  <a href="#experimental-features">Experimental</a> ·
+  <a href="#known-issues-and-workarounds">Known issues</a> ·
+  <a href="#roadmap">Roadmap</a> ·
+  <a href="#support">Support</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/7v0biscuit/NativeTM/releases"><img src="https://img.shields.io/github/v/release/7v0biscuit/NativeTM?include_prereleases&amp;label=prerelease&amp;color=8a1c14" alt="Current prerelease"></a>
+  <a href="https://github.com/7v0biscuit/NativeTM/actions/workflows/ci.yml"><img src="https://github.com/7v0biscuit/NativeTM/actions/workflows/ci.yml/badge.svg?branch=main" alt="Test status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-46566c" alt="MIT license"></a>
 </p>
 
 <p align="center"><img src="docs/images/menu-games.webp" width="820" alt="NativeTM's menu: the five games in a list, with a card for Twisted Metal showing when it was last played"></p>
 
-NativeTM reads a game from your disc, translates its code to C and compiles it on your PC. What you get is an ordinary program, with no emulator running underneath. The games keep their original speed and handling.
+> [!NOTE]
+> **Early development prerelease.** [v0.11](docs/releases/v0.11.md) adds a Game logic setting that lets all five games work out what happens 60 times a second while they keep their original speed, and textures now stay flat instead of bending and swimming. All five games reach matches, and an automated player has finished the one-player tournament in each of them. People have played them much less, so expect a few surprises.
 
 > [!IMPORTANT]
-> **You need your own discs.** There is nothing from the games in this repository or in the downloads, and there never will be.
+> **You need your own discs.** Nothing from the games is in this repository or in the downloads, and nothing ever will be.
 
-## The games
+## Quick start
 
-NativeTM is an early development build. An automated player has finished the one-player tournament in all five games, with its armor topped up so it could keep going. People have spent much less time with them, so expect a few surprises.
+**Requires Windows 10 or 11 (x64), Linux (x64) or macOS on Apple Silicon, and your own USA disc image of at least one of the games.** NativeTM accepts `.cue`, `.bin` and `.iso` files.
+
+1. Download the zip for your system from the buttons above or the [releases](https://github.com/7v0biscuit/NativeTM/releases), and unzip it anywhere.
+2. Run **NativeTM** (`NativeTM.exe` on Windows) and drop your disc image onto the menu, or choose **Add a disc image** under Games.
+3. Pick the game and press **Enter** or **Cross**. The first launch builds the game on your PC, which takes a minute or two. After that it starts straight away.
+
+| Download | System |
+| --- | --- |
+| **NativeTM-v0.11-windows-x64.zip** | Windows 10 and 11, 64-bit |
+| **NativeTM-v0.11-linux-x64.zip** | Linux, 64-bit |
+| **NativeTM-v0.11-macos-arm64.zip** | macOS on Apple Silicon |
+
+The menu works with a keyboard, a mouse or a controller, and NativeTM keeps itself up to date. The downloads are unsigned: if Windows or macOS won't open NativeTM, [the help page](docs/help.md#windows-or-macos-wont-open-it) has the fix.
+
+## Inside NativeTM
+
+### The games
 
 | Game | Disc (USA) | State |
 | --- | --- | --- |
-| **Twisted Metal** (1995) | SCUS-94304 | 🟢 Playable |
-| **Twisted Metal 2** (1996) | SCUS-94306 | 🟢 Playable |
-| **Twisted Metal III** (1998) | SCUS-94249 | 🟢 Playable |
-| **Twisted Metal 4** (1999) | SCUS-94560 | 🟢 Playable |
-| **Twisted Metal: Small Brawl** (2001) | SCUS-94642 | 🟢 Playable |
+| **Twisted Metal** (1995) | SCUS-94304 | Playable |
+| **Twisted Metal 2** (1996) | SCUS-94306 | Playable |
+| **Twisted Metal III** (1998) | SCUS-94249 | Playable |
+| **Twisted Metal 4** (1999) | SCUS-94560 | Playable |
+| **Twisted Metal: Small Brawl** (2001) | SCUS-94642 | Playable |
 
-## Get started
+NativeTM recognises which game is on each disc and remembers it. [Before you play](docs/help.md#before-you-play) · [While you play](docs/help.md#while-you-play)
 
-1. **Download** the zip for your system with a button above and unzip it anywhere.
-2. **Run NativeTM** and drop your disc image (`.cue`, `.bin` or `.iso`) onto the menu.
-3. **Pick the game and press Enter.** The first launch builds it on your PC, which takes a minute or two. After that it starts straight away.
+### Graphics and performance
 
-The menu works with a keyboard, a mouse or a controller, and NativeTM can keep itself up to date. If Windows or macOS won't open it, [the help page](docs/help.md#windows-or-macos-wont-open-it) has the fix.
+Play at up to 8 times the original resolution in true 16:9, which shows more on both sides instead of stretching the picture. The wobble PlayStation models are known for is gone, and textures are drawn in perspective, so they no longer bend and swim as you drive. Direct3D 12 and Vulkan do the drawing, with a software renderer for PCs that have neither.
 
-## What you can do
+**Frame smoothing** draws pictures between the game's own updates at whatever rate your screen has, up to 240 Hz, without speeding up the game. Your controller is read at the last moment to keep the delay low.
 
-### See more of the arena
+### Mods and imported vehicles
 
-<img src="docs/images/menu-picture.webp" align="right" width="440" alt="The Widescreen setting, with a drawing of the wider view">
+Take Crimson Fury into Small Brawl, or Goggle Eyes back to 1995. Vehicles from any of the five games can drive in the other four, with their look, their numbers, the closest special the new game has and their engine sounds. Turn on **Any rival** and the computer picks from every vehicle you have the disc for. Bosses only trade places with other bosses.
 
-Play at up to 8 times the original resolution in true 16:9, which shows more on both sides instead of stretching the picture. The wobble PlayStation models are known for is gone, and so are the textures that bend and swim as you drive.
+The **Mods** page shows every vehicle in 3D, straight from your disc, with its stats beside it. Change them there and see the result in your next match. You can also swap textures, sounds, music and movies for your own files, export models to Blender, or replace the game's functions with your own C code. [Modding guide](docs/modding.md)
 
-Motion is smoothed up to 240 Hz without speeding up the game, at whatever rate your screen has, and your controller is read at the last moment to keep the delay low.
-
-Direct3D 12 and Vulkan do the drawing, with a software renderer for PCs that have neither.
-
-<br clear="all">
-
-### Drive anything, anywhere
-
-<p align="center"><img src="docs/images/any-game.svg" width="900" alt="Lines joining all five games: a vehicle from any of them can drive in the other four"></p>
-
-Take Crimson Fury into Small Brawl, or Goggle Eyes back to 1995. Vehicles bring their look and their numbers, and fire the closest special the new game has. Turn on **Any rival** and the computer picks from every vehicle you have the disc for. Bosses only trade places with other bosses.
-
-<img src="docs/images/menu-mods.webp" align="right" width="440" alt="The Mods page for Twisted Metal 2, with Any rival turned on and a list of imported vehicles">
-
-The Mods page shows every vehicle in 3D, straight from your disc, with its stats beside it. Change them there and see the result in your next match.
-
-You can also swap textures, sounds, music and movies for your own files, export models to Blender, or replace the game's functions with your own C code. The [modding guide](docs/modding.md) covers all of it.
-
-<br clear="all">
-
-### Play ranked
-
-<img src="docs/images/menu-ranked.webp" align="right" width="440" alt="A bracket of eight players with made-up names, with the XP and promotion the last match earned">
-
-Every ranked match is a random game on a random level. You choose the car, and that's it.
-
-Lobbies hold 4 to 8 players of about your level and play out as a one-on-one bracket. Everyone gets the full screen to themselves. Winning moves you from Bronze towards Champion, and playing earns XP, titles and colours. Seasons last three months.
-
-You can bring one imported vehicle, if both of you have the disc it comes from. Its numbers are worked out from the original games, and every other mod is off.
-
-> Ranked is new. It works between copies on one machine, but hasn't been tested by real players over the internet yet.
-
-<br clear="all">
-
-### Bring friends
-
-<img src="docs/images/menu-friends.webp" align="right" width="440" alt="The friends list with made-up players, and one friend's profile">
-
-Make an account in the menu with a name and a password. There's no e-mail to confirm and no port to open.
-
-Look people up by name, message them, and invite them to a friendly match with no rating at stake. Your profile picture can be any PNG, JPG or moving GIF up to 16 MB.
-
-<br clear="all">
-
-## Roadmap
-
-There are no dates here. This is what's being worked on and what comes after it.
-
-**Being worked on**
-
-| | Works today | Still missing |
-| --- | --- | --- |
-| **The games** | All five reach matches | Long play sessions of the last four |
-| **Online** | Whole lobbies, friendly matches and messages on one machine | Real matches over the internet |
-| **Imported vehicles** | All five games, for you and the computer, and online | Full tournaments and long sessions |
-| **Full-screen view online** | All five games | Small Brawl's HUD is spread too far apart |
-| **Direct3D 12** | Passes every test on Microsoft's software device | Testing on real graphics cards |
-| **macOS** | Builds and passes the tests | A signed download, and people to try it |
-
-**Next**
-
-- [ ] Vehicles you make yourself
-- [ ] Private lobbies you share with a code
-- [ ] Watching other people's matches
-- [ ] Anti-aliasing, texture filtering and texture replacement
-
-**Maybe one day:** saved garages of imports and stats, a grudge match against the same driver from every game, replays from any car, and a paint shop.
-
-The [detailed roadmap](docs/design/roadmap.md) has the rest. Got an idea? [Suggest it](https://github.com/7v0biscuit/NativeTM/issues/new/choose).
-
-## How it works
+### How it works
 
 ```mermaid
 flowchart LR
@@ -135,17 +86,48 @@ flowchart LR
     D --> E["A program<br>for your PC"]
 ```
 
-The recompiler finds the functions in the game's PlayStation program and writes each one out as C. A runtime written for this project takes the place of the console around it: graphics, 3D maths, sound, movies, the CD drive, controllers and memory cards. All five games share that runtime, so a fix for one usually helps the rest.
+The recompiler finds the functions in the game's PlayStation program and writes each one out as C. A runtime written for this project takes the place of the console around it: graphics, 3D maths, sound, movies, the CD drive, controllers and memory cards. The downloads include a C compiler ([Zig](https://ziglang.org), MIT-licensed), so everything made from your disc stays on your PC. All five games share the runtime, so a fix for one usually helps the rest.
 
 More than 150 automated tests run on Windows and Linux after every change, and on macOS when GitHub has a Mac free. They use small programs written for testing, never the games.
 
-[![Tests](https://github.com/7v0biscuit/NativeTM/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/7v0biscuit/NativeTM/actions/workflows/ci.yml)
+## Experimental features
 
-## Get involved
+- **Game logic at 60.** In Settings, under Response, set **Game logic** to *60 a second* and each game works out what happens on every screen refresh instead of every second or third one, so cars and controls respond sooner. Cars, weapons and timers keep the original speed. It is still being tuned in every game: in Small Brawl computer cars fight each other too often, and in Twisted Metal 4 cars turn a little too far. Online matches always use the original pace.
+- **Ranked online.** Every ranked match is a random game on a random level, and you only choose the car. Lobbies hold 4 to 8 players of about your level and play out as a one-on-one bracket, with everyone on the full screen. Winning moves you from Bronze towards Champion, and playing earns XP, titles and colours over three-month seasons. Ranked works between copies on one machine but hasn't been played by real people over the internet yet. [Playing online](docs/help.md#playing-online)
+- **Friends and messages.** Make an account in the menu with a name and a password, with no e-mail to confirm and no port to open. Look people up by name, message them, and invite them to a friendly match with no rating at stake. Your profile picture can be any PNG, JPG or moving GIF up to 16 MB.
+- **Imported vehicles online.** Each player can bring one imported vehicle, if both have the disc it comes from. Its numbers are worked out from the original games, and every other mod is off online.
+- **Direct3D 12** has only been tested on Microsoft's software device so far.
 
-The most useful thing you can do is play, then [say what broke](https://github.com/7v0biscuit/NativeTM/issues/new/choose). Include your system, the game and what NativeTM printed in its console window.
+## Known issues and workarounds
 
-If you'd like to work on the code, start with [building NativeTM](docs/building.md) and the [contributing guide](CONTRIBUTING.md). Everything else is in the [docs](docs/README.md).
+- **A game feels wrong at Game logic 60.** Set **Game logic** back to *Original pace*. Special weapons, pickups and most arenas haven't been checked at 60 yet.
+- **The picture can still jump** when a game suddenly swings its own camera, and a thin dark line can flicker on the road in Twisted Metal III. Frame smoothing hasn't been tried on a real high-refresh screen yet.
+- **In the online view,** Small Brawl's HUD keeps its size but is spaced out, so the radar shows in two pieces.
+- **macOS won't open NativeTM or its compiler.** The download isn't signed: run `xattr -dr com.apple.quarantine` on the unzipped folder once. Vulkan needs MoltenVK installed; without it NativeTM uses its software renderer.
+- **Windows SmartScreen warns about an unrecognised app.** Choose *More info*, then *Run anyway*.
+- **Twisted Metal III rebuilds on its first launch** as it finds code the game unpacks while running. This is expected.
+
+[Full help page](docs/help.md)
+
+## Roadmap
+
+| Project | Direction |
+| --- | --- |
+| **Twisted Metal** | **Playable.** Menus, matches, sound and saves, with the one-player tournament finished by an automated player. Game logic at 60 is the furthest along of the five. Next: longer play by people. |
+| **Twisted Metal 2** | **Playable in testing.** The one-player tournament finishes. Game logic at 60 matches the original in straight driving, steering and computer car speeds. Next: weapons, pickups and turbo at 60. |
+| **Twisted Metal III** | **Playable in testing.** The one-player tournament finishes. Game logic at 60 is in, still being tuned. Next: specials, jumps and pickups at 60. |
+| **Twisted Metal 4** | **Playable in testing.** The one-player tournament finishes. Game logic at 60 is in; cars still turn a little too far. Next: turning at 60, then specials and other levels. |
+| **Twisted Metal: Small Brawl** | **Playable in testing.** The one-player tournament finishes. Game logic at 60 is in, with handling, the gun and hazards at the original pace. Next: computer cars at 60, and the online HUD. |
+| **Online** | **In testing.** Ranked lobbies, friendly matches, friends and messages work between copies on one machine, on a server that runs around the clock. Next: real matches over the internet, private lobbies shared with a code, and watching matches. |
+| **Mods** | **Working.** Stats, file and code mods, and imported vehicles in all five games. Next: vehicles you make yourself, full tournaments with imports, anti-aliasing, texture filtering and texture replacement. |
+
+The [detailed roadmap](docs/design/roadmap.md) has the rest. Got an idea? [Suggest it](https://github.com/7v0biscuit/NativeTM/issues/new/choose).
+
+## Support
+
+- Read the [release notes](docs/releases/v0.11.md) for what changed in each build.
+- When you [report a problem](https://github.com/7v0biscuit/NativeTM/issues/new/choose), include your system, the game, what you were doing, and `nativetm.log` from your user data folder: `%APPDATA%\NativeTM` on Windows, `~/.local/share/NativeTM` on Linux, or `~/Library/Application Support/NativeTM` on macOS. [Where your files are](docs/help.md#where-your-files-are)
+- Find [build instructions](docs/building.md), the [modding guide](docs/modding.md), the [online server guide](docs/online-server.md), [contribution guidelines](CONTRIBUTING.md) and the rest of the [docs](docs/README.md).
 
 ## License
 
