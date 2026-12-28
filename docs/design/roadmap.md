@@ -56,6 +56,6 @@ too fast, because friction, steering, computer drivers, weapons and timers move
 a fixed amount per update. Each game has a file of corrections
 (`games/<game>/logic.c`) that keeps those at the original speed. Still open:
 computer cars in Small Brawl drive a little further and fight a little less,
-cars in Twisted Metal 4 turn a little too far, and specials, pickups and most arenas haven't been
+computer cars in Twisted Metal 4 turn too much, and specials, pickups and most arenas haven't been
 checked at 60. Online matches always use the original pace. Going past 60 is
 not planned.

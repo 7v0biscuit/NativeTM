@@ -13,7 +13,8 @@ the setting is still being tuned:
 
 - **Small Brawl:** computer cars drive a little further and fight each other a
   little less than at the original pace.
-- **Twisted Metal 4:** cars turn a little further than at the original pace.
+- **Twisted Metal 4:** computer cars turn about a third more than at the original
+  pace. Your own car steers as on the console.
 - **All games:** special weapons, pickups, turbo and most arenas haven't been
   checked at 60 yet.
 

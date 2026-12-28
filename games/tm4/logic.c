@@ -8,9 +8,11 @@
    update's change to their movement, objects other than cars (pickups,
    weapons, bullets, effects, level machinery) update on every other tick,
    and computer drivers run on every other tick and read the game clock at
-   half speed, so they step through their phases at the original rate.
+   half speed, so they step through their phases at the original rate. The
+   player's wheel turns only on the original updates too.
 
-   Still being tuned: cars turn somewhat more than at the original pace.
+   Still being tuned: computer cars turn about a third more than at the
+   original pace.
 
    Every number here is an address or a record offset in the USA program
    (the [game] program hash in config.toml); another release drops this file. */
@@ -106,6 +108,7 @@ void unit_o_car_func_9000BE18(CPUContext* ctx) { /* car physics */
 
 /* Computer drivers: on even ticks only, reading the clock at half speed. */
 static int s_half_clock;
+#define WHEEL 0xF14u /* the player's wheel, turned by the driver */
 void func_80010158(CPUContext* ctx) { /* reads the game clock */
     original_func_80010158(ctx);
     if (s_half_clock) ctx->r[2] >>= 1;
@@ -119,7 +122,17 @@ void unit_o_car_func_900032C8(CPUContext* ctx) { /* a car's driver */
         s_half_clock = 0;
         return;
     }
+    if (!at_60()) {
+        original_unit_o_car_func_900032C8(ctx);
+        return;
+    }
+    /* The player's driver turns the wheel (+0xF14) outside the car physics,
+       a step at a time towards the stick and quickly back to the centre: it
+       moves only on the original updates. */
+    const uint32_t car = ctx->r[4];
+    const uint32_t before = mem_read32(car + WHEEL);
     original_unit_o_car_func_900032C8(ctx);
+    if (odd_tick()) mem_write32(car + WHEEL, before);
 }
 
 /* Objects other than cars update on every other tick. */
