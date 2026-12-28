@@ -190,3 +190,25 @@ void func_80126464(CPUContext* ctx) {
     if (rt_logic_rate() == 60u && !crossed(&last)) return;
     original_func_80126464(ctx);
 }
+
+/* Every 100 updates 0x800FBC44 rolls three new random values (kept at
+   0x80183F00 to 0x80183F08, the countdown at 0x80183F10). At 60 it runs only
+   on updates that cross an original tick, so they change as often as on the
+   console. */
+void original_func_800FBC44(CPUContext* ctx);
+void func_800FBC44(CPUContext* ctx) {
+    static uint32_t last;
+    if (rt_logic_rate() == 60u && !crossed(&last)) return;
+    original_func_800FBC44(ctx);
+}
+
+/* The camera routine 0x80102CC4 counts updates at 0x80180AE4 and acts once
+   the count reaches 41. Kept in original updates at 60, so it waits as long
+   as on the console. */
+void original_func_80102CC4(CPUContext* ctx);
+void func_80102CC4(CPUContext* ctx) {
+    static int16_t last;
+    static int seen;
+    original_func_80102CC4(ctx);
+    if (at_60()) counter_step(0x80180AE4u, &last, &seen, 1);
+}
