@@ -180,3 +180,13 @@ void func_80110A40(CPUContext* ctx) {
     if (rt_logic_rate() == 60u && !crossed(&last)) return;
     original_func_80110A40(ctx);
 }
+
+/* An arena object that moves along its own path (its turn and position at
+   0x8019EBB8 to 0x8019EBE4) steps once per update in 0x80126464. At 60 it
+   steps only on updates that cross an original tick. */
+void original_func_80126464(CPUContext* ctx);
+void func_80126464(CPUContext* ctx) {
+    static uint32_t last;
+    if (rt_logic_rate() == 60u && !crossed(&last)) return;
+    original_func_80126464(ctx);
+}
