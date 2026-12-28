@@ -4,15 +4,16 @@
 
    The game runs 30 updates a second: its refresh callback counts screen
    refreshes and the main loop waits for two. At 60 each refresh counts as
-   two, so the game updates on every refresh. Cars then keep half of each
-   update's change to their movement, objects other than cars (pickups,
-   weapons, bullets, effects, level machinery) update on every other tick,
-   and computer drivers run on every other tick and read the game clock at
-   half speed, so they step through their phases at the original rate. The
-   player's wheel turns only on the original updates too.
+   two, so the game updates on every refresh. The player's car then keeps
+   half of each update's change to its movement, and its wheel turns only
+   on the original updates. Computer cars drive and move only on the
+   original updates, with whole steps, exactly as on the console, and their
+   drivers read the game clock at half speed. Objects other than cars
+   (pickups, weapons, bullets, effects, level machinery) update on every
+   other tick.
 
-   Still being tuned: computer cars turn about a third more than at the
-   original pace.
+   Still being tuned: special weapons, turbo, jumps and the other levels
+   haven't been checked at 60.
 
    Every number here is an address or a record offset in the USA program
    (the [game] program hash in config.toml); another release drops this file. */
@@ -52,7 +53,7 @@ void func_8001A7FC(CPUContext* ctx) {
     if (at_60() && now == before + 1u) mem_write32(REFRESHES, now + 1u);
 }
 
-/* Car record values the car physics moves by fixed amounts per update:
+/* Player's car record values the car physics moves by fixed amounts per update:
    32-bit values, then 16-bit ones (ANG marks angles that wrap around).
    Rotation matrices are left alone; the physics rebuilds them. */
 static const uint16_t W32[] = {
@@ -85,6 +86,10 @@ void unit_o_car_func_9000BE18(CPUContext* ctx) { /* car physics */
     const uint32_t car = ctx->r[4];
     if (!at_60() || car < 0x80010000u || car > 0x801F0000u) {
         original_unit_o_car_func_9000BE18(ctx);
+        return;
+    }
+    if (car != mem_read32(PLAYER_CAR)) { /* computer cars: original updates, whole steps */
+        if (!odd_tick()) original_unit_o_car_func_9000BE18(ctx);
         return;
     }
     const int s = slot_of(car);

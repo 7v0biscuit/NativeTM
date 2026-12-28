@@ -8,8 +8,7 @@ in each of them. People have played them much less.
 
 ## Current priorities
 
-1. Game logic at 60: the last differences in Small Brawl's computer cars, and
-   computer cars' turning in Twisted Metal 4. Then special weapons, pickups and
+1. Game logic at 60: the last differences in Small Brawl's computer cars. Then special weapons, pickups and
    other arenas at 60 in every game.
 2. Online play between real people over the internet.
 3. Longer play sessions of every game, and full tournaments with imported
@@ -22,7 +21,7 @@ in each of them. People have played them much less.
 | **Twisted Metal** | Playable: menus, matches, sound, saves | Handling, computer cars, weapons and crash damage checked against the original pace |
 | **Twisted Metal 2** | Playable in testing | Straight driving, steering and computer car speeds checked |
 | **Twisted Metal III** | Playable in testing | Driving and computer cars checked; still being tuned |
-| **Twisted Metal 4** | Playable in testing | Driving, steering and computer drivers checked; computer cars turn too much |
+| **Twisted Metal 4** | Playable in testing | Driving, steering and computer cars checked |
 | **Twisted Metal: Small Brawl** | Playable in testing | Handling, gun, hazards and computer car steering checked; computer cars still drive a little further |
 
 ## Recompiler and runtime
