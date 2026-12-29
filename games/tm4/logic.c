@@ -185,6 +185,8 @@ void original_unit_w_neon_func_900019A8(CPUContext* ctx);
 void unit_w_neon_func_900019A8(CPUContext* ctx) { if (!skip_object()) original_unit_w_neon_func_900019A8(ctx); }
 void original_unit_w_oil_func_9000094C(CPUContext* ctx);
 void unit_w_oil_func_9000094C(CPUContext* ctx) { if (!skip_object()) original_unit_w_oil_func_9000094C(ctx); }
+void original_unit_w_oil_func_90001348(CPUContext* ctx);
+void unit_w_oil_func_90001348(CPUContext* ctx) { if (!skip_object()) original_unit_w_oil_func_90001348(ctx); }
 
 /* A car's animation timer: 0x9000839C counts updates at +0xF0C up to the
    delay at +0xF0E, then moves the frame number it points to at +0xF10 on by

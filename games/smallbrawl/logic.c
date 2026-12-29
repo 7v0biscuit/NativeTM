@@ -184,6 +184,76 @@ void ovl_9B5A94DA_func_8017548C(CPUContext* ctx) {
     original_ovl_9B5A94DA_func_8017548C(ctx);
 }
 
+/* Each arena's own code keeps animation counts that go up by one every
+   update (found by scanning every level at both paces). At 60 a step taken
+   between the original updates is put back, so the arenas animate at the
+   original pace. */
+static uint16_t s_held;
+static void hold_before(uint32_t addr) { s_held = mem_read16(addr); }
+static void hold_after(uint32_t addr) { if (between_ticks()) mem_write16(addr, s_held); }
+void original_ovl_4CD41636_func_801A2CAC(CPUContext* ctx); /* level 1 */
+void ovl_4CD41636_func_801A2CAC(CPUContext* ctx) { hold_before(0x801A4200u); original_ovl_4CD41636_func_801A2CAC(ctx); hold_after(0x801A4200u); }
+void original_ovl_C7F72982_func_801A2CEC(CPUContext* ctx); /* level 2, two counts side by side */
+void ovl_C7F72982_func_801A2CEC(CPUContext* ctx) {
+    const uint32_t was = mem_read32(0x801A595Cu);
+    original_ovl_C7F72982_func_801A2CEC(ctx);
+    if (between_ticks()) mem_write32(0x801A595Cu, was);
+}
+void original_ovl_4701D164_func_801A2D0C(CPUContext* ctx); /* level 4 */
+void ovl_4701D164_func_801A2D0C(CPUContext* ctx) { hold_before(0x801A62ACu); original_ovl_4701D164_func_801A2D0C(ctx); hold_after(0x801A62ACu); }
+void original_ovl_50D44291_func_801A2CC0(CPUContext* ctx); /* level 7 */
+void ovl_50D44291_func_801A2CC0(CPUContext* ctx) { hold_before(0x801A5F50u); original_ovl_50D44291_func_801A2CC0(ctx); hold_after(0x801A5F50u); }
+void original_ovl_242420D4_func_801A3FE8(CPUContext* ctx); /* level 9 */
+void ovl_242420D4_func_801A3FE8(CPUContext* ctx) { hold_before(0x801A643Au); original_ovl_242420D4_func_801A3FE8(ctx); hold_after(0x801A643Au); }
+
+void original_ovl_1F49FC61_func_801A2FEC(CPUContext* ctx); /* level 3, a byte */
+void ovl_1F49FC61_func_801A2FEC(CPUContext* ctx) {
+    const uint8_t was = mem_read8(0x801A707Cu);
+    original_ovl_1F49FC61_func_801A2FEC(ctx);
+    if (between_ticks()) mem_write8(0x801A707Cu, was);
+}
+void original_ovl_242420D4_func_801A2DC4(CPUContext* ctx); /* level 9, a word */
+void ovl_242420D4_func_801A2DC4(CPUContext* ctx) {
+    const uint32_t was = mem_read32(0x801A62FCu);
+    original_ovl_242420D4_func_801A2DC4(ctx);
+    if (between_ticks()) mem_write32(0x801A62FCu, was);
+}
+
+/* The second arena's three spinning parts turn by a fixed amount each update
+   (0x801A5ABC by 8, 0x801A5AC8 by 15 and 0x801A5F74 by -23). At 60 each turns
+   a third as far, carrying the rest. */
+static void spin_third(uint32_t addr, int wide, int32_t* was, int32_t* left) {
+    const int32_t now = wide ? (int32_t)mem_read32(addr) : (int16_t)mem_read16(addr);
+    const int32_t d = wide ? now - *was : (int16_t)(uint16_t)(now - *was);
+    if (d > 4000 || d < -4000) return;
+    const int32_t v = *was + third(d, left);
+    if (wide) mem_write32(addr, (uint32_t)v); else mem_write16(addr, (uint16_t)v);
+}
+void original_ovl_C7F72982_func_801A3494(CPUContext* ctx);
+void ovl_C7F72982_func_801A3494(CPUContext* ctx) {
+    static int32_t left;
+    if (!at_60()) { original_ovl_C7F72982_func_801A3494(ctx); return; }
+    int32_t was = (int16_t)mem_read16(0x801A5ABCu);
+    original_ovl_C7F72982_func_801A3494(ctx);
+    spin_third(0x801A5ABCu, 0, &was, &left);
+}
+void original_ovl_C7F72982_func_801A3C58(CPUContext* ctx);
+void ovl_C7F72982_func_801A3C58(CPUContext* ctx) {
+    static int32_t left;
+    if (!at_60()) { original_ovl_C7F72982_func_801A3C58(ctx); return; }
+    int32_t was = (int32_t)mem_read32(0x801A5AC8u);
+    original_ovl_C7F72982_func_801A3C58(ctx);
+    spin_third(0x801A5AC8u, 1, &was, &left);
+}
+void original_ovl_C7F72982_func_801A3268(CPUContext* ctx);
+void ovl_C7F72982_func_801A3268(CPUContext* ctx) {
+    static int32_t left;
+    if (!at_60()) { original_ovl_C7F72982_func_801A3268(ctx); return; }
+    int32_t was = (int32_t)mem_read32(0x801A5F74u);
+    original_ovl_C7F72982_func_801A3268(ctx);
+    spin_third(0x801A5F74u, 1, &was, &left);
+}
+
 /* 0x801AC778 hands out the update count. One routine (0x8019E3C4) uses it
    to let something happen at most once every 20 updates: it checks the
    count at 0x8019E8FC and 0x8019E91C and keeps it at 0x8019E944. At 60

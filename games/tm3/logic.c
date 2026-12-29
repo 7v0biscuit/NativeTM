@@ -179,6 +179,18 @@ void func_8002C448(CPUContext* ctx) { if (!skip_tick()) original_func_8002C448(c
 void func_80027404(CPUContext* ctx) { if (!skip_tick()) original_func_80027404(ctx); }
 void func_80038B5C(CPUContext* ctx) { if (!skip_tick()) original_func_80038B5C(ctx); }
 
+/* 0x80035FB4 moves an animated part's frame (+12 of its record, a0) on by
+   its speed, then 0x8003607C draws the part and walks its children. At 60
+   a step taken on an odd update is put back after the part is drawn, so
+   animations run at the original pace. */
+void original_func_80035FB4(CPUContext* ctx);
+void func_80035FB4(CPUContext* ctx) {
+    const uint32_t part = ctx->r[4];
+    const uint16_t before = mem_read16(part + 12u);
+    original_func_80035FB4(ctx);
+    if (skip_tick()) mem_write16(part + 12u, before);
+}
+
 /* Each car counts updates towards a timed top-up (0x80033C54, the count at
    +0x1008, 1350 updates on the disc). At 60 it keeps every other step, so
    the top-up comes as late as at the original pace. */
