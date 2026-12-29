@@ -6,9 +6,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.11/NativeTM-v0.11-windows-x64.zip"><img src="https://img.shields.io/badge/Download%20for%20Windows-B3261E?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" alt="Download for Windows"></a>
-  <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.11/NativeTM-v0.11-linux-x64.zip"><img src="https://img.shields.io/badge/Download%20for%20Linux-B3261E?style=for-the-badge&amp;logo=linux&amp;logoColor=white" alt="Download for Linux"></a>
-  <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.11/NativeTM-v0.11-macos-arm64.zip"><img src="https://img.shields.io/badge/Download%20for%20macOS-B3261E?style=for-the-badge&amp;logo=apple&amp;logoColor=white" alt="Download for macOS"></a>
+  <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.12/NativeTM-v0.12-windows-x64.zip"><img src="https://img.shields.io/badge/Download%20for%20Windows-B3261E?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.12/NativeTM-v0.12-linux-x64.zip"><img src="https://img.shields.io/badge/Download%20for%20Linux-B3261E?style=for-the-badge&amp;logo=linux&amp;logoColor=white" alt="Download for Linux"></a>
+  <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.12/NativeTM-v0.12-macos-arm64.zip"><img src="https://img.shields.io/badge/Download%20for%20macOS-B3261E?style=for-the-badge&amp;logo=apple&amp;logoColor=white" alt="Download for macOS"></a>
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@
 <p align="center"><img src="docs/images/menu-games.webp" width="820" alt="NativeTM's menu: the five games in a list, with a card for Twisted Metal showing when it was last played"></p>
 
 > [!NOTE]
-> **Early development prerelease.** [v0.11](docs/releases/v0.11.md) adds a Game logic setting that lets all five games work out what happens 60 times a second while they keep their original speed, and textures now stay flat instead of bending and swimming. All five games reach matches, and an automated player has finished the one-player tournament in each of them. People have played them much less, so expect a few surprises.
+> **Early development prerelease.** [v0.12](docs/releases/v0.12.md) keeps the original speed in many more places when the games work out what happens 60 times a second, and every picture you see is now one the game drew. All five games reach matches, and an automated player has finished the one-player tournament in each of them. People have played them much less, so expect a few surprises.
 
 > [!IMPORTANT]
 > **You need your own discs.** Nothing from the games is in this repository or in the downloads, and nothing ever will be.
@@ -44,9 +44,9 @@
 
 | Download | System |
 | --- | --- |
-| **NativeTM-v0.11-windows-x64.zip** | Windows 10 and 11, 64-bit |
-| **NativeTM-v0.11-linux-x64.zip** | Linux, 64-bit |
-| **NativeTM-v0.11-macos-arm64.zip** | macOS on Apple Silicon |
+| **NativeTM-v0.12-windows-x64.zip** | Windows 10 and 11, 64-bit |
+| **NativeTM-v0.12-linux-x64.zip** | Linux, 64-bit |
+| **NativeTM-v0.12-macos-arm64.zip** | macOS on Apple Silicon |
 
 The menu works with a keyboard, a mouse or a controller, and NativeTM keeps itself up to date. The downloads are unsigned: if Windows or macOS won't open NativeTM, [the help page](docs/help.md#windows-or-macos-wont-open-it) has the fix.
 
@@ -125,7 +125,7 @@ The [detailed roadmap](docs/design/roadmap.md) has the rest. Got an idea? [Sugge
 
 ## Support
 
-- Read the [release notes](docs/releases/v0.11.md) for what changed in each build, and the [known issues](docs/known-issues.md) for workarounds.
+- Read the [release notes](docs/releases/v0.12.md) for what changed in each build, and the [known issues](docs/known-issues.md) for workarounds.
 - When you [report a problem](https://github.com/7v0biscuit/NativeTM/issues/new/choose), include your system, the game, what you were doing, and `nativetm.log` from your user data folder: `%APPDATA%\NativeTM` on Windows, `~/.local/share/NativeTM` on Linux, or `~/Library/Application Support/NativeTM` on macOS. [Where your files are](docs/help.md#where-your-files-are)
 - Find [build instructions](docs/building.md), [development status](docs/status.md), the [modding guide](docs/modding.md), the [online server guide](docs/online-server.md), [contribution guidelines](CONTRIBUTING.md) and the rest of the [docs](docs/README.md).
 
