@@ -17,6 +17,7 @@
 #define RATE 0x8018E892u  /* updates a second the game measured */
 
 #define PLAYER_CAR 0x801A179Cu
+#define PLAYER2_CAR 0x801A1C40u /* the second player's car in a two-player match; unused in one-player */
 #define PLAYER_HANDLING (PLAYER_CAR + 312u)
 #define SHOTS 0x8019B584u
 #define SHOT_COUNT 40
@@ -44,6 +45,16 @@ static int car_slot(uint32_t* keys, uint32_t key) {
     return i;
 }
 
+/* One slot of state per wheel record (four per car), found by its address. */
+#define WHEELS 64
+static int wheel_slot(uint32_t* keys, uint32_t key) {
+    int i = 0;
+    while (i < WHEELS && keys[i] && keys[i] != key) ++i;
+    if (i == WHEELS) i = 0;
+    keys[i] = key;
+    return i;
+}
+
 /* Counters that count updates, kept at the original pace: one that counts
    up only moves on once per 3-tick step, and a timer that was just set gets
    3 times the updates. Checked once per update. */
@@ -57,7 +68,7 @@ static void counter_step(uint32_t addr, int16_t* last, int* seen, int dir) {
     *seen = 1;
 }
 
-/* The player's car and two game-wide counters. */
+/* Both players' cars and two game-wide counters. */
 enum { UP, DOWN, TIMER };
 static void slow_counters(void) {
     static const struct {
@@ -69,6 +80,11 @@ static void slow_counters(void) {
         {PLAYER_CAR + 0x492u, 2, UP},    /* a repeating count to 80 that paces its weapons and driving */
         {PLAYER_CAR + 0x48Eu, 2, DOWN},  /* a countdown in updates */
         {PLAYER_CAR + 0x45Au, 2, DOWN},  /* a weapon reload, counted down each update */
+        {PLAYER2_CAR + 0x26Eu, 2, UP},   /* the same five for the second player's car */
+        {PLAYER2_CAR + 0x490u, 2, TIMER},
+        {PLAYER2_CAR + 0x492u, 2, UP},
+        {PLAYER2_CAR + 0x48Eu, 2, DOWN},
+        {PLAYER2_CAR + 0x45Au, 2, DOWN},
         {0x8018E9A8u, 2, UP},            /* a repeating count of updates */
         {0x8019C730u, 2, DOWN},          /* a countdown of about 2 seconds, set when something happens */
     };
@@ -178,6 +194,22 @@ void func_80132B78(CPUContext* ctx) {
     if (!at_60()) return;
     const int16_t c1 = (int16_t)mem_read16(w);
     if (c1 > c0) mem_write16(w, (uint16_t)(int16_t)(c1 * 3 + 2));
+}
+
+/* Each wheel's record (a0) keeps a count of updates, 0x26 bytes on, that
+   runs while the wheel is on a slope such as the Canal's banks and goes back
+   to 0 after. What reads it hasn't been pinned down, so like the other
+   per-update counts it moves on only once per 3-tick step at 60. */
+void original_func_8011F5A0(CPUContext* ctx);
+void func_8011F5A0(CPUContext* ctx) {
+    const uint32_t wheel = ctx->r[4];
+    original_func_8011F5A0(ctx);
+    if (!at_60()) return;
+    static uint32_t keys[WHEELS];
+    static int16_t last[WHEELS];
+    static int seen[WHEELS];
+    const int i = wheel_slot(keys, wheel);
+    counter_step(wheel + 0x26u, &last[i], &seen[i], 1);
 }
 
 /* Shots move by their velocity once per update and live a number of updates:

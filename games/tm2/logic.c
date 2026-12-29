@@ -16,7 +16,6 @@
 #define CLOCK 0x801809ECu /* game time in ticks */
 #define RATE 0x8017EBFAu  /* updates a second the game measured */
 
-#define PLAYER_CAR 0x80187B10u
 
 static int at_60(void) { return rt_logic_rate() == 60u && (int16_t)mem_read16(RATE) == 60; }
 
@@ -70,13 +69,29 @@ void func_80155370(CPUContext* ctx) {
     if (at_60()) ctx->r[2] /= 3u;
 }
 
+/* A player's three per-update counters (+0x006 counts down, +0x7F6 up, and
+   the turbo meter at +0x7FA drains), kept at the original pace. On land the
+   handling call moves them; while the car is in the water 0x8010388C does
+   instead. Both report here, with the same state per player. */
+static uint32_t players[2];
+static void player_counters(uint32_t player) {
+    static int16_t last[2][3];
+    static int seen[2][3];
+    int i = players[0] == player ? 0 : players[1] == player ? 1 : players[0] == 0 ? 0 : 1;
+    players[i] = player;
+    counter_step(player + 0x006u, &last[i][0], &seen[i][0], -1);
+    counter_step(player + 0x7F6u, &last[i][1], &seen[i][1], 1);
+    counter_step(player + 0x7FAu, &last[i][2], &seen[i][2], -1);
+}
+
 /* Fills in a car's handling numbers each update (a0 = the handling block,
-   a1 = the computer car's record, 0 for the player). The game cuts some to a
+   a1 = the computer car's record, or 0 and 1 for the two players, whose
+   records start 0x14C bytes before their handling blocks). The game cuts some to a
    third at 60. Speed is also stored a third as large, so the speed-up, the
    coasting slowdown and the brake (+180, +176, +204) need a ninth. The
    steering lock (+100), the wheel's speed-up near lock (+98) and the wheel
    angle past which the car slows (+112) stay at full size. The same call
-   moves two counters on each car once per update, and the player's turbo
+   moves two counters on each car once per update, and a player's turbo
    meter drains by one each update turbo is held.
    Five more numbers (+184, +192, +196, +200 and +208, each from a base at
    +82 to +90 and a factor at +118; +196 and +208 set a car's top speed) are
@@ -113,16 +128,23 @@ void func_800FF878(CPUContext* ctx) {
         const uint32_t a = handling + full[k];
         mem_write16(a, (uint16_t)(int16_t)((int16_t)mem_read16(a) * 3));
     }
-    if (car == 0) {
-        counter_step(PLAYER_CAR + 0x006u, &last[i][0], &seen[i][0], -1);
-        counter_step(PLAYER_CAR + 0x7F6u, &last[i][1], &seen[i][1], 1);
-        counter_step(PLAYER_CAR + 0x7FAu, &last[i][2], &seen[i][2], -1); /* turbo meter */
+    if (car < 0x80000000u) {
+        player_counters(handling - 0x14Cu);
     } else {
         counter_step(car + 0x82Eu, &last[i][0], &seen[i][0], -1);
         counter_step(car + 0x836u, &last[i][1], &seen[i][1], 1);
     }
 }
 
+
+/* A player's car in the water (a0 = its record): the handling call is
+   skipped, and this moves the player's counters instead. */
+void original_func_8010388C(CPUContext* ctx);
+void func_8010388C(CPUContext* ctx) {
+    const uint32_t car = ctx->r[4];
+    original_func_8010388C(ctx);
+    if (at_60() && car != 0 && (car == players[0] || car == players[1])) player_counters(car);
+}
 
 /* Counts how many updates a car (a0; a1 = 1 for the player) has been
    settled, at +0x244 in the player's record and +0xE8 in a computer car's;
