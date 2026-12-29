@@ -91,7 +91,15 @@ static void halve_changes(CPUContext* ctx, void (*fn)(CPUContext*)) {
     }
 }
 void func_8001F948(CPUContext* ctx) { halve_changes(ctx, original_func_8001F948); }
-void func_8001A390(CPUContext* ctx) { halve_changes(ctx, original_func_8001A390); }
+/* 0x8001A390 also sets each car's 0 to 3 cycle (+0xD08) from the update
+   count. At 60 it is set from the count at the original pace instead, half
+   the update count, so it still goes through all four values at the
+   original pace. */
+void func_8001A390(CPUContext* ctx) {
+    const uint32_t car = ctx->r[4];
+    halve_changes(ctx, original_func_8001A390);
+    if (at_60() && is_car(car)) mem_write16(car + 0xD08u, (uint16_t)((mem_read32(FRAME) >> 1) & 3u));
+}
 
 /* A car's measured speed (+0xD40) is 60 times how far it moved in one
    update, so at 60 it reads half. The computer drivers steer by it. */
@@ -112,13 +120,12 @@ void func_8001A1C8(CPUContext* ctx) {
 
 /* The per-car update. The gun reload (+0x100E) counts down once per update,
    so a newly set value N becomes 2N+1 (N+1 updates of wait become 2N+2).
-   A refilling meter (+0xFF4, +2 a step), three computer driver counters
-   (+0xF5C, +0xF60, +0xF64) and a 0 to 3 cycle (+0xD08) keep every other step.
+   A refilling meter (+0xFF4, +2 a step) and three computer driver counters
+   (+0xF5C, +0xF60, +0xF64) keep every other step.
    So do two countdowns started when a special is fired (+0x110E from 29 and
    +0x1128 from 59, set in 0x80018054), which ran out in half the time. */
 void func_80018338(CPUContext* ctx) {
     static int32_t last_w[SLOTS][4];
-    static int16_t last_cycle[SLOTS];
     static int16_t last_special[SLOTS][2];
     static const uint16_t SPECIAL[2] = {0x110Eu, 0x1128u};
     static int seen[SLOTS];
@@ -138,12 +145,6 @@ void func_80018338(CPUContext* ctx) {
         if (seen[s] && step && odd_tick()) { w = last_w[s][i]; mem_write32(car + STEPPED[i], (uint32_t)w); }
         last_w[s][i] = w;
     }
-    int16_t v = (int16_t)mem_read16(car + 0xD08u);
-    if (seen[s] && (v == last_cycle[s] + 1 || (last_cycle[s] == 3 && v == 0)) && odd_tick()) {
-        v = last_cycle[s];
-        mem_write16(car + 0xD08u, (uint16_t)v);
-    }
-    last_cycle[s] = v;
     for (int i = 0; i < 2; ++i) {
         int16_t t = (int16_t)mem_read16(car + SPECIAL[i]);
         if (seen[s] && t == last_special[s][i] - 1 && odd_tick()) {

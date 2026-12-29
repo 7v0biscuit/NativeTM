@@ -21,8 +21,8 @@ the setting is still being tuned:
 - **Twisted Metal 2:** at 60, Holland's windmills and one value on the Paris
   level still need a closer look, and how long a car takes to come back
   after falling in the water hasn't been compared yet.
-- **Twisted Metal III:** at 60, three arenas still have values that change
-  faster than at the original pace and haven't been looked at yet.
+- **Twisted Metal III:** at 60, a few values in four arenas change at a
+  different rate than at the original pace and haven't been explained yet.
 - **Twisted Metal 4:** at 60, a few counters and one pickup value change
   faster than at the original pace; what they do isn't known yet.
 - **Small Brawl:** two arenas couldn't be reached by the automatic check,
