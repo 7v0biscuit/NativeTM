@@ -19,10 +19,10 @@ in each of them. People have played them much less.
 | Game | State | Game logic at 60 |
 | --- | --- | --- |
 | **Twisted Metal** | Playable: menus, matches, sound, saves | Handling, computer cars, weapons and crash damage checked against the original pace |
-| **Twisted Metal 2** | Playable in testing | Driving, steering, computer car speeds, computer car top speed, the gun, missiles and turbo checked |
+| **Twisted Metal 2** | Playable in testing | Driving, steering, computer car speeds, computer car top speed, the gun, missiles, specials and turbo checked |
 | **Twisted Metal III** | Playable in testing | Driving, computer cars, turbo, button codes and special weapon countdowns checked; still being tuned |
 | **Twisted Metal 4** | Playable in testing | Driving, steering, computer cars, button codes and the special weapon icon checked |
-| **Twisted Metal: Small Brawl** | Playable in testing | Handling, gun, hazards, computer car steering and attacks, arena effects, button codes and the random arena event checked; computer cars still go after you a little less |
+| **Twisted Metal: Small Brawl** | Playable in testing | Handling, gun, hazards, computer car steering and attacks, specials, arena effects, button codes and the random arena event checked; computer cars still go after you a little less |
 
 ## Recompiler and runtime
 
