@@ -210,3 +210,21 @@ void unit_o_car_func_9000839C(CPUContext* ctx) {
         mem_write16(frame_at, frame);
     }
 }
+
+/* Two angles that turn by a fixed amount every update (+68 at 0x800594C0
+   and +384 at 0x800594C4, in 0x800301A8), used to turn things on screen
+   such as the weapon icon after a special is fired. At 60 they turned twice
+   as fast; each keeps half of its step, so they turn at the console's speed. */
+void original_func_800301A8(CPUContext* ctx);
+void func_800301A8(CPUContext* ctx) {
+    static const uint32_t ANGLE[2] = {0x800594C0u, 0x800594C4u};
+    static int32_t left[2];
+    int32_t was[2];
+    if (!at_60()) { original_func_800301A8(ctx); return; }
+    for (int i = 0; i < 2; ++i) was[i] = (int32_t)mem_read32(ANGLE[i]);
+    original_func_800301A8(ctx);
+    for (int i = 0; i < 2; ++i) {
+        const int32_t d = (int32_t)mem_read32(ANGLE[i]) - was[i];
+        mem_write32(ANGLE[i], (uint32_t)(was[i] + half(d, &left[i])));
+    }
+}
