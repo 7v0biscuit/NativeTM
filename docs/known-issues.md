@@ -18,8 +18,9 @@ the setting is still being tuned:
   and the damage it does are unchanged.
 - **Twisted Metal 4:** computer cars move only on the console's own updates, 30
   times a second, so they look less smooth than your own car.
-- **All games:** special weapons, pickups and most arenas haven't been
-  checked at 60 yet, nor turbo in Twisted Metal, Twisted Metal 4 and Small Brawl.
+- **All games:** special weapons and most arenas haven't been checked at 60
+  yet, nor turbo in Twisted Metal, Twisted Metal 4 and Small Brawl. Pickups
+  have only been checked in Twisted Metal 2.
 
 If a game feels wrong, set **Game logic** back to *Original pace*. Online
 matches always use the original pace, whatever the setting says.
