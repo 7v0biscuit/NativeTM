@@ -217,3 +217,16 @@ void ovl_9B5A94DA_func_80181CD4(CPUContext* ctx) {
     if (between_ticks()) return;
     original_ovl_9B5A94DA_func_80181CD4(ctx);
 }
+
+/* 0x801913C4 runs once per computer car per update (a0 = the car). It sets
+   the car's +870 control, updates the car's weapon objects and picks what to
+   go after. At 60 it ran three times as often, and computer cars took about
+   twice as much armour off each other as on the console. Between original
+   ticks it is left out. Over 32 starts from each of three moments, damage
+   between computer cars is now 7.1 to 8.7 a second against 7.1 to 7.6 at the
+   original pace (was 10.5 to 14.5). */
+void original_ovl_E3E1CF4E_func_801913C4(CPUContext* ctx);
+void ovl_E3E1CF4E_func_801913C4(CPUContext* ctx) {
+    if (between_ticks()) return;
+    original_ovl_E3E1CF4E_func_801913C4(ctx);
+}

@@ -11,8 +11,8 @@ out what happens 60 times a second instead of its own 20 or 30. Each game comes
 with corrections that keep cars, weapons and timers at their original speed, but
 the setting is still being tuned:
 
-- **Small Brawl:** from some moments in a match, computer cars go after you
-  less at 60 and after each other more than at the original pace.
+- **Small Brawl:** at 60, computer cars take a little less armour off you
+  than at the original pace (about 17 to 25 a second against 19 to 32).
 - **Twisted Metal III:** a special weapon's own animation (the fire on a
   fired special, for example) plays about twice as fast at 60. Where it goes
   and the damage it does are unchanged.
