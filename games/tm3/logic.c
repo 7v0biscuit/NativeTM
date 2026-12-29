@@ -172,3 +172,15 @@ void func_80038B5C(CPUContext* ctx) { if (!skip_tick()) original_func_80038B5C(c
    the top-up comes as late as at the original pace. */
 void original_func_80033C54(CPUContext* ctx);
 void func_80033C54(CPUContext* ctx) { if (!skip_tick()) original_func_80033C54(ctx); }
+
+/* 0x80018D60 keeps your last presses with the clock time of each (in your
+   car's record from +0xFA4) and checks them against the button codes. It
+   reads the clock once, at 0x80019608. At 60 the clock counts updates twice
+   as fast, so codes had to be entered in half the time: that one read is
+   halved, so codes get as long as on the console. */
+void original_func_8003A0E4(CPUContext* ctx);
+void func_8003A0E4(CPUContext* ctx) { /* reads the game clock */
+    const uint32_t ra = ctx->r[31];
+    original_func_8003A0E4(ctx);
+    if (at_60() && ra == 0x80019608u) ctx->r[2] >>= 1;
+}
