@@ -77,7 +77,14 @@ void func_80155370(CPUContext* ctx) {
    steering lock (+100), the wheel's speed-up near lock (+98) and the wheel
    angle past which the car slows (+112) stay at full size. The same call
    moves two counters on each car once per update, and the player's turbo
-   meter drains by one each update turbo is held. */
+   meter drains by one each update turbo is held.
+   Five more numbers (+184, +192, +196, +200 and +208, each from a base at
+   +82 to +90 and a factor at +118; +196 and +208 set a car's top speed) are
+   worked out by the game with the updates per second, rounding down twice
+   along the way. At 60 the in-between numbers are a third as large, so the
+   rounding takes up to a tenth off: computer cars topped out about 10%
+   slower and fell behind. They are worked out as at the original pace and
+   then cut to a third with the remainder carried. */
 void func_800FF878(CPUContext* ctx) {
     static uint32_t keys[SLOTS];
     static int32_t left[SLOTS][3];
@@ -92,6 +99,14 @@ void func_800FF878(CPUContext* ctx) {
     for (int k = 0; k < 3; ++k) {
         const uint32_t a = handling + ninth[k];
         mem_write32(a, (uint32_t)third((int32_t)mem_read32(a), &left[i][k]));
+    }
+    static int32_t sped[SLOTS][5];
+    static const uint32_t outs[5] = {184u, 200u, 192u, 196u, 208u};
+    const int64_t factor = (int64_t)(int16_t)mem_read16(handling + 118u) * 32;
+    for (int k = 0; k < 5; ++k) {
+        const int64_t base = (int16_t)mem_read16(handling + 82u + 2u * (uint32_t)k);
+        const int64_t at_20 = (base * 57 / 100) * factor / 100;
+        mem_write32(handling + outs[k], (uint32_t)third((int32_t)at_20, &sped[i][k]));
     }
     static const uint32_t full[3] = {98u, 100u, 112u};
     for (int k = 0; k < 3; ++k) {

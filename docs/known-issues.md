@@ -13,12 +13,6 @@ the setting is still being tuned:
 
 - **Small Brawl:** computer cars drive a little further and fight each other a
   little less than at the original pace.
-- **Twisted Metal 2:** computer cars hit you much less often at 60. Over the
-  same eight test fights you lost 43 armor at 60 and 151 at the original
-  pace. They hold their fire just as long, but have you in their sights about
-  half as often, because part of their thinking runs three times as often at
-  60. That part shares a routine with their movement, which is already right,
-  so the fix has to be narrower than slowing the whole routine down.
 - **Twisted Metal III:** a special weapon's own animation (the fire on a
   fired special, for example) plays about twice as fast at 60. Where it goes
   and the damage it does are unchanged.
