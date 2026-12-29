@@ -195,3 +195,14 @@ void func_801AC778(CPUContext* ctx) {
     original_func_801AC778(ctx);
     if (at_60() && (ra == 0x8019E8FCu || ra == 0x8019E91Cu || ra == 0x8019E944u)) ctx->r[2] /= 3u;
 }
+
+/* 0x801A5F2C counts updates to 400 at 0x801A63CE, then picks a random moment
+   in the next 400 (kept at 0x801A63D0) when a random arena event may happen.
+   At 60 that chance came every 400 updates of a third the length, so three
+   times as often. Between original ticks the routine is left out, so the
+   count and the chance keep the console's 20 seconds. */
+void original_ovl_0BD0AFAD_func_801A5F2C(CPUContext* ctx);
+void ovl_0BD0AFAD_func_801A5F2C(CPUContext* ctx) {
+    if (between_ticks()) return;
+    original_ovl_0BD0AFAD_func_801A5F2C(ctx);
+}
