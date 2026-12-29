@@ -113,10 +113,14 @@ void func_8001A1C8(CPUContext* ctx) {
 /* The per-car update. The gun reload (+0x100E) counts down once per update,
    so a newly set value N becomes 2N+1 (N+1 updates of wait become 2N+2).
    A refilling meter (+0xFF4, +2 a step), three computer driver counters
-   (+0xF5C, +0xF60, +0xF64) and a 0 to 3 cycle (+0xD08) keep every other step. */
+   (+0xF5C, +0xF60, +0xF64) and a 0 to 3 cycle (+0xD08) keep every other step.
+   So do two countdowns started when a special is fired (+0x110E from 29 and
+   +0x1128 from 59, set in 0x80018054), which ran out in half the time. */
 void func_80018338(CPUContext* ctx) {
     static int32_t last_w[SLOTS][4];
     static int16_t last_cycle[SLOTS];
+    static int16_t last_special[SLOTS][2];
+    static const uint16_t SPECIAL[2] = {0x110Eu, 0x1128u};
     static int seen[SLOTS];
     static const uint16_t STEPPED[4] = {0xFF4u, 0xF5Cu, 0xF60u, 0xF64u};
     const uint32_t car = ctx->r[4];
@@ -140,6 +144,14 @@ void func_80018338(CPUContext* ctx) {
         mem_write16(car + 0xD08u, (uint16_t)v);
     }
     last_cycle[s] = v;
+    for (int i = 0; i < 2; ++i) {
+        int16_t t = (int16_t)mem_read16(car + SPECIAL[i]);
+        if (seen[s] && t == last_special[s][i] - 1 && odd_tick()) {
+            t = last_special[s][i];
+            mem_write16(car + SPECIAL[i], (uint16_t)t);
+        }
+        last_special[s][i] = t;
+    }
     seen[s] = 1;
 }
 

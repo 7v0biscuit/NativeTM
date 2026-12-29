@@ -13,9 +13,9 @@ the setting is still being tuned:
 
 - **Small Brawl:** at 60, computer cars take a little less armour off you
   than at the original pace (about 17 to 25 a second against 19 to 32).
-- **Twisted Metal III:** a special weapon's own animation (the fire on a
-  fired special, for example) plays about twice as fast at 60. Where it goes
-  and the damage it does are unchanged.
+- **Twisted Metal III:** the two countdowns a fired special starts now keep
+  the console's pace at 60. The special's own animation hasn't been checked by
+  eye since, so it may still play faster than on the console.
 - **Twisted Metal 4:** computer cars move only on the console's own updates, 30
   times a second, so they look less smooth than your own car.
 - **All games:** special weapons and most arenas haven't been checked at 60
