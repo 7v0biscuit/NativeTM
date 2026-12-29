@@ -133,10 +133,15 @@ void unit_o_car_func_900032C8(CPUContext* ctx) { /* a car's driver */
     }
     /* The player's driver turns the wheel (+0xF14) outside the car physics,
        a step at a time towards the stick and quickly back to the centre: it
-       moves only on the original updates. */
+       moves only on the original updates. It also keeps your last presses
+       with the clock time of each (from +0xF5C) to read button codes, so it
+       reads the clock at half speed too: codes get as long as on the
+       console instead of half as long. */
     const uint32_t car = ctx->r[4];
     const uint32_t before = mem_read32(car + WHEEL);
+    s_half_clock = 1;
     original_unit_o_car_func_900032C8(ctx);
+    s_half_clock = 0;
     if (odd_tick()) mem_write32(car + WHEEL, before);
 }
 
