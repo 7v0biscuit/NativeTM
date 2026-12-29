@@ -183,3 +183,15 @@ void ovl_9B5A94DA_func_8017548C(CPUContext* ctx) {
     }
     original_ovl_9B5A94DA_func_8017548C(ctx);
 }
+
+/* 0x801AC778 hands out the update count. One routine (0x8019E3C4) uses it
+   to let something happen at most once every 20 updates: it checks the
+   count at 0x8019E8FC and 0x8019E91C and keeps it at 0x8019E944. At 60
+   those three calls get the count in original updates, so the gap stays
+   as long as on the console. */
+void original_func_801AC778(CPUContext* ctx);
+void func_801AC778(CPUContext* ctx) {
+    const uint32_t ra = ctx->r[31];
+    original_func_801AC778(ctx);
+    if (at_60() && (ra == 0x8019E8FCu || ra == 0x8019E91Cu || ra == 0x8019E944u)) ctx->r[2] /= 3u;
+}
