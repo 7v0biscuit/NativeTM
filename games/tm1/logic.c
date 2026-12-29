@@ -125,14 +125,37 @@ void func_80125710(CPUContext* ctx) {
 /* The turn rate, worked out from the speed and the wheel each update, loses
    up to a unit to rounding each time: once per 3 ticks at the original pace,
    every tick at 60. What the original turns over 3 ticks, rounding and all,
-   is spread over the 3 updates instead. */
+   is spread over the 3 updates instead.
+
+   The same routine lets the wheel go back to the centre when you stop
+   steering: once per update it snaps to 0 below a threshold (handling + 208)
+   and otherwise halves (or, for some cars, loses a sixteenth). At 60 that
+   happened every tick, so the wheel came back three times as fast and the
+   car stopped turning sooner after you let go. Now a release step happens
+   only on every third tick, with the threshold at its original size. */
+static int32_t toward_zero_div(int32_t v, int32_t d) { return v / d; }
+static int is_release(int32_t old, int32_t now) {
+    if (old == 0 || now == old) return 0;
+    return now == 0 || now == toward_zero_div(old, 2) || now == old - toward_zero_div(old, 16);
+}
 void original_func_80112A1C(CPUContext* ctx);
 void func_80112A1C(CPUContext* ctx) {
     const uint32_t car = ctx->r[4];
     const int player = (ctx->r[5] & 0xFFu) != 0;
+    const uint32_t physics = car + (player ? 896u : 1084u), handling = car + (player ? 312u : 524u);
+    const int32_t wheel_before = (int16_t)mem_read16(physics);
     original_func_80112A1C(ctx);
     if (!at_60()) return;
-    const uint32_t physics = car + (player ? 896u : 1084u), handling = car + (player ? 312u : 524u);
+    const int32_t wheel_after = (int16_t)mem_read16(physics);
+    if (is_release(wheel_before, wheel_after)) {
+        if (mem_read32(CLOCK) % 3u != 0) {
+            mem_write16(physics, (uint16_t)wheel_before);
+        } else if (wheel_after != 0 && wheel_after != wheel_before - toward_zero_div(wheel_before, 16)) {
+            const int32_t limit = 3 * (int32_t)mem_read32(handling + 208u);
+            const int32_t mag = wheel_before < 0 ? -wheel_before : wheel_before;
+            if (mag < limit) mem_write16(physics, 0);
+        }
+    }
     const int32_t speed = (int32_t)mem_read32(physics + 24u), wheel = (int16_t)mem_read16(physics);
     const int32_t div = (int32_t)mem_read32(handling + 124u);
     if (div == 0 || (speed / 32) * wheel / div != (int32_t)mem_read32(physics + 52u)) return;
