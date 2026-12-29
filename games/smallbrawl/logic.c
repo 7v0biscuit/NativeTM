@@ -206,3 +206,14 @@ void ovl_0BD0AFAD_func_801A5F2C(CPUContext* ctx) {
     if (between_ticks()) return;
     original_ovl_0BD0AFAD_func_801A5F2C(ctx);
 }
+
+/* 0x80181CD4 runs once per computer car per update. In one state it moves a
+   value at +816 towards an angle by up to 8 a step; otherwise it halves +256
+   and checks (0x80181EE0) whether to set +684. At 60 those steps came three
+   times as often, and from one moment computer cars turned less and took
+   half as much armour off you. Between original ticks it is left out. */
+void original_ovl_9B5A94DA_func_80181CD4(CPUContext* ctx);
+void ovl_9B5A94DA_func_80181CD4(CPUContext* ctx) {
+    if (between_ticks()) return;
+    original_ovl_9B5A94DA_func_80181CD4(ctx);
+}
