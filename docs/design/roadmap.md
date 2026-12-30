@@ -44,6 +44,14 @@ and the frame-rate work also need changes per game.
     - A server that runs around the clock on its own (done, see
       [online-server.md](../online-server.md))
     - Sharing a lobby by code, and watching matches
+11. iPhone and Android ([design](2026-12-29-mobile-design.md))
+    - Stage 1: an interpreter on PC that plays all five games from the disc,
+      matched picture for picture against the native build
+      ([plan](2026-12-29-mobile-stage1-interpreter-plan.md))
+    - The Android app, then the iPhone app, with touch controls and
+      controller support
+    - Native builds made on your PC and installed alongside the app
+    - Android and iPhone packages in every release
 
 ## Game speed
 
