@@ -13,7 +13,7 @@ struct DxTex {
 };
 
 /* Descriptor slots in the shader-visible SRV heap. */
-enum { DX_SRV_SAMPLE = 0, DX_SRV_NATIVE = 1, DX_SRV_VRAM = 2, DX_SRV_COUNT = 3 };
+enum { DX_SRV_SAMPLE = 0, DX_SRV_NATIVE = 1, DX_SRV_VRAM = 2, DX_SRV_LAYERS = 3, DX_SRV_COUNT = 4 };
 /* Slots in the RTV heap. */
 enum { DX_RTV_VRAM = 0, DX_RTV_DOWN = 1, DX_RTV_SHOW = 2, DX_RTV_COUNT = 3 };
 
@@ -34,7 +34,7 @@ struct DxRenderer {
     ID3D12DescriptorHeap* rtv_heap = nullptr;
     ID3D12DescriptorHeap* srv_heap = nullptr;
     UINT rtv_step = 0, srv_step = 0;
-    ID3D12RootSignature* root = nullptr; /* b0: 2 root constants; t0: one SRV table */
+    ID3D12RootSignature* root = nullptr; /* b0: 3 root constants; t0 and t1: one SRV table each; s0 */
     ID3D12PipelineState* upload_pso = nullptr;
     ID3D12PipelineState* downscale_pso = nullptr;
     ID3D12PipelineState* show_pso = nullptr;
@@ -59,6 +59,14 @@ struct DxRenderer {
     UINT64 staging_size = 0, staging_used = 0;
     ID3D12Resource* readback = nullptr;
     UINT64 readback_size = 0;
+
+    /* Texture pack replacements (hw_layers.h): a 1x1 stand-in until a pack is
+       first used, then HW_LAYERS layers of TEXPACK_SIZE square. */
+    DxTex layers;
+    int layers_full = 0;
+    ID3D12Resource* layer_upload = nullptr; /* LAYER_UPLOADS uploads per turn */
+    uint8_t* layer_map = nullptr;
+    int layer_uploads = 0; /* uploads in this turn's part so far */
 };
 
 /* Transitions t to `to` if it is not already there (recording must be on). */
@@ -74,6 +82,8 @@ int dxr_finish(DxRenderer* r);
 void dxr_bind_target(DxRenderer* r, int rtv);
 /* Binds the root signature, the SRV heap and the table at SRV slot `srv`. */
 void dxr_bind_root(DxRenderer* r, int srv);
+/* HwBatchOps.upload_layer. */
+int dxr_upload_layer(void* self, int layer, const uint8_t* rgba);
 void dxr_scissor(DxRenderer* r, int x, int y, int w, int h); /* target pixels */
 /* A graphics PSO (no blending) with an optional input layout, drawing into
    `fmt` (UNKNOWN for the format of VRAM). */

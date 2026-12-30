@@ -105,6 +105,8 @@ extern "C" int texpack_has(const TexKey* k) {
 
 extern "C" int texpack_messages(void) { return g_messages; }
 
+extern "C" int texpack_active(void) { return !g_names.empty(); }
+
 extern "C" int texpack_load(const TexKey* k, uint8_t* rgba) {
     auto f = g_names.find(name_of(k));
     if (f == g_names.end() || f->second.bad) return -1;

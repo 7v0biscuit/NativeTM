@@ -3,6 +3,7 @@
 
 #include "gpu.h"
 #include "hw_pixels.h"
+#include "texpack.h"
 #include "dx_internal.h"
 #include "dx_downscale_ps.h"
 #include "dx_fullscreen_vs.h"
@@ -10,6 +11,8 @@
 #include "dx_upload_ps.h"
 
 static const UINT64 STAGING_BYTES = 4ull * 1024 * 1024;
+static const UINT64 LAYER_BYTES = (UINT64)TEXPACK_SIZE * TEXPACK_SIZE * 4;
+static const int LAYER_UPLOADS = 2;
 
 static UINT64 align_up(UINT64 v, UINT64 a) { return (v + a - 1) & ~(a - 1); }
 
@@ -55,6 +58,39 @@ ID3D12Resource* dxr_make_buffer(DxRenderer* r, UINT64 size, D3D12_HEAP_TYPE type
     return b;
 }
 
+/* The replacement array (or its 1x1 stand-in) and its SRV at DX_SRV_LAYERS. */
+static int make_layers(DxRenderer* r, UINT size, UINT16 layers) {
+    D3D12_HEAP_PROPERTIES hp = {};
+    hp.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_RESOURCE_DESC d = {};
+    d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    d.Width = size;
+    d.Height = size;
+    d.DepthOrArraySize = layers;
+    d.MipLevels = 1;
+    d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    d.SampleDesc.Count = 1;
+    d.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    ID3D12Resource* res = nullptr;
+    if (FAILED(r->ctx.device->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &d,
+                                                      D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr,
+                                                      IID_PPV_ARGS(&res))))
+        return -1;
+    dx_release(r->layers.res);
+    r->layers.res = res;
+    r->layers.state = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    D3D12_SHADER_RESOURCE_VIEW_DESC v = {};
+    v.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+    v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    v.Texture2DArray.MipLevels = 1;
+    v.Texture2DArray.ArraySize = layers;
+    D3D12_CPU_DESCRIPTOR_HANDLE h = r->srv_heap->GetCPUDescriptorHandleForHeapStart();
+    h.ptr += (SIZE_T)DX_SRV_LAYERS * r->srv_step;
+    r->ctx.device->CreateShaderResourceView(res, &v, h);
+    return 0;
+}
+
 static D3D12_CPU_DESCRIPTOR_HANDLE rtv(DxRenderer* r, int slot) {
     D3D12_CPU_DESCRIPTOR_HANDLE h = r->rtv_heap->GetCPUDescriptorHandleForHeapStart();
     h.ptr += (SIZE_T)slot * r->rtv_step;
@@ -77,7 +113,11 @@ static int make_root(DxRenderer* r) {
     range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     range.NumDescriptors = 1;
     range.BaseShaderRegister = 0;
-    D3D12_ROOT_PARAMETER p[2] = {};
+    D3D12_DESCRIPTOR_RANGE layers = {};
+    layers.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    layers.NumDescriptors = 1;
+    layers.BaseShaderRegister = 1;
+    D3D12_ROOT_PARAMETER p[3] = {};
     p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     p[0].Constants.ShaderRegister = 0;
     p[0].Constants.Num32BitValues = 3;
@@ -86,9 +126,21 @@ static int make_root(DxRenderer* r) {
     p[1].DescriptorTable.NumDescriptorRanges = 1;
     p[1].DescriptorTable.pDescriptorRanges = &range;
     p[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    p[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    p[2].DescriptorTable.NumDescriptorRanges = 1;
+    p[2].DescriptorTable.pDescriptorRanges = &layers;
+    p[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    D3D12_STATIC_SAMPLER_DESC smp = {};
+    smp.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+    smp.AddressU = smp.AddressV = smp.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    smp.MaxLOD = D3D12_FLOAT32_MAX;
+    smp.ShaderRegister = 0;
+    smp.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     D3D12_ROOT_SIGNATURE_DESC rd = {};
-    rd.NumParameters = 2;
+    rd.NumParameters = 3;
     rd.pParameters = p;
+    rd.NumStaticSamplers = 1;
+    rd.pStaticSamplers = &smp;
     rd.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
     ID3DBlob* blob = nullptr;
     ID3DBlob* err = nullptr;
@@ -174,6 +226,7 @@ int dxr_vram_create(DxRenderer* r) {
     make_srv(r, DX_SRV_SAMPLE, r->sample.res, r->fmt);
     make_srv(r, DX_SRV_NATIVE, r->native.res, DXGI_FORMAT_R16_UINT);
     make_srv(r, DX_SRV_VRAM, r->vram.res, r->fmt);
+    if (make_layers(r, 1, 1)) return -1;
 
     if (make_root(r)) return -1;
     r->upload_pso = dxr_make_pso(r, dx_fullscreen_vs, sizeof(dx_fullscreen_vs), dx_upload_ps, sizeof(dx_upload_ps),
@@ -223,6 +276,11 @@ void dxr_vram_destroy(DxRenderer* r) {
     dx_release(r->keep.res);
     dx_release(r->show.res);
     dx_release(r->show_before.res);
+    if (r->layer_upload && r->layer_map) r->layer_upload->Unmap(0, nullptr);
+    r->layer_map = nullptr;
+    dx_release(r->layer_upload);
+    dx_release(r->layers.res);
+    hw_layers_free(&r->batch.layers);
 }
 
 /* ---- command helpers -------------------------------------------------- */
@@ -233,6 +291,7 @@ int dxr_flush(DxRenderer* r) {
     r->target = -1;
     r->draw_bound = 0;
     r->staging_used = 0;
+    r->layer_uploads = 0;
     hw_batch_reset(&r->batch);
     dxd_next_turn(r);
     return rc;
@@ -266,6 +325,9 @@ void dxr_bind_root(DxRenderer* r, int srv) {
     D3D12_GPU_DESCRIPTOR_HANDLE g = r->srv_heap->GetGPUDescriptorHandleForHeapStart();
     g.ptr += (UINT64)srv * r->srv_step;
     l->SetGraphicsRootDescriptorTable(1, g);
+    D3D12_GPU_DESCRIPTOR_HANDLE gl = r->srv_heap->GetGPUDescriptorHandleForHeapStart();
+    gl.ptr += (UINT64)DX_SRV_LAYERS * r->srv_step;
+    l->SetGraphicsRootDescriptorTable(2, gl);
     UINT pc[3] = {(UINT)r->scale, (UINT)r->true_colour, (UINT)gpu_smooth_textures()};
     l->SetGraphicsRoot32BitConstants(0, 3, pc, 0);
 }
@@ -626,4 +688,50 @@ void dxr_sync_read(void* self, int x, int y, int w, int h) {
     }
     D3D12_RANGE written = {0, 0};
     r->readback->Unmap(0, &written);
+}
+
+/* ---- texture pack replacements ----------------------------------------- */
+
+/* The first replacement makes the full array in place of the stand-in. */
+static int make_full_layers(DxRenderer* r) {
+    if (dxr_finish(r) != 0) return -1;
+    ID3D12Resource* up = dxr_make_buffer(r, LAYER_BYTES * LAYER_UPLOADS * DXCTX_TURNS, D3D12_HEAP_TYPE_UPLOAD,
+                                         D3D12_RESOURCE_STATE_GENERIC_READ);
+    void* map = nullptr;
+    if (!up || FAILED(up->Map(0, nullptr, &map)) || make_layers(r, TEXPACK_SIZE, HW_LAYERS) != 0) {
+        dx_release(up);
+        return -1;
+    }
+    r->layer_upload = up;
+    r->layer_map = (uint8_t*)map;
+    r->layers_full = 1;
+    r->layer_uploads = 0;
+    return 0;
+}
+
+int dxr_upload_layer(void* self, int layer, const uint8_t* rgba) {
+    DxRenderer* r = (DxRenderer*)self;
+    if (!r->layers_full && make_full_layers(r) != 0) return -1;
+    if (r->layer_uploads >= LAYER_UPLOADS) dxr_flush(r);
+    const UINT64 off = ((UINT64)r->ctx.turn * LAYER_UPLOADS + (UINT64)r->layer_uploads) * LAYER_BYTES;
+    memcpy(r->layer_map + off, rgba, (size_t)LAYER_BYTES);
+    ++r->layer_uploads;
+    dxctx_begin(&r->ctx);
+    end_target(r);
+    dx_transition(r, &r->layers, D3D12_RESOURCE_STATE_COPY_DEST);
+    D3D12_TEXTURE_COPY_LOCATION src = {}, dst = {};
+    src.pResource = r->layer_upload;
+    src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    src.PlacedFootprint.Offset = off;
+    src.PlacedFootprint.Footprint.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    src.PlacedFootprint.Footprint.Width = TEXPACK_SIZE;
+    src.PlacedFootprint.Footprint.Height = TEXPACK_SIZE;
+    src.PlacedFootprint.Footprint.Depth = 1;
+    src.PlacedFootprint.Footprint.RowPitch = TEXPACK_SIZE * 4;
+    dst.pResource = r->layers.res;
+    dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    dst.SubresourceIndex = (UINT)layer;
+    r->ctx.list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    dx_transition(r, &r->layers, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    return 0;
 }

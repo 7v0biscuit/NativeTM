@@ -13,10 +13,12 @@
 extern "C" {
 #endif
 
+#include "hw_layers.h"
+
 /* Native-pixel rectangle inside VRAM (no wrapping). */
 typedef struct { int x, y, w, h; } HwRect;
 
-/* One vertex as the draw shader reads it (40 bytes). */
+/* One vertex as the draw shader reads it (44 bytes). */
 typedef struct {
     float x, y;      /* native pixels */
     uint8_t r, g, b, a;
@@ -25,6 +27,7 @@ typedef struct {
     uint32_t tex;    /* texpage | clut << 16 */
     uint32_t window; /* E2 bits */
     uint32_t flags;  /* GpuDrawState flags | semi_mode << 8 | HW_* pass bits */
+    uint32_t layer;  /* texture pack replacement: its layer + 1, or 0 */
 } HwVertex;
 
 /* Pass bits of a textured semi-transparent primitive (see draw.hlsl). */
@@ -41,6 +44,10 @@ typedef struct {
     /* Vertex storage is full: submit everything, wait, and call
        hw_batch_reset so the storage can be reused. */
     void (*flush)(void* self);
+    /* Optional: put a TEXPACK_SIZE square RGBA texture pack replacement in a
+       layer of the replacement array. Pending vertices have been drawn.
+       Returns 0, or -1 if it could not. */
+    int (*upload_layer)(void* self, int layer, const uint8_t* rgba);
 } HwBatchOps;
 
 typedef struct {
@@ -50,9 +57,13 @@ typedef struct {
     HwRect clip;          /* scissor of the pending vertices */
     int alone;            /* pending pass reads the pixels under it */
     uint32_t dirty_pages; /* 64x256 pages written since copied to the sample texture */
+    HwLayers layers;      /* texture pack replacements in the array */
 } HwBatch;
 
 void hw_batch_init(HwBatch* b, HwVertex* storage, uint32_t capacity, HwBatchOps ops);
+/* The replacement layer + 1 for a primitive drawn with this state, putting
+   the texture pack's image in a layer first if needed; 0 when none. */
+uint32_t hw_layer_for(HwBatch* b, const GpuDrawState* st);
 /* Draws pending vertices; call before any other VRAM operation. */
 void hw_emit(HwBatch* b);
 /* After a submit has finished with the storage. */

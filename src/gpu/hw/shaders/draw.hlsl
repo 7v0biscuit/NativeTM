@@ -25,18 +25,23 @@ PUSH_CONSTANTS {
 // every texture page and CLUT a primitive samples.
 TEXTURE_T0 Texture2D<float4> sample_vram REGISTER_T0;
 
+// Texture pack replacements, one page and palette per layer (hw_layers.h);
+// a vertex's info.w is its layer + 1, or 0 for none.
+TEXTURE_T1 Texture2DArray<float4> replacements REGISTER_T1;
+SAMPLER_S0 SamplerState replacement_sampler REGISTER_S0;
+
 struct VsIn {
     LOC(0) float2 pos : POSITION;
     LOC(1) uint4 colour : COLOR;
     LOC(2) float3 uv : TEXCOORD0;   // and how near this corner is: 1 for the nearest
-    LOC(3) uint3 info : TEXCOORD1;  // texpage | clut << 16, texture window, flags
+    LOC(3) uint4 info : TEXCOORD1;  // texpage | clut << 16, texture window, flags, layer
 };
 
 struct VsOut {
     float4 pos : SV_Position;
     LOC(0) noperspective float3 colour : COLOR;
     LOC(1) noperspective float3 uv : TEXCOORD0;
-    LOC(2) nointerpolation uint3 info : TEXCOORD1;
+    LOC(2) nointerpolation uint4 info : TEXCOORD1;
 };
 
 VsOut vs_main(VsIn i) {
@@ -62,13 +67,21 @@ uint load16(int2 native, int2 sub) {
     return q.r | (q.g << 5) | (q.b << 10) | (t.a >= 0.5 ? 0x8000u : 0u);
 }
 
-// Texel for texture coordinate uv (native texel units), 0 when transparent.
-uint fetch_texel(float2 uv, uint page, uint clut, uint window) {
-    float2 uvf = uv + 0.0001;
+// The texel of the page that texture coordinate uv (native texel units)
+// reads, with the texture window applied.
+uint2 window_texel(float2 uvf, uint window) {
     uint u = uint(int(floor(uvf.x))) & 255u, v = uint(int(floor(uvf.y))) & 255u;
     uint mx = window & 31u, my = (window >> 5) & 31u, ox = (window >> 10) & 31u, oy = (window >> 15) & 31u;
     u = (u & ~(mx * 8u)) | ((ox & mx) * 8u);
     v = (v & ~(my * 8u)) | ((oy & my) * 8u);
+    return uint2(u, v);
+}
+
+// Texel for texture coordinate uv (native texel units), 0 when transparent.
+uint fetch_texel(float2 uv, uint page, uint clut, uint window) {
+    float2 uvf = uv + 0.0001;
+    uint2 t = window_texel(uvf, window);
+    uint u = t.x, v = t.y;
     int2 base = int2((page & 15u) * 64u, ((page >> 4) & 1u) * 256u);
     int2 cl = int2((clut & 63u) * 16u, (clut >> 6) & 511u);
     uint depth = (page >> 7) & 3u;
@@ -124,7 +137,18 @@ float4 ps_main(VsOut i) : SV_Target {
         uint page = i.info.x & 0xFFFFu, clut = i.info.x >> 16;
         float3 c5;    // the texel's 5-bit channels
         uint bit15;   // its mask / semi-transparency bit
-        if (smooth_tex != 0u) {
+        uint layer = i.info.w;
+        if (layer != 0u) {
+            // The pack's picture of the page, sampled smoothly at the middle
+            // of what this pixel covers. Its alpha decides what is drawn; the
+            // page's own texel still gives the bit, so blending is kept.
+            float2 uvf = uv + 0.0001;
+            float2 pos = (float2(window_texel(uvf, i.info.y)) + frac(uvf) + 0.5 / float(scale)) / 256.0;
+            float4 rp = replacements.SampleLevel(replacement_sampler, float3(pos, float(layer - 1u)), 0.0);
+            if (rp.a < 0.5) discard;
+            c5 = rp.rgb * 31.0;
+            bit15 = fetch_texel(uv, page, clut, i.info.y) & 0x8000u;
+        } else if (smooth_tex != 0u) {
             // The four nearest texels, weighted by nearness. Transparent ones
             // are left out; when they are most of it, so is the pixel. The bit
             // comes from the nearest opaque one.
@@ -160,7 +184,7 @@ float4 ps_main(VsOut i) : SV_Target {
         if (true_colour != 0u) {
             // Expand the texel to 8 bits the way the console's display does
             // (31 -> 255), so full-bright texels stay full white.
-            int3 t8 = smooth_tex != 0u ? int3(round(c5 * (255.0 / 31.0))) : (t5 << 3) | (t5 >> 2);
+            int3 t8 = smooth_tex != 0u || layer != 0u ? int3(round(c5 * (255.0 / 31.0))) : (t5 << 3) | (t5 >> 2);
             int3 tc = (flags & F_RAW) ? t8 : t8 * c / 128;
             return finish(clamp(tc, 0, 255), mask, flags, int2(i.pos.xy));
         }

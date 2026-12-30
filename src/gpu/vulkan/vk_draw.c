@@ -34,7 +34,7 @@ static int make_pipeline(VkRenderer* r, VkPipeline* out) {
         {0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(HwVertex, x)},
         {1, 0, VK_FORMAT_R8G8B8A8_UINT, offsetof(HwVertex, r)},
         {2, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(HwVertex, u)},
-        {3, 0, VK_FORMAT_R32G32B32_UINT, offsetof(HwVertex, tex)},
+        {3, 0, VK_FORMAT_R32G32B32A32_UINT, offsetof(HwVertex, tex)},
     };
     VkPipelineVertexInputStateCreateInfo vin = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     vin.vertexBindingDescriptionCount = 1;
@@ -84,23 +84,34 @@ static void op_flush(void* self);
 
 int vkd_create(VkRenderer* r) {
     VkDevice d = r->ctx.device;
-    VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
+    VkDescriptorSetLayoutBinding b[3] = {
+        {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+    };
     VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    li.bindingCount = 1;
-    li.pBindings = &b;
+    li.bindingCount = 3;
+    li.pBindings = b;
     if (vkCreateDescriptorSetLayout(d, &li, NULL, &r->draw_dsl) != VK_SUCCESS) return -1;
     VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     ai.descriptorPool = r->dpool;
     ai.descriptorSetCount = 1;
     ai.pSetLayouts = &r->draw_dsl;
     if (vkAllocateDescriptorSets(d, &ai, &r->draw_set) != VK_SUCCESS) return -1;
-    VkDescriptorImageInfo ii = {VK_NULL_HANDLE, r->sample.view, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    w.dstSet = r->draw_set;
-    w.descriptorCount = 1;
-    w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-    w.pImageInfo = &ii;
-    vkUpdateDescriptorSets(d, 1, &w, 0, NULL);
+    VkDescriptorImageInfo ii[3] = {{VK_NULL_HANDLE, r->sample.view, VK_IMAGE_LAYOUT_GENERAL},
+                                   {VK_NULL_HANDLE, r->layers.view, VK_IMAGE_LAYOUT_GENERAL},
+                                   {r->layer_sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED}};
+    VkWriteDescriptorSet w[3];
+    for (int i = 0; i < 3; ++i) {
+        VkWriteDescriptorSet x = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        x.dstSet = r->draw_set;
+        x.dstBinding = (uint32_t)i;
+        x.descriptorCount = 1;
+        x.descriptorType = i == 2 ? VK_DESCRIPTOR_TYPE_SAMPLER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        x.pImageInfo = &ii[i];
+        w[i] = x;
+    }
+    vkUpdateDescriptorSets(d, 3, w, 0, NULL);
     VkPushConstantRange pcr = {VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 12};
     VkPipelineLayoutCreateInfo pli = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pli.setLayoutCount = 1;
@@ -124,7 +135,7 @@ int vkd_create(VkRenderer* r) {
     if (vkBindBufferMemory(d, vb->buf, vb->mem, 0) != VK_SUCCESS) return -1;
     if (vkMapMemory(d, vb->mem, 0, VK_WHOLE_SIZE, 0, &vb->map) != VK_SUCCESS) return -1;
     vb->size = bi.size;
-    HwBatchOps ops = {r, op_draw, op_copy_to_sample, op_flush};
+    HwBatchOps ops = {r, op_draw, op_copy_to_sample, op_flush, vkr_upload_layer};
     hw_batch_init(&r->batch, (HwVertex*)vb->map, MAX_VERTICES, ops);
     vkd_next_turn(r);
     return 0;

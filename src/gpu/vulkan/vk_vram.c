@@ -1,4 +1,5 @@
 /* VRAM on the graphics card: images, uploads, fills, copies and read-back. */
+#include "texpack.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -9,6 +10,8 @@
 #include "upload_ps.h"
 
 #define STAGING_BYTES (4u * 1024u * 1024u)
+#define LAYER_BYTES ((VkDeviceSize)TEXPACK_SIZE * TEXPACK_SIZE * 4)
+#define LAYER_UPLOADS 2
 
 /* ---- resource helpers ------------------------------------------------- */
 
@@ -75,6 +78,55 @@ static int make_image(VkRenderer* r, uint32_t w, uint32_t h, VkFormat fmt, VkIma
     vi.subresourceRange.levelCount = 1;
     vi.subresourceRange.layerCount = 1;
     return vkCreateImageView(d, &vi, NULL, &im->view) == VK_SUCCESS ? 0 : -1;
+}
+
+/* A 2D array image of `layers` layers, sampled and copied to, with its view. */
+static int make_layer_image(VkRenderer* r, uint32_t size, uint32_t layers, VkImg* im) {
+    VkDevice d = r->ctx.device;
+    VkImageCreateInfo ii = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    ii.imageType = VK_IMAGE_TYPE_2D;
+    ii.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ii.extent.width = size;
+    ii.extent.height = size;
+    ii.extent.depth = 1;
+    ii.mipLevels = 1;
+    ii.arrayLayers = layers;
+    ii.samples = VK_SAMPLE_COUNT_1_BIT;
+    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (vkCreateImage(d, &ii, NULL, &im->img) != VK_SUCCESS) return -1;
+    VkMemoryRequirements req;
+    vkGetImageMemoryRequirements(d, im->img, &req);
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = vkctx_memory_type(&r->ctx, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (ai.memoryTypeIndex == UINT32_MAX) ai.memoryTypeIndex = vkctx_memory_type(&r->ctx, req.memoryTypeBits, 0);
+    if (vkAllocateMemory(d, &ai, NULL, &im->mem) != VK_SUCCESS) return -1;
+    if (vkBindImageMemory(d, im->img, im->mem, 0) != VK_SUCCESS) return -1;
+    VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    vi.image = im->img;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+    vi.format = VK_FORMAT_R8G8B8A8_UNORM;
+    vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    vi.subresourceRange.levelCount = 1;
+    vi.subresourceRange.layerCount = layers;
+    if (vkCreateImageView(d, &vi, NULL, &im->view) != VK_SUCCESS) return -1;
+    /* Recorded now, done before anything else this turn sends. */
+    vkctx_begin(&r->ctx);
+    VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+    b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+    b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.image = im->img;
+    b.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    b.subresourceRange.levelCount = 1;
+    b.subresourceRange.layerCount = layers;
+    vkCmdPipelineBarrier(r->ctx.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0,
+                         NULL, 1, &b);
+    return 0;
 }
 
 static void free_image(VkRenderer* r, VkImg* im) {
@@ -247,11 +299,11 @@ int vkr_vram_create(VkRenderer* r) {
     r->down_fb = make_fb(r, r->down.view, 1024, 512);
     if (!r->vram_fb || !r->down_fb) return -1;
 
-    VkDescriptorPoolSize ps = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 16};
+    VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 16}, {VK_DESCRIPTOR_TYPE_SAMPLER, 4}};
     VkDescriptorPoolCreateInfo dp = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets = 8;
-    dp.poolSizeCount = 1;
-    dp.pPoolSizes = &ps;
+    dp.poolSizeCount = 2;
+    dp.pPoolSizes = ps;
     if (vkCreateDescriptorPool(d, &dp, NULL, &r->dpool) != VK_SUCCESS) return -1;
     if (make_blit_pass(r, upload_ps, sizeof(upload_ps), r->native.view, &r->upload) ||
         make_blit_pass(r, downscale_ps, sizeof(downscale_ps), r->vram.view, &r->downscale))
@@ -259,6 +311,12 @@ int vkr_vram_create(VkRenderer* r) {
     /* Room for all of VRAM at 1x, or the largest picture at this scale. */
     const VkDeviceSize shown = 640ull * 512 * 4 * (VkDeviceSize)(r->scale * r->scale), whole = 1024ull * 512 * 4;
     const VkDeviceSize readback = shown > whole ? shown : whole;
+    VkSamplerCreateInfo si = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    si.magFilter = si.minFilter = VK_FILTER_LINEAR;
+    si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    if (vkCreateSampler(d, &si, NULL, &r->layer_sampler) != VK_SUCCESS || make_layer_image(r, 1, 1, &r->layers))
+        return -1;
     if (make_buffer(r, STAGING_BYTES * VKCTX_TURNS, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 0, &r->staging) ||
         make_buffer(r, readback, VK_BUFFER_USAGE_TRANSFER_DST_BIT, 1, &r->readback))
         return -1;
@@ -310,6 +368,10 @@ void vkr_vram_destroy(VkRenderer* r) {
     free_image(r, &r->show_before);
     free_buffer(r, &r->staging);
     free_buffer(r, &r->readback);
+    free_image(r, &r->layers);
+    free_buffer(r, &r->layer_staging);
+    if (r->layer_sampler) vkDestroySampler(d, r->layer_sampler, NULL);
+    hw_layers_free(&r->batch.layers);
 }
 
 /* ---- command helpers -------------------------------------------------- */
@@ -351,6 +413,7 @@ int vkr_flush(VkRenderer* r) {
     vkr_end_pass(r);
     int rc = vkctx_submit(&r->ctx);
     r->staging_used = 0;
+    r->layer_uploads = 0;
     hw_batch_reset(&r->batch);
     vkd_next_turn(r);
     return rc;
@@ -693,4 +756,56 @@ void vkr_sync_read(void* self, int x, int y, int w, int h) {
             }
         }
     }
+}
+
+/* ---- texture pack replacements ----------------------------------------- */
+
+/* The first replacement makes the full array in place of the stand-in. */
+static int make_full_layers(VkRenderer* r) {
+    VkDevice d = r->ctx.device;
+    if (vkr_finish(r) != 0) return -1;
+    vkDeviceWaitIdle(d);
+    VkImg full = {0};
+    if (make_layer_image(r, TEXPACK_SIZE, HW_LAYERS, &full) ||
+        make_buffer(r, LAYER_BYTES * LAYER_UPLOADS * VKCTX_TURNS, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 0,
+                    &r->layer_staging)) {
+        free_image(r, &full);
+        free_buffer(r, &r->layer_staging);
+        memset(&r->layer_staging, 0, sizeof r->layer_staging);
+        return -1;
+    }
+    free_image(r, &r->layers);
+    r->layers = full;
+    VkDescriptorImageInfo ii = {VK_NULL_HANDLE, r->layers.view, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+    w.dstSet = r->draw_set;
+    w.dstBinding = 1;
+    w.descriptorCount = 1;
+    w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+    w.pImageInfo = &ii;
+    vkUpdateDescriptorSets(d, 1, &w, 0, NULL);
+    r->draw_bound = 0;
+    r->layers_full = 1;
+    r->layer_uploads = 0;
+    return 0;
+}
+
+int vkr_upload_layer(void* self, int layer, const uint8_t* rgba) {
+    VkRenderer* r = (VkRenderer*)self;
+    if (!r->layers_full && make_full_layers(r) != 0) return -1;
+    if (r->layer_uploads >= LAYER_UPLOADS) vkr_flush(r);
+    const VkDeviceSize at = ((VkDeviceSize)r->ctx.turn * LAYER_UPLOADS + (VkDeviceSize)r->layer_uploads) * LAYER_BYTES;
+    memcpy((uint8_t*)r->layer_staging.map + at, rgba, (size_t)LAYER_BYTES);
+    ++r->layer_uploads;
+    vkr_end_pass(r);
+    vkctx_begin(&r->ctx);
+    VkBufferImageCopy c = {0};
+    c.bufferOffset = at;
+    c.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    c.imageSubresource.baseArrayLayer = (uint32_t)layer;
+    c.imageSubresource.layerCount = 1;
+    c.imageExtent = (VkExtent3D){TEXPACK_SIZE, TEXPACK_SIZE, 1};
+    vkCmdCopyBufferToImage(r->ctx.cmd, r->layer_staging.buf, r->layers.img, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+    vkr_barrier(r);
+    return 0;
 }

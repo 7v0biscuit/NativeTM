@@ -20,6 +20,8 @@ int texpack_open(const char* dir);
 void texpack_close(void);
 /* Whether the pack has a usable image for this texture. */
 int texpack_has(const TexKey* k);
+/* Whether a pack with any textures is open. */
+int texpack_active(void);
 /* Reads the texture's image into TEXPACK_SIZE x TEXPACK_SIZE RGBA. Returns 0,
    or -1 after printing why (and texpack_has is then 0 for it). */
 int texpack_load(const TexKey* k, uint8_t* rgba);

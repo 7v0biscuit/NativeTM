@@ -65,6 +65,13 @@ typedef struct VkRenderer {
     VkImg show, show_before; /* the picture for the window, and the one of the last size */
     int show_w, show_h;
     int supersample; /* 2: the shown picture averages each 2x2 block */
+    /* Texture pack replacements (hw_layers.h): a 1x1 stand-in until a pack is
+       first used, then HW_LAYERS layers of TEXPACK_SIZE square; GENERAL. */
+    VkImg layers;
+    int layers_full;
+    VkSampler layer_sampler;
+    VkHostBuffer layer_staging; /* LAYER_UPLOADS uploads per turn */
+    int layer_uploads;          /* uploads in this turn's part so far */
     uint32_t show_serial;
 } VkRenderer;
 
@@ -75,7 +82,9 @@ void vkr_vram_destroy(VkRenderer* r);
 void vkr_barrier(VkRenderer* r);
 void vkr_begin_pass(VkRenderer* r, VkFramebuffer fb);
 void vkr_end_pass(VkRenderer* r);
-int vkr_flush(VkRenderer* r);  /* sends everything drawn so far */
+int vkr_flush(VkRenderer* r);
+/* HwBatchOps.upload_layer. */
+int vkr_upload_layer(void* self, int layer, const uint8_t* rgba);  /* sends everything drawn so far */
 int vkr_finish(VkRenderer* r); /* and waits until the card has done it */
 void vkr_scissor(VkRenderer* r, int x, int y, int w, int h); /* scaled pixels */
 

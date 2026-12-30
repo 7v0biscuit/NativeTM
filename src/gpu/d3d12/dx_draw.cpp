@@ -56,7 +56,7 @@ int dxd_create(DxRenderer* r) {
          0},
         {"TEXCOORD", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(HwVertex, u), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
          0},
-        {"TEXCOORD", 1, DXGI_FORMAT_R32G32B32_UINT, 0, offsetof(HwVertex, tex),
+        {"TEXCOORD", 1, DXGI_FORMAT_R32G32B32A32_UINT, 0, offsetof(HwVertex, tex),
          D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     };
     r->draw_pso = dxr_make_pso(r, dx_draw_vs, sizeof(dx_draw_vs), dx_draw_ps, sizeof(dx_draw_ps), layout, 4);
@@ -67,7 +67,7 @@ int dxd_create(DxRenderer* r) {
     void* map = nullptr;
     D3D12_RANGE none = {0, 0};
     if (FAILED(r->vertices->Map(0, &none, &map))) return -1;
-    HwBatchOps ops = {r, op_draw, op_copy_to_sample, op_flush};
+    HwBatchOps ops = {r, op_draw, op_copy_to_sample, op_flush, dxr_upload_layer};
     hw_batch_init(&r->batch, (HwVertex*)map, MAX_VERTICES, ops);
     r->vertices_map = (HwVertex*)map;
     dxd_next_turn(r);

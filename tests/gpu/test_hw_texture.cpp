@@ -1,9 +1,16 @@
 // Textured drawing on Vulkan must match the software renderer, including a
 // texture drawn into and sampled within the same frame.
 #include "../testing.h"
+#include <filesystem>
+#include <string>
 #include <vector>
 
 #include "hw_scenes.h"
+#include "texkey.h"
+#include "texpack.h"
+
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
 
 namespace {
 // Texture pages: 4-bit at x=512 (page 8), 8-bit at x=640 (page 10), 15-bit at
@@ -212,6 +219,134 @@ TEST(render_to_texture_reads_back_exact) {
         gpu_init(nullptr);
         HW_DESTROY(b);
     }
+}
+
+// Texture packs. Each test writes 256 x 256 PNGs of one colour, named for a
+// page and palette, into a fresh folder and opens it as the pack.
+namespace pack {
+namespace fs = std::filesystem;
+
+uint8_t widen(int c) { return uint8_t((c << 3) | (c >> 2)); }
+
+fs::path folder() {
+    fs::path d = fs::temp_directory_path() / ("nativetm_hw_pack_" HW_NAME);
+    fs::remove_all(d);
+    fs::create_directories(d);
+    return d;
+}
+
+// A replacement for the page and palette, in 5-bit colour (r, g, b), alpha a.
+void put(const fs::path& d, uint32_t page, uint16_t clut, int r, int g, int b, int a = 255) {
+    TexKey k{};
+    texkey_of(uint16_t(page), clut, &k);
+    char name[40];
+    texkey_name(&k, name);
+    std::vector<uint8_t> px(256 * 256 * 4);
+    for (size_t i = 0; i < px.size(); i += 4) px[i] = widen(r), px[i + 1] = widen(g), px[i + 2] = widen(b), px[i + 3] = uint8_t(a);
+    stbi_write_png((d / name).string().c_str(), 256, 256, 4, px.data(), 256 * 4);
+}
+
+// The 5-bit colour of native pixel (x, y) at 1x.
+int pixel(GpuBackend* b, int x, int y) {
+    uint8_t px[4];
+    CHECK_EQ(HW_READ_SCALED(b, x, y, 1, 1, px), 0);
+    return (px[0] >> 3) | ((px[1] >> 3) << 5) | ((px[2] >> 3) << 10);
+}
+
+int rgb(int r, int g, int b) { return r | (g << 5) | (b << 10); }
+}  // namespace pack
+
+TEST(a_pack_texture_replaces_the_page) {
+    GpuBackend* b = hw_or_skip(1);
+    gpu_init(b);
+    full_area();
+    load_textures();
+    auto d = pack::folder();
+    pack::put(d, texpage(kPage4, 0), kClut4, 3, 30, 9);
+    CHECK_EQ(texpack_open(d.string().c_str()), 1);
+    gpu_gp0_write(0xE1000000 | texpage(kPage4, 0));
+    sprite(0x65808080, 10, 10, 16, 16, 0, 0, kClut4);
+    CHECK_EQ(pack::pixel(b, 19, 18), pack::rgb(3, 30, 9));
+    texpack_close();
+    gpu_init(nullptr);
+    HW_DESTROY(b);
+}
+
+TEST(another_palette_draws_as_the_original) {
+    const uint16_t other = uint16_t((482 << 6) | 0);
+    check_matches_soft([&] {
+        full_area();
+        load_textures();
+        gp_upload(0, 482, 16, 1, [](int x, int) { return x == 0 ? uint16_t(0) : colour(x + 9); });
+        auto d = pack::folder();
+        pack::put(d, texpage(kPage4, 0), kClut4, 31, 0, 0);
+        texpack_open(d.string().c_str());
+        gpu_gp0_write(0xE1000000 | texpage(kPage4, 0));
+        sprite(0x65808080, 0, 0, 64, 64, 0, 0, other);
+        texpack_close();
+    });
+}
+
+TEST(transparent_pack_pixels_leave_the_pixel_undrawn) {
+    GpuBackend* b = hw_or_skip(1);
+    gpu_init(b);
+    full_area();
+    load_textures();
+    gpu_gp0_write(0x02000000 | 0x0000F8);  // fill with red
+    gpu_gp0_write(gp_xy(0, 0));
+    gpu_gp0_write(gp_xy(64, 64));
+    auto d = pack::folder();
+    pack::put(d, texpage(kPage4, 0), kClut4, 0, 31, 0, 0);
+    CHECK_EQ(texpack_open(d.string().c_str()), 1);
+    gpu_gp0_write(0xE1000000 | texpage(kPage4, 0));
+    sprite(0x65808080, 10, 10, 16, 16, 0, 0, kClut4);
+    // Texel (9, 8) of the page is opaque (index 1), so only the pack hides it.
+    CHECK_EQ(pack::pixel(b, 19, 18), pack::rgb(31, 0, 0));
+    texpack_close();
+    gpu_init(nullptr);
+    HW_DESTROY(b);
+}
+
+TEST(a_changed_page_draws_as_the_original) {
+    check_matches_soft([] {
+        full_area();
+        load_textures();
+        auto d = pack::folder();
+        pack::put(d, texpage(kPage4, 0), kClut4, 31, 0, 31);
+        texpack_open(d.string().c_str());
+        gp_upload(520, 5, 2, 1, [](int, int) { return uint16_t(0x1234); });
+        gpu_gp0_write(0xE1000000 | texpage(kPage4, 0));
+        sprite(0x65808080, 0, 0, 64, 64, 0, 0, kClut4);
+        texpack_close();
+    });
+}
+
+TEST(thirty_three_textures_each_draw_their_own) {
+    GpuBackend* b = hw_or_skip(1);
+    gpu_init(b);
+    full_area();
+    load_textures();
+    auto d = pack::folder();
+    const int n = 33;
+    auto clut = [](int i) { return uint16_t(((470 + i) << 6) | 0); };
+    auto want = [](int i) { return pack::rgb(i % 32, (i * 7) % 32, 31 - i % 32); };
+    for (int i = 0; i < n; ++i) {
+        // Entry 1 differs in every palette, so each is its own texture.
+        gp_upload(0, 470 + i, 16, 1, [i](int x, int) { return x == 0 ? uint16_t(0) : x == 1 ? uint16_t(i + 1) : colour(x); });
+        pack::put(d, texpage(kPage4, 0), clut(i), i % 32, (i * 7) % 32, 31 - i % 32);
+    }
+    CHECK_EQ(texpack_open(d.string().c_str()), n);
+    gpu_gp0_write(0xE1000000 | texpage(kPage4, 0));
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int k = 0; k < n; ++k) {
+            const int i = pass == 0 ? k : n - 1 - k;
+            sprite(0x65808080, (i % 11) * 12, (i / 11) * 12, 8, 8, 0, 0, clut(i));
+        }
+        for (int i = 0; i < n; ++i) CHECK_EQ(pack::pixel(b, (i % 11) * 12 + 4, (i / 11) * 12 + 4), want(i));
+    }
+    texpack_close();
+    gpu_init(nullptr);
+    HW_DESTROY(b);
 }
 
 int main() { return run_all_tests(); }

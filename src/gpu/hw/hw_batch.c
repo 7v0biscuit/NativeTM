@@ -172,12 +172,13 @@ static HwVertex make(const GpuDrawState* st, float x, float y, int cr, int cg, i
     v.tex = (uint32_t)st->texpage | ((uint32_t)st->clut << 16);
     v.window = st->texwindow;
     v.flags = (uint32_t)st->flags | ((uint32_t)st->semi_mode << 8);
+    v.layer = 0;
     return v;
 }
 
 /* Two triangles covering [x, x+w) x [y, y+h) with flat colour. */
 static void quad(HwBatch* b, const GpuDrawState* st, float x, float y, float w, float h, int cr, int cg, int cb,
-                 float u, float v) {
+                 float u, float v, uint32_t layer) {
     HwVertex o[6];
     o[0] = make(st, x, y, cr, cg, cb, u, v);
     o[1] = make(st, x + w, y, cr, cg, cb, u + w, v);
@@ -185,6 +186,7 @@ static void quad(HwBatch* b, const GpuDrawState* st, float x, float y, float w, 
     o[3] = o[1];
     o[4] = make(st, x + w, y + h, cr, cg, cb, u + w, v + h);
     o[5] = o[2];
+    for (int i = 0; i < 6; ++i) o[i].layer = layer;
     draw_prim(b, st, o, 6, x, y, x + w - 1, y + h - 1);
 }
 
@@ -196,6 +198,7 @@ void hw_triangle(HwBatch* b, const GpuDrawState* st, const GpuVertex v[3]) {
         if (v[i].y < y0) y0 = (float)v[i].y;
         if (v[i].y > y1) y1 = (float)v[i].y;
     }
+    const uint32_t layer = hw_layer_for(b, st);
     HwVertex o[3];
     for (int i = 0; i < 3; ++i)
         o[i] = make(st, (float)v[i].x / 16.0f, (float)v[i].y / 16.0f, v[i].r, v[i].g, v[i].b, v[i].u, v[i].v);
@@ -205,12 +208,13 @@ void hw_triangle(HwBatch* b, const GpuDrawState* st, const GpuVertex v[3]) {
             if (v[i].depth < nearest) nearest = v[i].depth;
         for (int i = 0; i < 3; ++i) o[i].near_by = nearest / v[i].depth;
     }
+    for (int i = 0; i < 3; ++i) o[i].layer = layer;
     draw_prim(b, st, o, 3, x0 / 16.0f, y0 / 16.0f, x1 / 16.0f, y1 / 16.0f);
 }
 
 void hw_rect(HwBatch* b, const GpuDrawState* st, int x, int y, int w, int h, const GpuVertex* tl) {
     if (w <= 0 || h <= 0) return;
-    quad(b, st, (float)x, (float)y, (float)w, (float)h, tl->r, tl->g, tl->b, tl->u, tl->v);
+    quad(b, st, (float)x, (float)y, (float)w, (float)h, tl->r, tl->g, tl->b, tl->u, tl->v, hw_layer_for(b, st));
 }
 
 /* Lines are stepped exactly like the software renderer and drawn as 1x1
@@ -232,6 +236,6 @@ void hw_line(HwBatch* b, const GpuDrawState* st, const GpuVertex v[2]) {
                 cb = v[0].b + (v[1].b - v[0].b) * i / steps;
             }
         }
-        quad(b, st, (float)x, (float)y, 1.0f, 1.0f, cr, cg, cb, 0.0f, 0.0f);
+        quad(b, st, (float)x, (float)y, 1.0f, 1.0f, cr, cg, cb, 0.0f, 0.0f, 0);
     }
 }
