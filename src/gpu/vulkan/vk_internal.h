@@ -64,6 +64,7 @@ typedef struct VkRenderer {
 
     VkImg show, show_before; /* the picture for the window, and the one of the last size */
     int show_w, show_h;
+    int supersample; /* 2: the shown picture averages each 2x2 block */
     uint32_t show_serial;
 } VkRenderer;
 

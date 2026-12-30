@@ -575,9 +575,18 @@ static void show_barrier(VkRenderer* r, VkImageLayout from, VkImageLayout to) {
                          NULL, 1, &b);
 }
 
+void vk_renderer_set_supersample(GpuBackend* backend, int n) {
+    ((VkRenderer*)backend->self)->supersample = n == 2 ? 2 : 1;
+}
+
 int vk_renderer_show(GpuBackend* backend, int x, int y, int w, int h, GpuShown* out) {
     VkRenderer* r = (VkRenderer*)backend->self;
     if (w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > (int)r->width || y + h > (int)r->height) return -1;
+    const int n = r->supersample == 2 ? 2 : 1;
+    const int src_w = w, src_h = h;
+    w /= n;
+    h /= n;
+    if (w <= 0 || h <= 0) return -1;
     VkImageLayout from = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     if (!r->show.img || w != r->show_w || h != r->show_h) {
         /* The window still has the last one; the one before that is free. */
@@ -607,10 +616,12 @@ int vk_renderer_show(GpuBackend* backend, int x, int y, int w, int h, GpuShown* 
     c.srcSubresource.aspectMask = c.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     c.srcSubresource.layerCount = c.dstSubresource.layerCount = 1;
     c.srcOffsets[0] = (VkOffset3D){x, y, 0};
-    c.srcOffsets[1] = (VkOffset3D){x + w, y + h, 1};
+    c.srcOffsets[1] = (VkOffset3D){x + src_w, y + src_h, 1};
     c.dstOffsets[1] = (VkOffset3D){w, h, 1};
+    /* At exactly half size a filtered blit samples between four pixels, each
+       weighted a quarter: the average of each 2x2 block. */
     vkCmdBlitImage(r->ctx.cmd, r->vram.img, VK_IMAGE_LAYOUT_GENERAL, r->show.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c,
-                   VK_FILTER_NEAREST);
+                   n == 2 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
     show_barrier(r, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     vkr_barrier(r);
     if (vkr_flush(r) != 0) return -1;

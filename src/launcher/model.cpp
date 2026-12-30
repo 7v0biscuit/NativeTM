@@ -17,7 +17,7 @@ namespace {
 Icon setting_icon(const char* key) {
     struct Pair { const char* key; Icon icon; };
     static const Pair pairs[] = {
-        {"renderer", Icon::monitor},     {"scale", Icon::resolution},   {"widescreen", Icon::widescreen},
+        {"renderer", Icon::monitor},     {"scale", Icon::resolution},   {"anti-aliasing", Icon::pixels},   {"widescreen", Icon::widescreen},
         {"filter", Icon::pixels},        {"fullscreen", Icon::fullscreen},
         {"smoothing", Icon::motion},     {"vsync", Icon::motion},     {"late-input", Icon::bolt},
         {"look", Icon::colour},          {"game-logic", Icon::gauge},
@@ -112,6 +112,10 @@ Model::Model(bool windows) {
         {"renderer", "Renderer", "How your PC draws the game. Leave this on Automatic unless something looks wrong.", "--renderer",
          renderers, 0, 0, false},
         {"scale", "Resolution", "How sharp the 3D looks. 4\xC3\x97 is four times the PlayStation's size each way.", "--scale", scales, 3, 3, false},
+        {"anti-aliasing", "Anti-aliasing",
+         "Smooths jagged edges: the game is drawn at twice the resolution and each pixel shown is the average of four. "
+         "Works with a resolution of 4\xC3\x97 or less, and asks more of your graphics card.",
+         "--anti-aliasing", on_off, 0, 0, false},
         {"widescreen", "Widescreen", "Shows more of the arena on both sides, without stretching anything.",
          "--widescreen", on_off, 0, 0, false},
         {"filter", "Picture scaling", "How the picture is stretched to fit the window.", "--filter",
@@ -192,7 +196,7 @@ std::vector<Item> Model::items(int category) const {
             std::vector<const char*> keys;
         };
         static const std::vector<Group> tabs_of[] = {
-            {{"Screen", {"renderer", "fullscreen", "widescreen", "filter"}}, {"Detail", {"scale", "look"}}},
+            {{"Screen", {"renderer", "fullscreen", "widescreen", "filter"}}, {"Detail", {"scale", "anti-aliasing", "look"}}},
             {{"Timing", {"smoothing", "vsync"}}, {"Response", {"late-input", "game-logic"}}},
             {},
             {{"This menu", {"motion", "updates"}}, {"Games", {"online-vehicles", "rebuild"}}}};

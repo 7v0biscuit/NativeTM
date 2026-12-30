@@ -502,9 +502,17 @@ static D3D12_RESOURCE_STATES window_state(const DxRenderer* r) {
     return r->show_used ? D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE : D3D12_RESOURCE_STATE_COPY_DEST;
 }
 
+extern "C" void dx_renderer_set_supersample(GpuBackend* backend, int n) {
+    ((DxRenderer*)backend->self)->supersample = n == 2 ? 2 : 1;
+}
+
 extern "C" int dx_renderer_show(GpuBackend* backend, int x, int y, int w, int h, GpuShown* out) {
     DxRenderer* r = (DxRenderer*)backend->self;
     if (w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > (int)r->width || y + h > (int)r->height) return -1;
+    const UINT n = r->supersample == 2 ? 2u : 1u;
+    w /= (int)n;
+    h /= (int)n;
+    if (w <= 0 || h <= 0) return -1;
     if (!r->show.res || w != r->show_w || h != r->show_h) {
         /* The window still has the last one; the one before that is free. */
         if (r->show_before.res) {
@@ -537,8 +545,8 @@ extern "C" int dx_renderer_show(GpuBackend* backend, int x, int y, int w, int h,
     dxr_scissor(r, 0, 0, w, h);
     l->SetPipelineState(r->show_pso);
     dxr_bind_root(r, DX_SRV_VRAM);
-    const UINT corner[2] = {(UINT)x, (UINT)y};
-    l->SetGraphicsRoot32BitConstants(0, 2, corner, 0);
+    const UINT corner[3] = {(UINT)x, (UINT)y, n};
+    l->SetGraphicsRoot32BitConstants(0, 3, corner, 0);
     l->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     l->DrawInstanced(3, 1, 0, 0);
     end_target(r);

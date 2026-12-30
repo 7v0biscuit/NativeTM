@@ -17,6 +17,7 @@
 #define HW_READ_SCALED(b, x, y, w, h, out) vk_renderer_read_scaled(b, x, y, w, h, out)
 #define HW_READ_PICTURE(b, x, y, w, h, out) vk_renderer_read_picture(b, x, y, w, h, out)
 #define HW_SHOW(b, x, y, w, h, out) vk_renderer_show(b, x, y, w, h, out)
+#define HW_SET_SUPERSAMPLE(b, n) vk_renderer_set_supersample(b, n)
 #define HW_READ_SHOWN(b, out) vk_renderer_read_shown(b, out)
 #define HW_WAITS(b) vk_renderer_waits(b)
 #define HW_REQUIRE_ENV "NATIVETM_REQUIRE_VULKAN"
@@ -28,6 +29,7 @@
 #define HW_READ_SCALED(b, x, y, w, h, out) dx_renderer_read_scaled(b, x, y, w, h, out)
 #define HW_READ_PICTURE(b, x, y, w, h, out) dx_renderer_read_picture(b, x, y, w, h, out)
 #define HW_SHOW(b, x, y, w, h, out) dx_renderer_show(b, x, y, w, h, out)
+#define HW_SET_SUPERSAMPLE(b, n) dx_renderer_set_supersample(b, n)
 #define HW_READ_SHOWN(b, out) dx_renderer_read_shown(b, out)
 #define HW_WAITS(b) dx_renderer_waits(b)
 #define HW_REQUIRE_ENV "NATIVETM_REQUIRE_D3D12"

@@ -23,6 +23,9 @@ int vk_renderer_lost(GpuBackend* backend);
 /* Copies a rectangle of the scaled image (scaled pixels) into a picture for
    the window and sends off everything drawn so far, waiting for none of it. */
 int vk_renderer_show(GpuBackend* backend, int x, int y, int w, int h, GpuShown* out);
+/* Anti-aliasing: with 2, the picture vk_renderer_show makes is half the size
+   of the area asked for, each pixel the average of a 2x2 block. 1: as drawn. */
+void vk_renderer_set_supersample(GpuBackend* backend, int n);
 /* The device a window needs to draw such a picture. -1 when it can't show any. */
 typedef struct {
     void *instance, *physical, *device;

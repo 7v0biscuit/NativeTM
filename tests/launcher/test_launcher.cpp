@@ -742,6 +742,15 @@ TEST(look_modern_keeps_the_defaults_and_playstation_turns_all_three_off) {
     CHECK(m.game_args() == want);
 }
 
+TEST(anti_aliasing_is_off_unless_chosen) {
+    Model m(false);
+    CHECK_EQ(m.option("anti-aliasing").value, 0);
+    CHECK(m.game_args().empty());
+    m.set_option("anti-aliasing", 1);
+    const std::vector<std::string> want = {"--anti-aliasing", "on"};
+    CHECK(m.game_args() == want);
+}
+
 TEST(frame_blending_is_off_unless_chosen) {
     Model m(false);
     CHECK_EQ(m.option("smoothing").value, 0);

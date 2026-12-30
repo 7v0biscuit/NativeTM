@@ -49,6 +49,7 @@ struct DxRenderer {
 
     DxTex show, show_before; /* the picture for the window, and the one of the last size */
     int show_w = 0, show_h = 0;
+    int supersample = 1; /* 2: the shown picture averages each 2x2 block */
     uint32_t show_serial = 0;
     bool show_used = false; /* the window has drawn this one before */
 

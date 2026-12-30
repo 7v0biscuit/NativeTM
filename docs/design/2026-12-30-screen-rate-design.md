@@ -18,6 +18,9 @@ everything here goes on top of that.
   screen (up to 240 Hz) with pictures that blend the game's last two frames.
 - **Modern rendering** on Vulkan and Direct3D 12: anti-aliasing, smooth
   texture filtering and texture replacement packs from the mods folder.
+  (Done: smooth textures as the Look choice *Smooth*, and anti-aliasing by 2x
+  supersampling. Multisampling is left out: the console's drawing reads back
+  what it drew, which multisampled VRAM would have to resolve on every read.)
 - **An in-game menu** over the game (resume, settings, quit to the menu), and
   settings grouped into fewer pages with a preview of what each one changes.
 

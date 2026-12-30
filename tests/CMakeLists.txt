@@ -660,6 +660,10 @@ if(NATIVETM_WINDOW AND NATIVETM_PLUGIN_CC)
                    ${player_image}/test.cue)
   set_tests_properties(player_passes_frame_blending PROPERTIES ENVIRONMENT "${player_env}"
                        FIXTURES_REQUIRED player_frames PASS_REGULAR_EXPRESSION "frame blending: window only")
+  add_test(NAME player_passes_anti_aliasing
+           COMMAND nativetm-player --headless --renderer software --frames 1 --anti-aliasing on ${player_image}/test.cue)
+  set_tests_properties(player_passes_anti_aliasing PROPERTIES ENVIRONMENT "${player_env}"
+                       FIXTURES_REQUIRED player_frames PASS_REGULAR_EXPRESSION "anti-aliasing: drawn at")
   add_test(NAME player_passes_smooth_textures
            COMMAND nativetm-player --headless --renderer software --frames 1 --smooth-textures on ${player_image}/test.cue)
   set_tests_properties(player_passes_smooth_textures PROPERTIES ENVIRONMENT "${player_env}"
@@ -777,7 +781,7 @@ add_executable(nativetm-launcher-snapshot launcher/snapshot.cpp)
 target_link_libraries(nativetm-launcher-snapshot PRIVATE nativetm_launcher nativetm_vehicles)
 add_test(NAME xmb_menu_draws_frames
          COMMAND nativetm-launcher-snapshot ${CMAKE_CURRENT_BINARY_DIR}/launcher_frames)
-set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 72 frames")
+set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 73 frames")
 # The menu is drawn on several threads: the same frames under a race checker.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   get_target_property(launcher_sources nativetm_launcher SOURCES)

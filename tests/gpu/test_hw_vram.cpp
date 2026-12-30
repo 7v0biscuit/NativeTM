@@ -134,6 +134,44 @@ static bool read_area(GpuBackend* b, int W, int H, std::vector<uint8_t>& out) {
     return true;
 }
 
+// A white triangle with a slanted edge, drawn at 2x and shown shrunk by
+// `shrink`. Counts the shown pixels that are neither black nor white.
+static int greys_along_an_edge(int shrink, int* white_corner) {
+    GpuBackend* b = hw_or_skip(2);
+    gpu_init(b);
+    full_area();
+    gpu_gp0_write(0x20FFFFFF);
+    gpu_gp0_write(gp_xy(0, 0));
+    gpu_gp0_write(gp_xy(100, 0));
+    gpu_gp0_write(gp_xy(0, 61));
+    HW_SET_SUPERSAMPLE(b, shrink);
+    GpuShown shown = {};
+    CHECK_EQ(HW_SHOW(b, 0, 0, 128 * 2, 64 * 2, &shown), 0);
+    const int w = 256 / shrink, h = 128 / shrink;
+    CHECK(shown.w == w && shown.h == h);
+    std::vector<uint8_t> got(size_t(w) * h * 4);
+    CHECK_EQ(HW_READ_SHOWN(b, got.data()), 0);
+    int greys = 0;
+    for (size_t i = 0; i < got.size(); i += 4) greys += got[i] > 20 && got[i] < 235;
+    *white_corner = got[0];
+    HW_SET_SUPERSAMPLE(b, 1);
+    gpu_init(nullptr);
+    HW_DESTROY(b);
+    return greys;
+}
+
+TEST(a_picture_shown_as_drawn_has_hard_edges) {
+    int corner = 0;
+    CHECK_EQ(greys_along_an_edge(1, &corner), 0);
+    CHECK(corner > 235);
+}
+
+TEST(a_supersampled_picture_averages_each_block) {
+    int corner = 0;
+    CHECK(greys_along_an_edge(2, &corner) > 20);
+    CHECK(corner > 235);
+}
+
 TEST(a_shown_picture_is_the_one_read_back) {
     for (int true_colour : {0, 1})
         for (int scale : {1, 3}) {

@@ -33,6 +33,9 @@
      --memcard1 FILE, --memcard2 FILE  memory card files (default memcard1.mcd
                          and memcard2.mcd here; created formatted if missing;
                          "none" for an empty slot)
+     --anti-aliasing on|off  draw at twice the resolution and show each pixel
+                           as the average of four, for smooth edges (Direct3D 12
+                           and Vulkan, resolution 4x or less; default off)
      --smooth-textures on|off  blend the nearest texels where a texture is
                            stretched (Direct3D 12 and Vulkan; default off)
      --true-textures on|off  textures lie flat on their surface instead of
@@ -178,12 +181,18 @@ static uint8_t* s_big; /* the picture at the renderer's resolution, BGRA */
 /* Shows a picture straight from the graphics card, when the window and the
    renderer share it. NULL when pictures go through memory. */
 static int (*s_show)(GpuBackend*, int, int, int, int, GpuShown*);
+/* Anti-aliasing: 2 when the game is drawn at twice the resolution asked for
+   and each shown pixel averages a 2x2 block, else 1. */
+static int s_supersample = 1;
+static const char* s_renderer_name;
+static void supersample_on(GpuBackend* b);
 
 static int picture_on_card(GpuShown* out) {
     const GpuDisplay d = shown_display();
     const int s = s_scale;
     if (!s_show || !d.enabled || d.depth24 || d.width <= 0 || d.height <= 0 || d.x + d.width > 1024 || d.y + d.height > 512)
         return 0;
+    supersample_on(gpu_backend());
     return s_show(gpu_backend(), d.x * s, d.y * s, d.width * s, d.height * s, out) == 0;
 }
 
@@ -618,6 +627,7 @@ static int usage(const char* prog) {
             "       [--frames N] [--dump DIR] [--dump-ram DIR] [--file-mods DIR] [--stats FILE] [--vehicle WHO=DIR] [--dump-every N] [--hash-every N]\n"
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off] [--true-textures on|off] [--smooth-textures on|off]\n"
+            "       [--anti-aliasing on|off]\n"
             "       [--game-logic original|60]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
             "       [--frame-limit on|off] [--smoothing blend|off] [--refresh-rate HZ] [--vsync on|off]\n"
@@ -715,6 +725,19 @@ static uint8_t* read_disc_file(PsxDisc* disc, const char* path, size_t* size) {
 
 /* The renderer make_renderer created last ("dx12", "vulkan", "software"). */
 static const char* s_renderer_name = "software";
+
+/* Tells the renderer in use how much to shrink the shown picture by. The
+   Direct3D 12 renderer moves to the window's device after it is made, so
+   this is done just before each picture. */
+static void supersample_on(GpuBackend* b) {
+#ifdef NATIVETM_HAVE_VULKAN
+    if (strcmp(s_renderer_name, "vulkan") == 0) vk_renderer_set_supersample(b, s_supersample);
+#endif
+#ifdef NATIVETM_HAVE_D3D12
+    if (strcmp(s_renderer_name, "dx12") == 0) dx_renderer_set_supersample(b, s_supersample);
+#endif
+    (void)b;
+}
 
 /* Creates the chosen renderer, or prints why it cannot and returns NULL. */
 static GpuBackend* make_renderer(const char* name, int scale, int true_colour) {
@@ -930,7 +953,7 @@ int main(int argc, char** argv) {
         "software"};
     const char* renderer = defaults[0];
     int scale = 4, true_colour = -1, renderer_chosen = 0, precise = -1, true_textures = 1, game_logic = 0;
-    int smooth_textures = 0;
+    int smooth_textures = 0, anti_aliasing = 0;
     const char* memcards[2] = {"memcard1.mcd", "memcard2.mcd"};
     int headless = 0, fullscreen = 0, filter_linear = 0;
     const char* screenshot = NULL;
@@ -1156,6 +1179,14 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "[nativetm] --game-logic needs original or 60\n");
                 return 1;
             }
+        } else if (strcmp(a, "--anti-aliasing") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "on") == 0) anti_aliasing = 1;
+            else if (strcmp(v, "off") == 0) anti_aliasing = 0;
+            else {
+                fprintf(stderr, "[nativetm] --anti-aliasing needs on or off\n");
+                return 1;
+            }
         } else if (strcmp(a, "--smooth-textures") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
             if (strcmp(v, "on") == 0) smooth_textures = 1;
@@ -1299,6 +1330,13 @@ int main(int argc, char** argv) {
         printf("[nativetm] memory card %d: %s\n", i + 1, card ? card : "none");
     }
     if (true_colour < 0) true_colour = scale > 1;
+    if (anti_aliasing && scale <= 4) {
+        scale *= 2;
+        s_supersample = 2;
+        printf("[nativetm] anti-aliasing: drawn at %dx, each pixel shown the average of four\n", scale);
+    } else if (anti_aliasing) {
+        printf("[nativetm] anti-aliasing works up to a resolution of 4x, so it is off at %dx\n", scale);
+    }
     GpuBackend* backend = make_renderer(renderer, scale, true_colour);
     for (size_t i = 1; !backend && !renderer_chosen && i < sizeof(defaults) / sizeof(defaults[0]); ++i) {
         if (strcmp(defaults[i], "software") == 0) {
