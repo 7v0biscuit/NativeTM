@@ -42,6 +42,8 @@ and memory cards. All five games share it.
 - **Vibration:** the controllers shake the way a DualShock did, in the games
   that use it. Checked in matches of Twisted Metal III, 4 and Small Brawl: each
   sets up its motors and runs them. Settings, Play, Vibration turns it off.
+- **Stick deadzone:** Settings, Play, Stick deadzone (5% to 25%) makes a
+  drifting stick read as centred, keeping full tilt and direction.
 - **In-game menu:** Escape, a controller's Home button, or Start and Select
   together open it over the game. Offline the game and its sound wait. Online
   the match goes on. It changes picture settings and the volume while you play

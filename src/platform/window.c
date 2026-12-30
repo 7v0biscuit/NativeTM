@@ -30,6 +30,7 @@ static float s_gain = 1.0f; /* window_set_volume, kept for streams opened later 
 static SDL_Texture* s_overlay; /* window_set_overlay: drawn over the picture */
 static int s_overlay_w, s_overlay_h, s_overlay_on;
 static int s_menu_keys;        /* window_menu_keys, since the last call */
+static int s_deadzone;         /* window_set_deadzone, percent */
 static FramePacer s_pacer;
 static uint64_t s_opened_ns;
 
@@ -301,10 +302,14 @@ void window_pads(WindowPad out[2]) {
             for (int k = 0; k < PAD_GP_COUNT; ++k) b[k] = SDL_GetGamepadButton(g, (SDL_GamepadButton)k) ? 1 : 0;
             p->buttons = pad_buttons_from_gamepad(b, SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
                                                   SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
-            p->lx = pad_axis_byte(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX));
-            p->ly = pad_axis_byte(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY));
-            p->rx = pad_axis_byte(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTX));
-            p->ry = pad_axis_byte(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTY));
+            int16_t lx = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX), ly = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY);
+            int16_t rx = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTX), ry = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTY);
+            pad_stick_deadzone(&lx, &ly, s_deadzone);
+            pad_stick_deadzone(&rx, &ry, s_deadzone);
+            p->lx = pad_axis_byte(lx);
+            p->ly = pad_axis_byte(ly);
+            p->rx = pad_axis_byte(rx);
+            p->ry = pad_axis_byte(ry);
             p->connected = 1;
         }
     }
@@ -487,6 +492,8 @@ void window_set_fullscreen(int on) {
     if (s_window) SDL_SetWindowFullscreen(s_window, on ? true : false);
 }
 
+
+void window_set_deadzone(int percent) { s_deadzone = percent < 0 ? 0 : percent > 90 ? 90 : percent; }
 
 void window_rumble(int pad, int small_motor, int large_motor) {
     static int was[2][2];

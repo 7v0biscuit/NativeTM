@@ -41,6 +41,11 @@ uint16_t pad_buttons_from_keys(const uint8_t* keys);
 uint16_t pad_buttons_from_gamepad(const uint8_t* buttons, int16_t left_trigger, int16_t right_trigger);
 /* A stick axis (-32768..32767) as the controller's byte (0x80 = centre). */
 uint8_t pad_axis_byte(int16_t v);
+/* A scaled radial deadzone on one stick (SDL axis values): a stick within
+   percent of full tilt from the centre, in any direction, reads as centred;
+   past it the distance is stretched so full tilt is still full tilt, and the
+   direction is kept. 0 leaves the stick alone. */
+void pad_stick_deadzone(int16_t* x, int16_t* y, int percent);
 
 #ifdef __cplusplus
 }

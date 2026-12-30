@@ -149,6 +149,33 @@ void Scene::draw_setting_art(Canvas& c, Rect r, const Option& o, float at, doubl
         line(c, x + w * slide, y + 4 * u_, x + w * slide, y + h * 0.5f, 7 * u_, kEmber, alpha);
         line(c, x + w * slide - gap, y + h * 0.5f, x + w * slide - gap, y + h - 4 * u_, 7 * u_, kEmber, alpha);
         big(choice == 1 ? "WHOLE" : "CAN TEAR", mx, r.y + r.h - 16 * u_, 20 * u_, 1.f);
+    } else if (key == "vibration") {
+        // A controller, shaking when it's allowed to, with lines either side.
+        const bool on = choice == 1;
+        const float shake = on && !still_ ? 3 * u_ * std::sin(t * 40.f) : 0.f;
+        const float w = 150 * u_, h = 64 * u_, x = mx - w * 0.5f + shake, y = r.y + r.h * 0.42f - h * 0.5f;
+        fill_round_rect(c, {x, y, w, h}, 22 * u_, kInk, 0.85f * alpha);
+        fill_round_rect(c, {x + 6 * u_, y + h * 0.55f, 40 * u_, h * 0.75f}, 18 * u_, kInk, 0.85f * alpha);
+        fill_round_rect(c, {x + w - 46 * u_, y + h * 0.55f, 40 * u_, h * 0.75f}, 18 * u_, kInk, 0.85f * alpha);
+        if (on)
+            for (int side = -1; side <= 1; side += 2)
+                for (int k = 0; k < 3; ++k) {
+                    const float lx = mx + side * (w * 0.5f + (14 + 9 * k) * u_);
+                    line(c, lx, y + 8 * u_, lx, y + h - 8 * u_, 2.5f * u_, kEmber, (0.9f - 0.25f * k) * alpha);
+                }
+        big(on ? "ON" : "OFF", mx, r.y + r.h - 16 * u_, 20 * u_, 1.f);
+    } else if (key == "deadzone") {
+        // The stick's circle, with the part that reads as centre shaded, and
+        // the stick wandering a little: inside the shading it counts for nothing.
+        const float rad = r.h * 0.32f, cx = mx, cy = r.y + r.h * 0.45f;
+        stroke_circle(c, cx, cy, rad, 2 * u_, kInk, 0.5f * alpha);
+        const float dz = rad * float(choice) * 0.05f;
+        if (dz > 0) fill_circle(c, cx, cy, dz, kEmber, 0.35f * alpha);
+        const float wander = still_ ? 0.6f : 0.5f + 0.5f * std::sin(t * 1.3f);
+        const float sx = cx + rad * 0.18f * wander, sy = cy - rad * 0.1f * wander;
+        const bool counted = std::hypot(sx - cx, sy - cy) > dz;
+        fill_circle(c, sx, sy, 7 * u_, counted ? kHot : kInk, alpha);
+        big(choice == 0 ? "OFF" : (std::to_string(choice * 5) + "%").c_str(), mx, r.y + r.h - 16 * u_, 20 * u_, 1.f);
     } else if (key == "volume") {
         // Ten bars rising left to right, lit up to the chosen level.
         const float w = 190 * u_, x0 = mx - w * 0.5f, base = r.y + r.h * 0.68f, step = w / 10;

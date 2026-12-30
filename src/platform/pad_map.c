@@ -1,5 +1,7 @@
 #include "pad_map.h"
 
+#include <math.h>
+
 #define TRIGGER_PRESS 10923 /* a third of the way down */
 
 static const struct { int key; uint16_t button; } k_keys[] = {
@@ -37,3 +39,19 @@ uint16_t pad_buttons_from_gamepad(const uint8_t* buttons, int16_t left_trigger, 
 }
 
 uint8_t pad_axis_byte(int16_t v) { return (uint8_t)(((int32_t)v + 32768) >> 8); }
+
+void pad_stick_deadzone(int16_t* x, int16_t* y, int percent) {
+    if (percent <= 0) return;
+    if (percent > 90) percent = 90;
+    const double fx = *x / 32767.0, fy = *y / 32767.0;
+    const double m = sqrt(fx * fx + fy * fy), dz = percent / 100.0;
+    if (m <= dz) {
+        *x = *y = 0;
+        return;
+    }
+    double k = (m - dz) / (1.0 - dz);
+    if (k > 1.0) k = 1.0;
+    const double sx = fx / m * k * 32767.0, sy = fy / m * k * 32767.0;
+    *x = (int16_t)lround(sx < -32768.0 ? -32768.0 : sx > 32767.0 ? 32767.0 : sx);
+    *y = (int16_t)lround(sy < -32768.0 ? -32768.0 : sy > 32767.0 ? 32767.0 : sy);
+}

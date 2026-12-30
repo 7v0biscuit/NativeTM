@@ -100,6 +100,8 @@ void window_size(int* w, int* h);
 /* Settings changed while playing. */
 void window_set_filter(int linear);
 void window_set_fullscreen(int on);
+/* Stick deadzone in percent of full tilt (0: none); see pad_stick_deadzone. */
+void window_set_deadzone(int percent);
 /* Shakes controller 0 or 1: the small motor (0 or 255) and the large one
    (0 to 255), for about a tenth of a second unless called again. */
 void window_rumble(int pad, int small_motor, int large_motor);

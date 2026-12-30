@@ -221,6 +221,7 @@ longer in the launcher and are here for testing only.
 | `--smooth-textures on` / `off` | Blend the four nearest texels where a texture is stretched, instead of showing square texels as the console did (default off). Transparent texels are left out of the blend, so edges stay clean. Direct3D 12 and Vulkan. |
 | `--anti-aliasing on` / `off` | Smooth jagged edges (default off): the game is drawn at twice `--scale` and each pixel shown is the average of a 2×2 block. Works with `--scale` 4 or less. Direct3D 12 and Vulkan. |
 | `--volume N` | Sound volume, 0 to 100 (default 100). |
+| `--deadzone N` | Ignore stick movement within N% of the centre, for a controller that drifts (default 0, at most 50). Past it the stick is stretched so full tilt is still full tilt, in the same direction. |
 | `--vibration on` / `off` | Let the game shake your controllers, as a DualShock did (default on). Twisted Metal III, 4 and Small Brawl use it. |
 | `--settings-out FILE` | Write the settings changed in the in-game menu to FILE, one `key=value` line each, when the game ends. The player passes this and the launcher keeps the changes. |
 | `--texture-pack DIR` | Draw the PNGs in DIR in place of the textures they are named for (Direct3D 12 and Vulkan). The player adds `mods/<game>/textures/` by itself. See [texture packs](modding.md#texture-packs). |

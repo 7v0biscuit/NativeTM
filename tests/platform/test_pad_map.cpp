@@ -1,4 +1,6 @@
 // Host input to controller buttons: keyboard and gamepad defaults.
+#include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 #include "../testing.h"
@@ -36,6 +38,51 @@ TEST(stick_axes_to_bytes) {
     CHECK_EQ(int(pad_axis_byte(-32768)), 0x00);
     CHECK_EQ(int(pad_axis_byte(0)), 0x80);
     CHECK_EQ(int(pad_axis_byte(32767)), 0xFF);
+}
+
+TEST(no_deadzone_leaves_the_stick_alone) {
+    int16_t x = 1200, y = -800;
+    pad_stick_deadzone(&x, &y, 0);
+    CHECK_EQ(int(x), 1200);
+    CHECK_EQ(int(y), -800);
+}
+
+TEST(a_stick_inside_the_deadzone_reads_centred) {
+    // 10%: a drifting stick a little off centre, in any direction.
+    int16_t x = 2000, y = -2000;  // about 8.6% of full tilt
+    pad_stick_deadzone(&x, &y, 10);
+    CHECK_EQ(int(x), 0);
+    CHECK_EQ(int(y), 0);
+    x = 0; y = 3000;  // about 9.2%
+    pad_stick_deadzone(&x, &y, 10);
+    CHECK_EQ(int(x), 0);
+    CHECK_EQ(int(y), 0);
+}
+
+TEST(outside_the_deadzone_the_stick_still_reaches_full_tilt) {
+    int16_t x = 32767, y = 0;
+    pad_stick_deadzone(&x, &y, 20);
+    CHECK_EQ(int(x), 32767);
+    CHECK_EQ(int(y), 0);
+    x = -32768; y = 0;
+    pad_stick_deadzone(&x, &y, 20);
+    CHECK(x <= -32767);
+    // Just outside the edge starts near zero, not with a jump.
+    x = int16_t(0.21 * 32767); y = 0;
+    pad_stick_deadzone(&x, &y, 20);
+    CHECK(x > 0 && x < 1000);
+}
+
+TEST(the_deadzone_keeps_the_direction) {
+    // Radial: a diagonal stays diagonal (an axis-by-axis deadzone would bend it).
+    int16_t x = 12000, y = 12000;
+    pad_stick_deadzone(&x, &y, 25);
+    CHECK(x > 0);
+    CHECK(std::abs(int(x) - int(y)) <= 1);
+    int16_t a = 30000, b = 3000;  // mostly right, a little down
+    pad_stick_deadzone(&a, &b, 25);
+    CHECK(b > 0);  // the small part is kept, not cut to zero
+    CHECK(std::fabs(std::atan2(double(b), double(a)) - std::atan2(3000.0, 30000.0)) < 0.01);
 }
 
 int main() { return run_all_tests(); }

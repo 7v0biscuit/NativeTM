@@ -184,7 +184,7 @@ int main(int argc, char** argv) {
     shot("surprise", page(Model::kGames, 0, 5));
     shot("add-disc", page(Model::kGames, 0, 6));
     shot("games-menu", page(Model::kGames, 0, 1), [](Model& m, SceneState&) { m.input(Input::options); });
-    for (const char* key : {"renderer", "fullscreen", "widescreen", "scale", "anti-aliasing", "filter", "look", "volume", "game-logic", "smoothing", "vsync",
+    for (const char* key : {"renderer", "fullscreen", "widescreen", "scale", "anti-aliasing", "filter", "look", "volume", "vibration", "deadzone", "game-logic", "smoothing", "vsync",
                             "late-input", "motion", "updates", "rebuild"})
         shot(std::string("set-") + key, settings(key));
     shot("settings-open", settings("scale", 7));

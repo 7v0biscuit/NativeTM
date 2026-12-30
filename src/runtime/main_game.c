@@ -35,6 +35,7 @@
                          "none" for an empty slot)
      --volume N          sound volume, 0 to 100 (default 100)
      --vibration on|off  let the game shake the controllers (default on)
+     --deadzone N        ignore stick movement within N% of the centre (default 0)
      --settings-out FILE write the settings changed in the in-game menu (key=value)
      --texture-pack DIR  draw the PNGs in DIR in place of the textures they are
                          named for (Direct3D 12 and Vulkan)
@@ -881,6 +882,7 @@ static int usage(const char* prog) {
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off] [--true-textures on|off] [--smooth-textures on|off]\n"
             "       [--anti-aliasing on|off] [--texture-pack DIR] [--dump-textures DIR] [--volume N] [--vibration on|off]\n"
+           "       [--deadzone N]\n"
             "       [--game-logic original|60]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
             "       [--frame-limit on|off] [--smoothing blend|off] [--refresh-rate HZ] [--vsync on|off]\n"
@@ -1210,6 +1212,7 @@ int main(int argc, char** argv) {
     const char* texture_pack = NULL;
     int volume = 100;
     int vibration = 1;
+    int deadzone = 0;
     const char* dump_textures = NULL;
     const char* memcards[2] = {"memcard1.mcd", "memcard2.mcd"};
     int headless = 0, fullscreen = 0, filter_linear = 0;
@@ -1444,6 +1447,13 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "[nativetm] --anti-aliasing needs on or off\n");
                 return 1;
             }
+        } else if (strcmp(a, "--deadzone") == 0 && i + 1 < argc) {
+            char* end = NULL;
+            deadzone = (int)strtol(argv[++i], &end, 10);
+            if (!end || *end || deadzone < 0 || deadzone > 50) {
+                fprintf(stderr, "[nativetm] --deadzone needs a percent from 0 to 50\n");
+                return 1;
+            }
         } else if (strcmp(a, "--vibration") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
             if (strcmp(v, "on") == 0) vibration = 1;
@@ -1643,6 +1653,8 @@ int main(int argc, char** argv) {
     window_set_volume(volume);
     if (volume != 100) printf("[nativetm] volume %d%%\n", volume);
     s_vibration = vibration;
+    window_set_deadzone(deadzone);
+    if (deadzone) printf("[nativetm] stick deadzone %d%%\n", deadzone);
     if (!vibration) printf("[nativetm] vibration off\n");
     if (texture_pack) {
         const int n = texpack_open(texture_pack);
