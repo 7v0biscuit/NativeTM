@@ -67,11 +67,14 @@ The hardware renderers keep the replacements they are using in one texture
 array: 32 layers of 1024 x 1024 (smaller images are scaled up when stored),
 reused least recently drawn first, so a pack can be any size while graphics
 memory stays at 128 MB. Each vertex carries the layer of its texture's
-replacement, or none. The draw shader then samples the replacement, smoothly,
-at the texel position the console would read (the texture window applied),
-in place of the page; its alpha decides transparency, and the original
-texel's top bit still decides semi-transparency and the mask, so the game's
-blending is kept.
+replacement, or none. The draw shader then reads the replacement at the texel
+position the console would read (the texture window applied), in place of
+the page: with sharp textures the replacement pixel at the console's own
+sample point, so a pack of the pages as they are draws exactly as the game
+(checked pixel for pixel in a Twisted Metal match); with smooth textures
+(Look: Smooth) filtered at the middle of what the pixel covers. Its alpha
+decides transparency, and the original texel's top bit still decides
+semi-transparency and the mask, so the game's blending is kept.
 
 Hashes are worked out from the front end's copy of video memory and kept per
 page and per palette row until something writes over them (an upload, a copy

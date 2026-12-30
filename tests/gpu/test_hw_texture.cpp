@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "hw_scenes.h"
+#include "texdump.h"
 #include "texkey.h"
 #include "texpack.h"
 
@@ -246,6 +247,21 @@ void put(const fs::path& d, uint32_t page, uint16_t clut, int r, int g, int b, i
     stbi_write_png((d / name).string().c_str(), 256, 256, 4, px.data(), 256 * 4);
 }
 
+// The page as it is drawn with this palette, unchanged, at `size` pixels.
+void put_same(const fs::path& d, uint32_t page, uint16_t clut, int size) {
+    TexKey k{};
+    texkey_of(uint16_t(page), clut, &k);
+    char name[40];
+    texkey_name(&k, name);
+    std::vector<uint8_t> page_px(256 * 256 * 4), px(size_t(size) * size * 4);
+    texdump_decode(uint16_t(page), clut, page_px.data());
+    const int f = size / 256;
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x)
+            for (int c = 0; c < 4; ++c) px[(size_t(y) * size + x) * 4 + c] = page_px[(size_t(y / f) * 256 + x / f) * 4 + c];
+    stbi_write_png((d / name).string().c_str(), size, size, 4, px.data(), size * 4);
+}
+
 // The 5-bit colour of native pixel (x, y) at 1x.
 int pixel(GpuBackend* b, int x, int y) {
     uint8_t px[4];
@@ -270,6 +286,33 @@ TEST(a_pack_texture_replaces_the_page) {
     texpack_close();
     gpu_init(nullptr);
     HW_DESTROY(b);
+}
+
+// With sharp textures, a pack of the pages as they are (at 1x and at 4x)
+// draws exactly as the original, on sprites and on slanted polygons.
+TEST(an_unchanged_pack_draws_exactly_as_the_original) {
+    for (int size : {256, 1024}) {
+        check_matches_soft([size] {
+            full_area();
+            load_textures();
+            auto d = pack::folder();
+            pack::put_same(d, texpage(kPage4, 0), kClut4, size);
+            pack::put_same(d, texpage(kPage8, 1), kClut8, size);
+            pack::put_same(d, texpage(kPage15, 2), 0, size);
+            texpack_open(d.string().c_str());
+            gpu_gp0_write(0xE1000000 | texpage(kPage4, 0));
+            sprite(0x65808080, 0, 0, 64, 64, 0, 0, kClut4);
+            const int xy[8] = {0, 100, 120, 90, 10, 220, 140, 230};
+            const int uv[8] = {0, 0, 63, 0, 0, 63, 63, 63};
+            tex_quad(0x2D808080, xy, uv, kClut4, texpage(kPage4, 0));
+            const int xy2[8] = {160, 100, 300, 110, 150, 230, 290, 240};
+            tex_quad(0x2D808080, xy2, uv, kClut8, texpage(kPage8, 1));
+            const int xy3[8] = {320, 100, 460, 95, 330, 235, 470, 225};
+            const int uv3[8] = {20, 10, 200, 0, 0, 250, 255, 255};
+            tex_quad(0x2D808080, xy3, uv3, 0, texpage(kPage15, 2));
+            texpack_close();
+        });
+    }
 }
 
 TEST(another_palette_draws_as_the_original) {

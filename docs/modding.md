@@ -325,9 +325,11 @@ and Vulkan renderers; the software renderer always shows the original.
 or in the player's settings file) and play through the parts you want to
 change. Each texture is saved once, the first time it is drawn, as a 256 x 256
 PNG. Copy the ones you want into the pack folder, keep their names, and draw
-over them. You can save them bigger: 512, 1024 or 2048 pixels square, all
-drawn smoothly. Pixels with less than half alpha are left undrawn, so you can
-cut shapes out.
+over them. You can save them bigger: 512, 1024 or 2048 pixels square, and the
+extra detail shows at higher resolutions. With Look set to *Modern* the
+pictures are drawn sharp, so a pack that keeps a page as it is draws exactly
+like the game; with *Smooth* they are filtered. Pixels with less than half
+alpha are left undrawn, so you can cut shapes out.
 
 **What a texture is.** The PlayStation keeps textures in pages of 256 x 256
 texels, and a page usually holds several textures side by side: parts of a

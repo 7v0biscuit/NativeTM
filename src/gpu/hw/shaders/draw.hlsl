@@ -139,12 +139,22 @@ float4 ps_main(VsOut i) : SV_Target {
         uint bit15;   // its mask / semi-transparency bit
         uint layer = i.info.w;
         if (layer != 0u) {
-            // The pack's picture of the page, sampled smoothly at the middle
-            // of what this pixel covers. Its alpha decides what is drawn; the
-            // page's own texel still gives the bit, so blending is kept.
+            // The pack's picture of the page (4 pixels to a texel): with sharp
+            // textures the pixel at the console's own sample point, so a pack
+            // of the pages as they are draws exactly as the game; with smooth
+            // ones, filtered at the middle of what this pixel covers. Its alpha
+            // decides what is drawn; the page's own texel still gives the bit,
+            // so blending is kept.
             float2 uvf = uv + 0.0001;
-            float2 pos = (float2(window_texel(uvf, i.info.y)) + frac(uvf) + 0.5 / float(scale)) / 256.0;
-            float4 rp = replacements.SampleLevel(replacement_sampler, float3(pos, float(layer - 1u)), 0.0);
+            uint2 wt = window_texel(uvf, i.info.y);
+            float4 rp;
+            if (smooth_tex != 0u) {
+                float2 pos = (float2(wt) + frac(uvf) + 0.5 / float(scale)) / 256.0;
+                rp = replacements.SampleLevel(replacement_sampler, float3(pos, float(layer - 1u)), 0.0);
+            } else {
+                int2 at = int2(wt) * 4 + clamp(int2(floor(frac(uvf) * 4.0)), 0, 3);
+                rp = replacements.Load(int4(at, int(layer - 1u), 0));
+            }
             if (rp.a < 0.5) discard;
             c5 = rp.rgb * 31.0;
             bit15 = fetch_texel(uv, page, clut, i.info.y) & 0x8000u;

@@ -39,6 +39,11 @@ and memory cards. All five games share it.
 - **Graphics:** Direct3D 12, Vulkan and a software renderer, up to 8 times the
   original resolution, true 16:9, steady models and textures drawn in
   perspective.
+- **Texture packs:** `--dump-textures` saves every texture a game draws, and
+  PNGs in `mods/<game>/textures/` replace them, at up to 8 times their size, in
+  Direct3D 12 and Vulkan. Checked in a Twisted Metal match: a pack of the
+  dumped pages as they are draws the same picture pixel for pixel, and one
+  changed page shows only where that page is drawn.
 - **Timing:** each game runs at its original speed, and every picture shown is
   one the game drew. The Game logic setting can run the game's own updates 60
   times a second, with a file of corrections per game
