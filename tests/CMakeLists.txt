@@ -349,6 +349,10 @@ add_executable(test_texdump gpu/test_texdump.cpp)
 target_link_libraries(test_texdump PRIVATE nativetm_gpu)
 target_include_directories(test_texdump PRIVATE ${PROJECT_SOURCE_DIR}/third_party/stb)
 add_test(NAME texdump COMMAND test_texdump)
+add_executable(test_texpack gpu/test_texpack.cpp)
+target_link_libraries(test_texpack PRIVATE nativetm_gpu)
+target_include_directories(test_texpack PRIVATE ${PROJECT_SOURCE_DIR}/third_party/stb)
+add_test(NAME texpack COMMAND test_texpack)
 
 # Headless launcher: a program that draws a rectangle through a DMA linked
 # list every frame; the second dumped frame must show it.
