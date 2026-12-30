@@ -159,6 +159,53 @@ TEST(game_switches_pad_to_analog) {
     CHECK_EQ(int(r[8]), 0x20);
 }
 
+TEST(game_drives_the_vibration_motors) {
+    start();
+    RtPad p = pad_with(0);
+    rt_set_pad(0, &p);
+    uint8_t small_motor = 9, large_motor = 9;
+    rt_pad_rumble(0, &small_motor, &large_motor);
+    CHECK_EQ(int(small_motor), 0);
+    CHECK_EQ(int(large_motor), 0);
+    exchange(0, {0x01, 0x43, 0x00, 0x01, 0x00});                         // config mode
+    exchange(0, {0x01, 0x44, 0x00, 0x01, 0x03, 0, 0, 0, 0});             // analog
+    auto r = exchange(0, {0x01, 0x4D, 0x00, 0x00, 0x01, 0xFF, 0xFF, 0xFF, 0xFF});  // byte 1 small_motor, byte 2 large_motor
+    CHECK_EQ(int(r[3]), 0xFF);  // the mapping before: none
+    exchange(0, {0x01, 0x43, 0x00, 0x00, 0x00, 0, 0, 0, 0});             // leave config mode
+    exchange(0, {0x01, 0x42, 0x00, 0x01, 0xC0, 0, 0, 0, 0});
+    rt_pad_rumble(0, &small_motor, &large_motor);
+    CHECK_EQ(int(small_motor), 255);
+    CHECK_EQ(int(large_motor), 0xC0);
+    exchange(0, {0x01, 0x42, 0x00, 0x00, 0x00, 0, 0, 0, 0});
+    rt_pad_rumble(0, &small_motor, &large_motor);
+    CHECK_EQ(int(small_motor), 0);
+    CHECK_EQ(int(large_motor), 0);
+    // A second mapping read back returns what the game set.
+    exchange(0, {0x01, 0x43, 0x00, 0x01, 0x00});
+    r = exchange(0, {0x01, 0x4D, 0x00, 0x00, 0x01, 0xFF, 0xFF, 0xFF, 0xFF});
+    CHECK_EQ(int(r[3]), 0x00);
+    CHECK_EQ(int(r[4]), 0x01);
+}
+
+TEST(motors_stay_off_without_a_mapping) {
+    start();
+    RtPad p = pad_with(0);
+    rt_set_pad(0, &p);
+    exchange(0, {0x01, 0x43, 0x00, 0x01, 0x00});
+    exchange(0, {0x01, 0x44, 0x00, 0x01, 0x03, 0, 0, 0, 0});
+    exchange(0, {0x01, 0x43, 0x00, 0x00, 0x00, 0, 0, 0, 0});
+    exchange(0, {0x01, 0x42, 0x00, 0xFF, 0xFF, 0, 0, 0, 0});
+    uint8_t small_motor = 9, large_motor = 9;
+    rt_pad_rumble(0, &small_motor, &large_motor);
+    CHECK_EQ(int(small_motor), 0);
+    CHECK_EQ(int(large_motor), 0);
+    // Pulling the controller out stops the motors and forgets the mapping.
+    RtPad gone{};
+    rt_set_pad(0, &gone);
+    rt_pad_rumble(0, &small_motor, &large_motor);
+    CHECK_EQ(int(small_motor + large_motor), 0);
+}
+
 TEST(new_memory_card_is_formatted_and_saved) {
     start();
     fs::path path = card_path("nativetm_card_new.mcd");

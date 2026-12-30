@@ -34,6 +34,7 @@
                          and memcard2.mcd here; created formatted if missing;
                          "none" for an empty slot)
      --volume N          sound volume, 0 to 100 (default 100)
+     --vibration on|off  let the game shake the controllers (default on)
      --settings-out FILE write the settings changed in the in-game menu (key=value)
      --texture-pack DIR  draw the PNGs in DIR in place of the textures they are
                          named for (Direct3D 12 and Vulkan)
@@ -180,6 +181,7 @@ static uint8_t s_rgb[GPU_FRAME_MAX_BYTES];
 
 #ifdef NATIVETM_HAVE_WINDOW
 static int s_window_open;
+static int s_vibration = 1; /* --vibration */
 static int s_frame_limit_on = 1;
 static const char* s_screenshot;
 /* The hardware renderer's scaled read-back, or NULL for the software one. */
@@ -690,7 +692,11 @@ static void ingame_frame(void) {
             return;
         }
         /* Offline the game waits here until the menu closes. */
-        if (s_window_open) window_pause_sound(1);
+        if (s_window_open) {
+            window_pause_sound(1);
+            window_rumble(0, 0, 0);
+            window_rumble(1, 0, 0);
+        }
         for (;;) {
             ++s_input_tick;
             if (s_window_open && window_poll()) {
@@ -801,6 +807,16 @@ static void on_frame(void) {
     }
 #ifdef NATIVETM_HAVE_WINDOW
     ingame_frame();
+    if (s_window_open && s_vibration) {
+        /* Each controller shakes as the game drives its port: online this
+           player's controller is the port they play on. */
+        for (int pad = 0; pad < 2; ++pad) {
+            const int port = s_online ? (pad == 0 ? s_online - 1 : -1) : pad;
+            uint8_t small_motor = 0, large_motor = 0;
+            if (port >= 0) rt_pad_rumble(port, &small_motor, &large_motor);
+            window_rumble(pad, small_motor, large_motor);
+        }
+    }
 #endif
     if (s_online) online_frame();
     menu_frame();
@@ -864,7 +880,7 @@ static int usage(const char* prog) {
             "       [--frames N] [--dump DIR] [--dump-ram DIR] [--file-mods DIR] [--stats FILE] [--vehicle WHO=DIR] [--dump-every N] [--hash-every N]\n"
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off] [--true-textures on|off] [--smooth-textures on|off]\n"
-            "       [--anti-aliasing on|off] [--texture-pack DIR] [--dump-textures DIR] [--volume N]\n"
+            "       [--anti-aliasing on|off] [--texture-pack DIR] [--dump-textures DIR] [--volume N] [--vibration on|off]\n"
             "       [--game-logic original|60]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
             "       [--frame-limit on|off] [--smoothing blend|off] [--refresh-rate HZ] [--vsync on|off]\n"
@@ -1193,6 +1209,7 @@ int main(int argc, char** argv) {
     int smooth_textures = 0, anti_aliasing = 0;
     const char* texture_pack = NULL;
     int volume = 100;
+    int vibration = 1;
     const char* dump_textures = NULL;
     const char* memcards[2] = {"memcard1.mcd", "memcard2.mcd"};
     int headless = 0, fullscreen = 0, filter_linear = 0;
@@ -1427,6 +1444,14 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "[nativetm] --anti-aliasing needs on or off\n");
                 return 1;
             }
+        } else if (strcmp(a, "--vibration") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "on") == 0) vibration = 1;
+            else if (strcmp(v, "off") == 0) vibration = 0;
+            else {
+                fprintf(stderr, "[nativetm] --vibration needs on or off\n");
+                return 1;
+            }
         } else if (strcmp(a, "--settings-out") == 0 && i + 1 < argc) {
             s_settings_out = argv[++i];
         } else if (strcmp(a, "--volume") == 0 && i + 1 < argc) {
@@ -1617,6 +1642,8 @@ int main(int argc, char** argv) {
     if (smooth_textures) printf("[nativetm] smooth textures on (Direct3D 12 and Vulkan)\n");
     window_set_volume(volume);
     if (volume != 100) printf("[nativetm] volume %d%%\n", volume);
+    s_vibration = vibration;
+    if (!vibration) printf("[nativetm] vibration off\n");
     if (texture_pack) {
         const int n = texpack_open(texture_pack);
         if (n < 0)

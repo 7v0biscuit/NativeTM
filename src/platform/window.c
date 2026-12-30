@@ -488,6 +488,17 @@ void window_set_fullscreen(int on) {
 }
 
 
+void window_rumble(int pad, int small_motor, int large_motor) {
+    static int was[2][2];
+    if (pad < 0 || pad > 1 || !s_gamepads[pad]) return;
+    if (!small_motor && !large_motor && !was[pad][0] && !was[pad][1]) return;
+    /* The large motor shakes slowly, the small one fast; each call lasts a
+       little longer than a frame so the motors never stop between them. */
+    SDL_RumbleGamepad(s_gamepads[pad], (Uint16)(large_motor * 257), (Uint16)(small_motor * 257), (small_motor || large_motor) ? 100 : 0);
+    was[pad][0] = small_motor;
+    was[pad][1] = large_motor;
+}
+
 void window_pause_sound(int paused) {
     if (!s_audio) return;
     if (paused) SDL_PauseAudioStreamDevice(s_audio);

@@ -763,6 +763,15 @@ TEST(ingame_changes_skip_what_they_do_not_know) {
     CHECK_EQ(m.option("game-logic").value, 0);
 }
 
+TEST(vibration_is_on_unless_chosen) {
+    Model m(false);
+    CHECK_EQ(m.option("vibration").value, 1);
+    CHECK(m.game_args().empty());
+    m.set_option("vibration", 0);
+    const std::vector<std::string> want = {"--vibration", "off"};
+    CHECK(m.game_args() == want);
+}
+
 TEST(volume_is_full_unless_chosen) {
     Model m(false);
     CHECK_EQ(m.option("volume").value, 10);
@@ -1548,7 +1557,7 @@ TEST(settings_tabs_match_the_in_game_menu) {
     };
     const std::vector<std::string> picture = {"renderer", "fullscreen", "widescreen", "filter", "scale",
                                               "anti-aliasing", "look", "smoothing", "vsync"};
-    const std::vector<std::string> play = {"late-input", "game-logic", "volume", "online-vehicles", "gamepad", "keyboard"};
+    const std::vector<std::string> play = {"late-input", "game-logic", "volume", "online-vehicles", "vibration", "gamepad", "keyboard"};
     const std::vector<std::string> launcher = {"motion", "updates", "rebuild", "reset"};
     CHECK(on_tab(0) == picture);
     CHECK(on_tab(1) == play);

@@ -19,7 +19,7 @@ Icon setting_icon(const char* key) {
     static const Pair pairs[] = {
         {"renderer", Icon::monitor},     {"scale", Icon::resolution},   {"anti-aliasing", Icon::pixels},   {"widescreen", Icon::widescreen},
         {"filter", Icon::pixels},        {"fullscreen", Icon::fullscreen},
-        {"smoothing", Icon::motion},     {"vsync", Icon::motion},     {"late-input", Icon::bolt},     {"volume", Icon::sound},
+        {"smoothing", Icon::motion},     {"vsync", Icon::motion},     {"late-input", Icon::bolt},     {"volume", Icon::sound},       {"vibration", Icon::gamepad},
         {"look", Icon::colour},          {"game-logic", Icon::gauge},
         {"motion", Icon::monitor},       {"updates", Icon::import},     {"rebuild", Icon::wrench},        {"online-vehicles", Icon::car},
     };
@@ -126,6 +126,8 @@ Model::Model(bool windows) {
          "Everything shown is somewhere the game really put it, one game update later.",
          "--smoothing", {{"Off", "off"}, {"On", "blend"}}, 0, 0, false},
         {"vsync", "Vertical sync", "Stops the picture tearing in two on fast turns. It can add a little delay.", "--vsync", on_off, 0, 0, false},
+        {"vibration", "Vibration", "Lets the game shake your controller, as a DualShock did, in the games that use it.",
+         "--vibration", on_off, 1, 1, false},
         {"volume", "Volume", "How loud the game is: its music, engines and weapons.", "--volume",
          {{"Off", "0"}, {"10%", "10"}, {"20%", "20"}, {"30%", "30"}, {"40%", "40"}, {"50%", "50"},
           {"60%", "60"}, {"70%", "70"}, {"80%", "80"}, {"90%", "90"}, {"100%", "100"}}, 10, 10, false},
@@ -203,7 +205,7 @@ std::vector<Item> Model::items(int category) const {
             {{"Screen", {"renderer", "fullscreen", "widescreen", "filter"}},
              {"Detail", {"scale", "anti-aliasing", "look"}},
              {"Motion", {"smoothing", "vsync"}}},
-            {{"Response", {"late-input", "game-logic"}}, {"Sound", {"volume"}}, {"Online", {"online-vehicles"}}},
+            {{"Response", {"late-input", "game-logic"}}, {"Sound", {"volume"}}, {"Online", {"online-vehicles"}}, {"Your controls", {"vibration"}}},
             {{"This menu", {"motion", "updates"}}, {"Games", {"rebuild"}}}};
         const int t = tab_[kSettings];
         for (const Group& group : tabs_of[t]) {

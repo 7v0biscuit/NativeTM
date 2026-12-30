@@ -328,6 +328,9 @@ typedef struct {
 } RtPad;
 /* What the controller in port 0 or 1 is doing now. */
 void rt_set_pad(int port, const RtPad* pad);
+/* How hard the game is running port 0 or 1's vibration motors (DualShock):
+   the small motor is 0 or 255, the large one 0 to 255. Both 0 when the game never set them. */
+void rt_pad_rumble(int port, uint8_t* small_motor, uint8_t* large_motor);
 /* Puts a memory card backed by `path` (created and formatted if missing)
    in slot 0 or 1, or removes it (NULL). Returns 0 on success. */
 int rt_memcard_attach(int slot, const char* path);

@@ -39,6 +39,9 @@ and memory cards. All five games share it.
 - **Graphics:** Direct3D 12, Vulkan and a software renderer, up to 8 times the
   original resolution, true 16:9, steady models and textures drawn in
   perspective.
+- **Vibration:** the controllers shake the way a DualShock did, in the games
+  that use it. Checked in matches of Twisted Metal III, 4 and Small Brawl: each
+  sets up its motors and runs them. Settings, Play, Vibration turns it off.
 - **In-game menu:** Escape, a controller's Home button, or Start and Select
   together open it over the game. Offline the game and its sound wait. Online
   the match goes on. It changes picture settings and the volume while you play

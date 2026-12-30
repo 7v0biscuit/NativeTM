@@ -696,6 +696,10 @@ if(NATIVETM_WINDOW AND NATIVETM_PLUGIN_CC)
                    ${player_image}/test.cue)
   set_tests_properties(player_passes_dump_textures PROPERTIES ENVIRONMENT "${player_env}"
                        FIXTURES_REQUIRED player_frames PASS_REGULAR_EXPRESSION "dumping textures to")
+  add_test(NAME player_passes_vibration
+           COMMAND nativetm-player --headless --renderer software --frames 1 --vibration off ${player_image}/test.cue)
+  set_tests_properties(player_passes_vibration PROPERTIES ENVIRONMENT "${player_env}"
+                       FIXTURES_REQUIRED player_frames PASS_REGULAR_EXPRESSION "vibration off")
   add_test(NAME player_passes_volume
            COMMAND nativetm-player --headless --renderer software --frames 1 --volume 50 ${player_image}/test.cue)
   set_tests_properties(player_passes_volume PROPERTIES ENVIRONMENT "${player_env}"

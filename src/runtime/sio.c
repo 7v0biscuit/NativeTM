@@ -3,6 +3,10 @@
    behave like a DualShock: digital until the game switches them to analog.
    Memory cards are 128 KB files, written through as the game saves. */
 #include <stdio.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -25,7 +29,17 @@
 typedef struct {
     RtPad state;
     int analog, config;
+    /* Vibration (DualShock): which of the six bytes after a read's first
+       drives which motor (0x00 small, 0x01 large, 0xFF none), set by
+       command 0x4D, and the motors as the game last left them. */
+    uint8_t motor_map[6], new_map[6];
+    uint8_t small_motor, large_motor;
 } Pad;
+
+static void forget_motors(Pad* p) {
+    memset(p->motor_map, 0xFF, sizeof p->motor_map);
+    p->small_motor = p->large_motor = 0;
+}
 
 typedef struct {
     uint8_t* data; /* NULL: no card */
@@ -61,7 +75,17 @@ static uint32_t s_old_dest;
 void rt_set_pad(int port, const RtPad* pad) {
     if (port < 0 || port > 1) return;
     s_pads[port].state = *pad;
-    if (!pad->connected) s_pads[port].analog = s_pads[port].config = 0;
+    if (!pad->connected) {
+        s_pads[port].analog = s_pads[port].config = 0;
+        forget_motors(&s_pads[port]);
+    }
+}
+
+void rt_pad_rumble(int port, uint8_t* small_motor, uint8_t* large_motor) {
+    *small_motor = *large_motor = 0;
+    if (port < 0 || port > 1 || !s_pads[port].state.connected) return;
+    *small_motor = s_pads[port].small_motor;
+    *large_motor = s_pads[port].large_motor;
 }
 
 static void format_card(uint8_t* d) {
@@ -107,9 +131,12 @@ static int write_card(const char* path, const uint8_t* data) {
         return -1;
     }
 #ifdef _WIN32
-    remove(path); /* rename() does not replace a file there */
-#endif
+    /* rename() won't replace a file there; this does, in one step, so a
+       crash never leaves the card without either version. */
+    if (MoveFileExA(part, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 0;
+#else
     if (rename(part, path) == 0) return 0;
+#endif
     remove(part);
     return -1;
 }
@@ -208,6 +235,7 @@ void sio_reset(void) {
     s_bios_buf[0] = s_bios_buf[1] = 0;
     s_bios_active = 0;
     s_old_dest = 0;
+    for (int i = 0; i < 2; ++i) forget_motors(&s_pads[i]);
 }
 
 /* NATIVETM_TRACE_PAD=1 prints every controller and memory card port access. */
@@ -268,7 +296,7 @@ static void pad_command(Pad* p) {
             break;
         }
         case 0x4C: s_reply[4] = 0x04; break;
-        case 0x4D: memset(s_reply + 1, 0xFF, 6); break;
+        case 0x4D: memcpy(s_reply + 1, p->motor_map, 6); break; /* the mapping before */
         default: break; /* 0x43, 0x44 and the rest: zeros */
     }
 }
@@ -297,6 +325,28 @@ static uint8_t exchange(uint8_t b, int* ack) {
         int k = step - 2;
         if (k == 1 && s_cmd == 0x43) p->config = b == 0x01; /* takes effect from the next command */
         if (k == 1 && s_cmd == 0x44 && p->config) p->analog = b == 0x01;
+        if (k >= 1 && k <= 6 && s_cmd == 0x4D && p->config) {
+            p->new_map[k - 1] = b;
+            if (k == 6) {
+                static int told;
+                memcpy(p->motor_map, p->new_map, 6);
+                for (int i = 0; i < 6 && !told; ++i)
+                    if (p->motor_map[i] <= 0x01) {
+                        printf("[nativetm] the game uses vibration\n");
+                        told = 1;
+                    }
+            }
+        }
+        if (k >= 1 && k <= 6 && s_cmd == 0x42 && k < s_reply_n) {
+            const uint8_t m = p->motor_map[k - 1];
+            if (m == 0x00) p->small_motor = (b & 1) ? 255 : 0;
+            else if (m == 0x01) p->large_motor = b;
+            static int ran;
+            if (!ran && (p->small_motor || p->large_motor)) {
+                printf("[nativetm] vibration: the game ran a motor\n");
+                ran = 1;
+            }
+        }
         if (k >= s_reply_n) return 0xFF;
         *ack = k < s_reply_n - 1;
         return s_reply[k];
