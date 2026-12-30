@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "backend.h"
+#include "texdump.h"
 #include "texkey.h"
 #include "gpu_internal.h"
 
@@ -367,6 +368,7 @@ static void do_polygon(const uint32_t* w) {
     int raw = tex && (c & 0x01);
     GpuDrawState s = make_state(w[0], clut, shaded || (tex && !raw));
     if (tex) s.flags |= GPU_TEXTURED;
+    if (tex && texdump_on()) texdump_draw(s.texpage, s.clut);
     if (raw) s.flags |= GPU_RAW;
     if (shaded) s.flags |= GPU_GOURAUD;
     if (!g_gpu.backend || !g_gpu.backend->triangle) return;
@@ -432,6 +434,7 @@ static void do_rect(const uint32_t* w) {
     int raw = tex && (c & 0x01);
     GpuDrawState s = make_state(w[0], clut, 0);
     if (tex) s.flags |= GPU_TEXTURED;
+    if (tex && texdump_on()) texdump_draw(s.texpage, s.clut);
     if (raw) s.flags |= GPU_RAW;
     int axis = split_axis();
     if (s_wide2d || axis) {

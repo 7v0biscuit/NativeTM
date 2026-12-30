@@ -345,6 +345,10 @@ foreach(t gpu_state gp0 soft_renderer frame predict motion texkey)
   target_link_libraries(test_${t} PRIVATE nativetm_gpu)
   add_test(NAME ${t} COMMAND test_${t})
 endforeach()
+add_executable(test_texdump gpu/test_texdump.cpp)
+target_link_libraries(test_texdump PRIVATE nativetm_gpu)
+target_include_directories(test_texdump PRIVATE ${PROJECT_SOURCE_DIR}/third_party/stb)
+add_test(NAME texdump COMMAND test_texdump)
 
 # Headless launcher: a program that draws a rectangle through a DMA linked
 # list every frame; the second dumped frame must show it.
