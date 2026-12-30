@@ -33,6 +33,7 @@
      --memcard1 FILE, --memcard2 FILE  memory card files (default memcard1.mcd
                          and memcard2.mcd here; created formatted if missing;
                          "none" for an empty slot)
+     --volume N          sound volume, 0 to 100 (default 100)
      --texture-pack DIR  draw the PNGs in DIR in place of the textures they are
                          named for (Direct3D 12 and Vulkan)
      --dump-textures DIR save each texture the first time it is drawn, as a PNG
@@ -633,7 +634,7 @@ static int usage(const char* prog) {
             "       [--frames N] [--dump DIR] [--dump-ram DIR] [--file-mods DIR] [--stats FILE] [--vehicle WHO=DIR] [--dump-every N] [--hash-every N]\n"
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off] [--true-textures on|off] [--smooth-textures on|off]\n"
-            "       [--anti-aliasing on|off] [--texture-pack DIR] [--dump-textures DIR]\n"
+            "       [--anti-aliasing on|off] [--texture-pack DIR] [--dump-textures DIR] [--volume N]\n"
             "       [--game-logic original|60]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
             "       [--frame-limit on|off] [--smoothing blend|off] [--refresh-rate HZ] [--vsync on|off]\n"
@@ -961,6 +962,7 @@ int main(int argc, char** argv) {
     int scale = 4, true_colour = -1, renderer_chosen = 0, precise = -1, true_textures = 1, game_logic = 0;
     int smooth_textures = 0, anti_aliasing = 0;
     const char* texture_pack = NULL;
+    int volume = 100;
     const char* dump_textures = NULL;
     const char* memcards[2] = {"memcard1.mcd", "memcard2.mcd"};
     int headless = 0, fullscreen = 0, filter_linear = 0;
@@ -1195,6 +1197,12 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "[nativetm] --anti-aliasing needs on or off\n");
                 return 1;
             }
+        } else if (strcmp(a, "--volume") == 0 && i + 1 < argc) {
+            volume = (int)strtol(argv[++i], NULL, 10);
+            if (volume < 0 || volume > 100) {
+                fprintf(stderr, "[nativetm] --volume needs 0 to 100\n");
+                return 1;
+            }
         } else if (strcmp(a, "--texture-pack") == 0 && i + 1 < argc) {
             texture_pack = argv[++i];
         } else if (strcmp(a, "--dump-textures") == 0 && i + 1 < argc) {
@@ -1375,6 +1383,8 @@ int main(int argc, char** argv) {
     gpu_set_true_textures(true_textures);
     gpu_set_smooth_textures(smooth_textures);
     if (smooth_textures) printf("[nativetm] smooth textures on (Direct3D 12 and Vulkan)\n");
+    window_set_volume(volume);
+    if (volume != 100) printf("[nativetm] volume %d%%\n", volume);
     if (texture_pack) {
         const int n = texpack_open(texture_pack);
         if (n < 0)

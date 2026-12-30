@@ -149,6 +149,15 @@ void Scene::draw_setting_art(Canvas& c, Rect r, const Option& o, float at, doubl
         line(c, x + w * slide, y + 4 * u_, x + w * slide, y + h * 0.5f, 7 * u_, kEmber, alpha);
         line(c, x + w * slide - gap, y + h * 0.5f, x + w * slide - gap, y + h - 4 * u_, 7 * u_, kEmber, alpha);
         big(choice == 1 ? "WHOLE" : "CAN TEAR", mx, r.y + r.h - 16 * u_, 20 * u_, 1.f);
+    } else if (key == "volume") {
+        // Ten bars rising left to right, lit up to the chosen level.
+        const float w = 190 * u_, x0 = mx - w * 0.5f, base = r.y + r.h * 0.68f, step = w / 10;
+        for (int k = 0; k < 10; ++k) {
+            const float h = (12 + 9 * k) * u_, x = x0 + step * (k + 0.5f);
+            const bool lit = k < choice;
+            line(c, x, base, x, base - h, 9 * u_, lit ? kEmber : kInk, (lit ? 1.f : 0.15f) * alpha);
+        }
+        big(choice == 0 ? "OFF" : (std::to_string(choice * 10) + "%").c_str(), mx, r.y + r.h - 16 * u_, 20 * u_, 1.f);
     } else if (key == "late-input") {
         // From the press to the picture, as measured at 60 Hz.
         const float ms[2] = {6.6f, 16.7f}, now = ms[0] + (ms[1] - ms[0]) * clamp01(at);

@@ -742,6 +742,15 @@ TEST(look_modern_keeps_the_defaults_and_playstation_turns_all_three_off) {
     CHECK(m.game_args() == want);
 }
 
+TEST(volume_is_full_unless_chosen) {
+    Model m(false);
+    CHECK_EQ(m.option("volume").value, 10);
+    CHECK(m.game_args().empty());
+    m.set_option("volume", 5);
+    const std::vector<std::string> want = {"--volume", "50"};
+    CHECK(m.game_args() == want);
+}
+
 TEST(anti_aliasing_is_off_unless_chosen) {
     Model m(false);
     CHECK_EQ(m.option("anti-aliasing").value, 0);

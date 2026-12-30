@@ -26,6 +26,7 @@ static SDL_Texture* s_shared; /* wraps a picture on the shared device */
 static uint32_t s_shared_serial;
 static int s_shares, s_vsync_on;
 static SDL_AudioStream* s_audio;
+static float s_gain = 1.0f; /* window_set_volume, kept for streams opened later */
 static FramePacer s_pacer;
 static uint64_t s_opened_ns;
 
@@ -79,6 +80,7 @@ static void open_audio(void) {
     s_dry = 1; /* nothing yet: the first sound is preceded by the reserve */
     s_end_l = s_end_r = 0;
     if (!s_audio) return;
+    SDL_SetAudioStreamGain(s_audio, s_gain);
     SDL_SetAudioStreamGetCallback(s_audio, sound_wanted, NULL);
     SDL_ResumeAudioStreamDevice(s_audio);
 }
@@ -413,4 +415,11 @@ void window_close(void) {
     s_renderer = NULL;
     s_window = NULL;
     SDL_Quit();
+}
+
+void window_set_volume(int percent) {
+    if (percent < 0) percent = 0;
+    if (percent > 100) percent = 100;
+    s_gain = (float)percent / 100.0f;
+    if (s_audio) SDL_SetAudioStreamGain(s_audio, s_gain);
 }

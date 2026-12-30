@@ -76,6 +76,8 @@ double window_seconds(void);
 void window_print_stats(void);
 /* Shows each picture as the screen starts a new one, so none is torn. */
 void window_set_vsync(int on);
+/* Sound volume, 0 to 100 (100: as the game made it). */
+void window_set_volume(int percent);
 
 /* Plays interleaved 44100 Hz stereo samples through the default output.
    Sound is optional: with no audio device this does nothing. Keeps about
