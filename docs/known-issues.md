@@ -80,6 +80,13 @@ This is expected and happens once.
 - **Direct3D 12** has only been tested on Microsoft's software device. If the
   picture is wrong, try *Vulkan* or *Software* under Settings, Screen.
 
+## Controllers
+
+- **Vibration, button remapping and the stick deadzone** have only been tested
+  without a real controller. How strong the shaking feels, and changing a
+  binding with a real key or button press, are untested. If a binding goes
+  wrong, the last row of the Keyboard or Gamepad page puts the usual ones back.
+
 ## Reporting a problem
 
 [Report it on GitHub](https://github.com/7v0biscuit/NativeTM/issues/new/choose)

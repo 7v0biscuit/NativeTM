@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.14/NativeTM-v0.14-windows-x64.zip"><img src="https://img.shields.io/badge/Download%20for%20Windows-B3261E?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" alt="Download for Windows"></a>
-  <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.14/NativeTM-v0.14-linux-x64.zip"><img src="https://img.shields.io/badge/Download%20for%20Linux-B3261E?style=for-the-badge&amp;logo=linux&amp;logoColor=white" alt="Download for Linux"></a>
+  <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.15/NativeTM-v0.15-windows-x64.zip"><img src="https://img.shields.io/badge/Download%20for%20Windows-B3261E?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.15/NativeTM-v0.15-linux-x64.zip"><img src="https://img.shields.io/badge/Download%20for%20Linux-B3261E?style=for-the-badge&amp;logo=linux&amp;logoColor=white" alt="Download for Linux"></a>
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@
 <p align="center"><img src="docs/images/menu-games.webp" width="820" alt="NativeTM's menu: the five games in a list, with a card for Twisted Metal showing when it was last played"></p>
 
 > [!NOTE]
-> **Early development prerelease.** [v0.14](docs/releases/v0.14.md) adds a menu inside the game, frame blending for fast screens, anti-aliasing, smooth textures, texture packs and fewer, clearer settings.
+> **Early development prerelease.** [v0.15](docs/releases/v0.15.md) brings music to every match, vibration, button remapping, a stick deadzone and separate music and effects volumes.
 
 > [!IMPORTANT]
 > **You need your own discs.** Nothing from the games is in this repository or in the downloads, and nothing ever will be.
@@ -43,8 +43,8 @@
 
 | Download | System |
 | --- | --- |
-| **NativeTM-v0.14-windows-x64.zip** | Windows 10 and 11, 64-bit |
-| **NativeTM-v0.14-linux-x64.zip** | Linux, 64-bit |
+| **NativeTM-v0.15-windows-x64.zip** | Windows 10 and 11, 64-bit |
+| **NativeTM-v0.15-linux-x64.zip** | Linux, 64-bit |
 
 The menu works with a keyboard, a mouse or a controller, and NativeTM keeps itself up to date. While you play, Escape, the Home button, or Start and Select together open a menu to change the picture and sound or go back to the launcher. The downloads are unsigned: if Windows won't open NativeTM, [the help page](docs/help.md#windows-wont-open-it) has the fix.
 
@@ -123,7 +123,7 @@ The [detailed roadmap](docs/design/roadmap.md) has the rest. Got an idea? [Sugge
 
 ## Support
 
-- Read the [release notes](docs/releases/v0.14.md) for what changed in each build, and the [known issues](docs/known-issues.md) for workarounds.
+- Read the [release notes](docs/releases/v0.15.md) for what changed in each build, and the [known issues](docs/known-issues.md) for workarounds.
 - When you [report a problem](https://github.com/7v0biscuit/NativeTM/issues/new/choose), include your system, the game, what you were doing, and `nativetm.log` from your user data folder: `%APPDATA%\NativeTM` on Windows, or `~/.local/share/NativeTM` on Linux. [Where your files are](docs/help.md#where-your-files-are)
 - Find [build instructions](docs/building.md), [development status](docs/status.md), the [modding guide](docs/modding.md), the [online server guide](docs/online-server.md), [contribution guidelines](CONTRIBUTING.md) and the rest of the [docs](docs/README.md).
 
