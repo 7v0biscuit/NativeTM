@@ -6,6 +6,7 @@
 PUSH_CONSTANTS {
     uint scale;
     uint true_colour;
+    uint smooth_tex;  // blend the four nearest texels
 };
 
 // GpuDrawState flags (src/gpu/backend.h).
@@ -120,16 +121,46 @@ float4 ps_main(VsOut i) : SV_Target {
 
     if (flags & F_TEXTURED) {
         float2 uv = (flags & F_PERSPECTIVE) ? i.uv.xy / i.uv.z : i.uv.xy;
-        uint t = fetch_texel(uv, i.info.x & 0xFFFFu, i.info.x >> 16, i.info.y);
-        if (t == 0u) discard;
-        if ((flags & F_OPAQUE_PART) && (t & 0x8000u)) discard;
-        if ((flags & F_SEMI_PART) && !(t & 0x8000u)) discard;
-        if (t & 0x8000u) mask = 1.0;
-        int3 t5 = int3(t & 31u, (t >> 5) & 31u, (t >> 10) & 31u);
+        uint page = i.info.x & 0xFFFFu, clut = i.info.x >> 16;
+        float3 c5;    // the texel's 5-bit channels
+        uint bit15;   // its mask / semi-transparency bit
+        if (smooth_tex != 0u) {
+            // The four nearest texels, weighted by nearness. Transparent ones
+            // are left out; when they are most of it, so is the pixel. The bit
+            // comes from the nearest opaque one.
+            float2 p = uv - 0.5;
+            float2 cell = floor(p), f = p - cell;
+            float3 sum = float3(0.0, 0.0, 0.0);
+            float weights = 0.0, best = -1.0;
+            bit15 = 0u;
+            [unroll] for (int k = 0; k < 4; ++k) {
+                float2 o = float2(float(k & 1), float(k >> 1));
+                float w = (o.x > 0.5 ? f.x : 1.0 - f.x) * (o.y > 0.5 ? f.y : 1.0 - f.y);
+                uint t = fetch_texel(cell + o + 0.5, page, clut, i.info.y);
+                if (t == 0u) continue;
+                sum += w * float3(float(t & 31u), float((t >> 5) & 31u), float((t >> 10) & 31u));
+                weights += w;
+                if (w > best) {
+                    best = w;
+                    bit15 = t & 0x8000u;
+                }
+            }
+            if (weights < 0.5) discard;
+            c5 = sum / weights;
+        } else {
+            uint t = fetch_texel(uv, page, clut, i.info.y);
+            if (t == 0u) discard;
+            c5 = float3(float(t & 31u), float((t >> 5) & 31u), float((t >> 10) & 31u));
+            bit15 = t & 0x8000u;
+        }
+        if ((flags & F_OPAQUE_PART) && bit15 != 0u) discard;
+        if ((flags & F_SEMI_PART) && bit15 == 0u) discard;
+        if (bit15 != 0u) mask = 1.0;
+        int3 t5 = int3(round(c5));
         if (true_colour != 0u) {
             // Expand the texel to 8 bits the way the console's display does
             // (31 -> 255), so full-bright texels stay full white.
-            int3 t8 = (t5 << 3) | (t5 >> 2);
+            int3 t8 = smooth_tex != 0u ? int3(round(c5 * (255.0 / 31.0))) : (t5 << 3) | (t5 >> 2);
             int3 tc = (flags & F_RAW) ? t8 : t8 * c / 128;
             return finish(clamp(tc, 0, 255), mask, flags, int2(i.pos.xy));
         }

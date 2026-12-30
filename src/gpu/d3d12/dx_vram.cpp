@@ -1,6 +1,7 @@
 /* VRAM on the graphics card: textures, uploads, fills, copies and read-back. */
 #include <string.h>
 
+#include "gpu.h"
 #include "hw_pixels.h"
 #include "dx_internal.h"
 #include "dx_downscale_ps.h"
@@ -79,7 +80,7 @@ static int make_root(DxRenderer* r) {
     D3D12_ROOT_PARAMETER p[2] = {};
     p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     p[0].Constants.ShaderRegister = 0;
-    p[0].Constants.Num32BitValues = 2;
+    p[0].Constants.Num32BitValues = 3;
     p[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     p[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     p[1].DescriptorTable.NumDescriptorRanges = 1;
@@ -265,8 +266,8 @@ void dxr_bind_root(DxRenderer* r, int srv) {
     D3D12_GPU_DESCRIPTOR_HANDLE g = r->srv_heap->GetGPUDescriptorHandleForHeapStart();
     g.ptr += (UINT64)srv * r->srv_step;
     l->SetGraphicsRootDescriptorTable(1, g);
-    UINT pc[2] = {(UINT)r->scale, (UINT)r->true_colour};
-    l->SetGraphicsRoot32BitConstants(0, 2, pc, 0);
+    UINT pc[3] = {(UINT)r->scale, (UINT)r->true_colour, (UINT)gpu_smooth_textures()};
+    l->SetGraphicsRoot32BitConstants(0, 3, pc, 0);
 }
 
 void dxr_scissor(DxRenderer* r, int x, int y, int w, int h) {

@@ -127,8 +127,9 @@ Model::Model(bool windows) {
          "--late-input", {{"On", "on"}, {"Off", "off"}}, 0, 0, false},
         {"look", "Look",
          "Modern smooths the shading, stops the wobble PlayStation 3D is known for and keeps textures straight on roads, walls "
-         "and cars. PlayStation shows the games as the console drew them.",
-         "", {{"Modern", "modern"}, {"PlayStation", "playstation"}}, 0, 0, false},
+         "and cars. Smooth also blends textures where they are stretched, instead of showing square texels. PlayStation shows "
+         "the games as the console drew them.",
+         "", {{"Modern", "modern"}, {"Smooth", "smooth"}, {"PlayStation", "playstation"}}, 0, 0, false},
         {"game-logic", "Game logic",
          "How often the game works out what happens. 60 a second makes cars and controls respond sooner. All five games, "
          "still being tuned. Online matches always use the original pace.",
@@ -1342,7 +1343,11 @@ std::vector<std::string> Model::game_args() const {
         out.push_back(o.flag);
         out.push_back(v);
     }
-    if (option("look").value == 1)
+    if (option("look").value == 1) {
+        out.push_back("--smooth-textures");
+        out.push_back("on");
+    }
+    if (option("look").value == 2)
         for (const char* flag : {"--true-colour", "--precise-vertices", "--true-textures"}) {
             out.push_back(flag);
             out.push_back("off");

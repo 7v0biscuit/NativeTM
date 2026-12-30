@@ -207,8 +207,8 @@ machine; never add it to the repository.
 
 The launcher sets most of these for you. Its **Look** setting is the three
 picture options together: *Modern* leaves `--true-colour`,
-`--precise-vertices` and `--true-textures` at their defaults, and
-*PlayStation* turns all three off. `--frame-limit` and `--cpu-speed` are no
+`--precise-vertices` and `--true-textures` at their defaults, *Smooth* adds
+`--smooth-textures on`, and *PlayStation* turns the first three off. `--frame-limit` and `--cpu-speed` are no
 longer in the launcher and are here for testing only.
 
 | Option | Meaning |
@@ -218,6 +218,7 @@ longer in the launcher and are here for testing only.
 | `--true-colour on` / `off` | Keep full 8-bit colour instead of the console's 5 bits per channel (default: on above 1×). Direct3D 12 and Vulkan. |
 | `--precise-vertices on` / `off` | Draw 3D vertices at the 3D maths chip's unrounded positions instead of whole pixels, which stops polygons wobbling as they move (default: on for Direct3D 12 and Vulkan above 1×; the software renderer always uses whole pixels). |
 | `--true-textures on` / `off` | Draw textures in perspective, so they lie flat on roads, walls and cars instead of bending and swimming as the camera moves (default: on, with every renderer). |
+| `--smooth-textures on` / `off` | Blend the four nearest texels where a texture is stretched, instead of showing square texels as the console did (default off). Transparent texels are left out of the blend, so edges stay clean. Direct3D 12 and Vulkan. |
 | `--game-logic original` / `60` | Run the game's logic at its own pace or 60 times a second, for games that come with the corrections for it in a `[logic]` file (all five games). 60 is the most the games can do: Twisted Metal, 2 and Small Brawl count time in whole 60ths of a second. Online matches always use the original pace. |
 | `--smoothing blend` / `off` | Frame blending (default `off`). On a screen faster than the game, the pictures between the game's own updates blend its last two frames: each shape is drawn part way between where it was and where it is. Only places the game really drew are shown, one game update late. The game itself runs exactly as without it. Window only. |
 | `--refresh-rate HZ` | How many pictures a second frame blending makes (30 to 500). Without it, as many as the screen shows, up to 240. They are evenly spaced at any rate, including 144 and 165. |

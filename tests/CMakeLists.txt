@@ -654,6 +654,16 @@ if(NATIVETM_WINDOW AND NATIVETM_PLUGIN_CC)
                    99 80 000000 140 95 000000 10 10 000000)
   set_tests_properties(player_frame_shows_rectangle PROPERTIES FIXTURES_REQUIRED player_frames)
   # A second launch reuses the plugin it built.
+  # The launcher's picture options reach the game with their values.
+  add_test(NAME player_passes_frame_blending
+           COMMAND nativetm-player --headless --renderer software --frames 1 --smoothing blend --refresh-rate 144
+                   ${player_image}/test.cue)
+  set_tests_properties(player_passes_frame_blending PROPERTIES ENVIRONMENT "${player_env}"
+                       FIXTURES_REQUIRED player_frames PASS_REGULAR_EXPRESSION "frame blending: window only")
+  add_test(NAME player_passes_smooth_textures
+           COMMAND nativetm-player --headless --renderer software --frames 1 --smooth-textures on ${player_image}/test.cue)
+  set_tests_properties(player_passes_smooth_textures PROPERTIES ENVIRONMENT "${player_env}"
+                       FIXTURES_REQUIRED player_frames PASS_REGULAR_EXPRESSION "smooth textures on")
   add_test(NAME player_reuses_its_build
            COMMAND nativetm-player --headless --renderer software --frames 1 ${player_image}/test.cue)
   set_tests_properties(player_reuses_its_build PROPERTIES ENVIRONMENT "${player_env}"

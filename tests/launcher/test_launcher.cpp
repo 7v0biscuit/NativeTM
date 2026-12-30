@@ -718,10 +718,26 @@ TEST(game_args_leave_out_defaults) {
     CHECK(m.game_args() == want);
 }
 
+TEST(look_smooth_adds_smooth_textures) {
+    Model m(false);
+    m.set_option("look", 1);
+    const std::vector<std::string> want = {"--smooth-textures", "on"};
+    CHECK(m.game_args() == want);
+}
+
+TEST(look_playstation_survives_a_save_and_load_by_name) {
+    Model m(false);
+    m.set_option("look", 2);
+    Model back(false);
+    back.load(m.save());
+    CHECK_EQ(back.option("look").value, 2);
+    CHECK(m.save().find("look=playstation") != std::string::npos);
+}
+
 TEST(look_modern_keeps_the_defaults_and_playstation_turns_all_three_off) {
     Model m(false);
     CHECK(m.game_args().empty());
-    m.set_option("look", 1);
+    m.set_option("look", 2);
     const std::vector<std::string> want = {"--true-colour", "off", "--precise-vertices", "off", "--true-textures", "off"};
     CHECK(m.game_args() == want);
 }

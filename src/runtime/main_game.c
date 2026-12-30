@@ -33,6 +33,8 @@
      --memcard1 FILE, --memcard2 FILE  memory card files (default memcard1.mcd
                          and memcard2.mcd here; created formatted if missing;
                          "none" for an empty slot)
+     --smooth-textures on|off  blend the nearest texels where a texture is
+                           stretched (Direct3D 12 and Vulkan; default off)
      --true-textures on|off  textures lie flat on their surface instead of
                            bending and swimming (default: on)
      --game-logic original|60  run the game's logic at its own pace, or 60
@@ -615,7 +617,7 @@ static int usage(const char* prog) {
             "usage: %s [--headless] [--fullscreen] [--filter nearest|bilinear] [--screenshot FILE]\n"
             "       [--frames N] [--dump DIR] [--dump-ram DIR] [--file-mods DIR] [--stats FILE] [--vehicle WHO=DIR] [--dump-every N] [--hash-every N]\n"
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
-            "       [--true-colour on|off] [--precise-vertices on|off] [--true-textures on|off]\n"
+            "       [--true-colour on|off] [--precise-vertices on|off] [--true-textures on|off] [--smooth-textures on|off]\n"
             "       [--game-logic original|60]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
             "       [--frame-limit on|off] [--smoothing blend|off] [--refresh-rate HZ] [--vsync on|off]\n"
@@ -928,6 +930,7 @@ int main(int argc, char** argv) {
         "software"};
     const char* renderer = defaults[0];
     int scale = 4, true_colour = -1, renderer_chosen = 0, precise = -1, true_textures = 1, game_logic = 0;
+    int smooth_textures = 0;
     const char* memcards[2] = {"memcard1.mcd", "memcard2.mcd"};
     int headless = 0, fullscreen = 0, filter_linear = 0;
     const char* screenshot = NULL;
@@ -1153,6 +1156,14 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "[nativetm] --game-logic needs original or 60\n");
                 return 1;
             }
+        } else if (strcmp(a, "--smooth-textures") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "on") == 0) smooth_textures = 1;
+            else if (strcmp(v, "off") == 0) smooth_textures = 0;
+            else {
+                fprintf(stderr, "[nativetm] --smooth-textures needs on or off\n");
+                return 1;
+            }
         } else if (strcmp(a, "--true-textures") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
             if (strcmp(v, "on") == 0) true_textures = 1;
@@ -1312,6 +1323,9 @@ int main(int argc, char** argv) {
     gpu_set_copied_lookup(rt_vertex_from_gte, rt_copied_lookup, rt_vertex_middle);
     printf("[nativetm] precise vertices %s\n", precise ? "on" : "off");
     gpu_set_true_textures(true_textures);
+    gpu_set_smooth_textures(smooth_textures);
+    if (smooth_textures) printf("[nativetm] smooth textures on (Direct3D 12 and Vulkan)\n");
+    if (smoothing && headless) printf("[nativetm] frame blending: window only, so it is off here\n");
     if (true_textures) gpu_set_point_lookup(rt_point_lookup);
     printf("[nativetm] true textures %s\n", true_textures ? "on" : "off");
     /* Both players of an online match must run the same logic, so it keeps

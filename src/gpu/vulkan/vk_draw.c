@@ -2,6 +2,7 @@
    (hw_batch.c), which builds and orders the vertices. */
 #include <stddef.h>
 
+#include "gpu.h"
 #include "vk_internal.h"
 #include "draw_ps.h"
 #include "draw_vs.h"
@@ -100,7 +101,7 @@ int vkd_create(VkRenderer* r) {
     w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     w.pImageInfo = &ii;
     vkUpdateDescriptorSets(d, 1, &w, 0, NULL);
-    VkPushConstantRange pcr = {VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 8};
+    VkPushConstantRange pcr = {VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 12};
     VkPipelineLayoutCreateInfo pli = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pli.setLayoutCount = 1;
     pli.pSetLayouts = &r->draw_dsl;
@@ -152,8 +153,8 @@ static void op_draw(void* self, uint32_t first, uint32_t count, const HwRect* c)
     if (!r->draw_bound) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->draw_pipe);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->draw_layout, 0, 1, &r->draw_set, 0, NULL);
-        uint32_t pc[2] = {(uint32_t)r->scale, (uint32_t)r->true_colour};
-        vkCmdPushConstants(cmd, r->draw_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 8, pc);
+        uint32_t pc[3] = {(uint32_t)r->scale, (uint32_t)r->true_colour, (uint32_t)gpu_smooth_textures()};
+        vkCmdPushConstants(cmd, r->draw_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 12, pc);
         VkDeviceSize off = (VkDeviceSize)r->ctx.turn * MAX_VERTICES * sizeof(HwVertex);
         vkCmdBindVertexBuffers(cmd, 0, 1, &r->vertices.buf, &off);
         r->draw_bound = 1;

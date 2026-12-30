@@ -1,6 +1,8 @@
 // Textured drawing on Vulkan must match the software renderer, including a
 // texture drawn into and sampled within the same frame.
 #include "../testing.h"
+#include <vector>
+
 #include "hw_scenes.h"
 
 namespace {
@@ -44,6 +46,41 @@ void tex_quad(uint32_t cmd, const int* xy, const int* uv, uint16_t clut, uint32_
     }
 }
 }  // namespace
+
+// A two-texel 15-bit texture, dark then white, stretched over 64 pixels at 4x.
+// Counts the scaled pixels along a middle row that are neither dark nor white.
+int greys_across_a_stretched_texture(int smooth) {
+    GpuBackend* b = hw_or_skip(4);
+    gpu_init(b);
+    gpu_set_smooth_textures(smooth);
+    full_area();
+    gp_upload(768, 0, 4, 1, [](int x, int) { return x == 0 ? uint16_t(0x0421) : uint16_t(0x7FFF); });
+    const int xy[8] = {0, 0, 64, 0, 0, 8, 64, 8};
+    const int uv[8] = {0, 0, 2, 0, 0, 1, 2, 1};
+    tex_quad(0x2D808080, xy, uv, 0, texpage(kPage15, 2));
+    std::vector<uint8_t> px(64 * 4 * 4);
+    CHECK_EQ(HW_READ_SCALED(b, 0, 4 * 4, 64 * 4, 1, px.data()), 0);  // native row 4, in scaled pixels
+    int greys = 0, dark = 0, white = 0;
+    for (int x = 16 * 4; x < 48 * 4; ++x) {
+        const int r = px[size_t(x) * 4];
+        greys += r > 40 && r < 215;
+        dark += r <= 40;
+        white += r >= 215;
+    }
+    CHECK(dark > 0 && white > 0);  // the texture was drawn
+    gpu_set_smooth_textures(0);
+    gpu_init(nullptr);
+    HW_DESTROY(b);
+    return greys;
+}
+
+TEST(sharp_textures_show_only_their_own_texels) {
+    CHECK_EQ(greys_across_a_stretched_texture(0), 0);
+}
+
+TEST(smooth_textures_blend_neighbouring_texels) {
+    CHECK(greys_across_a_stretched_texture(1) > 32);
+}
 
 TEST(textures_4_8_15_bit_match) {
     check_matches_soft([] {

@@ -72,6 +72,10 @@ typedef int (*GpuMiddleLookup)(uint32_t addr, uint32_t word, int32_t* middle16);
 /* Draw textures in perspective where the depth of every corner is known
    (gpu_set_point_lookup), instead of evenly over the screen as the console does. */
 void gpu_set_true_textures(int on);
+/* Smooth textures (hardware renderers): blend the four nearest texels instead
+   of showing the nearest one, as the console did. Off by default. */
+void gpu_set_smooth_textures(int on);
+int gpu_smooth_textures(void);
 void gpu_set_copied_lookup(GpuFrom3dLookup from_gte, GpuCopiedLookup copied, GpuMiddleLookup middle);
 void gpu_gp1_write(uint32_t word);
 uint32_t gpu_read(void);   /* GPUREAD */

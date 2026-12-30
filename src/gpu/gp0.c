@@ -312,6 +312,9 @@ static int oversized(const GpuVertex* v) {
 static int s_true_textures;
 
 void gpu_set_true_textures(int on) { s_true_textures = on; }
+static int s_smooth_textures;
+void gpu_set_smooth_textures(int on) { s_smooth_textures = on != 0; }
+int gpu_smooth_textures(void) { return s_smooth_textures; }
 
 /* Some corners aren't drawn where they are, which bends what they belong to:
    one further out than the GTE can say is cut off at the limit, and a game that
