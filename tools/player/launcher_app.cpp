@@ -2007,6 +2007,16 @@ int run_launcher(const LauncherHost& host) {
                 std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - began).count();
             model.set_now(static_cast<long long>(std::time(nullptr)));
             if (playing >= 0) model.record_play(playing, secs);
+            {
+                // What was changed in the in-game menu stays changed.
+                const fs::path changes = host.data_dir / "ingame-settings.txt";
+                std::error_code ec;
+                if (fs::exists(changes, ec)) {
+                    model.apply_changes(read_file(changes));
+                    fs::remove(changes, ec);
+                    if (model.dirty()) save();
+                }
+            }
             st.launch_at = -1;
             st.launch_title.clear();
             SDL_ShowWindow(window);

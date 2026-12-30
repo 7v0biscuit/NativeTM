@@ -1650,3 +1650,29 @@ Model::Detail Model::detail() const {
 }
 
 }  // namespace nativetm::launcher
+
+namespace nativetm::launcher {
+
+void Model::apply_changes(const std::string& text) {
+    static const char* const kMenu[] = {"scale",  "anti-aliasing", "look",  "widescreen", "filter",
+                                        "fullscreen", "vsync",     "smoothing", "volume"};
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(at, end - at);
+        at = end + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos || eq == 0) continue;
+        const std::string key = line.substr(0, eq), value = line.substr(eq + 1);
+        for (const char* k : kMenu) {
+            if (key != k) continue;
+            const Option& o = option(k);
+            for (size_t i = 0; i < o.choices.size(); ++i)
+                if (o.choices[i].second == value) set_option(k, int(i));
+        }
+    }
+}
+
+}  // namespace nativetm::launcher

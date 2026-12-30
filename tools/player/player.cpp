@@ -624,10 +624,13 @@ bool build_session(Session& s, std::string& err, const std::function<void(const 
 // Starts the built game, rebuilding and starting again each time it unpacks
 // code that was not recompiled yet. Returns the game's exit code, or -1 with
 // err set.
-int play_session(const std::string& self, Session& s, std::string& err) {
+int play_session(const std::string& self, Session& s, std::string& err,
+                 const std::vector<std::string>& extra = {}) {
     for (int round = 0; round < 64; ++round) {
         if (round > 0 && !build_session(s, err, print_progress)) return -1;
-        int code = run_game(self, s.plugin, s.game_args, err);
+        std::vector<std::string> args = s.game_args;
+        args.insert(args.end(), extra.begin(), extra.end());
+        int code = run_game(self, s.plugin, args, err);
         if (code != RT_EXIT_CAPTURED) return code;
         std::printf("[nativetm] the game unpacked new code: rebuilding and starting again\n");
     }
@@ -1078,7 +1081,12 @@ int main(int argc, char** argv) {
                 err = "the game is not ready";
                 return -1;
             }
-            return play_session(self, *session, err);
+            // Settings changed in the in-game menu come back in this file;
+            // the launcher takes them in once the game ends.
+            const fs::path changes = data_dir() / "ingame-settings.txt";
+            std::error_code ec;
+            fs::remove(changes, ec);
+            return play_session(self, *session, err, {"--settings-out", changes.string()});
         };
         host.self_test = [](std::string& err) { return run_self_test(err, print_progress); };
         // Online: commands run as copies of NativeTM; the menu shows what they print.

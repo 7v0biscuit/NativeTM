@@ -405,6 +405,10 @@ public:
     // launcher.ini: settings and each game's disc.
     std::string save() const;
     void load(const std::string& text);
+    // Settings changed in the in-game menu (key=value lines, as the game
+    // writes them with --settings-out). Only the menu's own settings are
+    // taken; anything unknown is left out.
+    void apply_changes(const std::string& text);
     // Where the launcher's own window was last, so it opens there again.
     struct WindowPlace {
         bool known = false;

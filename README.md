@@ -46,7 +46,7 @@
 | **NativeTM-v0.13-windows-x64.zip** | Windows 10 and 11, 64-bit |
 | **NativeTM-v0.13-linux-x64.zip** | Linux, 64-bit |
 
-The menu works with a keyboard, a mouse or a controller, and NativeTM keeps itself up to date. The downloads are unsigned: if Windows won't open NativeTM, [the help page](docs/help.md#windows-wont-open-it) has the fix.
+The menu works with a keyboard, a mouse or a controller, and NativeTM keeps itself up to date. While you play, Escape, the Home button, or Start and Select together open a menu to change the picture and sound or go back to the launcher. The downloads are unsigned: if Windows won't open NativeTM, [the help page](docs/help.md#windows-wont-open-it) has the fix.
 
 ## Inside NativeTM
 

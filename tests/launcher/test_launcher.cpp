@@ -742,6 +742,24 @@ TEST(look_modern_keeps_the_defaults_and_playstation_turns_all_three_off) {
     CHECK(m.game_args() == want);
 }
 
+TEST(ingame_changes_are_applied) {
+    Model m(false);
+    m.apply_changes("widescreen=on\nvolume=40\nlook=smooth\n");
+    CHECK_EQ(m.option("widescreen").value, 1);
+    CHECK_EQ(m.option("volume").value, 4);
+    CHECK_EQ(m.option("look").value, 1);
+}
+
+TEST(ingame_changes_skip_what_they_do_not_know) {
+    Model m(false);
+    m.apply_changes("nonsense=1\nwidescreen=sideways\n=on\nvolume\nfilter=bilinear\r\ngame-logic=60\n");
+    CHECK_EQ(m.option("widescreen").value, 0);
+    CHECK_EQ(m.option("volume").value, 10);
+    CHECK_EQ(m.option("filter").value, 1);
+    // Only what the in-game menu offers is taken.
+    CHECK_EQ(m.option("game-logic").value, 0);
+}
+
 TEST(volume_is_full_unless_chosen) {
     Model m(false);
     CHECK_EQ(m.option("volume").value, 10);

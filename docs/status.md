@@ -39,6 +39,11 @@ and memory cards. All five games share it.
 - **Graphics:** Direct3D 12, Vulkan and a software renderer, up to 8 times the
   original resolution, true 16:9, steady models and textures drawn in
   perspective.
+- **In-game menu:** Escape, a controller's Home button, or Start and Select
+  together open it over the game. Offline the game and its sound wait. Online
+  the match goes on. It changes picture settings and the volume while you play
+  and keeps the changes for next time; Resolution, Anti-aliasing and Look's
+  colour depth change from the next start.
 - **Texture packs:** `--dump-textures` saves every texture a game draws, and
   PNGs in `mods/<game>/textures/` replace them, at up to 8 times their size, in
   Direct3D 12 and Vulkan. Checked in a Twisted Metal match: a pack of the

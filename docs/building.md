@@ -220,6 +220,8 @@ longer in the launcher and are here for testing only.
 | `--true-textures on` / `off` | Draw textures in perspective, so they lie flat on roads, walls and cars instead of bending and swimming as the camera moves (default: on, with every renderer). |
 | `--smooth-textures on` / `off` | Blend the four nearest texels where a texture is stretched, instead of showing square texels as the console did (default off). Transparent texels are left out of the blend, so edges stay clean. Direct3D 12 and Vulkan. |
 | `--anti-aliasing on` / `off` | Smooth jagged edges (default off): the game is drawn at twice `--scale` and each pixel shown is the average of a 2×2 block. Works with `--scale` 4 or less. Direct3D 12 and Vulkan. |
+| `--volume N` | Sound volume, 0 to 100 (default 100). |
+| `--settings-out FILE` | Write the settings changed in the in-game menu to FILE, one `key=value` line each, when the game ends. The player passes this and the launcher keeps the changes. |
 | `--texture-pack DIR` | Draw the PNGs in DIR in place of the textures they are named for (Direct3D 12 and Vulkan). The player adds `mods/<game>/textures/` by itself. See [texture packs](modding.md#texture-packs). |
 | `--dump-textures DIR` | Save each texture the first time it is drawn, as a PNG named for texture packs. |
 | `--game-logic original` / `60` | Run the game's logic at its own pace or 60 times a second, for games that come with the corrections for it in a `[logic]` file (all five games). 60 is the most the games can do: Twisted Metal, 2 and Small Brawl count time in whole 60ths of a second. Online matches always use the original pace. |
