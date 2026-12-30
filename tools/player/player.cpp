@@ -488,6 +488,12 @@ bool prepare_session(const std::string& disc_path, bool rebuild, std::vector<std
         passthrough.push_back("--file-mods");
         passthrough.push_back((mods_dir / "files").string());
     }
+    // A texture pack only changes the picture, so it stays on online too.
+    if (std::error_code ec; std::find(passthrough.begin(), passthrough.end(), "--texture-pack") == passthrough.end() &&
+                            fs::is_directory(mods_dir / "textures", ec)) {
+        passthrough.push_back("--texture-pack");
+        passthrough.push_back((mods_dir / "textures").string());
+    }
     const std::string program_hash = nativetm::launcher::update::sha256_hex(s.req.exe.data(), s.req.exe.size());
     // They may replace the program too, so convert the one the game will run.
     const auto files_option = std::find(passthrough.begin(), passthrough.end(), "--file-mods");
@@ -982,7 +988,7 @@ int main(int argc, char** argv) {
             passthrough.push_back(a);
             // Options that take a value keep it with them.
             static const char* with_value[] = {"--filter", "--screenshot", "--frames",
-                                               "--renderer", "--scale", "--true-colour", "--precise-vertices", "--true-textures", "--smooth-textures", "--anti-aliasing", "--game-logic",
+                                               "--renderer", "--scale", "--true-colour", "--precise-vertices", "--true-textures", "--smooth-textures", "--anti-aliasing", "--texture-pack", "--dump-textures", "--game-logic",
                                                "--widescreen", "--frame-limit", "--vsync", "--late-input", "--smoothing", "--refresh-rate",
                                                "--cpu-speed", "--input",
                                                "--dump", "--dump-every", "--memcard1", "--memcard2",

@@ -33,6 +33,10 @@
      --memcard1 FILE, --memcard2 FILE  memory card files (default memcard1.mcd
                          and memcard2.mcd here; created formatted if missing;
                          "none" for an empty slot)
+     --texture-pack DIR  draw the PNGs in DIR in place of the textures they are
+                         named for (Direct3D 12 and Vulkan)
+     --dump-textures DIR save each texture the first time it is drawn, as a PNG
+                         named for texture packs
      --anti-aliasing on|off  draw at twice the resolution and show each pixel
                            as the average of four, for smooth edges (Direct3D 12
                            and Vulkan, resolution 4x or less; default off)
@@ -65,6 +69,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "texdump.h"
+#include "texpack.h"
 #include "backend.h"
 #include "frame.h"
 #include "gpu.h"
@@ -627,7 +633,7 @@ static int usage(const char* prog) {
             "       [--frames N] [--dump DIR] [--dump-ram DIR] [--file-mods DIR] [--stats FILE] [--vehicle WHO=DIR] [--dump-every N] [--hash-every N]\n"
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off] [--true-textures on|off] [--smooth-textures on|off]\n"
-            "       [--anti-aliasing on|off]\n"
+            "       [--anti-aliasing on|off] [--texture-pack DIR] [--dump-textures DIR]\n"
             "       [--game-logic original|60]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
             "       [--frame-limit on|off] [--smoothing blend|off] [--refresh-rate HZ] [--vsync on|off]\n"
@@ -954,6 +960,8 @@ int main(int argc, char** argv) {
     const char* renderer = defaults[0];
     int scale = 4, true_colour = -1, renderer_chosen = 0, precise = -1, true_textures = 1, game_logic = 0;
     int smooth_textures = 0, anti_aliasing = 0;
+    const char* texture_pack = NULL;
+    const char* dump_textures = NULL;
     const char* memcards[2] = {"memcard1.mcd", "memcard2.mcd"};
     int headless = 0, fullscreen = 0, filter_linear = 0;
     const char* screenshot = NULL;
@@ -1187,6 +1195,10 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "[nativetm] --anti-aliasing needs on or off\n");
                 return 1;
             }
+        } else if (strcmp(a, "--texture-pack") == 0 && i + 1 < argc) {
+            texture_pack = argv[++i];
+        } else if (strcmp(a, "--dump-textures") == 0 && i + 1 < argc) {
+            dump_textures = argv[++i];
         } else if (strcmp(a, "--smooth-textures") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
             if (strcmp(v, "on") == 0) smooth_textures = 1;
@@ -1363,6 +1375,17 @@ int main(int argc, char** argv) {
     gpu_set_true_textures(true_textures);
     gpu_set_smooth_textures(smooth_textures);
     if (smooth_textures) printf("[nativetm] smooth textures on (Direct3D 12 and Vulkan)\n");
+    if (texture_pack) {
+        const int n = texpack_open(texture_pack);
+        if (n < 0)
+            printf("[nativetm] texture pack: can't read %s\n", texture_pack);
+        else
+            printf("[nativetm] texture pack: %d textures from %s (drawn by Direct3D 12 and Vulkan)\n", n, texture_pack);
+    }
+    if (dump_textures) {
+        texdump_set_dir(dump_textures);
+        printf("[nativetm] dumping textures to %s\n", dump_textures);
+    }
     if (smoothing && headless) printf("[nativetm] frame blending: window only, so it is off here\n");
     if (true_textures) gpu_set_point_lookup(rt_point_lookup);
     printf("[nativetm] true textures %s\n", true_textures ? "on" : "off");

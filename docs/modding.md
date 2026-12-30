@@ -1,6 +1,6 @@
 # Mods
 
-There are three kinds of mod, and a game can use all of them at once.
+There are four kinds of mod, and a game can use all of them at once.
 Vehicles can also be [brought in from the other games](#vehicles-from-the-other-games).
 
 - **Stats mods** change vehicles and weapons with a text file, in all five
@@ -8,13 +8,16 @@ Vehicles can also be [brought in from the other games](#vehicles-from-the-other-
 - **File mods** swap files on the disc: images, sounds, music, movies and
   level data. No programming or rebuilding.
 - **Code mods** replace functions in the game's program.
+- **[Texture packs](#texture-packs)** draw your own pictures in place of the
+  game's textures, at up to eight times their size.
 
 The game ids are `tm1`, `tm2`, `tm3`, `tm4` and `smallbrawl`.
 
-**Online matches use the original game.** Every kind of mod is off in them,
-direct matches and ranked alike, and a match doesn't start when the two
-players' programs differ. The one thing you can bring is
-[an imported vehicle](#online-matches).
+**Online matches use the original game.** Stats, file and code mods are off
+in them, direct matches and ranked alike, and a match doesn't start when the
+two players' programs differ. You can bring
+[an imported vehicle](#online-matches), and your texture pack stays on,
+because it only changes what you see.
 
 # Stats mods
 
@@ -310,6 +313,35 @@ the vehicles from your discs each time the game starts.
   starts.
 - Delete the file to get a fresh one.
 - A build from source takes the file as `--stats <file>`.
+
+# Texture packs
+
+A texture pack is a folder of PNG pictures, each named for the texture it
+replaces. Put it in `mods/<game>/textures/` in the player's data folder and
+the game uses it the next time it starts. Packs are drawn by the Direct3D 12
+and Vulkan renderers; the software renderer always shows the original.
+
+**Making one.** Start the game with `--dump-textures <folder>` (from a build,
+or in the player's settings file) and play through the parts you want to
+change. Each texture is saved once, the first time it is drawn, as a 256 x 256
+PNG. Copy the ones you want into the pack folder, keep their names, and draw
+over them. You can save them bigger: 512, 1024 or 2048 pixels square, all
+drawn smoothly. Pixels with less than half alpha are left undrawn, so you can
+cut shapes out.
+
+**What a texture is.** The PlayStation keeps textures in pages of 256 x 256
+texels, and a page usually holds several textures side by side: parts of a
+car, letters, a sign. A dumped picture is the whole page, as it looks with
+one palette. Change the parts you want and leave the rest.
+
+- A page drawn with a different palette is a different texture, with its own
+  file. That is how one car body comes in several colours.
+- The name is worked out from the page's contents. When the game loads
+  something new into part of a page, that page gets a new name, and it shows
+  as the original until your pack has that version too. Dump again after the
+  part of the game where it changes.
+- Pictures the game draws itself while it runs, like movies, change every
+  frame, so they can't be replaced.
 
 # File mods
 

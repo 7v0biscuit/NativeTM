@@ -674,6 +674,21 @@ if(NATIVETM_WINDOW AND NATIVETM_PLUGIN_CC)
            COMMAND nativetm-player --headless --renderer software --frames 1 --anti-aliasing on ${player_image}/test.cue)
   set_tests_properties(player_passes_anti_aliasing PROPERTIES ENVIRONMENT "${player_env}"
                        FIXTURES_REQUIRED player_frames PASS_REGULAR_EXPRESSION "anti-aliasing: drawn at")
+  # A pack in the mods folder reaches the game by itself; --dump-textures with its folder.
+  add_test(NAME player_texture_pack_folder
+           COMMAND ${CMAKE_COMMAND} -DDIR=${player_data}/mods/test/textures
+                   -P ${CMAKE_CURRENT_SOURCE_DIR}/plugin/make_texture_pack.cmake)
+  set_tests_properties(player_texture_pack_folder PROPERTIES FIXTURES_REQUIRED player_frames
+                       FIXTURES_SETUP player_pack)
+  add_test(NAME player_passes_texture_pack
+           COMMAND nativetm-player --headless --renderer software --frames 1 ${player_image}/test.cue)
+  set_tests_properties(player_passes_texture_pack PROPERTIES ENVIRONMENT "${player_env}"
+                       FIXTURES_REQUIRED "player_frames;player_pack" PASS_REGULAR_EXPRESSION "texture pack: 1 textures")
+  add_test(NAME player_passes_dump_textures
+           COMMAND nativetm-player --headless --renderer software --frames 1 --dump-textures ${player_data}/dumped
+                   ${player_image}/test.cue)
+  set_tests_properties(player_passes_dump_textures PROPERTIES ENVIRONMENT "${player_env}"
+                       FIXTURES_REQUIRED player_frames PASS_REGULAR_EXPRESSION "dumping textures to")
   add_test(NAME player_passes_smooth_textures
            COMMAND nativetm-player --headless --renderer software --frames 1 --smooth-textures on ${player_image}/test.cue)
   set_tests_properties(player_passes_smooth_textures PROPERTIES ENVIRONMENT "${player_env}"
