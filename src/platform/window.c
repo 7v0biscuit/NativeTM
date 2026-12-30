@@ -27,6 +27,9 @@ static uint32_t s_shared_serial;
 static int s_shares, s_vsync_on;
 static SDL_AudioStream* s_audio;
 static float s_gain = 1.0f; /* window_set_volume, kept for streams opened later */
+static SDL_Texture* s_overlay; /* window_set_overlay: drawn over the picture */
+static int s_overlay_w, s_overlay_h, s_overlay_on;
+static int s_menu_keys;        /* window_menu_keys, since the last call */
 static FramePacer s_pacer;
 static uint64_t s_opened_ns;
 
@@ -167,6 +170,7 @@ static void draw(SDL_Texture* picture) {
         SDL_FRect dst = {(float)r.x, (float)r.y, (float)r.w, (float)r.h};
         SDL_RenderTexture(s_renderer, picture, NULL, &dst);
     }
+    if (s_overlay_on && s_overlay) SDL_RenderTexture(s_renderer, s_overlay, NULL, NULL);
 }
 
 static void present(SDL_Texture* picture) {
@@ -246,6 +250,19 @@ int window_poll(void) {
         /* Speakers or headphones plugged in after a start without any. (SDL
            itself moves an open stream when the default device changes.) */
         else if (e.type == SDL_EVENT_AUDIO_DEVICE_ADDED && !e.adevice.recording && !s_audio) open_audio();
+        else if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
+            switch (e.key.key) {
+            case SDLK_ESCAPE: s_menu_keys |= WINDOW_KEY_MENU; break;
+            case SDLK_UP: s_menu_keys |= WINDOW_KEY_UP; break;
+            case SDLK_DOWN: s_menu_keys |= WINDOW_KEY_DOWN; break;
+            case SDLK_LEFT: s_menu_keys |= WINDOW_KEY_LEFT; break;
+            case SDLK_RIGHT: s_menu_keys |= WINDOW_KEY_RIGHT; break;
+            case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: s_menu_keys |= WINDOW_KEY_CONFIRM; break;
+            case SDLK_BACKSPACE: s_menu_keys |= WINDOW_KEY_BACK; break;
+            default: break;
+            }
+        } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE)
+            s_menu_keys |= WINDOW_KEY_MENU;
     }
     return closed;
 }
@@ -407,6 +424,9 @@ void window_close(void) {
     }
     if (s_shared) SDL_DestroyTexture(s_shared);
     if (s_texture) SDL_DestroyTexture(s_texture);
+    if (s_overlay) SDL_DestroyTexture(s_overlay);
+    s_overlay = NULL;
+    s_overlay_on = s_overlay_w = s_overlay_h = 0;
     if (s_renderer) SDL_DestroyRenderer(s_renderer);
     if (s_window) SDL_DestroyWindow(s_window);
     s_shared = s_last = NULL;
@@ -422,4 +442,54 @@ void window_set_volume(int percent) {
     if (percent > 100) percent = 100;
     s_gain = (float)percent / 100.0f;
     if (s_audio) SDL_SetAudioStreamGain(s_audio, s_gain);
+}
+
+int window_menu_keys(void) {
+    const int k = s_menu_keys;
+    s_menu_keys = 0;
+    return k;
+}
+
+void window_set_overlay(const uint32_t* argb, int w, int h) {
+    if (!argb || w <= 0 || h <= 0 || !s_renderer) {
+        s_overlay_on = 0;
+        return;
+    }
+    if (!s_overlay || w != s_overlay_w || h != s_overlay_h) {
+        if (s_overlay) SDL_DestroyTexture(s_overlay);
+        s_overlay = SDL_CreateTexture(s_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+        if (!s_overlay) return;
+        SDL_SetTextureBlendMode(s_overlay, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(s_overlay, SDL_SCALEMODE_LINEAR);
+        s_overlay_w = w;
+        s_overlay_h = h;
+    }
+    SDL_UpdateTexture(s_overlay, NULL, argb, w * 4);
+    s_overlay_on = 1;
+}
+
+void window_redraw(void) {
+    if (s_renderer) present(s_last);
+}
+
+void window_size(int* w, int* h) {
+    *w = *h = 0;
+    if (s_renderer) SDL_GetCurrentRenderOutputSize(s_renderer, w, h);
+}
+
+void window_set_filter(int linear) {
+    s_linear = linear;
+    if (s_texture) SDL_SetTextureScaleMode(s_texture, linear ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+    if (s_shared) SDL_SetTextureScaleMode(s_shared, linear ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+}
+
+void window_set_fullscreen(int on) {
+    if (s_window) SDL_SetWindowFullscreen(s_window, on ? true : false);
+}
+
+
+void window_pause_sound(int paused) {
+    if (!s_audio) return;
+    if (paused) SDL_PauseAudioStreamDevice(s_audio);
+    else SDL_ResumeAudioStreamDevice(s_audio);
 }

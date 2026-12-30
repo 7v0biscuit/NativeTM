@@ -79,6 +79,30 @@ void window_set_vsync(int on);
 /* Sound volume, 0 to 100 (100: as the game made it). */
 void window_set_volume(int percent);
 
+/* The in-game menu's keys pressed since the last call (WINDOW_KEY_* bits):
+   Escape or a controller's Home button for MENU, the arrows, Return or Space
+   to confirm, Backspace to go back. Key repeats are left out. */
+#define WINDOW_KEY_MENU 1
+#define WINDOW_KEY_UP 2
+#define WINDOW_KEY_DOWN 4
+#define WINDOW_KEY_LEFT 8
+#define WINDOW_KEY_RIGHT 16
+#define WINDOW_KEY_CONFIRM 32
+#define WINDOW_KEY_BACK 64
+int window_menu_keys(void);
+/* w x h ARGB pixels drawn over the whole window, blended by their alpha, on
+   every picture until cleared with NULL. */
+void window_set_overlay(const uint32_t* argb, int w, int h);
+/* Shows the last picture again (with the overlay as it is now). */
+void window_redraw(void);
+/* The window's size in pixels (0 x 0 without a window). */
+void window_size(int* w, int* h);
+/* Settings changed while playing. */
+void window_set_filter(int linear);
+void window_set_fullscreen(int on);
+/* Holds the sound (paused) or lets it play again. */
+void window_pause_sound(int paused);
+
 /* Plays interleaved 44100 Hz stereo samples through the default output.
    Sound is optional: with no audio device this does nothing. Keeps about
    50 ms queued by nudging playback speed by up to half a percent; sound is
