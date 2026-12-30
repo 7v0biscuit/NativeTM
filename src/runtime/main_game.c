@@ -647,11 +647,8 @@ static int menu_tick(uint16_t held, int keys) {
         stop(0);
     }
     if (ev == INGAME_CLOSED) {
-        if (ingame_is_open()) {
-            /* Closed by Escape or Start and Select: the menu itself still thinks it is open. */
-            ingame_input(INGAME_BACK, key, sizeof key, value, sizeof value);
-            while (ingame_is_open()) ingame_input(INGAME_BACK, key, sizeof key, value, sizeof value);
-        }
+        /* Closed by Escape or Start and Select: back out of the menu's pages. */
+        while (ingame_is_open()) ingame_input(INGAME_BACK, key, sizeof key, value, sizeof value);
         window_set_overlay(NULL, 0, 0);
         s_menu_drawn = ~0u;
         printf("[nativetm] menu: closed at frame %ld\n", s_frame);
@@ -684,7 +681,14 @@ static void ingame_frame(void) {
         printf("[nativetm] menu: open at frame %ld, %s\n", s_frame, s_online ? "the match goes on" : "the game waits");
         fflush(stdout);
         show_menu();
-        if (s_online) return;
+        if (s_online) {
+            /* Start and Select that opened it never reach the match. */
+            RtPad p = s_pad[0];
+            p.buttons = 0;
+            give_pad(0, &p);
+            s_local_pad = 0;
+            return;
+        }
         /* Offline the game waits here until the menu closes. */
         if (s_window_open) window_pause_sound(1);
         for (;;) {
