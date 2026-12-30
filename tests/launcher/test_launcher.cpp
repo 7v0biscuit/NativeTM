@@ -763,6 +763,89 @@ TEST(ingame_changes_skip_what_they_do_not_know) {
     CHECK_EQ(m.option("game-logic").value, 0);
 }
 
+// The rows of the Keyboard and Gamepad pages: one per button, then Reset.
+static int row_of(const Model& m, InfoKind kind, const char* title) {
+    const std::vector<InfoLine> lines = m.info(kind);
+    for (int i = 0; i < int(lines.size()); ++i)
+        if (lines[size_t(i)].label == title) return i;
+    return -1;
+}
+
+TEST(keyboard_page_lists_each_button_and_rebinds_one) {
+    Model m(false);
+    m.open_info(InfoKind::keyboard);
+    const std::vector<InfoLine> lines = m.info(InfoKind::keyboard);
+    CHECK_EQ(int(lines.size()), 17);
+    const int cross = row_of(m, InfoKind::keyboard, "Cross");
+    CHECK(cross >= 0);
+    CHECK_EQ(lines[size_t(cross)].value, std::string("Z"));
+    CHECK_EQ(lines.back().label, std::string("Reset"));
+    CHECK_EQ(m.bind_row(), 0);
+    for (int i = 0; i < cross; ++i) m.input(Input::down);
+    CHECK_EQ(m.bind_row(), cross);
+    CHECK(!m.capturing());
+    m.input(Input::confirm);
+    CHECK(m.capturing());
+    CHECK(m.bind_key(44));  // Space
+    CHECK(!m.capturing());
+    CHECK_EQ(m.info(InfoKind::keyboard)[size_t(cross)].value, std::string("Space"));
+    const std::vector<std::string> args = m.game_args();
+    CHECK(args.size() == 2 && args[0] == "--keys" && args[1].find("cross=44") != std::string::npos);
+    CHECK(m.panel() == Model::Panel::info);  // still on the page
+}
+
+TEST(waiting_for_a_key_can_be_cancelled) {
+    Model m(false);
+    m.open_info(InfoKind::keyboard);
+    m.input(Input::confirm);
+    CHECK(m.capturing());
+    m.input(Input::back);
+    CHECK(!m.capturing());
+    CHECK(m.panel() == Model::Panel::info);  // Back cancelled; it didn't close the page
+    CHECK(m.game_args().empty());
+    m.input(Input::confirm);
+    m.cancel_capture();
+    CHECK(!m.capturing());
+    CHECK(!m.bind_key(44));  // not waiting: nothing changes
+    CHECK(m.game_args().empty());
+}
+
+TEST(gamepad_page_rebinds_and_resets) {
+    Model m(false);
+    m.open_info(InfoKind::gamepad);
+    const int square = row_of(m, InfoKind::gamepad, "Square");
+    CHECK_EQ(m.info(InfoKind::gamepad)[size_t(square)].value, std::string("Left face button"));
+    for (int i = 0; i < square; ++i) m.input(Input::down);
+    m.input(Input::confirm);
+    CHECK(m.bind_pad(15));  // the left trigger
+    CHECK_EQ(m.info(InfoKind::gamepad)[size_t(square)].value, std::string("Left trigger"));
+    CHECK_EQ(m.info(InfoKind::gamepad)[size_t(row_of(m, InfoKind::gamepad, "L2"))].value, std::string("Left face button"));
+    CHECK(m.game_args().size() == 2 && m.game_args()[0] == "--pad-buttons");
+    // Reset is the last row; it puts this page's buttons back.
+    for (int i = 0; i < 30; ++i) m.input(Input::down);
+    CHECK_EQ(m.bind_row(), 16);
+    m.input(Input::confirm);
+    CHECK(!m.capturing());
+    CHECK(m.game_args().empty());
+}
+
+TEST(bindings_are_saved_and_loaded) {
+    Model m(false);
+    m.open_info(InfoKind::keyboard);
+    m.input(Input::confirm);  // Up
+    m.bind_key(26);           // W, R1's key: they swap
+    const std::string saved = m.save();
+    CHECK(saved.find("keys=") != std::string::npos);
+    CHECK(saved.find("pad-buttons=") == std::string::npos);  // unchanged, not written
+    Model back(false);
+    back.load(saved);
+    CHECK_EQ(back.info(InfoKind::keyboard)[0].value, std::string("W"));
+    CHECK(back.game_args() == m.game_args());
+    Model bad(false);
+    bad.load("keys=nonsense\n");
+    CHECK(bad.game_args().empty());  // bad text is ignored, not half-read
+}
+
 TEST(stick_deadzone_is_off_unless_chosen) {
     Model m(false);
     CHECK_EQ(m.option("deadzone").value, 0);
@@ -1257,9 +1340,12 @@ TEST(keyboard_and_gamepad_pages_stay_open_while_trying_keys) {
     for (int i = 0; i < find_item(m, Model::kSettings, Action::info); ++i) m.input(Input::down);
     m.input(Input::confirm);
     CHECK(m.panel() == Model::Panel::info);
-    m.input(Input::confirm);
     m.input(Input::left);
     m.input(Input::up);
+    m.input(Input::confirm);  // waits for a new button for the first row
+    CHECK(m.panel() == Model::Panel::info);
+    CHECK(m.capturing());
+    m.input(Input::back);  // cancels the wait
     CHECK(m.panel() == Model::Panel::info);
     m.input(Input::back);
     CHECK(m.panel() == Model::Panel::none);

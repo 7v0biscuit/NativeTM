@@ -189,12 +189,17 @@ int main(int argc, char** argv) {
         shot(std::string("set-") + key, settings(key));
     shot("settings-open", settings("scale", 7));
     shot("reset", page(Model::kSettings, 2, 3));
-    shot("gamepad", page(Model::kSettings, 1, 4), [](Model& m, SceneState& st) {
+    shot("gamepad", page(Model::kSettings, 1, 6), [](Model& m, SceneState& st) {
         m.input(Input::confirm);
         st.pad_hints = true;
         st.held = button::cross | button::up;
     });
-    shot("keyboard", page(Model::kSettings, 1, 5));
+    shot("keyboard", page(Model::kSettings, 1, 7));
+    shot("keyboard-waiting", page(Model::kSettings, 1, 7), [](Model& m, SceneState&) {
+        m.input(Input::confirm);  // open the page
+        for (int i = 0; i < 4; ++i) m.input(Input::down);
+        m.input(Input::confirm);  // change Cross
+    });
     shot("saves", page(Model::kSaves, 0, 0));
     shot("folders", page(Model::kSaves, 0, 3));
     shot("about", page(Model::kSystem, 0, 0));

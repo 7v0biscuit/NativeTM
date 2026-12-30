@@ -648,17 +648,21 @@ void Scene::stage_info(Canvas& c, const Model& m, const SceneState& s, InfoKind 
         return;
     }
     const bool pad = kind == InfoKind::gamepad;
-    y = stage_words(c, !live ? (pad ? "Plug one in and it works. Press to try its buttons." : "Press to try the keys.")
-                       : pad ? "Try your buttons: each one lights up. Circle closes this page."
-                             : "Try your keys: each one lights up. Esc closes this page.",
+    const bool waiting = live && m.capturing() && m.bind_row() < int(lines.size()) - 1;
+    const std::string now_on = waiting ? lines[size_t(m.bind_row())].label : std::string();
+    y = stage_words(c, waiting ? (pad ? "Press the new button for " + now_on + ". Wait a few seconds to keep the old one."
+                                      : "Press the new key for " + now_on + ". Esc keeps the old one.")
+                       : !live ? std::string(pad ? "Plug one in and it works. Press to try its buttons." : "Press to try the keys.")
+                       : pad ? std::string("Try your buttons: each one lights up. To change one, pick it and press Cross.")
+                             : std::string("Try your keys: each one lights up. To change one, pick it and press Enter."),
                     x, y, room, 1, alpha, 2);
     if (pad) {
-        const float ph = card.h * 0.37f, in = arrive(2);
+        const float ph = card.h * 0.3f, in = arrive(2);
         draw_pad(c, {x, y + (1 - in) * 14 * u_, room, ph}, alpha * in);
         y += ph + 6 * u_;
     }
-    // Two columns of buttons for the pad, one of keys.
-    const int cols = pad ? 2 : 1, rows = (int(lines.size()) + cols - 1) / cols;
+    // Two columns of buttons, Reset last.
+    const int cols = 2, rows = (int(lines.size()) + cols - 1) / cols;
     const float gap = 26 * u_, cw = (room - gap * float(cols - 1)) / float(cols), rh = std::min(38 * u_, (end - y) / float(std::max(1, rows)));
     for (int i = 0; i < int(lines.size()); ++i) {
         const InfoLine& l = lines[size_t(i)];
@@ -674,14 +678,22 @@ void Scene::stage_info(Canvas& c, const Model& m, const SceneState& s, InfoKind 
                     done = first_tried_[q] < 0 || done < 0 ? -1 : std::max(done, first_tried_[q]);
                 }
         if (lit > 0.01f) fill_round_rect(c, {rx - 8 * u_, ry + 2 * u_, cw + 16 * u_, rh - 4 * u_}, 8 * u_, accent_, 0.45f * lit * a);
+        const bool picked = live && i == m.bind_row();
+        if (picked) {
+            // The chosen row, outlined; it pulses while waiting for a press.
+            const float beat = waiting && !still_ ? 0.55f + 0.45f * std::sin(float(s.time) * 6.f) : 1.f;
+            stroke_round_rect(c, {rx - 8 * u_, ry + 2 * u_, cw + 16 * u_, rh - 4 * u_}, 8 * u_, 1.5f * u_, accent_, beat * a);
+        }
         float lx = rx;
         if (const int k = pad_kind(l.label)) {
             pad_button(c, k, lx + 9 * u_, cy, 9 * u_, u_, a);
             lx += 26 * u_;
         }
-        const float px = 14 * u_, base = cy + fonts_.ui.ascent(px) * 0.36f, label_w = (pad ? 96.f : 130.f) * u_;
+        const float px = 14 * u_, base = cy + fonts_.ui.ascent(px) * 0.36f, label_w = (pad ? 96.f : 92.f) * u_;
         fonts_.body.draw(c, l.label, px, lx, base, kWarm, a);
-        if (pad) {
+        if (picked && waiting) {
+            fonts_.ui.draw(c, pad ? "Press a button" : "Press a key", px, rx + label_w, base, accent_, a);
+        } else if (pad || l.label == "Reset") {
             fonts_.ui.draw(c, ellipsize(fonts_.ui, l.value, px, cw - label_w - 16 * u_), px, rx + label_w, base, kInk, a);
         } else {
             // Keys drawn as keys.

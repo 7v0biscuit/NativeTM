@@ -36,6 +36,8 @@
      --volume N          sound volume, 0 to 100 (default 100)
      --vibration on|off  let the game shake the controllers (default on)
      --deadzone N        ignore stick movement within N% of the centre (default 0)
+     --keys TEXT         keys for the buttons, "cross=29 circle=27" (scancodes)
+     --pad-buttons TEXT  pad inputs for the buttons, "cross=0 circle=1"
      --settings-out FILE write the settings changed in the in-game menu (key=value)
      --texture-pack DIR  draw the PNGs in DIR in place of the textures they are
                          named for (Direct3D 12 and Vulkan)
@@ -103,6 +105,7 @@
 #endif
 #ifdef NATIVETM_HAVE_WINDOW
 #include "pacer.h"
+#include "pad_map.h"
 #include "window.h"
 #include "ingame.h"
 #endif
@@ -882,7 +885,7 @@ static int usage(const char* prog) {
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off] [--true-textures on|off] [--smooth-textures on|off]\n"
             "       [--anti-aliasing on|off] [--texture-pack DIR] [--dump-textures DIR] [--volume N] [--vibration on|off]\n"
-           "       [--deadzone N]\n"
+           "       [--deadzone N] [--keys TEXT] [--pad-buttons TEXT]\n"
             "       [--game-logic original|60]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
             "       [--frame-limit on|off] [--smoothing blend|off] [--refresh-rate HZ] [--vsync on|off]\n"
@@ -1213,6 +1216,8 @@ int main(int argc, char** argv) {
     int volume = 100;
     int vibration = 1;
     int deadzone = 0;
+    const char* keys_text = NULL;
+    const char* pad_text = NULL;
     const char* dump_textures = NULL;
     const char* memcards[2] = {"memcard1.mcd", "memcard2.mcd"};
     int headless = 0, fullscreen = 0, filter_linear = 0;
@@ -1447,6 +1452,10 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "[nativetm] --anti-aliasing needs on or off\n");
                 return 1;
             }
+        } else if (strcmp(a, "--keys") == 0 && i + 1 < argc) {
+            keys_text = argv[++i];
+        } else if (strcmp(a, "--pad-buttons") == 0 && i + 1 < argc) {
+            pad_text = argv[++i];
         } else if (strcmp(a, "--deadzone") == 0 && i + 1 < argc) {
             char* end = NULL;
             deadzone = (int)strtol(argv[++i], &end, 10);
@@ -1654,6 +1663,17 @@ int main(int argc, char** argv) {
     if (volume != 100) printf("[nativetm] volume %d%%\n", volume);
     s_vibration = vibration;
     window_set_deadzone(deadzone);
+    if (keys_text || pad_text) {
+        PadBindings b;
+        pad_bindings_default(&b);
+        if ((keys_text && pad_bindings_parse_keys(&b, keys_text) != 0) ||
+            (pad_text && pad_bindings_parse_pad(&b, pad_text) != 0)) {
+            fprintf(stderr, "[nativetm] --keys and --pad-buttons need text like \"cross=29 circle=27\"\n");
+            return 1;
+        }
+        window_set_bindings(&b);
+        printf("[nativetm] controls remapped\n");
+    }
     if (deadzone) printf("[nativetm] stick deadzone %d%%\n", deadzone);
     if (!vibration) printf("[nativetm] vibration off\n");
     if (texture_pack) {
@@ -1730,6 +1750,8 @@ int main(int argc, char** argv) {
         ingame_set("smoothing", smoothing ? "blend" : "off");
         snprintf(num, sizeof num, "%d", volume);
         ingame_set("volume", num);
+        if (keys_text) ingame_set("keys", keys_text);
+        if (pad_text) ingame_set("pad-buttons", pad_text);
         s_refresh_asked = refresh_hz;
     }
     if (!headless) {

@@ -42,6 +42,11 @@ and memory cards. All five games share it.
 - **Vibration:** the controllers shake the way a DualShock did, in the games
   that use it. Checked in matches of Twisted Metal III, 4 and Small Brawl: each
   sets up its motors and runs them. Settings, Play, Vibration turns it off.
+- **Button remapping:** on the launcher's Keyboard and Gamepad pages (Settings,
+  Play), pick a button and press Enter or Cross, then the new key or button.
+  Taking one another button uses swaps the two; Reset puts the usual ones back.
+  Escape and the Home button stay with the menus. The in-game Controls page
+  shows your keys.
 - **Stick deadzone:** Settings, Play, Stick deadzone (5% to 25%) makes a
   drifting stick read as centred, keeping full tilt and direction.
 - **In-game menu:** Escape, a controller's Home button, or Start and Select

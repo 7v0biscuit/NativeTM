@@ -186,4 +186,24 @@ TEST(the_menu_draws_at_any_size) {
     CHECK(m.row_y(1, 2560, 1440) - m.row_y(0, 2560, 1440) > 3.5f * (m.row_y(1, 640, 360) - m.row_y(0, 640, 360)));
 }
 
+TEST(controls_page_shows_the_players_own_keys) {
+    Menu m(false);
+    m.open();
+    go_to(m, "Controls");
+    m.input(In::confirm);
+    CHECK(m.page() == Menu::Page::controls);
+    auto has = [&](const std::string& text) {
+        for (const std::string& r : m.rows())
+            if (r.find(text) != std::string::npos) return true;
+        return false;
+    };
+    CHECK(has("Cross: Z"));
+    CHECK(has("A controller works as it is labelled"));
+    m.set("keys", "cross=44");
+    m.set("pad-buttons", "cross=3");
+    CHECK(has("Cross: Space"));
+    CHECK(!has("Cross: Z"));
+    CHECK(has("set in the launcher"));
+}
+
 int main() { return run_all_tests(); }

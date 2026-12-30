@@ -22,5 +22,5 @@ add_library(nativetm_launcher STATIC canvas.cpp text.cpp model.cpp online_data.c
 target_include_directories(nativetm_launcher PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
                            PRIVATE ${PROJECT_SOURCE_DIR}/third_party/stb)
 find_package(Threads REQUIRED)
-target_link_libraries(nativetm_launcher PUBLIC Threads::Threads)
+target_link_libraries(nativetm_launcher PUBLIC Threads::Threads nativetm_window_fit)
 target_include_directories(nativetm_launcher PRIVATE ${PROJECT_SOURCE_DIR}/src/util)

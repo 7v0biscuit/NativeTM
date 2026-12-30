@@ -1,6 +1,7 @@
 #include "menu.h"
 
 #include <algorithm>
+#include <iterator>
 
 namespace nativetm::ingame {
 
@@ -11,19 +12,29 @@ const std::vector<const char*> kSound = {"volume"};
 const std::vector<const char*> kNone = {};
 const std::vector<std::string> kMain = {"Resume", "Picture", "Sound", "Controls", "Quit to launcher"};
 const std::vector<std::string> kQuit = {"Quit to launcher", "Keep playing"};
-const std::vector<std::string> kControls = {
-    "Arrow keys: the d-pad",
-    "Z, X, A, S: Cross, Circle, Square, Triangle",
-    "Q, W: L1, R1     1, 2: L2, R2",
-    "Return: Start     Right Shift: Select",
-    "A controller works as it is labelled",
-    "Escape, the Home button, or Start and Select: this menu",
-};
+// The Controls page: the keyboard's keys in pairs of buttons (bit numbers,
+// see pad_map.h), then the pad and the menu.
+const int kPairs[][2] = {{4, 6}, {7, 5}, {14, 13}, {15, 12}, {10, 11}, {8, 9}, {3, 0}, {1, 2}};
+std::vector<std::string> controls_rows(const PadBindings& b) {
+    std::vector<std::string> out;
+    PadBindings usual;
+    pad_bindings_default(&usual);
+    for (const auto& p : kPairs) {
+        if (b.key[p[0]] < 0 && b.key[p[1]] < 0) continue;  // the stick clicks, unless given keys
+        out.push_back(std::string(pad_button_title(p[0])) + ": " + pad_key_name(b.key[p[0]]) + "     " +
+                      pad_button_title(p[1]) + ": " + pad_key_name(b.key[p[1]]));
+    }
+    const bool pad_usual = std::equal(std::begin(b.pad), std::end(b.pad), std::begin(usual.pad));
+    out.push_back(pad_usual ? "A controller works as it is labelled" : "A controller uses the buttons you set in the launcher");
+    out.push_back("Escape, the Home button, or Start and Select: this menu");
+    return out;
+}
 }  // namespace
 
 Menu::Menu(bool online) : online_(online), model_(false) {}
 
 void Menu::set(const std::string& key, const std::string& value) {
+    if (key == "keys" || key == "pad-buttons") model_.load(key + "=" + value + "\n");
     for (const auto* list : {&kPicture, &kSound})
         for (const char* k : *list) {
             if (key != k) continue;
@@ -69,7 +80,7 @@ std::string Menu::title() const {
 std::vector<std::string> Menu::rows() const {
     if (page_ == Page::main) return kMain;
     if (page_ == Page::quit) return kQuit;
-    if (page_ == Page::controls) return kControls;
+    if (page_ == Page::controls) return controls_rows(model_.bindings());
     std::vector<std::string> out;
     for (const char* k : keys()) out.push_back(model_.option(k).title);
     return out;

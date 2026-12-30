@@ -63,6 +63,9 @@ int main(int argc, char** argv) {
     m.input(In::down);
     m.input(In::confirm);
     shot(m, "controls");
+    m.set("keys", "cross=44 l3=225 r3=229");  // the longest: every pair has a key
+    m.set("pad-buttons", "cross=3");
+    shot(m, "controls-mine");
     m.input(In::back);
     m.input(In::down);
     m.input(In::confirm);

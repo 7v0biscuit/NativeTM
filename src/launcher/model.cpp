@@ -87,7 +87,14 @@ void spring(float& at, float& vel, float& aim, float target, double dt, bool sna
 
 }  // namespace
 
+// The Keyboard and Gamepad pages' rows, as PlayStation button bits (see
+// pad_map.h): the d-pad, the face buttons, the shoulders, Start, Select, the
+// stick clicks. A Reset row follows them.
+static const int kBindOrder[16] = {4, 6, 7, 5, 14, 13, 15, 12, 10, 11, 8, 9, 3, 0, 1, 2};
+static const int kResetRow = 16;
+
 Model::Model(bool windows) {
+    pad_bindings_default(&binds_);
     categories_ = {{Icon::wheel, "Games"}, {Icon::sliders, "Settings"}, {Icon::tools, "Mods"},
                    {Icon::memcard, "Saves"}, {Icon::globe, "Online"}, {Icon::gear, "System"}};
     games_ = {
@@ -859,8 +866,39 @@ Request Model::input(Input in) {
             return {};
         }
         const bool trying = panel_info_ == InfoKind::keyboard || panel_info_ == InfoKind::gamepad;
-        if (in == Input::back || in == Input::options || (!trying && (in == Input::confirm || in == Input::left)))
-            panel_ = Panel::none;
+        if (trying) {
+            // Pick a row and press confirm to change it; Back cancels a wait.
+            const int half = (kResetRow + 2) / 2;
+            if (capturing_) {
+                if (in == Input::back || in == Input::options) capturing_ = false;
+            } else if (in == Input::up || in == Input::page_up) {
+                bind_row_ = std::max(0, bind_row_ - 1);
+            } else if (in == Input::down || in == Input::page_down) {
+                bind_row_ = std::min(kResetRow, bind_row_ + 1);
+            } else if (in == Input::first) {
+                bind_row_ = 0;
+            } else if (in == Input::last) {
+                bind_row_ = kResetRow;
+            } else if (in == Input::left && bind_row_ >= half) {
+                bind_row_ -= half;
+            } else if (in == Input::right && bind_row_ + half <= kResetRow) {
+                bind_row_ += half;
+            } else if (in == Input::confirm) {
+                if (bind_row_ < kResetRow) {
+                    capturing_ = true;
+                } else {
+                    PadBindings d;
+                    pad_bindings_default(&d);
+                    if (panel_info_ == InfoKind::keyboard) std::copy(std::begin(d.key), std::end(d.key), std::begin(binds_.key));
+                    else std::copy(std::begin(d.pad), std::end(d.pad), std::begin(binds_.pad));
+                    dirty_ = true;
+                }
+            } else if (in == Input::back || in == Input::options) {
+                panel_ = Panel::none;
+            }
+            return {};
+        }
+        if (in == Input::back || in == Input::options || in == Input::confirm || in == Input::left) panel_ = Panel::none;
         return {};
     }
     const int nc = int(categories_.size());
@@ -1040,6 +1078,16 @@ int Model::surprise_pick() const {
 std::vector<unsigned> line_buttons(const std::string& label) {
     using namespace button;
     if (label == "D-pad") return {left, up, down, right};
+    if (label == "Up") return {up};
+    if (label == "Down") return {down};
+    if (label == "Left") return {left};
+    if (label == "Right") return {right};
+    if (label == "L1") return {l1};
+    if (label == "R1") return {r1};
+    if (label == "L2") return {l2};
+    if (label == "R2") return {r2};
+    if (label == "L3") return {l3};
+    if (label == "R3") return {r3};
     if (label == "Cross") return {cross};
     if (label == "Circle") return {circle};
     if (label == "Square") return {square};
@@ -1168,6 +1216,36 @@ void Model::open_info(InfoKind kind) {
     panel_ = Panel::info;
     panel_info_ = kind;
     panel_open_ = 0;
+    bind_row_ = 0;
+    capturing_ = false;
+}
+
+bool Model::bind_key(int scancode) {
+    if (!capturing_ || panel_info_ != InfoKind::keyboard || bind_row_ >= kResetRow) return false;
+    if (pad_bind_key(&binds_, kBindOrder[bind_row_], scancode) != 0) return false;
+    capturing_ = false;
+    dirty_ = true;
+    return true;
+}
+
+bool Model::bind_pad(int input) {
+    if (!capturing_ || panel_info_ != InfoKind::gamepad || bind_row_ >= kResetRow) return false;
+    if (pad_bind_pad(&binds_, kBindOrder[bind_row_], input) != 0) return false;
+    capturing_ = false;
+    dirty_ = true;
+    return true;
+}
+
+bool Model::keys_default() const {
+    PadBindings d;
+    pad_bindings_default(&d);
+    return std::equal(std::begin(d.key), std::end(d.key), std::begin(binds_.key));
+}
+
+bool Model::pads_default() const {
+    PadBindings d;
+    pad_bindings_default(&d);
+    return std::equal(std::begin(d.pad), std::end(d.pad), std::begin(binds_.pad));
 }
 
 std::string Model::info_heading() const {
@@ -1320,20 +1398,14 @@ void Model::text_input(Input in) {
 std::vector<InfoLine> Model::info(InfoKind kind) const {
     switch (kind) {
     case InfoKind::keyboard:
-        return {{"D-pad", "Arrow keys"}, {"Cross", "Z"},       {"Circle", "X"},      {"Square", "A"},
-                {"Triangle", "S"},       {"L1  /  R1", "Q  /  W"}, {"L2  /  R2", "1  /  2"}, {"Start", "Enter"},
-                {"Select", "Right Shift"}};
-    case InfoKind::gamepad:
-        return {{"Cross", "Bottom face button"},
-                {"Circle", "Right face button"},
-                {"Square", "Left face button"},
-                {"Triangle", "Top face button"},
-                {"L1  /  R1", "Shoulder buttons"},
-                {"L2  /  R2", "Triggers"},
-                {"Start", "Start / Menu"},
-                {"Select", "Back / View"},
-                {"L3  /  R3", "Stick clicks"},
-                {"Players", "One pad each"}};
+    case InfoKind::gamepad: {
+        const bool keys = kind == InfoKind::keyboard;
+        std::vector<InfoLine> out;
+        for (int q : kBindOrder)
+            out.push_back({pad_button_title(q), keys ? pad_key_name(binds_.key[q]) : pad_input_name(binds_.pad[q])});
+        out.push_back({"Reset", keys ? "The usual keys" : "The usual buttons"});
+        return out;
+    }
     default:
         return {{"Version", version_ == "dev" ? std::string("Development build") : version_},
                 {"Games", "Twisted Metal, 2, III, 4 and Small Brawl (USA)"},
@@ -1356,6 +1428,18 @@ std::vector<std::string> Model::game_args() const {
         if (o.value == o.def || v == "auto") continue;
         out.push_back(o.flag);
         out.push_back(v);
+    }
+    if (!keys_default()) {
+        char text[512];
+        pad_bindings_format_keys(&binds_, text, int(sizeof text));
+        out.push_back("--keys");
+        out.push_back(text);
+    }
+    if (!pads_default()) {
+        char text[512];
+        pad_bindings_format_pad(&binds_, text, int(sizeof text));
+        out.push_back("--pad-buttons");
+        out.push_back(text);
     }
     if (option("look").value == 1) {
         out.push_back("--smooth-textures");
@@ -1396,6 +1480,15 @@ std::string Model::save() const {
     std::ostringstream out;
     out << "# NativeTM launcher settings\n";
     for (const Option& o : options_) out << o.key << '=' << o.choices[size_t(o.value)].second << '\n';
+    char text[512];
+    if (!keys_default()) {
+        pad_bindings_format_keys(&binds_, text, int(sizeof text));
+        out << "keys=" << text << '\n';
+    }
+    if (!pads_default()) {
+        pad_bindings_format_pad(&binds_, text, int(sizeof text));
+        out << "pad-buttons=" << text << '\n';
+    }
     // Marks a file saved since updates could install themselves by default.
     out << "updates.auto=1\n";
     for (const GameSlot& g : games_)
@@ -1425,6 +1518,12 @@ void Model::load(const std::string& text) {
                 g.last_played = std::atoll(value.substr(0, comma).c_str());
                 g.play_secs = comma == std::string::npos ? 0 : std::atoll(value.substr(comma + 1).c_str());
             }
+            continue;
+        }
+        if (key == "keys" || key == "pad-buttons") {
+            PadBindings b = binds_;
+            const int ok = key == "keys" ? pad_bindings_parse_keys(&b, value.c_str()) : pad_bindings_parse_pad(&b, value.c_str());
+            if (ok == 0) binds_ = b;
             continue;
         }
         if (key == "window") {

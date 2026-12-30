@@ -328,6 +328,7 @@ int run_launcher(const LauncherHost& host) {
     int playing = -1;           // the game being got ready or played
     double launch_at = -1;      // when the fade into the game started
     double drop_seen = -10;     // when a dragged file last moved over the window
+    double capture_since = -1; // when the launcher began waiting for a new key or button
     int exit_code = 0;
     bool restart_after = false;
     std::optional<nativetm::launcher::update::Release> update_found;
@@ -1702,6 +1703,30 @@ int run_launcher(const LauncherHost& host) {
                 break;
             default: break;
             }
+            // Changing a button: the next key or pad press is the new one.
+            if (model.capturing() && model.panel() == Model::Panel::info) {
+                const bool keys_page = model.panel_info() == InfoKind::keyboard;
+                bool taken = false;
+                if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
+                    taken = true;
+                    if (e.key.scancode == SDL_SCANCODE_ESCAPE) model.cancel_capture();
+                    else if (keys_page) model.bind_key(int(e.key.scancode));
+                } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+                    taken = true;
+                    if (!keys_page && e.gbutton.button < PAD_GP_COUNT) model.bind_pad(int(e.gbutton.button));
+                } else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && !keys_page && e.gaxis.value > 16000 &&
+                           (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
+                    taken = true;
+                    model.bind_pad(e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? PAD_GP_LEFT_TRIGGER : PAD_GP_RIGHT_TRIGGER);
+                } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+                    taken = true;
+                    model.cancel_capture();
+                }
+                if (taken) {
+                    if (!model.capturing()) save();
+                    continue;
+                }
+            }
             switch (e.type) {
             case SDL_EVENT_QUIT: running = false; break;
             case SDL_EVENT_WINDOW_MOVED:
@@ -1858,39 +1883,35 @@ int run_launcher(const LauncherHost& host) {
         // Which PlayStation buttons are held, from the keys the games use and
         // from every pad, so the Keyboard and Gamepad pages can light them.
         {
-            unsigned held = 0;
+            // Through the player's own bindings, as the games will read them.
+            const PadBindings& binds = model.bindings();
+            static const unsigned to_lit[16] = {button::select, button::l3,  button::r3,    button::start,
+                                                button::up,     button::right, button::down, button::left,
+                                                button::l2,     button::r2,  button::l1,    button::r1,
+                                                button::triangle, button::circle, button::cross, button::square};
+            unsigned ps = 0;
             if (SDL_GetKeyboardFocus() == window) {
-                const bool* keys = SDL_GetKeyboardState(nullptr);
-                struct KeyBit { SDL_Scancode key; unsigned bit; };
-                static const KeyBit key_bits[] = {
-                    {SDL_SCANCODE_UP, button::up},       {SDL_SCANCODE_DOWN, button::down},
-                    {SDL_SCANCODE_LEFT, button::left},   {SDL_SCANCODE_RIGHT, button::right},
-                    {SDL_SCANCODE_Z, button::cross},     {SDL_SCANCODE_X, button::circle},
-                    {SDL_SCANCODE_A, button::square},    {SDL_SCANCODE_S, button::triangle},
-                    {SDL_SCANCODE_Q, button::l1},        {SDL_SCANCODE_W, button::r1},
-                    {SDL_SCANCODE_1, button::l2},        {SDL_SCANCODE_2, button::r2},
-                    {SDL_SCANCODE_RETURN, button::start}, {SDL_SCANCODE_RSHIFT, button::select},
-                };
-                for (const KeyBit& kb : key_bits)
-                    if (keys[kb.key]) held |= kb.bit;
+                int n = 0;
+                const bool* keys = SDL_GetKeyboardState(&n);
+                uint8_t k[PAD_KEY_COUNT] = {};
+                for (int i = 0; i < n && i < PAD_KEY_COUNT; ++i) k[i] = keys[i] ? 1 : 0;
+                ps |= pad_buttons_bound_keys(k, &binds);
             }
-            struct PadBit { SDL_GamepadButton b; unsigned bit; };
-            static const PadBit pad_bits[] = {
-                {SDL_GAMEPAD_BUTTON_DPAD_UP, button::up},       {SDL_GAMEPAD_BUTTON_DPAD_DOWN, button::down},
-                {SDL_GAMEPAD_BUTTON_DPAD_LEFT, button::left},   {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, button::right},
-                {SDL_GAMEPAD_BUTTON_SOUTH, button::cross},      {SDL_GAMEPAD_BUTTON_EAST, button::circle},
-                {SDL_GAMEPAD_BUTTON_WEST, button::square},      {SDL_GAMEPAD_BUTTON_NORTH, button::triangle},
-                {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, button::l1}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, button::r1},
-                {SDL_GAMEPAD_BUTTON_START, button::start},      {SDL_GAMEPAD_BUTTON_BACK, button::select},
-                {SDL_GAMEPAD_BUTTON_LEFT_STICK, button::l3},    {SDL_GAMEPAD_BUTTON_RIGHT_STICK, button::r3},
-            };
             for (SDL_Gamepad* p : pads) {
-                for (const PadBit& pb : pad_bits)
-                    if (SDL_GetGamepadButton(p, pb.b)) held |= pb.bit;
-                if (SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000) held |= button::l2;
-                if (SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000) held |= button::r2;
+                uint8_t b[PAD_GP_COUNT];
+                for (int i = 0; i < PAD_GP_COUNT; ++i) b[i] = SDL_GetGamepadButton(p, SDL_GamepadButton(i)) ? 1 : 0;
+                ps |= pad_buttons_bound_gamepad(b, SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
+                                                SDL_GetGamepadAxis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), &binds);
             }
+            unsigned held = 0;
+            for (int q = 0; q < 16; ++q)
+                if ((ps >> q) & 1u) held |= to_lit[q];
             st.held = held;
+            // Waiting for a new key or button gives up after six seconds, so
+            // a pad alone can always back out.
+            if (!model.capturing()) capture_since = -1;
+            else if (capture_since < 0) capture_since = st.time;
+            else if (st.time - capture_since > 6.0) model.cancel_capture();
         }
 
         // Left sticks.

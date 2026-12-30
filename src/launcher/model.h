@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "online_data.h"
+#include "pad_map.h"
 #include "people_data.h"
 
 namespace nativetm::launcher {
@@ -268,6 +269,15 @@ public:
     std::string info_heading() const;
     // Opens an info panel, as pressing its row does.
     void open_info(InfoKind kind);
+    // Remapping on the Keyboard and Gamepad pages: the selected row (16 is
+    // Reset), whether the next key or pad input is wanted, and taking it.
+    // bind_key and bind_pad do nothing unless waiting; false if refused.
+    int bind_row() const { return bind_row_; }
+    bool capturing() const { return capturing_; }
+    bool bind_key(int scancode);
+    bool bind_pad(int input);
+    void cancel_capture() { capturing_ = false; }
+    const PadBindings& bindings() const { return binds_; }
     // A new account's recovery code, on show until its page is closed.
     void show_recovery(const std::string& code);
     const std::string& recovery() const { return recovery_; }
@@ -449,6 +459,11 @@ private:
     float panel_choice_at_ = 0, panel_open_ = 0, panel_choice_vel_ = 0, panel_choice_aim_ = 0;
     float panel_open_vel_ = 0, panel_open_aim_ = 0;
     InfoKind panel_info_ = InfoKind::about;
+    PadBindings binds_{};
+    int bind_row_ = 0;
+    bool capturing_ = false;
+    bool keys_default() const;
+    bool pads_default() const;
     std::string menu_title_;
     std::vector<MenuEntry> menu_;
     int menu_choice_ = 0;

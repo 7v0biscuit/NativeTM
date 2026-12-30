@@ -31,6 +31,8 @@ static SDL_Texture* s_overlay; /* window_set_overlay: drawn over the picture */
 static int s_overlay_w, s_overlay_h, s_overlay_on;
 static int s_menu_keys;        /* window_menu_keys, since the last call */
 static int s_deadzone;         /* window_set_deadzone, percent */
+static PadBindings s_bindings; /* window_set_bindings */
+static int s_bindings_set;
 static FramePacer s_pacer;
 static uint64_t s_opened_ns;
 
@@ -291,6 +293,7 @@ int window_screenshot(const char* bmp_path) {
 }
 
 void window_pads(WindowPad out[2]) {
+    if (!s_bindings_set) window_set_bindings(NULL);
     for (int i = 0; i < 2; ++i) {
         WindowPad* p = &out[i];
         p->connected = 0;
@@ -300,8 +303,8 @@ void window_pads(WindowPad out[2]) {
         if (g) {
             uint8_t b[PAD_GP_COUNT];
             for (int k = 0; k < PAD_GP_COUNT; ++k) b[k] = SDL_GetGamepadButton(g, (SDL_GamepadButton)k) ? 1 : 0;
-            p->buttons = pad_buttons_from_gamepad(b, SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
-                                                  SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+            p->buttons = pad_buttons_bound_gamepad(b, SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
+                                                   SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), &s_bindings);
             int16_t lx = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX), ly = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY);
             int16_t rx = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTX), ry = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTY);
             pad_stick_deadzone(&lx, &ly, s_deadzone);
@@ -318,7 +321,7 @@ void window_pads(WindowPad out[2]) {
     const bool* keys = SDL_GetKeyboardState(&n);
     uint8_t k[PAD_KEY_COUNT] = {0};
     for (int i = 0; i < n && i < PAD_KEY_COUNT; ++i) k[i] = keys[i] ? 1 : 0;
-    out[0].buttons |= pad_buttons_from_keys(k);
+    out[0].buttons |= pad_buttons_bound_keys(k, &s_bindings);
     out[0].connected = 1;
 }
 
@@ -492,6 +495,12 @@ void window_set_fullscreen(int on) {
     if (s_window) SDL_SetWindowFullscreen(s_window, on ? true : false);
 }
 
+
+void window_set_bindings(const PadBindings* b) {
+    if (b) s_bindings = *b;
+    else pad_bindings_default(&s_bindings);
+    s_bindings_set = 1;
+}
 
 void window_set_deadzone(int percent) { s_deadzone = percent < 0 ? 0 : percent > 90 ? 90 : percent; }
 

@@ -696,6 +696,10 @@ if(NATIVETM_WINDOW AND NATIVETM_PLUGIN_CC)
                    ${player_image}/test.cue)
   set_tests_properties(player_passes_dump_textures PROPERTIES ENVIRONMENT "${player_env}"
                        FIXTURES_REQUIRED player_frames PASS_REGULAR_EXPRESSION "dumping textures to")
+  add_test(NAME player_passes_bindings
+           COMMAND nativetm-player --headless --renderer software --frames 1 --keys "cross=44" --pad-buttons "cross=3" ${player_image}/test.cue)
+  set_tests_properties(player_passes_bindings PROPERTIES ENVIRONMENT "${player_env}"
+                       FIXTURES_REQUIRED player_frames PASS_REGULAR_EXPRESSION "controls remapped")
   add_test(NAME player_passes_deadzone
            COMMAND nativetm-player --headless --renderer software --frames 1 --deadzone 15 ${player_image}/test.cue)
   set_tests_properties(player_passes_deadzone PROPERTIES ENVIRONMENT "${player_env}"
@@ -818,7 +822,7 @@ add_test(NAME ingame_menu COMMAND test_ingame_menu)
 add_executable(nativetm-ingame-snapshot ingame/ingame_snapshot.cpp)
 target_link_libraries(nativetm-ingame-snapshot PRIVATE nativetm_ingame)
 add_test(NAME ingame_menu_draws_pages COMMAND nativetm-ingame-snapshot ${CMAKE_CURRENT_BINARY_DIR})
-set_tests_properties(ingame_menu_draws_pages PROPERTIES PASS_REGULAR_EXPRESSION "wrote 6 pages")
+set_tests_properties(ingame_menu_draws_pages PROPERTIES PASS_REGULAR_EXPRESSION "wrote 7 pages")
 
 add_executable(test_launcher launcher/test_launcher.cpp)
 target_link_libraries(test_launcher PRIVATE nativetm_launcher nativetm_vehicles)
@@ -833,7 +837,7 @@ add_executable(nativetm-launcher-snapshot launcher/snapshot.cpp)
 target_link_libraries(nativetm-launcher-snapshot PRIVATE nativetm_launcher nativetm_vehicles)
 add_test(NAME xmb_menu_draws_frames
          COMMAND nativetm-launcher-snapshot ${CMAKE_CURRENT_BINARY_DIR}/launcher_frames)
-set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 76 frames")
+set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 77 frames")
 # The menu is drawn on several threads: the same frames under a race checker.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   get_target_property(launcher_sources nativetm_launcher SOURCES)

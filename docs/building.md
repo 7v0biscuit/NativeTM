@@ -221,6 +221,8 @@ longer in the launcher and are here for testing only.
 | `--smooth-textures on` / `off` | Blend the four nearest texels where a texture is stretched, instead of showing square texels as the console did (default off). Transparent texels are left out of the blend, so edges stay clean. Direct3D 12 and Vulkan. |
 | `--anti-aliasing on` / `off` | Smooth jagged edges (default off): the game is drawn at twice `--scale` and each pixel shown is the average of a 2×2 block. Works with `--scale` 4 or less. Direct3D 12 and Vulkan. |
 | `--volume N` | Sound volume, 0 to 100 (default 100). |
+| `--keys TEXT` | Keys for the controller's buttons, as `cross=29 circle=27`: each button by its input script name, each key by its USB scancode (-1 for none). Buttons not listed keep their usual key. The launcher's Keyboard page writes this for you. |
+| `--pad-buttons TEXT` | Pad inputs for the buttons, the same way: 0 to 14 in SDL's gamepad button order (the Home button can't be used), 15 and 16 for the left and right triggers. The launcher's Gamepad page writes this for you. |
 | `--deadzone N` | Ignore stick movement within N% of the centre, for a controller that drifts (default 0, at most 50). Past it the stick is stretched so full tilt is still full tilt, in the same direction. |
 | `--vibration on` / `off` | Let the game shake your controllers, as a DualShock did (default on). Twisted Metal III, 4 and Small Brawl use it. |
 | `--settings-out FILE` | Write the settings changed in the in-game menu to FILE, one `key=value` line each, when the game ends. The player passes this and the launcher keeps the changes. |
