@@ -168,8 +168,4 @@ Event Menu::input(In in) {
     return e;
 }
 
-void Menu::draw(uint8_t* rgba, int w, int h) const {
-    (void)rgba, (void)w, (void)h;  // menu_draw.cpp
-}
-
 }  // namespace nativetm::ingame

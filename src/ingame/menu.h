@@ -45,9 +45,12 @@ public:
     // Counts every change to what is shown, so a drawing can be kept.
     uint32_t serial() const { return serial_; }
 
-    // Draws the menu into w x h RGBA pixels: alpha 0 everywhere when closed,
-    // a dimming veil over the game with the menu on it when open.
-    void draw(uint8_t* rgba, int w, int h) const;
+    // Draws the menu into w x h ARGB pixels (as SDL_PIXELFORMAT_ARGB8888):
+    // alpha 0 everywhere when closed, a dimming veil over the game with the
+    // menu panel on it when open.
+    void draw(uint32_t* argb, int w, int h) const;
+    // Where row `row`'s middle is drawn, for a w x h drawing.
+    float row_y(int row, int w, int h) const;
 
 private:
     const std::vector<const char*>& keys() const;  // the settings on this page

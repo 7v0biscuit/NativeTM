@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -127,6 +129,61 @@ TEST(set_takes_the_current_values) {
     go_to(m, "Picture");
     m.input(In::confirm);
     CHECK_EQ(m.value_text(0), nativetm::launcher::Model(false).option("scale").choices[1].first);
+}
+
+namespace {
+std::vector<uint32_t> drawn(const Menu& m, int w, int h) {
+    std::vector<uint32_t> px(size_t(w) * h, 0x12345678u);
+    m.draw(px.data(), w, h);
+    return px;
+}
+int alpha(uint32_t p) { return int(p >> 24); }
+int bright(uint32_t p) { return int((p >> 16) & 255) + int((p >> 8) & 255) + int(p & 255); }
+// The brightest pixel of the band 8% of the height tall around y.
+int band_peak(const std::vector<uint32_t>& px, int w, int h, float y) {
+    int best = 0;
+    for (int j = std::max(0, int(y) - h / 50); j < std::min(h, int(y) + h / 50); ++j)
+        for (int x = w / 3; x < w * 2 / 3; ++x) {
+            const uint32_t p = px[size_t(j) * w + x];
+            if (alpha(p) > 200) best = std::max(best, int((p >> 16) & 255) - int(p & 255));
+        }
+    return best;
+}
+}  // namespace
+
+TEST(the_menu_draws_over_a_dimmed_game) {
+    Menu m(false);
+    const int w = 960, h = 540;
+    for (uint32_t p : drawn(m, w, h)) CHECK_EQ(alpha(p), 0);
+    m.open();
+    auto px = drawn(m, w, h);
+    int clear = 0;
+    for (uint32_t p : px) clear += alpha(p) == 0;
+    CHECK_EQ(clear, 0);
+    // The selection is a red bar: redder on the selected row than the next.
+    const int on = band_peak(px, w, h, m.row_y(0, w, h)), off = band_peak(px, w, h, m.row_y(1, w, h));
+    CHECK(on > off + 40);
+    m.input(In::down);
+    px = drawn(m, w, h);
+    CHECK(band_peak(px, w, h, m.row_y(1, w, h)) > band_peak(px, w, h, m.row_y(0, w, h)) + 40);
+}
+
+TEST(the_menu_draws_at_any_size) {
+    Menu m(false);
+    m.open();
+    // The panel (nearly opaque) takes the same share of a small and a big window.
+    double share[2];
+    const int sizes[2][2] = {{640, 360}, {2560, 1440}};
+    for (int k = 0; k < 2; ++k) {
+        const int w = sizes[k][0], h = sizes[k][1];
+        auto px = drawn(m, w, h);
+        size_t panel = 0;
+        for (uint32_t p : px) panel += alpha(p) > 200;
+        share[k] = double(panel) / double(px.size());
+        CHECK(share[k] > 0.05);
+    }
+    CHECK(share[0] / share[1] > 0.8 && share[0] / share[1] < 1.25);
+    CHECK(m.row_y(1, 2560, 1440) - m.row_y(0, 2560, 1440) > 3.5f * (m.row_y(1, 640, 360) - m.row_y(0, 640, 360)));
 }
 
 int main() { return run_all_tests(); }
