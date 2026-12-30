@@ -280,10 +280,10 @@ if(Python3_FOUND)
            COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/net/same_twice.py
                    $<TARGET_FILE:launcher_spin> ${spin_exe})
   if(NATIVETM_WINDOW)
-    add_test(NAME window_same_with_every_timing
+    add_test(NAME window_same_at_every_rate
              COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/platform/timing_settings.py
                      $<TARGET_FILE:launcher_spin> ${spin_exe})
-    set_tests_properties(window_same_with_every_timing PROPERTIES RUN_SERIAL TRUE TIMEOUT 200)
+    set_tests_properties(window_same_at_every_rate PROPERTIES RUN_SERIAL TRUE TIMEOUT 200)
   endif()
   # Two copies online over UDP on localhost.
   foreach(mode in_sync desync peer_lost nobody_hosting other_game)
@@ -340,7 +340,7 @@ set_tests_properties(launcher_folder_has_no_disc PROPERTIES PASS_REGULAR_EXPRESS
 add_test(NAME launcher_rejects_missing_file COMMAND launcher_test ${CMAKE_CURRENT_BINARY_DIR}/nope.exe)
 set_tests_properties(launcher_rejects_missing_file PROPERTIES WILL_FAIL TRUE)
 
-foreach(t gpu_state gp0 soft_renderer frame)
+foreach(t gpu_state gp0 soft_renderer frame predict motion)
   add_executable(test_${t} gpu/test_${t}.cpp)
   target_link_libraries(test_${t} PRIVATE nativetm_gpu)
   add_test(NAME ${t} COMMAND test_${t})
@@ -767,7 +767,7 @@ add_executable(nativetm-launcher-snapshot launcher/snapshot.cpp)
 target_link_libraries(nativetm-launcher-snapshot PRIVATE nativetm_launcher nativetm_vehicles)
 add_test(NAME xmb_menu_draws_frames
          COMMAND nativetm-launcher-snapshot ${CMAKE_CURRENT_BINARY_DIR}/launcher_frames)
-set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 71 frames")
+set_tests_properties(xmb_menu_draws_frames PROPERTIES PASS_REGULAR_EXPRESSION "wrote 72 frames")
 # The menu is drawn on several threads: the same frames under a race checker.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   get_target_property(launcher_sources nativetm_launcher SOURCES)

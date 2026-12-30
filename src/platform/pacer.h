@@ -26,6 +26,18 @@ uint64_t pacer_wait_ns(FramePacer* p, uint64_t now_ns, uint64_t period_ns);
 enum { PACER_SKIP_MAX = 11 };
 int pacer_skip(FramePacer* p, uint64_t now_ns, uint64_t period_ns);
 
+/* The pictures a screen running at `hz` shows during console refresh number
+   `frame` (60 a second). Writes how far into the refresh each one falls (0 to
+   just under 1) and returns how many there are; none is possible below 60 Hz.
+   `at` holds up to PICTURES_MAX. Over a second they are exactly hz pictures,
+   evenly spaced. */
+enum { PICTURES_MAX = 9 };
+int pacer_pictures(uint64_t frame, int hz, float at[PICTURES_MAX]);
+
+/* Below 60 Hz: how long before the next picture the console refresh `frame`
+   is over, or 0 when it shows one itself. */
+uint64_t pacer_early_ns(uint64_t frame, int hz);
+
 /* How long to wait until `early_ns` before the next picture. The deadlines
    stay as they are. */
 uint64_t pacer_until_ns(const FramePacer* p, uint64_t now_ns, uint64_t early_ns);

@@ -70,49 +70,91 @@ TEST(work_estimate_is_the_slowest_recent_frame) {
     CHECK_EQ(work_estimate_ns(&e), uint64_t(1000000));
 }
 
-// Plays `frames` console frames on a pretend clock, one picture each: the
-// game takes game_ns a frame and each picture draw_ns. Returns the seconds it took.
-static double play(int frames, uint64_t game_ns, uint64_t draw_ns, int* shown, int stall_every = 0,
-                   bool late_input = false) {
-    const uint64_t period = 1000000000ull / 60;
+TEST(every_screen_rate_gets_all_its_pictures_evenly_spaced) {
+    for (int hz : {30, 60, 75, 120, 144, 165, 240}) {
+        int shown = 0;
+        double last = -1, widest = 0, narrowest = 1e9;
+        for (uint64_t f = 600; f < 660; ++f) {
+            float at[PICTURES_MAX];
+            const int n = pacer_pictures(f, hz, at);
+            for (int i = 0; i < n; ++i) {
+                CHECK(at[i] >= 0.0f && at[i] < 1.0f);
+                const double now = double(f) + at[i];
+                if (last >= 0) widest = std::max(widest, now - last), narrowest = std::min(narrowest, now - last);
+                last = now;
+            }
+            shown += n;
+        }
+        CHECK_EQ(shown, hz);
+        CHECK(widest - narrowest < 1e-3);
+    }
+}
+
+// Plays `frames` console frames on a pretend clock: the game takes game_ns a
+// frame and each picture draw_ns. Returns the seconds it took.
+static double play(int frames, int hz, uint64_t game_ns, uint64_t draw_ns, int* shown, int stall_every = 0) {
     FramePacer p = {};
     uint64_t now = 1000000000ull;
     const uint64_t start = now;
     *shown = 0;
     for (int f = 0; f < frames; ++f) {
         now += game_ns + (stall_every && f % stall_every == 0 ? 40000000ull : 0);
-        if (!pacer_skip(&p, now, period)) {
+        float at[PICTURES_MAX];
+        const int n = pacer_pictures(uint64_t(f), hz, at);
+        for (int i = 0; i < n; ++i) {
+            if (pacer_skip(&p, now, 1000000000ull / hz)) continue;
             now += draw_ns;
-            now += pacer_wait_ns(&p, now, period);
+            now += pacer_wait_ns(&p, now, 1000000000ull / hz);
             ++*shown;
         }
-        if (late_input) now += pacer_late_input_wait_ns(&p, now, game_ns, 2000000);
     }
     return double(now - start) / 1e9;
 }
 
-TEST(a_fast_computer_shows_every_frame_at_the_consoles_speed) {
-    int shown = 0;
-    for (bool late : {false, true}) {
-        const double took = play(600, 1000000, 1000000, &shown, 0, late);
-        CHECK(took > 9.9 && took < 10.1);
-        CHECK_EQ(shown, 600);
-    }
-}
-
 TEST(a_slow_computer_drops_pictures_and_keeps_the_games_speed) {
     int shown = 0;
-    double took = play(600, 1000000, 20000000, &shown);  // a picture takes longer than a refresh
-    CHECK(took > 9.9 && took < 10.2);
-    CHECK(shown < 600);
-    took = play(600, 1000000, 1000000, &shown, 30);  // the game itself stalls now and then
+    double took = play(600, 240, 1000000, 1000000, &shown);  // plenty of time
     CHECK(took > 9.9 && took < 10.1);
+    CHECK_EQ(shown, 2400);
+    took = play(600, 240, 1000000, 6000000, &shown);  // a picture takes longer than it is shown for
+    CHECK(took > 9.9 && took < 10.1);
+    CHECK(shown > 1200 && shown < 1700);
+    took = play(600, 240, 1000000, 1000000, &shown, 30);  // the game itself stalls now and then
+    CHECK(took > 9.9 && took < 10.1);
+    took = play(600, 60, 1000000, 20000000, &shown);  // even without smoothing
+    CHECK(took > 9.9 && took < 10.2);
+}
+
+TEST(frames_without_a_picture_take_their_time_too) {
+    // Below 60 pictures a second some console frames show none. Their sound
+    // still has to come at an even pace, and so do the controller reads.
+    CHECK_EQ(pacer_early_ns(0, 30), uint64_t(0));
+    CHECK_EQ(pacer_early_ns(1, 30) / 1000, uint64_t(16666));
+    CHECK_EQ(pacer_early_ns(3, 45) / 1000, uint64_t(16666));
+    CHECK_EQ(pacer_early_ns(7, 240), uint64_t(0));
+    for (bool late_input : {false, true})
+        for (int hz : {30, 40, 45, 50, 59}) {
+            FramePacer p = {};
+            uint64_t now = 1000000000ull, last = 0, widest = 0;
+            for (uint64_t f = 0; f < 600; ++f) {
+                now += 2000000;  // the game's own work, after which its sound is queued
+                if (f > 10) widest = std::max(widest, now - last);
+                last = now;
+                float at[PICTURES_MAX];
+                const int n = pacer_pictures(f, hz, at);
+                for (int i = 0; i < n; ++i) now += pacer_wait_ns(&p, now, 1000000000ull / hz);
+                if (!n) now += pacer_until_ns(&p, now, pacer_early_ns(f, hz));
+                if (late_input) now += pacer_late_input_wait_ns(&p, now, 2000000, 2000000 + pacer_early_ns(f + 1, hz));
+            }
+            CHECK(widest < 28000000);
+            CHECK(now > 1000000000ull + 9900000000ull && now < 1000000000ull + 10100000000ull);
+        }
 }
 
 TEST(a_computer_far_too_slow_still_shows_pictures) {
     int shown = 0;
-    play(600, 30000000, 5000000, &shown);
-    CHECK(shown >= 50);
+    play(600, 240, 30000000, 5000000, &shown);
+    CHECK(shown >= 100);
 }
 
 int main() { return run_all_tests(); }

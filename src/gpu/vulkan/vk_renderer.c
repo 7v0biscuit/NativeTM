@@ -37,6 +37,8 @@ GpuBackend* vk_renderer_create(uint16_t* vram, int scale, int true_colour) {
     r->base.copy = vkr_copy;
     r->base.write = vkr_write;
     r->base.sync_read = vkr_sync_read;
+    r->base.save_region = vkr_save_region;
+    r->base.restore_region = vkr_restore_region;
     return &r->base;
 }
 

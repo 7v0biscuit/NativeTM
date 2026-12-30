@@ -17,6 +17,9 @@ SETTINGS = {
     "late input": ["--late-input", "on", "--vsync", "off"],
     "vsync": ["--late-input", "off", "--vsync", "on"],
     "both": ["--late-input", "on", "--vsync", "on"],
+    # Blended pictures are drawing only: the game must not notice them.
+    "blend 144": ["--late-input", "off", "--vsync", "off", "--smoothing", "blend", "--refresh-rate", "144"],
+    "blend 240": ["--late-input", "on", "--vsync", "off", "--smoothing", "blend", "--refresh-rate", "240"],
 }
 
 

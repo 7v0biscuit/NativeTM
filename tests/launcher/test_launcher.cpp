@@ -726,6 +726,15 @@ TEST(look_modern_keeps_the_defaults_and_playstation_turns_all_three_off) {
     CHECK(m.game_args() == want);
 }
 
+TEST(frame_blending_is_off_unless_chosen) {
+    Model m(false);
+    CHECK_EQ(m.option("smoothing").value, 0);
+    CHECK(m.game_args().empty());
+    m.set_option("smoothing", 1);
+    const std::vector<std::string> want = {"--smoothing", "blend"};
+    CHECK(m.game_args() == want);
+}
+
 TEST(frame_limit_cpu_speed_and_the_three_look_toggles_are_gone) {
     Model m(false);
     const std::string text = m.save();

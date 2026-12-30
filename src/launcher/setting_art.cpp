@@ -125,6 +125,22 @@ void Scene::draw_setting_art(Canvas& c, Rect r, const Option& o, float at, doubl
             return col;
         });
         caption(flat ? "Lies flat" : "Bends", r.x + 42 * u_, r.y + r.h - 12 * u_, 0.9f);
+    } else if (key == "smoothing") {
+        // The same drive twice: the game's own steps above, the chosen way below.
+        const bool blend = choice == 1;
+        const float span = r.w - 120 * u_, x0 = r.x + 60 * u_;
+        const float go = still_ ? 0.55f : std::fmod(t * 0.28f, 1.f);
+        const float stepped = std::floor(go * 26.f) / 26.f;
+        for (int row = 0; row < 2; ++row) {
+            const bool smooth = row && blend;
+            const float y = r.y + r.h * (row ? 0.86f : 0.42f), k = smooth ? go : stepped;
+            line(c, x0 - 40 * u_, y, x0 + span + 40 * u_, y, line_w, kInk, 0.18f * alpha);
+            for (int g = 1; g < 5; ++g)
+                block_car(c, x0 + span * (k - float(g) * (smooth ? 0.008f : 0.0385f)), y, 50 * u_, row ? kEmber : rgb(150, 140, 140), 0.10f * alpha);
+            block_car(c, x0 + span * k, y, 50 * u_, row ? rgb(236, 90, 80) : rgb(170, 160, 160), alpha);
+            fonts_.body.draw(c, row ? (blend ? "On your screen: blended" : "On your screen: the same") : "The game's own steps", 12.5f * u_,
+                             r.x + 14 * u_, y - r.h * 0.3f, kWarm, 0.8f * alpha);
+        }
     } else if (key == "vsync") {
         // A picture with a post in it: cut and shifted without, whole with.
         const float w = 150 * u_, h = r.h * 0.62f, x = mx - w * 0.5f, y = r.y + 14 * u_;

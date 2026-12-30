@@ -19,7 +19,7 @@ Icon setting_icon(const char* key) {
     static const Pair pairs[] = {
         {"renderer", Icon::monitor},     {"scale", Icon::resolution},   {"widescreen", Icon::widescreen},
         {"filter", Icon::pixels},        {"fullscreen", Icon::fullscreen},
-        {"vsync", Icon::motion},     {"late-input", Icon::bolt},
+        {"smoothing", Icon::motion},     {"vsync", Icon::motion},     {"late-input", Icon::bolt},
         {"look", Icon::colour},          {"game-logic", Icon::gauge},
         {"motion", Icon::monitor},       {"updates", Icon::import},     {"rebuild", Icon::wrench},        {"online-vehicles", Icon::car},
     };
@@ -117,6 +117,10 @@ Model::Model(bool windows) {
         {"filter", "Picture scaling", "How the picture is stretched to fit the window.", "--filter",
          {{"Sharp pixels", "nearest"}, {"Smooth", "bilinear"}}, 0, 0, false},
         {"fullscreen", "Full screen", "Open the game full screen.", "--fullscreen", on_off, 0, 0, true},
+        {"smoothing", "Frame blending",
+         "On a screen faster than the game, adds pictures that blend the game's last two, so motion looks smooth. "
+         "Everything shown is somewhere the game really put it, one game update later.",
+         "--smoothing", {{"Off", "off"}, {"On", "blend"}}, 0, 0, false},
         {"vsync", "Vertical sync", "Stops the picture tearing in two on fast turns. It can add a little delay.", "--vsync", on_off, 0, 0, false},
         {"late-input", "Low-latency input",
          "Checks your controller at the last moment, so what you press shows up sooner.",
@@ -188,7 +192,7 @@ std::vector<Item> Model::items(int category) const {
         };
         static const std::vector<Group> tabs_of[] = {
             {{"Screen", {"renderer", "fullscreen", "widescreen", "filter"}}, {"Detail", {"scale", "look"}}},
-            {{"Timing", {"vsync"}}, {"Response", {"late-input", "game-logic"}}},
+            {{"Timing", {"smoothing", "vsync"}}, {"Response", {"late-input", "game-logic"}}},
             {},
             {{"This menu", {"motion", "updates"}}, {"Games", {"online-vehicles", "rebuild"}}}};
         const int t = tab_[kSettings];

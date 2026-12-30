@@ -1,4 +1,4 @@
-# Screen-rate game logic, modern rendering, an in-game menu and fewer settings
+# Smooth pictures at the screen's rate, modern rendering, an in-game menu and fewer settings
 
 ## Why
 
@@ -13,9 +13,9 @@ everything here goes on top of that.
 - **Fewer settings.** Frame limit and CPU speed leave the menu. True colour,
   Precise vertices and True textures become one setting, **Look**, with
   *Modern* (today's defaults) and *PlayStation* (all three off).
-- **Game logic at the screen's rate.** **Game logic** offers *Original pace*
-  and *Screen rate*. Screen rate follows the monitor, up to 240 Hz, and every
-  game keeps cars, weapons and timers at their original speed there.
+- **Smooth pictures at the screen's rate.** Game logic stays at *Original
+  pace* or *60 a second*. A new setting, **Frame blending**, fills a faster
+  screen (up to 240 Hz) with pictures that blend the game's last two frames.
 - **Modern rendering** on Vulkan and Direct3D 12: anti-aliasing, smooth
   texture filtering and texture replacement packs from the mods folder.
 - **An in-game menu** over the game (resume, settings, quit to the menu), and
@@ -25,16 +25,19 @@ everything here goes on top of that.
 
 - Hand-written versions of the games. The game always comes from the
   player's disc, recompiled on their machine.
-- Screen-rate logic online. Online matches keep the original pace.
-- Matching the original exactly at screen rate. As at 60, the games round
-  their numbers once per update, so a faster rate can come close but never
-  match exactly. Original pace stays the default and stays exact.
+- Game logic above 60. Twisted Metal, 2 and Small Brawl count time in whole
+  sixtieths of a second, so 60 updates a second is the most they can do as
+  built: above it, extra updates would get a time step of zero. Changing the
+  games' unit of time would mean rescaling every speed, timer and table by
+  hand, months per game, so the owner chose blending instead.
+- Guessing ahead. Pictures are only ever drawn between two frames the game
+  really made (an earlier version guessed ahead, and cars snapped back when
+  they turned).
 
 ## Anti-goals
 
-- A game that plays faster or slower at screen rate than at the original
-  pace. The arena scans and side-by-side comparisons decide this, per game
-  and per rate.
+- Blending that changes the game. The game's own state must be the same, frame
+  for frame, with blending on or off, at every picture rate.
 - A removed setting that changes how anyone's game looks or plays: Look
   *Modern* equals today's defaults, and without a CPU speed setting each game
   uses the same default it already did.
@@ -50,31 +53,33 @@ options to the game as today. The command-line options stay for testing and
 are listed under testing in `docs/building.md`. Background motion stays: it
 is the menu's reduced-motion option for people who need it.
 
-### Screen rate in the runtime
+### The runtime
 
-`rt_logic_rate()` returns the chosen rate (60 to 240) instead of only 60. The
-console's refresh interrupt then fires at that rate, counted in CPU cycles,
-so sound, the CD drive and the timers keep real time. Each game waits one
-refresh per update, as it does at 60 today.
+The runtime can fire the console's refresh at any rate from 60 to 240, with
+the remainder carried, and paces the window to it (`rt_refresh_hz()`,
+`rt_original_vblanks()`). That stays as groundwork; the game program only
+offers the original pace and 60.
 
-Two shared helpers replace the per-game arithmetic that assumes 60:
+### Frame blending
 
-- `rt_original_step()`: true on the updates where an update at the original
-  pace would have happened (the original time crossed a whole update), so
-  counters that step once per update step at the original pace at any rate.
-- `rt_scale(int32_t d, int32_t* left)`: d times the original rate over the
-  current one, with the remainder carried, for amounts added each update.
-
-Every game's corrections move onto these helpers, so one set works at 60,
-120, 144 and 240. Corrections tied to a factor of 2 or 3 (for example Twisted
-Metal III's gun reload, 2N + 1) get a general form.
+Each game frame is recorded as the shapes drawn into it, and each shape of
+the newest frame is matched with the previous frame's: by the model points it
+was made from where there are some, otherwise by texture and nearness (the
+matching code from the earlier frame smoothing). On a screen faster than the
+game, picture k of a refresh is drawn with every shape at its moment between
+where it was in the previous frame and where it is in the newest, in screen
+space and depth, then the real frame is put back. So the picture runs one
+game update late (a sixtieth of a second at 60, more at the original pace)
+and never shows a place the game did not draw. A cut, a movie or a frame that
+cannot be matched shows as it is. The launcher setting is off by default,
+since it adds that delay.
 
 ### Checking
 
-For each game and each of 60, 120, 144 and 240: the arena scans (every level,
-both paces, flags anything stepping at the wrong rate) and the comparisons
-used at 60 (driving, turning, computer cars, weapons, turbo). Twisted Metal
-first, then 2, III, 4 and Small Brawl.
+The window test runs the same program with blending off and at 144 and 240
+and checks its state matches frame for frame, in the same time. Unit tests
+check a picture halfway between two frames, the first picture after a new
+frame (the one before), and a change of course (never past the newest).
 
 ### Rendering
 
@@ -94,9 +99,8 @@ the menu. Settings that need a restart say so.
 ## Order
 
 1. Settings cleanup.
-2. Screen rate in the runtime and the shared helpers; Twisted Metal at
-   screen rate.
-3. Twisted Metal 2, III, 4 and Small Brawl at screen rate.
+2. The runtime's refresh at any rate (groundwork).
+3. Frame blending, for all five games at once.
 4. Rendering.
 5. In-game menu and settings pages.
 

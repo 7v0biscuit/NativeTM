@@ -35,9 +35,9 @@
                          "none" for an empty slot)
      --true-textures on|off  textures lie flat on their surface instead of
                            bending and swimming (default: on)
-     --game-logic original|60-240  run the game's logic at its own pace, or
-                           that many times a second; the games have the
-                           corrections for 60 (all five Twisted Metal games);
+     --game-logic original|60  run the game's logic at its own pace, or 60
+                           times a second where the game has the corrections
+                           for it (all five Twisted Metal games);
                            online always use the original pace (default:
                            original)
      --precise-vertices on|off  draw 3D vertices at the GTE's unrounded
@@ -74,6 +74,7 @@
 #include "show.h"
 #include "stats.h"
 #include "imports.h"
+#include "predict.h"
 #include "result.h"
 #include "lockstep.h"
 #include "meet.h"
@@ -453,8 +454,11 @@ static int s_exit_on_result;
 static const char* s_result_file;
 
 
-/* One picture for every console refresh: 60 a second, or the logic rate. */
+/* One console refresh: 60 a second, or the logic rate. */
 static uint64_t refresh_ns(void) { return 1000000000ull / rt_refresh_hz(); }
+/* Pictures shown a second: the screen's rate with blended pictures, else one
+   for every console refresh. */
+static int s_picture_hz = 60;
 /* Read the controllers as late as the next frame allows (window only). */
 static int s_late_input;
 
@@ -480,6 +484,7 @@ static void on_frame(void) {
     ++s_frame;
     if (s_hardware) replace_lost_renderer();
     count_update();
+    gpu_predict_vblank();
     /* While the menus go by themselves they go as fast as they can, silent
        and with only a glimpse of the picture. */
     const int skipping = s_have_menu && menu_script_busy(&s_menu);
@@ -500,14 +505,21 @@ static void on_frame(void) {
 #ifdef NATIVETM_HAVE_WINDOW
     if (s_window_open && s_late_input) window_frame_done();
     if (s_window_open) {
-        const int show = skipping ? s_frame % 10 == 0 : 1;
-        if (show && !(s_frame_limit_on && !skipping && window_skip_picture(refresh_ns()))) {
+        float at[PICTURES_MAX] = {0};
+        const int pictures = skipping ? s_frame % 10 == 0 : pacer_pictures((uint64_t)s_frame, s_picture_hz, at);
+        for (int k = 0; k < pictures; ++k) {
+            if (s_frame_limit_on && !skipping && window_skip_picture(1000000000ull / (uint64_t)s_picture_hz)) continue;
+            /* Picture k: the last two game frames blended at its moment, or
+               the newest frame as it is. */
+            const float t = gpu_predict_enabled() && !skipping ? gpu_predict_at(at[k]) : -1.0f;
+            int ahead = gpu_predict_begin(t) == 0;
             int w = 0, h = 0;
             int bytes = 3;
             GpuShown shown;
             const int direct = picture_on_card(&shown);
             const uint8_t* picture = direct ? NULL : window_frame(&w, &h, &bytes);
-            if (s_frame_limit_on && !skipping) window_wait_frame(refresh_ns());
+            if (ahead) gpu_predict_end();
+            if (s_frame_limit_on && !skipping) window_wait_frame(1000000000ull / (uint64_t)s_picture_hz);
             if (direct) {
                 const int drew = window_present_shared(shown.image, shown.w, shown.h, shown.serial) == 0;
 #ifdef NATIVETM_HAVE_D3D12
@@ -518,9 +530,10 @@ static void on_frame(void) {
                 window_present(picture, w, h, bytes);
             }
         }
+        if (!pictures && s_frame_limit_on && !skipping) window_wait_until(pacer_early_ns((uint64_t)s_frame, s_picture_hz));
         /* Online play waits on the other player each frame, and an input
            script sets the pads itself: reading late gains nothing there. */
-        if (s_late_input && !s_online && !s_have_input && !skipping) window_wait_for_input(0);
+        if (s_late_input && !s_online && !s_have_input && !skipping) window_wait_for_input(pacer_early_ns((uint64_t)s_frame + 1, s_picture_hz));
         if (window_poll()) {
             printf("[nativetm] window closed\n");
             stop(0);
@@ -603,9 +616,9 @@ static int usage(const char* prog) {
             "       [--frames N] [--dump DIR] [--dump-ram DIR] [--file-mods DIR] [--stats FILE] [--vehicle WHO=DIR] [--dump-every N] [--hash-every N]\n"
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off] [--true-textures on|off]\n"
-            "       [--game-logic original|60-240]\n"
+            "       [--game-logic original|60]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
-            "       [--frame-limit on|off] [--vsync on|off]\n"
+            "       [--frame-limit on|off] [--smoothing blend|off] [--refresh-rate HZ] [--vsync on|off]\n"
             "       [--late-input on|off]\n"
             "       [--input FILE] [--widescreen on|off]\n"
             "       [--cpu-speed 1-8] [--net-host [PORT] | --net-join HOST:PORT] [--net-delay 0-8]\n"
@@ -848,6 +861,7 @@ static void replace_lost_renderer(void) {
         s_hardware = 0;
         s_renderer_name = "software";
         gpu_set_precise_lookup(NULL);
+        gpu_predict_enable(0);
         printf("[nativetm] carrying on with the software renderer\n");
     }
     if (s_window_open) use_scaled_reads(s_scale_asked);
@@ -929,6 +943,8 @@ int main(int argc, char** argv) {
     const char* stats_file = NULL;
     int vehicles = 0;
     int frame_limit = 1;
+    int smoothing = 0; /* blended in-between pictures (window only) */
+    int refresh_hz = 0; /* 0: ask the screen */
     int vsync = 0;
     int late_input = 1; /* read the controllers just in time (window only) */
     for (int i = 1; i < argc; ++i) {
@@ -970,6 +986,14 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "[nativetm] --frame-limit needs on or off\n");
                 return 2;
             }
+        } else if (strcmp(a, "--smoothing") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (strcmp(v, "blend") == 0) smoothing = 1;
+            else if (strcmp(v, "off") == 0) smoothing = 0;
+            else {
+                fprintf(stderr, "[nativetm] --smoothing takes blend or off, not %s\n", v);
+                return 2;
+            }
         } else if (strcmp(a, "--late-input") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
             if (strcmp(v, "on") == 0) late_input = 1;
@@ -985,6 +1009,13 @@ int main(int argc, char** argv) {
                 return 1;
             }
             vsync = strcmp(v, "on") == 0;
+        } else if (strcmp(a, "--refresh-rate") == 0 && i + 1 < argc) {
+            char* end = NULL;
+            refresh_hz = (int)strtol(argv[++i], &end, 10);
+            if (!end || *end || refresh_hz < 30 || refresh_hz > 500) {
+                fprintf(stderr, "[nativetm] --refresh-rate needs a rate from 30 to 500 Hz\n");
+                return 2;
+            }
         } else if (strcmp(a, "--dump-audio") == 0 && i + 1 < argc) {
             audio_path = argv[++i];
         } else if (strcmp(a, "--own-view") == 0 && i + 1 < argc) {
@@ -1116,12 +1147,10 @@ int main(int argc, char** argv) {
             }
         } else if (strcmp(a, "--game-logic") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
-            char* end = NULL;
-            const long n = strtol(v, &end, 10);
             if (strcmp(v, "original") == 0) game_logic = 0;
-            else if (end != v && *end == 0 && n >= 60 && n <= 240) game_logic = (int)n;
+            else if (strcmp(v, "60") == 0) game_logic = 60;
             else {
-                fprintf(stderr, "[nativetm] --game-logic needs original or a rate from 60 to 240\n");
+                fprintf(stderr, "[nativetm] --game-logic needs original or 60\n");
                 return 1;
             }
         } else if (strcmp(a, "--true-textures") == 0 && i + 1 < argc) {
@@ -1294,15 +1323,12 @@ int main(int argc, char** argv) {
     rt_set_logic_rate((uint32_t)game_logic);
     if (game_logic) printf("[nativetm] game logic %d updates a second\n", game_logic);
     else printf("[nativetm] game logic at the original pace\n");
-    if (game_logic && game_logic != 60)
-        printf("[nativetm] game logic: the games' corrections cover 60 so far, so at %d they play too fast\n", game_logic);
     gte_set_widescreen(widescreen);
     gpu_set_widescreen_2d(widescreen ? rt_vertex_from_gte : NULL);
     printf("[nativetm] widescreen %s\n", widescreen ? "on (16:9)" : "off");
     /* At 60 the game does three updates' work in the time of one, so unless
        a speed was chosen it gets 8x the CPU: at the usual speed busy moments
-       (firing, explosions) don't fit and it drops to 30 for a while. Faster
-       rates scale that up, to 32x at 240. */
+       (firing, explosions) don't fit and it drops to 30 for a while. */
     if (cpu_speed == 0 && game_logic) cpu_speed = 8 * game_logic / 60;
     if (cpu_speed == 0) cpu_speed = GAME_CPU_SPEED >= 1 && GAME_CPU_SPEED <= 8 ? (int)GAME_CPU_SPEED : 4;
     rt_set_cpu_speed(cpu_speed);
@@ -1344,6 +1370,16 @@ int main(int argc, char** argv) {
         s_window_open = 1;
         window_set_vsync(vsync);
         s_frame_limit_on = frame_limit;
+        if (smoothing && frame_limit) {
+            /* Pictures per console refresh: as many as the screen shows. */
+            int hz = refresh_hz ? refresh_hz : window_refresh_hz();
+            if (!refresh_hz && hz > 240) hz = 240;
+            if (hz >= 57 && hz <= 60) hz = 60; /* 59.94 and the like */
+            s_picture_hz = hz;
+            gpu_set_point_lookup(rt_point_lookup);
+            gpu_predict_enable(1);
+            printf("[nativetm] frame blending: %d pictures a second, one game step behind\n", hz);
+        }
         s_late_input = late_input && frame_limit;
         s_screenshot = screenshot;
         use_scaled_reads(scale);
@@ -1353,6 +1389,8 @@ int main(int argc, char** argv) {
     (void)filter_linear;
     (void)screenshot;
     (void)frame_limit;
+    (void)smoothing;
+    (void)refresh_hz;
     (void)late_input;
     if (!headless) {
         printf("[nativetm] this build has no window support (use --headless)\n");

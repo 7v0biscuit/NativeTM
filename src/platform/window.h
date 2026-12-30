@@ -58,6 +58,8 @@ void window_wait_until(uint64_t early_ns);
 
 /* Waits so frames are shown at a steady period_ns apart (call once a frame). */
 void window_wait_frame(uint64_t period_ns);
+/* The refresh rate of the screen the window is on (60 when unknown). */
+int window_refresh_hz(void);
 /* Late input: call when the game is about to run a frame (just after the
    controllers were read), and again when that frame is done. Between the two
    the window learns how long the game's frames take. */
