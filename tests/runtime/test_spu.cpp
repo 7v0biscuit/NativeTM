@@ -308,6 +308,58 @@ TEST(cd_audio_is_mixed_at_cd_volume) {
 }
 
 // The mute and on/off bits are for the chip's voices; disc sound ignores them.
+// The player's own music and effects volumes: disc audio and the chip's
+// voices, set apart. They change only what is heard.
+static int cd_level(int music, int effects) {
+    start();
+    rt_audio_mix(music, effects);
+    w16(0x1AA, uint16_t(r16(0x1AA) | 1));
+    w16(0x1B0, 0x7FFF);
+    w16(0x1B2, 0x7FFF);
+    uint8_t sector[2352];
+    for (int i = 0; i < 1176; ++i) {
+        int16_t v = 8000;
+        std::memcpy(sector + i * 2, &v, 2);
+    }
+    spu_cd_cdda(sector);
+    auto out = run(100);
+    rt_audio_mix(100, 100);
+    return out[100];
+}
+
+static int voice_peak(int music, int effects) {
+    start();
+    rt_audio_mix(music, effects);
+    int n[28];
+    for (int i = 0; i < 28; ++i) n[i] = 7;
+    auto b = block(4, 4 | 2 | 1, n);  // loops
+    upload(0x1000, b);
+    voice_setup(0, 0x1000, 0x1000, 0x00FF, 0x0000);
+    key_on(0);
+    auto out = run(40);
+    rt_audio_mix(100, 100);
+    int peak = 0;
+    for (size_t i = 0; i < out.size(); i += 2) peak = std::max(peak, std::abs(int(out[i])));
+    return peak;
+}
+
+TEST(music_volume_turns_down_only_the_disc_audio) {
+    const int full = cd_level(100, 100);
+    CHECK(full > 3000);
+    CHECK_EQ(cd_level(0, 100), 0);
+    const int half = cd_level(50, 100);
+    CHECK(std::abs(half - full / 2) <= 2);
+    CHECK_EQ(cd_level(100, 0), full);  // effects volume leaves it alone
+}
+
+TEST(effects_volume_turns_down_only_the_voices) {
+    const int full = voice_peak(100, 100);
+    CHECK(full > 1000);
+    CHECK_EQ(voice_peak(100, 0), 0);
+    CHECK(std::abs(voice_peak(100, 50) - full / 2) <= 2);
+    CHECK_EQ(voice_peak(0, 100), full);  // music volume leaves it alone
+}
+
 TEST(cd_audio_plays_while_the_voices_are_muted_or_off) {
     for (uint16_t cnt : {uint16_t(0x8001), uint16_t(0x4001), uint16_t(0x0001)}) {
         start();

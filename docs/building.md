@@ -224,6 +224,8 @@ longer in the launcher and are here for testing only.
 | `--keys TEXT` | Keys for the controller's buttons, as `cross=29 circle=27`: each button by its input script name, each key by its USB scancode (-1 for none). Buttons not listed keep their usual key. The launcher's Keyboard page writes this for you. |
 | `--pad-buttons TEXT` | Pad inputs for the buttons, the same way: 0 to 14 in SDL's gamepad button order (the Home button can't be used), 15 and 16 for the left and right triggers. The launcher's Gamepad page writes this for you. |
 | `--deadzone N` | Ignore stick movement within N% of the centre, for a controller that drifts (default 0, at most 50). Past it the stick is stretched so full tilt is still full tilt, in the same direction. |
+| `--music N` | The disc's own audio, 0 to 100 (default 100): the CD music tracks and streamed XA audio, which carry the music and the film scenes. Only what you hear changes; the game reads the same samples. |
+| `--effects N` | Everything the sound chip's voices play, 0 to 100 (default 100): engines, weapons, explosions, voices. |
 | `--vibration on` / `off` | Let the game shake your controllers, as a DualShock did (default on). Twisted Metal III, 4 and Small Brawl use it. |
 | `--settings-out FILE` | Write the settings changed in the in-game menu to FILE, one `key=value` line each, when the game ends. The player passes this and the launcher keeps the changes. |
 | `--texture-pack DIR` | Draw the PNGs in DIR in place of the textures they are named for (Direct3D 12 and Vulkan). The player adds `mods/<game>/textures/` by itself. See [texture packs](modding.md#texture-packs). |

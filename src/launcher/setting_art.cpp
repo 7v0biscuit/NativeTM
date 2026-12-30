@@ -176,7 +176,7 @@ void Scene::draw_setting_art(Canvas& c, Rect r, const Option& o, float at, doubl
         const bool counted = std::hypot(sx - cx, sy - cy) > dz;
         fill_circle(c, sx, sy, 7 * u_, counted ? kHot : kInk, alpha);
         big(choice == 0 ? "OFF" : (std::to_string(choice * 5) + "%").c_str(), mx, r.y + r.h - 16 * u_, 20 * u_, 1.f);
-    } else if (key == "volume") {
+    } else if (key == "volume" || key == "music" || key == "effects") {
         // Ten bars rising left to right, lit up to the chosen level.
         const float w = 190 * u_, x0 = mx - w * 0.5f, base = r.y + r.h * 0.68f, step = w / 10;
         for (int k = 0; k < 10; ++k) {

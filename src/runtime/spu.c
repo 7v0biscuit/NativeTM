@@ -80,6 +80,14 @@ static int16_t s_xa_hist[2][2];
 static Resampler s_xa_rs;
 static uint8_t s_cdv[4] = {0x80, 0, 0, 0x80}; /* LL, LR, RL, RR */
 static int s_cd_mute, s_xa_mute, s_pushing_xa;
+/* The player's volumes, in percent: disc audio (music and film scenes) and
+   the chip's voices (everything else). Only what is heard changes. */
+static int s_music = 100, s_effects = 100;
+
+void rt_audio_mix(int music, int effects) {
+    s_music = music < 0 ? 0 : music > 100 ? 100 : music;
+    s_effects = effects < 0 ? 0 : effects > 100 ? 100 : effects;
+}
 static int16_t s_gauss[256][4];
 
 /* ---- helpers ----------------------------------------------------------- */
@@ -534,6 +542,12 @@ static void sample(void) {
         if (i == 3) ram_write16(0xC00 + s_capture * 2, (uint16_t)s);
     }
     if (!(s_cnt & 0x4000)) l = r = 0; /* muted: the voices, not the CD audio */
+    if (s_effects != 100) {
+        l = l * s_effects / 100;
+        r = r * s_effects / 100;
+        rl = rl * s_effects / 100;
+        rrv = rrv * s_effects / 100;
+    }
     int16_t cdl = 0, cdr = 0;
     if (s_cd_tail == s_cd_head) {
         s_cd_lead = CD_LEAD;
@@ -550,6 +564,11 @@ static void sample(void) {
     s_capture = (s_capture + 1) & 0x1FF;
     if (s_cnt & 1) {
         int32_t cl = (cdl * (int16_t)s_cd_l) >> 15, cr = (cdr * (int16_t)s_cd_r) >> 15;
+        if (s_music != 100) {
+            /* after the capture buffers, which the game can read back */
+            cl = cl * s_music / 100;
+            cr = cr * s_music / 100;
+        }
         l += cl;
         r += cr;
         if (s_cnt & 4) {

@@ -116,6 +116,18 @@ TEST(online_says_the_match_keeps_going) {
     CHECK(has_line(online.notes(), "keeps going"));
 }
 
+TEST(sound_page_has_music_and_effects) {
+    Menu m(false);
+    m.set("music", "30");
+    m.open();
+    go_to(m, "Sound");
+    m.input(In::confirm);
+    const std::vector<std::string> want = {"Volume", "Music", "Effects"};
+    CHECK(m.rows() == want);
+    CHECK_EQ(m.value_text(1), std::string("30%"));
+    CHECK_EQ(m.value_text(2), std::string("100%"));
+}
+
 TEST(set_takes_the_current_values) {
     Menu m(false);
     m.set("volume", "40");

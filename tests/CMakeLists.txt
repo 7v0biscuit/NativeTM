@@ -696,6 +696,10 @@ if(NATIVETM_WINDOW AND NATIVETM_PLUGIN_CC)
                    ${player_image}/test.cue)
   set_tests_properties(player_passes_dump_textures PROPERTIES ENVIRONMENT "${player_env}"
                        FIXTURES_REQUIRED player_frames PASS_REGULAR_EXPRESSION "dumping textures to")
+  add_test(NAME player_passes_music_and_effects
+           COMMAND nativetm-player --headless --renderer software --frames 1 --music 30 --effects 70 ${player_image}/test.cue)
+  set_tests_properties(player_passes_music_and_effects PROPERTIES ENVIRONMENT "${player_env}"
+                       FIXTURES_REQUIRED player_frames PASS_REGULAR_EXPRESSION "music 30%, effects 70%")
   add_test(NAME player_passes_bindings
            COMMAND nativetm-player --headless --renderer software --frames 1 --keys "cross=44" --pad-buttons "cross=3" ${player_image}/test.cue)
   set_tests_properties(player_passes_bindings PROPERTIES ENVIRONMENT "${player_env}"

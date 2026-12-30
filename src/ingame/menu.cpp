@@ -8,7 +8,7 @@ namespace nativetm::ingame {
 namespace {
 const std::vector<const char*> kPicture = {"scale", "anti-aliasing", "look", "widescreen",
                                            "filter", "fullscreen", "vsync", "smoothing"};
-const std::vector<const char*> kSound = {"volume"};
+const std::vector<const char*> kSound = {"volume", "music", "effects"};
 const std::vector<const char*> kNone = {};
 const std::vector<std::string> kMain = {"Resume", "Picture", "Sound", "Controls", "Quit to launcher"};
 const std::vector<std::string> kQuit = {"Quit to launcher", "Keep playing"};

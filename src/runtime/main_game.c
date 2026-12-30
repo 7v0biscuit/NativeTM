@@ -34,6 +34,8 @@
                          and memcard2.mcd here; created formatted if missing;
                          "none" for an empty slot)
      --volume N          sound volume, 0 to 100 (default 100)
+     --music N           the disc's music and film scenes, 0 to 100 (default 100)
+     --effects N         everything the sound chip plays, 0 to 100 (default 100)
      --vibration on|off  let the game shake the controllers (default on)
      --deadzone N        ignore stick movement within N% of the centre (default 0)
      --keys TEXT         keys for the buttons, "cross=29 circle=27" (scancodes)
@@ -186,6 +188,7 @@ static uint8_t s_rgb[GPU_FRAME_MAX_BYTES];
 #ifdef NATIVETM_HAVE_WINDOW
 static int s_window_open;
 static int s_vibration = 1; /* --vibration */
+static int s_music = 100, s_effects = 100; /* --music, --effects */
 static int s_frame_limit_on = 1;
 static const char* s_screenshot;
 /* The hardware renderer's scaled read-back, or NULL for the software one. */
@@ -565,6 +568,10 @@ static void apply_change(const char* key, const char* value) {
         window_set_vsync(on_value(value));
     } else if (strcmp(key, "volume") == 0) {
         window_set_volume(atoi(value));
+    } else if (strcmp(key, "music") == 0 || strcmp(key, "effects") == 0) {
+        if (key[0] == 'm') s_music = atoi(value);
+        else s_effects = atoi(value);
+        rt_audio_mix(s_music, s_effects);
     } else if (strcmp(key, "smoothing") == 0) {
         if (strcmp(value, "blend") == 0 && s_frame_limit_on) {
             int hz = s_refresh_asked ? s_refresh_asked : window_refresh_hz();
@@ -884,7 +891,7 @@ static int usage(const char* prog) {
             "       [--frames N] [--dump DIR] [--dump-ram DIR] [--file-mods DIR] [--stats FILE] [--vehicle WHO=DIR] [--dump-every N] [--hash-every N]\n"
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off] [--true-textures on|off] [--smooth-textures on|off]\n"
-            "       [--anti-aliasing on|off] [--texture-pack DIR] [--dump-textures DIR] [--volume N] [--vibration on|off]\n"
+            "       [--anti-aliasing on|off] [--texture-pack DIR] [--dump-textures DIR] [--volume N] [--music N] [--effects N] [--vibration on|off]\n"
            "       [--deadzone N] [--keys TEXT] [--pad-buttons TEXT]\n"
             "       [--game-logic original|60]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
@@ -1214,6 +1221,7 @@ int main(int argc, char** argv) {
     int smooth_textures = 0, anti_aliasing = 0;
     const char* texture_pack = NULL;
     int volume = 100;
+    int music = 100, effects = 100;
     int vibration = 1;
     int deadzone = 0;
     const char* keys_text = NULL;
@@ -1479,6 +1487,14 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "[nativetm] --volume needs 0 to 100\n");
                 return 1;
             }
+        } else if ((strcmp(a, "--music") == 0 || strcmp(a, "--effects") == 0) && i + 1 < argc) {
+            const int v = (int)strtol(argv[++i], NULL, 10);
+            if (v < 0 || v > 100) {
+                fprintf(stderr, "[nativetm] %s needs 0 to 100\n", a);
+                return 1;
+            }
+            if (a[2] == 'm') music = v;
+            else effects = v;
         } else if (strcmp(a, "--texture-pack") == 0 && i + 1 < argc) {
             texture_pack = argv[++i];
         } else if (strcmp(a, "--dump-textures") == 0 && i + 1 < argc) {
@@ -1661,6 +1677,10 @@ int main(int argc, char** argv) {
     if (smooth_textures) printf("[nativetm] smooth textures on (Direct3D 12 and Vulkan)\n");
     window_set_volume(volume);
     if (volume != 100) printf("[nativetm] volume %d%%\n", volume);
+    s_music = music;
+    s_effects = effects;
+    rt_audio_mix(music, effects);
+    if (music != 100 || effects != 100) printf("[nativetm] music %d%%, effects %d%%\n", music, effects);
     s_vibration = vibration;
     window_set_deadzone(deadzone);
     if (keys_text || pad_text) {
@@ -1750,6 +1770,10 @@ int main(int argc, char** argv) {
         ingame_set("smoothing", smoothing ? "blend" : "off");
         snprintf(num, sizeof num, "%d", volume);
         ingame_set("volume", num);
+        snprintf(num, sizeof num, "%d", music);
+        ingame_set("music", num);
+        snprintf(num, sizeof num, "%d", effects);
+        ingame_set("effects", num);
         if (keys_text) ingame_set("keys", keys_text);
         if (pad_text) ingame_set("pad-buttons", pad_text);
         s_refresh_asked = refresh_hz;

@@ -42,6 +42,9 @@ and memory cards. All five games share it.
 - **Vibration:** the controllers shake the way a DualShock did, in the games
   that use it. Checked in matches of Twisted Metal III, 4 and Small Brawl: each
   sets up its motors and runs them. Settings, Play, Vibration turns it off.
+- **Music and effects volumes:** Settings, Play, Sound, and the in-game Sound
+  page, both live. Music is the disc's own audio (CD tracks and XA), so it
+  also covers the film scenes; Effects is everything the sound chip plays.
 - **Button remapping:** on the launcher's Keyboard and Gamepad pages (Settings,
   Play), pick a button and press Enter or Cross, then the new key or button.
   Taking one another button uses swaps the two; Reset puts the usual ones back.

@@ -846,6 +846,22 @@ TEST(bindings_are_saved_and_loaded) {
     CHECK(bad.game_args().empty());  // bad text is ignored, not half-read
 }
 
+TEST(music_and_effects_are_full_unless_chosen) {
+    Model m(false);
+    CHECK_EQ(m.option("music").value, 10);
+    CHECK_EQ(m.option("effects").value, 10);
+    CHECK(m.game_args().empty());
+    m.set_option("music", 3);
+    m.set_option("effects", 7);
+    const std::vector<std::string> want = {"--music", "30", "--effects", "70"};
+    CHECK(m.game_args() == want);
+    // The in-game menu's changes come back for both.
+    Model back(false);
+    back.apply_changes("music=40\neffects=0\n");
+    CHECK_EQ(back.option("music").value, 4);
+    CHECK_EQ(back.option("effects").value, 0);
+}
+
 TEST(stick_deadzone_is_off_unless_chosen) {
     Model m(false);
     CHECK_EQ(m.option("deadzone").value, 0);
@@ -1652,7 +1668,7 @@ TEST(settings_tabs_match_the_in_game_menu) {
     };
     const std::vector<std::string> picture = {"renderer", "fullscreen", "widescreen", "filter", "scale",
                                               "anti-aliasing", "look", "smoothing", "vsync"};
-    const std::vector<std::string> play = {"late-input", "game-logic", "volume", "online-vehicles", "vibration", "deadzone", "gamepad", "keyboard"};
+    const std::vector<std::string> play = {"late-input", "game-logic", "volume", "music", "effects", "online-vehicles", "vibration", "deadzone", "gamepad", "keyboard"};
     const std::vector<std::string> launcher = {"motion", "updates", "rebuild", "reset"};
     CHECK(on_tab(0) == picture);
     CHECK(on_tab(1) == play);

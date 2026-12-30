@@ -338,6 +338,10 @@ int rt_memcard_attach(int slot, const char* path);
 /* ---- Sound ---- */
 /* Takes up to `frames` stereo 44 100 Hz samples the game has produced. */
 size_t rt_audio_read(int16_t* out, size_t frames);
+/* The player's volumes in percent (default 100 each): music is the disc's
+   audio, CD tracks and XA, which carries the music and the film scenes;
+   effects is everything the sound chip's voices play. */
+void rt_audio_mix(int music, int effects);
 
 /* ---- CD-ROM ---- */
 struct PsxDisc;
