@@ -87,7 +87,7 @@ std::vector<std::string> Menu::notes() const {
     if (online_ && page_ == Page::main) out.push_back("Online: the match keeps going while this menu is open.");
     if (page_ == Page::quit)
         out.push_back(online_ ? "The match counts as left." : "Anything not saved in the game is lost.");
-    if (page_ == Page::picture) out.push_back("Resolution, Anti-aliasing and Look go black for a moment.");
+    if (page_ == Page::picture) out.push_back("Resolution, Anti-aliasing and Look take full effect next time you start the game.");
     return out;
 }
 

@@ -34,6 +34,7 @@
                          and memcard2.mcd here; created formatted if missing;
                          "none" for an empty slot)
      --volume N          sound volume, 0 to 100 (default 100)
+     --settings-out FILE write the settings changed in the in-game menu (key=value)
      --texture-pack DIR  draw the PNGs in DIR in place of the textures they are
                          named for (Direct3D 12 and Vulkan)
      --dump-textures DIR save each texture the first time it is drawn, as a PNG
@@ -101,6 +102,7 @@
 #ifdef NATIVETM_HAVE_WINDOW
 #include "pacer.h"
 #include "window.h"
+#include "ingame.h"
 #endif
 
 static long s_frame_limit;
@@ -112,6 +114,9 @@ static long s_frame;
 static int s_hardware; /* the renderer made last draws on the graphics card */
 static InputScript s_input;
 static int s_have_input;
+/* The input script's clock: game frames, plus ticks while the in-game menu
+   holds the game. Without the menu it is the frame number. */
+static long s_input_tick;
 
 /* Online play (lockstep over UDP). */
 #define NET_DEFAULT_PORT 47631
@@ -234,7 +239,34 @@ static const uint8_t* window_frame(int* w, int* h, int* bytes) {
     return s_rgb;
 }
 
+/* Settings changed in the in-game menu, written for the launcher on the way
+   out (--settings-out): one key=value line each, the last value chosen. */
+static const char* s_settings_out;
+static char s_changed[16][2][32];
+static int s_changed_n;
+static void record_change(const char* key, const char* value) {
+    int i = 0;
+    while (i < s_changed_n && strcmp(s_changed[i][0], key) != 0) ++i;
+    if (i == s_changed_n) {
+        if (s_changed_n == 16) return;
+        ++s_changed_n;
+    }
+    snprintf(s_changed[i][0], sizeof s_changed[i][0], "%s", key);
+    snprintf(s_changed[i][1], sizeof s_changed[i][1], "%s", value);
+}
+static void write_changes(void) {
+    if (!s_settings_out || s_changed_n == 0) return;
+    FILE* f = fopen(s_settings_out, "w");
+    if (!f) {
+        fprintf(stderr, "[nativetm] cannot write %s\n", s_settings_out);
+        return;
+    }
+    for (int i = 0; i < s_changed_n; ++i) fprintf(f, "%s=%s\n", s_changed[i][0], s_changed[i][1]);
+    fclose(f);
+}
+
 static void stop(int code) {
+    write_changes();
     if (s_window_open) {
         window_print_stats();
         if (s_screenshot && window_screenshot(s_screenshot) != 0)
@@ -248,6 +280,7 @@ static void stop(int code) {
 }
 #else
 static void stop(int code) {
+    write_changes();
     if (s_wav && wav_close(s_wav) != 0) fprintf(stderr, "[nativetm] cannot finish the sound file\n");
     s_wav = NULL;
     fflush(stdout);
@@ -332,7 +365,7 @@ static void online_frame(void) {
     if (s_frame == s_net_poke) mem_ram()[0x1F0000] ^= 0xFF;
     if (s_frame % 60 == 0) lockstep_report_hash(&s_ls, (uint32_t)s_frame, rt_state_hash());
     const uint32_t f = (uint32_t)(s_frame - 1);
-    const uint16_t mine = s_have_input ? input_script_buttons(&s_input, 0, (uint32_t)s_frame) : s_local_pad;
+    const uint16_t mine = s_have_input ? input_script_buttons(&s_input, 0, (uint32_t)s_input_tick) : s_local_pad;
     lockstep_local_input(&s_ls, &s_net, f, mine, net_now_ms());
     for (;;) {
         NetStatus st = lockstep_poll(&s_ls, &s_net, net_now_ms());
@@ -497,9 +530,199 @@ static void print_updates(void) {
     if (s_frame >= 600) printf("[nativetm] the game itself drew %.1f times a second over the last ten seconds\n", n / 10.0);
 }
 
+#ifdef NATIVETM_HAVE_WINDOW
+/* The in-game menu: Escape, a controller's Home button, or Start and Select
+   pressed together. Offline the game and its sound wait while it is open;
+   online the match goes on and gets no buttons from this player. */
+static int s_refresh_asked;        /* --refresh-rate, for frame blending turned on here */
+static int s_menu_combo;           /* Start and Select are held from opening it */
+static uint16_t s_menu_held;       /* port 1's buttons last time, for presses */
+static uint32_t s_menu_drawn = ~0u;
+static int s_menu_w, s_menu_h;
+static uint32_t* s_menu_px;
+
+static int on_value(const char* v) { return strcmp(v, "on") == 0; }
+
+static void apply_change(const char* key, const char* value) {
+    record_change(key, value);
+    const char* later = "";
+    if (strcmp(key, "widescreen") == 0) {
+        const int on = on_value(value);
+        gte_set_widescreen(on);
+        gpu_set_widescreen_2d(on ? rt_vertex_from_gte : NULL);
+        window_set_widescreen(on);
+    } else if (strcmp(key, "filter") == 0) {
+        window_set_filter(strcmp(value, "bilinear") == 0);
+    } else if (strcmp(key, "fullscreen") == 0) {
+        window_set_fullscreen(on_value(value));
+    } else if (strcmp(key, "vsync") == 0) {
+        window_set_vsync(on_value(value));
+    } else if (strcmp(key, "volume") == 0) {
+        window_set_volume(atoi(value));
+    } else if (strcmp(key, "smoothing") == 0) {
+        if (strcmp(value, "blend") == 0 && s_frame_limit_on) {
+            int hz = s_refresh_asked ? s_refresh_asked : window_refresh_hz();
+            if (!s_refresh_asked && hz > 240) hz = 240;
+            if (hz >= 57 && hz <= 60) hz = 60;
+            s_picture_hz = hz;
+            gpu_set_point_lookup(rt_point_lookup);
+            gpu_predict_enable(1);
+        } else {
+            gpu_predict_enable(0);
+            s_picture_hz = 60;
+        }
+    } else if (strcmp(key, "look") == 0) {
+        /* Its colour depth is part of the renderer: that waits for the next start. */
+        const int ps1 = strcmp(value, "playstation") == 0;
+        gpu_set_precise_lookup(!ps1 && s_hardware && s_scale > 1 ? rt_precise_lookup : NULL);
+        gpu_set_true_textures(!ps1);
+        if (!ps1) gpu_set_point_lookup(rt_point_lookup);
+        gpu_set_smooth_textures(strcmp(value, "smooth") == 0);
+        later = " (in full from the next start)";
+    } else {
+        later = " (from the next start)"; /* scale, anti-aliasing */
+    }
+    printf("[nativetm] menu: %s %s%s\n", key, value, later);
+    fflush(stdout);
+}
+
+/* Draws the menu into the window when it has changed or the window has. */
+static void show_menu(void) {
+    if (!s_window_open) return;
+    int w = 0, h = 0;
+    window_size(&w, &h);
+    if (w <= 0 || h <= 0) return;
+    if (w != s_menu_w || h != s_menu_h) {
+        free(s_menu_px);
+        s_menu_px = (uint32_t*)malloc((size_t)w * (size_t)h * 4);
+        if (!s_menu_px) return;
+        s_menu_w = w;
+        s_menu_h = h;
+        s_menu_drawn = ~0u;
+    }
+    if (ingame_serial() == s_menu_drawn) return;
+    s_menu_drawn = ingame_serial();
+    ingame_draw(s_menu_px, w, h);
+    window_set_overlay(ingame_is_open() ? s_menu_px : NULL, w, h);
+}
+
+/* Port 1's buttons this tick: the script's while one runs, else the window's. */
+static uint16_t menu_buttons(void) {
+    if (s_have_input) return input_script_buttons(&s_input, 0, (uint32_t)s_input_tick);
+    WindowPad pads[2];
+    window_pads(pads);
+    return pads[0].connected ? pads[0].buttons : 0;
+}
+
+/* One tick of the menu; returns 1 once it has closed. */
+static int menu_tick(uint16_t held, int keys) {
+    const uint16_t pressed = (uint16_t)(held & ~s_menu_held);
+    const int both = (held & RT_PAD_START) && (held & RT_PAD_SELECT);
+    const int combo = both && !((s_menu_held & RT_PAD_START) && (s_menu_held & RT_PAD_SELECT));
+    s_menu_held = held;
+    if (!both) s_menu_combo = 0;
+    int ev = INGAME_NONE;
+    char key[32], value[32];
+    if (combo || (keys & WINDOW_KEY_MENU)) {
+        ev = INGAME_CLOSED;
+        if (combo) s_menu_combo = 1;
+    } else {
+        static const struct { uint16_t button; int in; } k_map[] = {
+            {RT_PAD_UP, INGAME_UP},       {RT_PAD_DOWN, INGAME_DOWN},   {RT_PAD_LEFT, INGAME_LEFT},
+            {RT_PAD_RIGHT, INGAME_RIGHT}, {RT_PAD_CROSS, INGAME_CONFIRM}, {RT_PAD_CIRCLE, INGAME_BACK},
+        };
+        for (size_t i = 0; i < sizeof k_map / sizeof k_map[0] && ev == INGAME_NONE; ++i) {
+            if (!(pressed & k_map[i].button)) continue;
+            ev = ingame_input(k_map[i].in, key, sizeof key, value, sizeof value);
+            if (ev == INGAME_CHANGED) apply_change(key, value), ev = INGAME_NONE;
+        }
+        if (ev == INGAME_NONE && (pressed & RT_PAD_START) && !s_menu_combo) {
+            ev = ingame_input(INGAME_CONFIRM, key, sizeof key, value, sizeof value);
+            if (ev == INGAME_CHANGED) apply_change(key, value), ev = INGAME_NONE;
+        }
+        if (ev == INGAME_NONE && (keys & WINDOW_KEY_BACK)) ev = ingame_input(INGAME_BACK, key, sizeof key, value, sizeof value);
+    }
+    if (ev == INGAME_QUIT) {
+        printf("[nativetm] menu: back to the launcher\n");
+        stop(0);
+    }
+    if (ev == INGAME_CLOSED) {
+        if (ingame_is_open()) {
+            /* Closed by Escape or Start and Select: the menu itself still thinks it is open. */
+            ingame_input(INGAME_BACK, key, sizeof key, value, sizeof value);
+            while (ingame_is_open()) ingame_input(INGAME_BACK, key, sizeof key, value, sizeof value);
+        }
+        window_set_overlay(NULL, 0, 0);
+        s_menu_drawn = ~0u;
+        printf("[nativetm] menu: closed at frame %ld\n", s_frame);
+        fflush(stdout);
+        return 1;
+    }
+    show_menu();
+    return 0;
+}
+
+static void ingame_frame(void) {
+    const uint16_t held = s_have_input ? input_script_buttons(&s_input, 0, (uint32_t)s_input_tick) : s_local_pad;
+    const int keys = s_window_open ? window_menu_keys() : 0;
+    if (!ingame_is_open()) {
+        const int both = (held & RT_PAD_START) && (held & RT_PAD_SELECT);
+        const int combo = both && !((s_menu_held & RT_PAD_START) && (s_menu_held & RT_PAD_SELECT));
+        s_menu_held = held;
+        if (!both) s_menu_combo = 0;
+        if (!combo && !(keys & WINDOW_KEY_MENU)) {
+            if (s_menu_combo) {
+                /* Start and Select that opened or closed the menu stay away from the game. */
+                RtPad p = s_pad[0];
+                p.buttons &= (uint16_t)~(RT_PAD_START | RT_PAD_SELECT);
+                give_pad(0, &p);
+            }
+            return;
+        }
+        s_menu_combo = combo;
+        ingame_open();
+        printf("[nativetm] menu: open at frame %ld, %s\n", s_frame, s_online ? "the match goes on" : "the game waits");
+        fflush(stdout);
+        show_menu();
+        if (s_online) return;
+        /* Offline the game waits here until the menu closes. */
+        if (s_window_open) window_pause_sound(1);
+        for (;;) {
+            ++s_input_tick;
+            if (s_window_open && window_poll()) {
+                printf("[nativetm] window closed\n");
+                stop(0);
+            }
+            if (s_have_input && s_frame_limit > 0 && s_input_tick >= s_frame_limit) {
+                printf("[nativetm] stopped after %ld frames, with the menu open\n", s_frame);
+                stop(0);
+            }
+            const int k = s_window_open ? window_menu_keys() : 0;
+            if (menu_tick(menu_buttons(), k)) break;
+            if (s_window_open) {
+                window_redraw();
+                if (!s_have_input) window_wait_frame(16666667ull);
+            }
+        }
+        if (s_window_open) window_pause_sound(0);
+        RtPad p = s_pad[0];
+        p.buttons &= (uint16_t)~(RT_PAD_START | RT_PAD_SELECT);
+        give_pad(0, &p);
+        return;
+    }
+    /* Online: the menu takes this player's buttons while it is open. */
+    menu_tick(held, keys);
+    RtPad p = s_pad[0];
+    p.buttons = 0;
+    give_pad(0, &p);
+    s_local_pad = 0;
+}
+#endif
+
 static void on_frame(void) {
     show_vblank();
     ++s_frame;
+    ++s_input_tick;
     if (s_hardware) replace_lost_renderer();
     count_update();
     gpu_predict_vblank();
@@ -568,10 +791,13 @@ static void on_frame(void) {
     if (s_have_input) {
         /* A script drives both pads (overriding the window's) from this frame on. */
         for (int i = 0; i < 2; ++i) {
-            RtPad p = {1, input_script_buttons(&s_input, i, (uint32_t)s_frame), 0x80, 0x80, 0x80, 0x80};
+            RtPad p = {1, input_script_buttons(&s_input, i, (uint32_t)s_input_tick), 0x80, 0x80, 0x80, 0x80};
             give_pad(i, &p);
         }
     }
+#ifdef NATIVETM_HAVE_WINDOW
+    ingame_frame();
+#endif
     if (s_online) online_frame();
     menu_frame();
     own_view_frame();
@@ -1197,6 +1423,8 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "[nativetm] --anti-aliasing needs on or off\n");
                 return 1;
             }
+        } else if (strcmp(a, "--settings-out") == 0 && i + 1 < argc) {
+            s_settings_out = argv[++i];
         } else if (strcmp(a, "--volume") == 0 && i + 1 < argc) {
             volume = (int)strtol(argv[++i], NULL, 10);
             if (volume < 0 || volume > 100) {
@@ -1444,6 +1672,23 @@ int main(int argc, char** argv) {
         return 1;
     }
 #ifdef NATIVETM_HAVE_WINDOW
+    {
+        /* The in-game menu starts from the settings this game was started with. */
+        char num[16];
+        ingame_start(s_online != 0);
+        snprintf(num, sizeof num, "%d", scale);
+        ingame_set("scale", num);
+        ingame_set("anti-aliasing", anti_aliasing ? "on" : "off");
+        ingame_set("look", !true_textures && precise == 0 ? "playstation" : smooth_textures ? "smooth" : "modern");
+        ingame_set("widescreen", widescreen ? "on" : "off");
+        ingame_set("filter", filter_linear ? "bilinear" : "nearest");
+        ingame_set("fullscreen", fullscreen ? "on" : "off");
+        ingame_set("vsync", vsync ? "on" : "off");
+        ingame_set("smoothing", smoothing ? "blend" : "off");
+        snprintf(num, sizeof num, "%d", volume);
+        ingame_set("volume", num);
+        s_refresh_asked = refresh_hz;
+    }
     if (!headless) {
         window_set_widescreen(widescreen);
         WindowDevice share = {0};

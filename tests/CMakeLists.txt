@@ -594,6 +594,13 @@ if(NATIVETM_WINDOW)
     endif()
     set_tests_properties(window_shows_rectangle_${r} PROPERTIES SKIP_REGULAR_EXPRESSION "${skip}")
   endforeach()
+  foreach(c settings shot)
+    add_test(NAME ingame_menu_run_${c}
+             COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:display_test> -DEXE=${display_exe}
+                     -DCHECK=$<TARGET_FILE:check_bmp> -DDIR=${CMAKE_CURRENT_BINARY_DIR}/ingame -DCASE=${c}
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/ingame/menu_run.cmake)
+    set_tests_properties(ingame_menu_run_${c} PROPERTIES SKIP_REGULAR_EXPRESSION "cannot open a window")
+  endforeach()
   if(NATIVETM_VULKAN)
     add_test(NAME window_shares_vulkan
              COMMAND ${CMAKE_COMMAND} -DLAUNCHER=$<TARGET_FILE:display_test> -DEXE=${display_exe}
