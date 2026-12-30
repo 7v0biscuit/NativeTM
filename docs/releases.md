@@ -14,7 +14,7 @@ Releases stay marked as prereleases while the games are still being tested.
    `gh workflow run release.yml -f tag=<version>`. It makes the tag on the
    commit the run starts from. Untick *Publish* to build and test the three
    downloads without publishing them.
-3. The workflow builds the Windows, Linux and macOS zips. Each holds NativeTM,
+3. The workflow builds the Windows and Linux zips. Each holds NativeTM,
    the recompiler, each game's settings, the release notes and a C compiler
    (Zig 0.13.0). Nothing from the games is ever included.
 4. Once it has published, the **Prune releases** workflow deletes every other

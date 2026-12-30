@@ -12,8 +12,8 @@ Release downloads include it in the `server` folder, with this guide and
 
 ## Starting it
 
-Double-click **Start-Server** in the download's `server` folder (on Linux and
-macOS, `nativetm-server`). There is nothing to type and no file to edit. It
+Double-click **Start-Server** in the download's `server` folder (on Linux,
+`nativetm-server`). There is nothing to type and no file to edit. It
 starts the server, starts playit.gg if that isn't running, checks that players
 can get in, and says **ONLINE**. Leave the window open while people play.
 

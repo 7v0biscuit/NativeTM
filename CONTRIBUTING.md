@@ -27,7 +27,7 @@ New behaviour comes with a test that fails without it. Tests use small synthetic
 ## Pull requests
 
 - Keep each pull request to one change, with a clear description and the games it affects.
-- Make sure `ctest` passes and CI is green on Windows, macOS and Linux.
+- Make sure `ctest` passes and CI is green on Windows and Linux.
 - Match the style of the surrounding code: C for the runtime, C++17 for the tools, `clang-format`-style formatting with 4-space indents.
 
 ## Reporting bugs

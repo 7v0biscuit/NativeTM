@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a tag such as v0.1 publishes a release with the NativeTM player and
-# the recompiler for Windows, Linux and macOS. Games are never included: the
+# the recompiler for Windows and Linux. Games are never included: the
 # player builds each game from the player's own disc, on their machine, with
 # the C compiler packaged alongside it (Zig, from PyPI's ziglang package).
 on:
@@ -77,8 +77,6 @@ jobs:
             name: linux-x64
           - os: windows-latest
             name: windows-x64
-          - os: macos-latest
-            name: macos-arm64
     runs-on: ${{ matrix.os }}
     env:
       # The server the release talks to. Private: kept in GitHub secrets, never

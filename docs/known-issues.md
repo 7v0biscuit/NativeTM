@@ -73,13 +73,6 @@ Twisted Metal III unpacks some of its code while it runs. The first time
 NativeTM finds that code it builds the game again, which takes a minute or two.
 This is expected and happens once.
 
-## macOS
-
-- **NativeTM or its compiler won't open.** The download isn't signed. Run
-  `xattr -dr com.apple.quarantine` on the unzipped folder once.
-- **Vulkan needs MoltenVK** installed. Without it NativeTM uses its software
-  renderer.
-
 ## Windows
 
 - **SmartScreen warns about an unrecognised app** the first time. Choose
@@ -95,6 +88,5 @@ with your NativeTM version, your system, the game, what you were doing, and
 
 - Windows: `%APPDATA%\NativeTM`
 - Linux: `~/.local/share/NativeTM`
-- macOS: `~/Library/Application Support/NativeTM`
 
 Never attach disc images or files taken from them.

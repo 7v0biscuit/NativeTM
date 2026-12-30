@@ -46,7 +46,7 @@ before the frame that shows it goes to the screen.
 ### Updates
 
 A downloaded NativeTM checks GitHub for a newer release each time its menu
-opens, using `curl` (built into Windows 10 and later, macOS and most Linux
+opens, using `curl` (built into Windows 10 and later and most Linux
 systems). When one is out, **Update to vX** appears at the top of System: it
 downloads that release's zip for your system, checks its size and SHA-256
 against what GitHub lists, unpacks it and copies its files over your copy,

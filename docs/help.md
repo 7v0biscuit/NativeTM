@@ -2,15 +2,9 @@
 
 If your problem isn't here, [report it](https://github.com/7v0biscuit/NativeTM/issues/new/choose) and paste what NativeTM printed in its console window.
 
-## Windows or macOS won't open it
+## Windows won't open it
 
 **Windows** may warn about an unrecognised app the first time. Choose **More info**, then **Run anyway**.
-
-**macOS** blocks the download because it isn't signed. Run this once on the unzipped folder:
-
-```bash
-xattr -dr com.apple.quarantine NativeTM-folder
-```
 
 ## Before you play
 
@@ -28,7 +22,7 @@ xattr -dr com.apple.quarantine NativeTM-folder
 
 **Does it make the games faster?** No, they run at their original speed, and every picture is one the game drew. **Game logic** at 60 makes them update more often, still at their original speed.
 
-**Which renderer should I use?** The automatic choice is fine. Vulkan has had the most testing. Direct3D 12 hasn't been tried on many real graphics cards yet. On a Mac, Vulkan needs MoltenVK, and without it NativeTM draws in software.
+**Which renderer should I use?** The automatic choice is fine. Vulkan has had the most testing. Direct3D 12 hasn't been tried on many real graphics cards yet.
 
 **The game stopped with `no recompiled function at XXXXXXXX`.** It reached code NativeTM didn't find. Please report it with that number. If you build NativeTM yourself, you can [add the address](building.md#current-state) and carry on.
 
@@ -60,7 +54,6 @@ Saves, settings, mods and built games are kept apart from the download, so you c
 | --- | --- |
 | Windows | `%APPDATA%\NativeTM` |
 | Linux | `~/.local/share/NativeTM` |
-| macOS | `~/Library/Application Support/NativeTM` |
 
 ## From the command line
 

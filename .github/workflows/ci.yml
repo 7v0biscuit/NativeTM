@@ -1,8 +1,6 @@
 name: CI
 
-# Windows and Linux on every push. macos.yml runs the same jobs on a Mac: GitHub
-# drops a job that waits too long for one of its few Mac machines, and that
-# shouldn't mark the other systems as failed.
+# Windows and Linux on every push.
 on:
   push:
   pull_request:

@@ -1,7 +1,7 @@
 # Development status
 
 NativeTM builds all five PlayStation Twisted Metal games from the player's own
-USA discs and runs them as native programs on Windows, Linux and macOS. All five
+USA discs and runs them as native programs on Windows and Linux. All five
 reach matches, and an automated player has finished the one-player tournament
 in each of them. People have played them much less.
 [Known issues and workarounds](known-issues.md) · [Roadmap](design/roadmap.md)
@@ -51,8 +51,8 @@ and memory cards. All five games share it.
 
 ## Testing
 
-More than 150 automated tests run on Windows and Linux after every change, and
-on macOS when GitHub has a Mac free. They use small programs and disc images
+More than 150 automated tests run on Windows and Linux after every change. They
+use small programs and disc images
 built by the test suite, never the games. Game behaviour is checked on real
 discs on a development machine, by comparing the same moment of a match at the
 original pace and at 60.

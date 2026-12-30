@@ -1,14 +1,13 @@
 <h1 align="center"><img src="docs/images/nativetm-banner.svg" width="900" alt="NativeTM: Twisted Metal, recompiled"></h1>
 
 <p align="center">
-  <strong>The five PlayStation Twisted Metal games on Windows, Linux and macOS</strong><br>
+  <strong>The five PlayStation Twisted Metal games on Windows and Linux</strong><br>
   An independent fan project that recompiles each game from your own disc into a native program.
 </p>
 
 <p align="center">
   <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.13/NativeTM-v0.13-windows-x64.zip"><img src="https://img.shields.io/badge/Download%20for%20Windows-B3261E?style=for-the-badge&amp;logo=windows11&amp;logoColor=white" alt="Download for Windows"></a>
   <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.13/NativeTM-v0.13-linux-x64.zip"><img src="https://img.shields.io/badge/Download%20for%20Linux-B3261E?style=for-the-badge&amp;logo=linux&amp;logoColor=white" alt="Download for Linux"></a>
-  <a href="https://github.com/7v0biscuit/NativeTM/releases/download/v0.12/NativeTM-v0.12-macos-arm64.zip"><img src="https://img.shields.io/badge/Download%20for%20macOS-B3261E?style=for-the-badge&amp;logo=apple&amp;logoColor=white" alt="Download for macOS"></a>
 </p>
 
 <p align="center">
@@ -29,14 +28,14 @@
 <p align="center"><img src="docs/images/menu-games.webp" width="820" alt="NativeTM's menu: the five games in a list, with a card for Twisted Metal showing when it was last played"></p>
 
 > [!NOTE]
-> **Early development prerelease.** [v0.13](docs/releases/v0.13.md) checks every arena in all five games with the game logic at 60 and fixes what ran too fast: arena animations, two-player matches and several timers. An iPhone and Android version is in the works. All five games reach matches, and an automated player has finished the one-player tournament in each of them. People have played them much less, so expect a few surprises.
+> **Early development prerelease.** [v0.13](docs/releases/v0.13.md) checks every arena in all five games with the game logic at 60 and fixes what ran too fast: arena animations, two-player matches and several timers. An Android version is in the works. All five games reach matches, and an automated player has finished the one-player tournament in each of them. People have played them much less, so expect a few surprises.
 
 > [!IMPORTANT]
 > **You need your own discs.** Nothing from the games is in this repository or in the downloads, and nothing ever will be.
 
 ## Quick start
 
-**Requires Windows 10 or 11 (x64), Linux (x64) or macOS on Apple Silicon, and your own USA disc image of at least one of the games.** NativeTM accepts `.cue`, `.bin` and `.iso` files.
+**Requires Windows 10 or 11 (x64) or Linux (x64), and your own USA disc image of at least one of the games.** NativeTM accepts `.cue`, `.bin` and `.iso` files.
 
 1. Download the zip for your system from the buttons above or the [releases](https://github.com/7v0biscuit/NativeTM/releases), and unzip it anywhere.
 2. Run **NativeTM** (`NativeTM.exe` on Windows) and drop your disc image onto the menu, or choose **Add a disc image** under Games.
@@ -46,9 +45,8 @@
 | --- | --- |
 | **NativeTM-v0.13-windows-x64.zip** | Windows 10 and 11, 64-bit |
 | **NativeTM-v0.13-linux-x64.zip** | Linux, 64-bit |
-| **NativeTM-v0.12-macos-arm64.zip** | macOS on Apple Silicon (v0.13 for macOS is still being built) |
 
-The menu works with a keyboard, a mouse or a controller, and NativeTM keeps itself up to date. The downloads are unsigned: if Windows or macOS won't open NativeTM, [the help page](docs/help.md#windows-or-macos-wont-open-it) has the fix.
+The menu works with a keyboard, a mouse or a controller, and NativeTM keeps itself up to date. The downloads are unsigned: if Windows won't open NativeTM, [the help page](docs/help.md#windows-wont-open-it) has the fix.
 
 ## Inside NativeTM
 
@@ -88,7 +86,7 @@ flowchart LR
 
 The recompiler finds the functions in the game's PlayStation program and writes each one out as C. A runtime written for this project takes the place of the console around it: graphics, 3D maths, sound, movies, the CD drive, controllers and memory cards. The downloads include a C compiler ([Zig](https://ziglang.org), MIT-licensed), so everything made from your disc stays on your PC. All five games share the runtime, so a fix for one usually helps the rest.
 
-More than 150 automated tests run on Windows and Linux after every change, and on macOS when GitHub has a Mac free. They use small programs written for testing, never the games.
+More than 150 automated tests run on Windows and Linux after every change. They use small programs written for testing, never the games.
 
 ## Experimental features
 
@@ -103,7 +101,6 @@ More than 150 automated tests run on Windows and Linux after every change, and o
 - **A game feels wrong at Game logic 60.** Set **Game logic** back to *Original pace*. Every arena has been checked at 60, but a few values in some of them still change at a different rate, and pickups have only been checked in Twisted Metal 2.
 - **A thin dark line can flicker on the road** in Twisted Metal III.
 - **In the online view,** Small Brawl's HUD keeps its size but is spaced out, so the radar shows in two pieces.
-- **macOS won't open NativeTM or its compiler.** The download isn't signed: run `xattr -dr com.apple.quarantine` on the unzipped folder once. Vulkan needs MoltenVK installed; without it NativeTM uses its software renderer.
 - **Windows SmartScreen warns about an unrecognised app.** Choose *More info*, then *Run anyway*.
 - **Twisted Metal III rebuilds on its first launch** as it finds code the game unpacks while running. This is expected.
 
@@ -119,7 +116,7 @@ More than 150 automated tests run on Windows and Linux after every change, and o
 | **Twisted Metal 4** | **Playable in testing.** The one-player tournament finishes. Game logic at 60 is in: your car steers as on the console, computer cars move on the console's own updates, and every arena has been checked. Next: turbo and a few unexplained counters. |
 | **Twisted Metal: Small Brawl** | **Playable in testing.** The one-player tournament finishes. Game logic at 60 is in, with handling, the gun, hazards, computer car steering, the time you have to enter button codes, the random arena event, computer car attacks and every arena's animations at the original pace. Next: the last differences in computer cars at 60, two arenas still to check, and the online HUD. |
 | **Online** | **In testing.** Ranked lobbies, friendly matches, friends and messages work between copies on one machine, on a server that runs around the clock. Next: real matches over the internet, private lobbies shared with a code, and watching matches. |
-| **iPhone and Android** | **Designed.** One app that plays your own disc image through an interpreter built on the same runtime, with every feature, plus an optional native build made on your PC. First step: the interpreter on PC, matched picture for picture against the native build. [Design](docs/design/2026-12-29-mobile-design.md) |
+| **Android** | **Designed.** One app that plays your own disc image through an interpreter built on the same runtime, with every feature, plus an optional native build made on your PC. First step: the interpreter on PC, matched picture for picture against the native build. [Design](docs/design/2026-12-29-mobile-design.md) |
 | **Mods** | **Working.** Stats, file and code mods, and imported vehicles in all five games. Next: vehicles you make yourself, full tournaments with imports, anti-aliasing, texture filtering and texture replacement. |
 
 The [detailed roadmap](docs/design/roadmap.md) has the rest. Got an idea? [Suggest it](https://github.com/7v0biscuit/NativeTM/issues/new/choose).
@@ -127,7 +124,7 @@ The [detailed roadmap](docs/design/roadmap.md) has the rest. Got an idea? [Sugge
 ## Support
 
 - Read the [release notes](docs/releases/v0.13.md) for what changed in each build, and the [known issues](docs/known-issues.md) for workarounds.
-- When you [report a problem](https://github.com/7v0biscuit/NativeTM/issues/new/choose), include your system, the game, what you were doing, and `nativetm.log` from your user data folder: `%APPDATA%\NativeTM` on Windows, `~/.local/share/NativeTM` on Linux, or `~/Library/Application Support/NativeTM` on macOS. [Where your files are](docs/help.md#where-your-files-are)
+- When you [report a problem](https://github.com/7v0biscuit/NativeTM/issues/new/choose), include your system, the game, what you were doing, and `nativetm.log` from your user data folder: `%APPDATA%\NativeTM` on Windows, or `~/.local/share/NativeTM` on Linux. [Where your files are](docs/help.md#where-your-files-are)
 - Find [build instructions](docs/building.md), [development status](docs/status.md), the [modding guide](docs/modding.md), the [online server guide](docs/online-server.md), [contribution guidelines](CONTRIBUTING.md) and the rest of the [docs](docs/README.md).
 
 ## License
