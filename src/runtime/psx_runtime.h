@@ -96,6 +96,11 @@ uint32_t rt_stat(uint32_t index, uint32_t value);
    updates a second (read by a game's built-in logic file). */
 uint32_t rt_logic_rate(void);
 void rt_set_logic_rate(uint32_t rate);
+/* The console's refresh rate in use: the logic rate, or 60 at the original
+   pace. The refresh interrupt fires this often in guest time. */
+uint32_t rt_refresh_hz(void);
+/* Whole sixtieths of a second of guest time since the start, at any rate. */
+uint64_t rt_original_vblanks(void);
 
 /* Imported vehicles: a driver of a match gets a vehicle made from another game's
    (--vehicle). The games deal with their cars in two ways.

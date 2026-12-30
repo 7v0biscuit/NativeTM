@@ -9,6 +9,7 @@
 
 #define CYCLES_PER_TIMER_READ 16u /* short: games read a counter twice and expect the same value */
 #define CYCLES_PER_FRAME 564480u
+#define CYCLES_PER_SECOND 33868800u
 #define CYCLES_PER_HBLANK 2146u
 #define MAX_EVENTS 32
 #define WAIT_EVENT_FRAMES 600 /* give up after 10 seconds of guest time */
@@ -17,19 +18,30 @@
 void (*rt_frame_hook)(void);
 
 static CPUContext* s_ctx;
-static uint64_t s_cycles, s_next_vblank;
+static uint64_t s_cycles, s_next_vblank, s_vblank_left;
 uint32_t rt_loop_cycles;
 uint32_t rt_loop_step = CYCLES_PER_STEP;
 uint32_t rt_cpu_speed = 1;
 
-/* Game logic pace: 0 for the game's own, or 60 updates a second. A game's
-   built-in logic file reads this to switch its corrections on. */
+/* Game logic pace: 0 for the game's own, or 60 to 240 updates a second. A
+   game's built-in logic file reads this to switch its corrections on, and the
+   refresh interrupt fires at this rate. */
 static uint32_t s_logic_rate;
-void rt_set_logic_rate(uint32_t rate) { s_logic_rate = rate == 60u ? 60u : 0u; }
+void rt_set_logic_rate(uint32_t rate) { s_logic_rate = rate >= 60u && rate <= 240u ? rate : 0u; }
 uint32_t rt_logic_rate(void) { return s_logic_rate; }
+uint32_t rt_refresh_hz(void) { return s_logic_rate ? s_logic_rate : 60u; }
+uint64_t rt_original_vblanks(void) { return s_cycles / CYCLES_PER_FRAME; }
+
+/* Cycles to the next refresh. The remainder is carried, so rates that do not
+   divide the clock (165) still fire exactly that often each second. */
+static uint64_t refresh_period(void) {
+    const uint64_t hz = rt_refresh_hz(), total = CYCLES_PER_SECOND + s_vblank_left;
+    s_vblank_left = total % hz;
+    return total / hz;
+}
 
 void rt_set_cpu_speed(int speed) {
-    if (speed < 1 || speed > 8) speed = 1;
+    if (speed < 1 || speed > 32) speed = 1;
     rt_cpu_speed = (uint32_t)speed;
     rt_loop_step = CYCLES_PER_STEP * rt_cpu_speed;
 }
@@ -67,7 +79,8 @@ static void timers_advance(uint64_t from, uint64_t to);
 void timing_reset(void) {
     s_cycles = 0;
     rt_loop_cycles = 0;
-    s_next_vblank = CYCLES_PER_FRAME;
+    s_vblank_left = 0;
+    s_next_vblank = refresh_period();
     s_in_irq = 0;
     memset(s_queue, 0, sizeof(s_queue));
     memset(s_events, 0, sizeof(s_events));
@@ -179,7 +192,7 @@ static void advance(uint64_t n) {
     bios_card_update();
     spu_update();
     while (s_cycles >= s_next_vblank) {
-        s_next_vblank += CYCLES_PER_FRAME;
+        s_next_vblank += refresh_period();
         irq_raise(IRQ_VBLANK);
         sio_vblank();
         fire_events(0xF2000003u, 0);

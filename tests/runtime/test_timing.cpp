@@ -58,11 +58,61 @@ extern "C" const uint32_t recomp_entry_pc = 0x80010000;
 
 TEST(game_logic_keeps_the_original_pace_unless_set) {
     CHECK_EQ(int(rt_logic_rate()), 0);
+    CHECK_EQ(int(rt_refresh_hz()), 60);
     rt_set_logic_rate(60);
     CHECK_EQ(int(rt_logic_rate()), 60);
-    rt_set_logic_rate(45);  // only the original pace and 60 are known
+    rt_set_logic_rate(45);  // below 60: the original pace
+    CHECK_EQ(int(rt_logic_rate()), 0);
+    rt_set_logic_rate(300);  // above 240: the original pace
     CHECK_EQ(int(rt_logic_rate()), 0);
     rt_set_logic_rate(0);
+}
+
+TEST(game_logic_takes_any_rate_from_60_to_240) {
+    for (uint32_t hz : {60u, 120u, 144u, 165u, 240u}) {
+        rt_set_logic_rate(hz);
+        CHECK_EQ(rt_logic_rate(), hz);
+        CHECK_EQ(rt_refresh_hz(), hz);
+    }
+    rt_set_logic_rate(0);
+    CHECK_EQ(int(rt_refresh_hz()), 60);
+}
+
+// One second of guest time at a rate: the refresh fires that many times, also
+// when the rate does not divide the CPU clock evenly (165).
+int refreshes_in_one_second(uint32_t hz) {
+    rt_set_logic_rate(hz);
+    start(0);
+    while (rt_cycles() < 33868800u) rt_safe_point();
+    const int n = frames;
+    rt_set_logic_rate(0);
+    return n;
+}
+
+TEST(refresh_fires_at_the_logic_rate) {
+    CHECK_EQ(refreshes_in_one_second(0), 60);
+    CHECK_EQ(refreshes_in_one_second(60), 60);
+    CHECK_EQ(refreshes_in_one_second(120), 120);
+    CHECK_EQ(refreshes_in_one_second(144), 144);
+    CHECK_EQ(refreshes_in_one_second(165), 165);
+    CHECK_EQ(refreshes_in_one_second(240), 240);
+}
+
+TEST(original_sixtieths_count_guest_time_at_any_rate) {
+    rt_set_logic_rate(144);
+    start(0);
+    CHECK_EQ(int(rt_original_vblanks()), 0);
+    while (rt_cycles() < 564480u * 3) rt_safe_point();
+    CHECK_EQ(int(rt_original_vblanks()), 3);
+    rt_set_logic_rate(0);
+}
+
+TEST(cpu_speed_goes_up_to_32) {
+    rt_set_cpu_speed(32);
+    CHECK_EQ(int(rt_cpu_speed), 32);
+    rt_set_cpu_speed(33);
+    CHECK_EQ(int(rt_cpu_speed), 1);
+    rt_set_cpu_speed(1);
 }
 
 TEST(vblank_raised_every_frame) {

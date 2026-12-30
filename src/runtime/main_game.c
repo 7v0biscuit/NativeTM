@@ -35,9 +35,9 @@
                          "none" for an empty slot)
      --true-textures on|off  textures lie flat on their surface instead of
                            bending and swimming (default: on)
-     --game-logic original|60  run the game's logic at its own pace, or 60
-                           times a second where the game has the corrections
-                           for it (all five Twisted Metal games);
+     --game-logic original|60-240  run the game's logic at its own pace, or
+                           that many times a second; the games have the
+                           corrections for 60 (all five Twisted Metal games);
                            online always use the original pace (default:
                            original)
      --precise-vertices on|off  draw 3D vertices at the GTE's unrounded
@@ -453,8 +453,8 @@ static int s_exit_on_result;
 static const char* s_result_file;
 
 
-/* One picture for every console refresh, 60 a second. */
-static const uint64_t kRefreshNs = 1000000000ull / 60;
+/* One picture for every console refresh: 60 a second, or the logic rate. */
+static uint64_t refresh_ns(void) { return 1000000000ull / rt_refresh_hz(); }
 /* Read the controllers as late as the next frame allows (window only). */
 static int s_late_input;
 
@@ -501,13 +501,13 @@ static void on_frame(void) {
     if (s_window_open && s_late_input) window_frame_done();
     if (s_window_open) {
         const int show = skipping ? s_frame % 10 == 0 : 1;
-        if (show && !(s_frame_limit_on && !skipping && window_skip_picture(kRefreshNs))) {
+        if (show && !(s_frame_limit_on && !skipping && window_skip_picture(refresh_ns()))) {
             int w = 0, h = 0;
             int bytes = 3;
             GpuShown shown;
             const int direct = picture_on_card(&shown);
             const uint8_t* picture = direct ? NULL : window_frame(&w, &h, &bytes);
-            if (s_frame_limit_on && !skipping) window_wait_frame(kRefreshNs);
+            if (s_frame_limit_on && !skipping) window_wait_frame(refresh_ns());
             if (direct) {
                 const int drew = window_present_shared(shown.image, shown.w, shown.h, shown.serial) == 0;
 #ifdef NATIVETM_HAVE_D3D12
@@ -603,7 +603,7 @@ static int usage(const char* prog) {
             "       [--frames N] [--dump DIR] [--dump-ram DIR] [--file-mods DIR] [--stats FILE] [--vehicle WHO=DIR] [--dump-every N] [--hash-every N]\n"
             "       [--renderer dx12|vulkan|software] [--scale 1-8]\n"
             "       [--true-colour on|off] [--precise-vertices on|off] [--true-textures on|off]\n"
-            "       [--game-logic original|60]\n"
+            "       [--game-logic original|60-240]\n"
             "       [--memcard1 FILE|none] [--memcard2 FILE|none] [--dump-audio FILE]\n"
             "       [--frame-limit on|off] [--vsync on|off]\n"
             "       [--late-input on|off]\n"
@@ -1116,10 +1116,12 @@ int main(int argc, char** argv) {
             }
         } else if (strcmp(a, "--game-logic") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
+            char* end = NULL;
+            const long n = strtol(v, &end, 10);
             if (strcmp(v, "original") == 0) game_logic = 0;
-            else if (strcmp(v, "60") == 0) game_logic = 60;
+            else if (end != v && *end == 0 && n >= 60 && n <= 240) game_logic = (int)n;
             else {
-                fprintf(stderr, "[nativetm] --game-logic needs original or 60\n");
+                fprintf(stderr, "[nativetm] --game-logic needs original or a rate from 60 to 240\n");
                 return 1;
             }
         } else if (strcmp(a, "--true-textures") == 0 && i + 1 < argc) {
@@ -1290,14 +1292,18 @@ int main(int argc, char** argv) {
         game_logic = 0;
     }
     rt_set_logic_rate((uint32_t)game_logic);
-    printf("[nativetm] game logic %s\n", game_logic ? "60 updates a second" : "at the original pace");
+    if (game_logic) printf("[nativetm] game logic %d updates a second\n", game_logic);
+    else printf("[nativetm] game logic at the original pace\n");
+    if (game_logic && game_logic != 60)
+        printf("[nativetm] game logic: the games' corrections cover 60 so far, so at %d they play too fast\n", game_logic);
     gte_set_widescreen(widescreen);
     gpu_set_widescreen_2d(widescreen ? rt_vertex_from_gte : NULL);
     printf("[nativetm] widescreen %s\n", widescreen ? "on (16:9)" : "off");
     /* At 60 the game does three updates' work in the time of one, so unless
-       a speed was chosen it gets the fastest CPU: at the usual speed busy
-       moments (firing, explosions) don't fit and it drops to 30 for a while. */
-    if (cpu_speed == 0 && game_logic) cpu_speed = 8;
+       a speed was chosen it gets 8x the CPU: at the usual speed busy moments
+       (firing, explosions) don't fit and it drops to 30 for a while. Faster
+       rates scale that up, to 32x at 240. */
+    if (cpu_speed == 0 && game_logic) cpu_speed = 8 * game_logic / 60;
     if (cpu_speed == 0) cpu_speed = GAME_CPU_SPEED >= 1 && GAME_CPU_SPEED <= 8 ? (int)GAME_CPU_SPEED : 4;
     rt_set_cpu_speed(cpu_speed);
     printf("[nativetm] cpu speed %dx\n", cpu_speed);
