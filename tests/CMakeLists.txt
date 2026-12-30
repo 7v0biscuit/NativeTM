@@ -797,6 +797,10 @@ endif()
 
 # The XMB menu shown when NativeTM starts without a disc: menus, settings and
 # drawing, all without a window.
+add_executable(test_ingame_menu ingame/test_ingame_menu.cpp)
+target_link_libraries(test_ingame_menu PRIVATE nativetm_ingame)
+add_test(NAME ingame_menu COMMAND test_ingame_menu)
+
 add_executable(test_launcher launcher/test_launcher.cpp)
 target_link_libraries(test_launcher PRIVATE nativetm_launcher nativetm_vehicles)
 add_test(NAME xmb_menu COMMAND test_launcher)
