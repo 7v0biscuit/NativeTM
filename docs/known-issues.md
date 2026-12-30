@@ -6,7 +6,7 @@ first time, start with the [quick start](../README.md#quick-start) and the
 
 ## Game logic at 60
 
-The **Game logic** setting (Settings, under Response) can make each game work
+The **Game logic** setting (Settings, Play, under Response) can make each game work
 out what happens 60 times a second instead of its own 20 or 30. Each game comes
 with corrections that keep cars, weapons and timers at their original speed, but
 the setting is still being tuned:
