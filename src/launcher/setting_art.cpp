@@ -99,59 +99,10 @@ void Scene::draw_setting_art(Canvas& c, Rect r, const Option& o, float at, doubl
             line(c, x - 3 * u_, my - 5 * u_, x + 2 * u_, my, 2 * u_, kEmber, alpha * (still_ ? 0.8f : 0.35f + 0.6f * clamp01(1.f - std::fabs(std::fmod(t * 2.f, 4.f) - float(i)))));
             line(c, x + 2 * u_, my, x - 3 * u_, my + 5 * u_, 2 * u_, kEmber, alpha * 0.8f);
         }
-    } else if (key == "true-colour") {
-        // The console's 32 steps above, the chosen way below.
-        const bool full = value != "off";
-        const Rect in{r.x + 14 * u_, r.y + 14 * u_, r.w - 28 * u_, r.h - 28 * u_};
-        c.shade(in, [&](float x, float y) { return sd_round_rect(x, y, in, 6 * u_); }, [&](float x, float y, float& a) {
-            const float k = (x - in.x) / in.w, half = (y - in.y) / in.h;
-            const bool steps = half < 0.5f || !full;
-            Color col = mix(rgb(28, 6, 30), rgb(255, 120, 60), k);
-            col = scale(col, 0.75f + 0.25f * std::sin(half * 3.f));
-            if (steps) col = {std::floor(col.r * 11.f) / 11.f, std::floor(col.g * 11.f) / 11.f, std::floor(col.b * 11.f) / 11.f};
-            a *= alpha;
-            return col;
-        });
-        line(c, in.x, in.y + in.h * 0.5f, in.x + in.w, in.y + in.h * 0.5f, line_w, rgb(0, 0, 0), 0.6f * alpha);
-        fonts_.ui.draw(c, "Console", 12.5f * u_, in.x + 10 * u_, in.y + 20 * u_, kInk, 0.9f * alpha);
-        fonts_.ui.draw(c, full ? "Full colour" : "Same as the console", 12.5f * u_, in.x + 10 * u_, in.y + in.h - 10 * u_, kInk, 0.9f * alpha);
-    } else if (key == "precise-vertices") {
-        // A turning crate whose corners jump from step to step, or don't.
-        const bool exact = value != "off";
-        const float R = r.h * 0.33f, grid = exact ? 0.f : 9 * u_;
-        float p[8][2];
-        for (int i = 0; i < 8; ++i) {
-            const float a = t * 0.35f + float(i & 3) * 1.5708f, x = std::cos(a), z = std::sin(a), y = i < 4 ? -0.7f : 0.7f;
-            const float depth = 3.2f + z, k = 3.1f / depth;
-            float px = mx + x * R * k * 1.15f, py = my + (y - z * 0.34f) * R * k;
-            if (grid > 0) px = std::round(px / grid) * grid, py = std::round(py / grid) * grid;
-            p[i][0] = px;
-            p[i][1] = py;
-        }
-        for (int i = 0; i < 4; ++i) {
-            const int j = (i + 1) & 3;
-            const float face[8] = {p[i][0], p[i][1], p[j][0], p[j][1], p[j + 4][0], p[j + 4][1], p[i + 4][0], p[i + 4][1]};
-            const float turn = (face[2] - face[0]) * (face[5] - face[3]) - (face[3] - face[1]) * (face[4] - face[2]);
-            if (turn < 0) {
-                const float rev[8] = {face[6], face[7], face[4], face[5], face[2], face[3], face[0], face[1]};
-                fill_convex(c, rev, 4, kEmber, 0.10f * alpha);
-            } else {
-                fill_convex(c, face, 4, i & 1 ? kEmber : kAccent, 0.42f * alpha);
-            }
-        }
-        const float lid[8] = {p[0][0], p[0][1], p[1][0], p[1][1], p[2][0], p[2][1], p[3][0], p[3][1]};
-        fill_convex(c, lid, 4, kHot, 0.5f * alpha);
-        for (int i = 0; i < 4; ++i) {
-            const int j = (i + 1) & 3;
-            line(c, p[i][0], p[i][1], p[j][0], p[j][1], 1.6f * u_, kInk, 0.85f * alpha);
-            line(c, p[i + 4][0], p[i + 4][1], p[j + 4][0], p[j + 4][1], 1.6f * u_, kInk, 0.85f * alpha);
-            line(c, p[i][0], p[i][1], p[i + 4][0], p[i + 4][1], 1.6f * u_, kInk, 0.85f * alpha);
-        }
-        caption(exact ? "Steady" : "Wobbles", r.x + 42 * u_, r.y + r.h - 12 * u_, 0.9f);
-    } else if (key == "true-textures") {
+    } else if (key == "look") {
         // Two triangles of chequered road. Spread evenly over the screen, the
-        // pattern breaks along the line where they meet.
-        const bool flat = value != "off";
+        // pattern breaks along the line where they meet, as on the console.
+        const bool flat = value != "playstation";
         const float top = r.y + 18 * u_, bottom = r.y + r.h - 34 * u_, far_w = 34 * u_, near_w = r.w * 0.40f;
         const float roll = still_ ? 0.3f : std::fmod(t * 0.5f, 2.f);
         const Rect box{mx - near_w, top, near_w * 2, bottom - top};
@@ -182,17 +133,6 @@ void Scene::draw_setting_art(Canvas& c, Rect r, const Option& o, float at, doubl
         line(c, x + w * slide, y + 4 * u_, x + w * slide, y + h * 0.5f, 7 * u_, kEmber, alpha);
         line(c, x + w * slide - gap, y + h * 0.5f, x + w * slide - gap, y + h - 4 * u_, 7 * u_, kEmber, alpha);
         big(choice == 1 ? "WHOLE" : "CAN TEAR", mx, r.y + r.h - 16 * u_, 20 * u_, 1.f);
-    } else if (key == "frame-limit") {
-        const bool on = choice == 0;
-        const float R = r.h * 0.38f, cy = r.y + r.h * 0.66f;
-        for (int i = 0; i <= 24; ++i) {
-            const float a = kPi * (1.f - float(i) / 24.f), len = i % 6 ? 6 * u_ : 11 * u_;
-            line(c, mx + std::cos(a) * R, cy - std::sin(a) * R, mx + std::cos(a) * (R - len), cy - std::sin(a) * (R - len), 1.6f * u_, i > 6 ? kEmber : kInk, 0.7f * alpha);
-        }
-        const float to = on ? 0.25f + 0.004f * std::sin(t * 9.f) : 0.82f + 0.07f * std::sin(t * 5.f) + 0.03f * std::sin(t * 13.f), a = kPi * (1.f - to);
-        line(c, mx, cy, mx + std::cos(a) * R * 0.86f, cy - std::sin(a) * R * 0.86f, 3 * u_, kHot, alpha);
-        fill_circle(c, mx, cy, 5 * u_, kInk, alpha);
-        big(on ? "60 A SECOND" : "NO LIMIT", mx, r.y + r.h - 20 * u_, 22 * u_, 1.f);
     } else if (key == "late-input") {
         // From the press to the picture, as measured at 60 Hz.
         const float ms[2] = {6.6f, 16.7f}, now = ms[0] + (ms[1] - ms[0]) * clamp01(at);
@@ -210,14 +150,6 @@ void Scene::draw_setting_art(Canvas& c, Rect r, const Option& o, float at, doubl
         char text[40];
         std::snprintf(text, sizeof text, "ABOUT %d MS", int(std::lround(now)));
         big(text, (x0 + end) * 0.5f, y - 26 * u_, 21 * u_, 1.f);
-    } else if (key == "cpu-speed") {
-        const float n = at + 1.f, bw = (r.w - 80 * u_) / 8.f;
-        for (int i = 0; i < 8; ++i) {
-            const float h = (0.22f + 0.07f * float(i)) * r.h, k = clamp01(n - float(i));
-            const Rect bar{r.x + 40 * u_ + bw * float(i) + 4 * u_, r.y + r.h - 22 * u_ - h, bw - 8 * u_, h};
-            fill_round_rect(c, bar, 4 * u_, kInk, 0.1f * alpha);
-            if (k > 0) fill_round_rect(c, bar, 4 * u_, mix(kEmber, kHot, float(i) / 12.f), k * alpha * (still_ ? 0.95f : 0.8f + 0.15f * std::sin(t * 5.f + float(i))));
-        }
     } else if (key == "game-logic") {
         // One second of updates as ticks along a line: 20 at the original
         // pace, 60 at the faster one, with a dot running along them.

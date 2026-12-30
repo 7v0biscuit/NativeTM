@@ -205,6 +205,12 @@ machine; never add it to the repository.
 
 ### Options
 
+The launcher sets most of these for you. Its **Look** setting is the three
+picture options together: *Modern* leaves `--true-colour`,
+`--precise-vertices` and `--true-textures` at their defaults, and
+*PlayStation* turns all three off. `--frame-limit` and `--cpu-speed` are no
+longer in the launcher and are here for testing only.
+
 | Option | Meaning |
 |--------|---------|
 | `--renderer dx12` / `vulkan` / `software` | Which renderer draws the game. Without it, the first that works of Direct3D 12 (Windows only), Vulkan and software is used. Asking for one the machine lacks exits with "Direct3D 12 is not available on this machine" or "Vulkan is not available on this machine". |

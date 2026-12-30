@@ -18,10 +18,9 @@ Icon setting_icon(const char* key) {
     struct Pair { const char* key; Icon icon; };
     static const Pair pairs[] = {
         {"renderer", Icon::monitor},     {"scale", Icon::resolution},   {"widescreen", Icon::widescreen},
-        {"filter", Icon::pixels},        {"fullscreen", Icon::fullscreen}, {"frame-limit", Icon::gauge},
+        {"filter", Icon::pixels},        {"fullscreen", Icon::fullscreen},
         {"vsync", Icon::motion},     {"late-input", Icon::bolt},
-        {"cpu-speed", Icon::chip},       {"true-colour", Icon::colour}, {"precise-vertices", Icon::vertices},
-        {"true-textures", Icon::floor},  {"game-logic", Icon::gauge},
+        {"look", Icon::colour},          {"game-logic", Icon::gauge},
         {"motion", Icon::monitor},       {"updates", Icon::import},     {"rebuild", Icon::wrench},        {"online-vehicles", Icon::car},
     };
     for (const Pair& p : pairs)
@@ -103,14 +102,12 @@ Model::Model(bool windows) {
     if (windows) renderers.push_back({"Direct3D 12", "dx12"});
     renderers.push_back({"Vulkan", "vulkan"});
     renderers.push_back({"Software", "software"});
-    std::vector<std::pair<std::string, std::string>> scales, speeds;
+    std::vector<std::pair<std::string, std::string>> scales;
     for (int i = 1; i <= 8; ++i) {
         scales.push_back({std::to_string(i) + "\xC3\x97 (" + std::to_string(320 * i) + "\xC3\x97" +
                               std::to_string(240 * i) + ")",
                           std::to_string(i)});
-        speeds.push_back({std::to_string(i) + "\xC3\x97 the console", std::to_string(i)});
     }
-    const std::vector<std::pair<std::string, std::string>> tri = {{"Automatic", "auto"}, {"On", "on"}, {"Off", "off"}};
     options_ = {
         {"renderer", "Renderer", "How your PC draws the game. Leave this on Automatic unless something looks wrong.", "--renderer",
          renderers, 0, 0, false},
@@ -120,20 +117,14 @@ Model::Model(bool windows) {
         {"filter", "Picture scaling", "How the picture is stretched to fit the window.", "--filter",
          {{"Sharp pixels", "nearest"}, {"Smooth", "bilinear"}}, 0, 0, false},
         {"fullscreen", "Full screen", "Open the game full screen.", "--fullscreen", on_off, 0, 0, true},
-        {"frame-limit", "Frame limit", "Keeps the game at the speed it ran on the PlayStation. Turning it off makes everything run fast.", "--frame-limit",
-         {{"On", "on"}, {"Off, as fast as possible", "off"}}, 0, 0, false},
         {"vsync", "Vertical sync", "Stops the picture tearing in two on fast turns. It can add a little delay.", "--vsync", on_off, 0, 0, false},
         {"late-input", "Low-latency input",
          "Checks your controller at the last moment, so what you press shows up sooner.",
          "--late-input", {{"On", "on"}, {"Off", "off"}}, 0, 0, false},
-        {"cpu-speed", "CPU speed", "Stops the slowdown the PlayStation had when a lot was going on. The game's timing stays the same.",
-         "--cpu-speed", speeds, 3, 3, false},
-        {"true-colour", "True colour", "Smoother shading: 256 steps of each colour, where the PlayStation had 32.", "--true-colour", tri,
-         0, 0, false},
-        {"precise-vertices", "Precise vertices", "Stops the wobble PlayStation 3D is known for.", "--precise-vertices",
-         tri, 0, 0, false},
-        {"true-textures", "True textures", "Textures stay put on roads, walls and cars. On the PlayStation they bent and swam as you moved.",
-         "--true-textures", {{"On", "on"}, {"Off", "off"}}, 0, 0, false},
+        {"look", "Look",
+         "Modern smooths the shading, stops the wobble PlayStation 3D is known for and keeps textures straight on roads, walls "
+         "and cars. PlayStation shows the games as the console drew them.",
+         "", {{"Modern", "modern"}, {"PlayStation", "playstation"}}, 0, 0, false},
         {"game-logic", "Game logic",
          "How often the game works out what happens. 60 a second makes cars and controls respond sooner. All five games, "
          "still being tuned. Online matches always use the original pace.",
@@ -196,8 +187,8 @@ std::vector<Item> Model::items(int category) const {
             std::vector<const char*> keys;
         };
         static const std::vector<Group> tabs_of[] = {
-            {{"Screen", {"renderer", "fullscreen", "widescreen", "filter"}}, {"Detail", {"scale", "true-colour", "precise-vertices", "true-textures"}}},
-            {{"Timing", {"vsync", "frame-limit"}}, {"Response", {"late-input", "cpu-speed", "game-logic"}}},
+            {{"Screen", {"renderer", "fullscreen", "widescreen", "filter"}}, {"Detail", {"scale", "look"}}},
+            {{"Timing", {"vsync"}}, {"Response", {"late-input", "game-logic"}}},
             {},
             {{"This menu", {"motion", "updates"}}, {"Games", {"online-vehicles", "rebuild"}}}};
         const int t = tab_[kSettings];
@@ -1347,6 +1338,11 @@ std::vector<std::string> Model::game_args() const {
         out.push_back(o.flag);
         out.push_back(v);
     }
+    if (option("look").value == 1)
+        for (const char* flag : {"--true-colour", "--precise-vertices", "--true-textures"}) {
+            out.push_back(flag);
+            out.push_back("off");
+        }
     return out;
 }
 

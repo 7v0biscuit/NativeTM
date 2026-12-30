@@ -713,23 +713,40 @@ TEST(game_args_leave_out_defaults) {
     m.set_option("scale", 1);
     m.set_option("fullscreen", 1);
     m.set_option("widescreen", 1);
-    m.set_option("true-colour", 2);
     m.set_option("motion", 1);  // launcher only
-    const std::vector<std::string> want = {"--scale", "2", "--widescreen", "on", "--fullscreen", "--true-colour", "off"};
+    const std::vector<std::string> want = {"--scale", "2", "--widescreen", "on", "--fullscreen"};
     CHECK(m.game_args() == want);
+}
+
+TEST(look_modern_keeps_the_defaults_and_playstation_turns_all_three_off) {
+    Model m(false);
+    CHECK(m.game_args().empty());
+    m.set_option("look", 1);
+    const std::vector<std::string> want = {"--true-colour", "off", "--precise-vertices", "off", "--true-textures", "off"};
+    CHECK(m.game_args() == want);
+}
+
+TEST(frame_limit_cpu_speed_and_the_three_look_toggles_are_gone) {
+    Model m(false);
+    const std::string text = m.save();
+    for (const char* key : {"frame-limit", "cpu-speed", "true-colour", "precise-vertices", "true-textures"})
+        CHECK(text.find(key) == std::string::npos);
+    Model old(false);
+    old.load("cpu-speed=6\ntrue-colour=off\nframe-limit=off\n");
+    CHECK(old.game_args().empty());
 }
 
 TEST(settings_survive_a_save_and_load) {
     Model m(false);
     m.set_option("renderer", 2);
-    m.set_option("cpu-speed", 6);
+    m.set_option("look", 1);
     m.set_option("rebuild", 1);
     m.games()[3].disc = "C:\\Games\\TM4 (USA).cue";
     const std::string text = m.save();
     Model back(false);
     back.load(text);
     CHECK_EQ(back.option("renderer").value, 2);
-    CHECK_EQ(back.option("cpu-speed").value, 6);
+    CHECK_EQ(back.option("look").value, 1);
     CHECK(back.rebuild_next());
     CHECK_EQ(back.games()[3].disc, std::string("C:\\Games\\TM4 (USA).cue"));
     CHECK(back.games()[0].disc.empty());
@@ -951,9 +968,9 @@ TEST(reset_all_settings_asks_first) {
 
 TEST(lists_jump_by_page_and_to_the_ends) {
     Model m(false);
-    m.input(Input::right);  // Settings, the longest list
+    m.input(Input::right);  // Settings, one of the two longest lists
     const int n = int(m.items(1).size());
-    CHECK(n > 6);
+    CHECK(n >= 6);
     m.input(Input::last);
     CHECK_EQ(m.item(1), n - 1);
     m.input(Input::first);
