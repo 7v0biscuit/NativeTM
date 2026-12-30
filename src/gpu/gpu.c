@@ -1,3 +1,4 @@
+#include "texkey.h"
 #include <string.h>
 
 #include "backend.h"
@@ -22,6 +23,7 @@ void gpu_reset(void) {
     GpuBackend* backend = g_gpu.backend;
     memset(&g_gpu, 0, sizeof(g_gpu));
     g_gpu.backend = backend;
+    texkey_reset();
     g_gpu.display_disabled = 1;
     g_gpu.area_x1 = 0;
     g_gpu.area_y1 = 0;

@@ -6,5 +6,6 @@ add_library(nativetm_gpu STATIC
   bmp.c
   predict.c
   motion.c
+  texkey.c
 )
 target_include_directories(nativetm_gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

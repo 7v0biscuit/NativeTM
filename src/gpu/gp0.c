@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "backend.h"
+#include "texkey.h"
 #include "gpu_internal.h"
 
 #define VRAM_AT(x, y) g_vram[((y) & (GPU_VRAM_HEIGHT - 1)) * GPU_VRAM_WIDTH + ((x) & (GPU_VRAM_WIDTH - 1))]
@@ -256,6 +257,7 @@ static void do_fill(const uint32_t* w) {
     int x = (int)(w[1] & 0x3F0), y = (int)((w[1] >> 16) & 0x1FF);
     int width = (int)(((w[2] & 0x3FF) + 15) & ~15u), height = (int)((w[2] >> 16) & 0x1FF);
     gpu_fill_1x(x, y, width, height, colour);
+    texkey_written(x, y, width, height);
     if (g_gpu.backend && g_gpu.backend->fill) g_gpu.backend->fill(g_gpu.backend->self, x, y, width, height, colour);
 }
 
@@ -270,6 +272,7 @@ static void do_copy(const uint32_t* w) {
         for (int i = 0; i < width; ++i) buf[j * width + i] = VRAM_AT(sx + i, sy + j);
     for (int j = 0; j < height; ++j)
         for (int i = 0; i < width; ++i) put_masked(dx + i, dy + j, buf[j * width + i]);
+    texkey_written(dx, dy, width, height);
     if (g_gpu.backend && g_gpu.backend->copy)
         g_gpu.backend->copy(g_gpu.backend->self, sx, sy, dx, dy, width, height);
 }
@@ -285,6 +288,7 @@ static void upload_word(uint32_t word) {
     if (g_gpu.upload_i < total) upload_pixel((uint16_t)(word >> 16));
     if (g_gpu.upload_i >= total) {
         g_gpu.upload_active = 0;
+        texkey_written(g_gpu.upload_x, g_gpu.upload_y, g_gpu.upload_w, g_gpu.upload_h);
         if (g_gpu.backend && g_gpu.backend->write)
             g_gpu.backend->write(g_gpu.backend->self, g_gpu.upload_x, g_gpu.upload_y, g_gpu.upload_w,
                                  g_gpu.upload_h);
@@ -294,6 +298,7 @@ static void upload_word(uint32_t word) {
 void gpu_put(int x, int y, int w, int h, const uint16_t* pixels) {
     for (int j = 0; j < h; ++j)
         for (int i = 0; i < w; ++i) VRAM_AT(x + i, y + j) = pixels[j * w + i];
+    texkey_written(x, y, w, h);
     if (g_gpu.backend && g_gpu.backend->write) g_gpu.backend->write(g_gpu.backend->self, x, y, w, h);
 }
 
