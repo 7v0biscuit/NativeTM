@@ -12,11 +12,16 @@ else()
 endif()
 foreach(lose 0 12)
   file(REMOVE ${SHOT})
+  set(pace)
   if(lose)
     set(ENV{NATIVETM_TEST_LOSE_GPU} ${lose})
+    # The card is lost after so many pictures reach it. On a slow device the
+    # frame limit leaves pictures out to keep the game's speed, and fewer than
+    # that might arrive: with it off, every one of the 30 does.
+    set(pace --frame-limit off)
   endif()
   execute_process(
-    COMMAND ${LAUNCHER} --renderer ${RENDERER} --scale 2 --true-colour off --frames 30 --screenshot ${SHOT} ${EXE}
+    COMMAND ${LAUNCHER} --renderer ${RENDERER} --scale 2 --true-colour off --frames 30 ${pace} --screenshot ${SHOT} ${EXE}
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
   message("${out}${err}")
   if(NOT out MATCHES "straight from the graphics card")
