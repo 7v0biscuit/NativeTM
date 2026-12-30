@@ -199,10 +199,12 @@ std::vector<Item> Model::items(int category) const {
             std::vector<const char*> keys;
         };
         static const std::vector<Group> tabs_of[] = {
-            {{"Screen", {"renderer", "fullscreen", "widescreen", "filter"}}, {"Detail", {"scale", "anti-aliasing", "look"}}},
-            {{"Timing", {"smoothing", "vsync"}}, {"Response", {"late-input", "game-logic"}}, {"Sound", {"volume"}}},
-            {},
-            {{"This menu", {"motion", "updates"}}, {"Games", {"online-vehicles", "rebuild"}}}};
+            // The same groups as the in-game menu: the picture, then playing.
+            {{"Screen", {"renderer", "fullscreen", "widescreen", "filter"}},
+             {"Detail", {"scale", "anti-aliasing", "look"}},
+             {"Motion", {"smoothing", "vsync"}}},
+            {{"Response", {"late-input", "game-logic"}}, {"Sound", {"volume"}}, {"Online", {"online-vehicles"}}},
+            {{"This menu", {"motion", "updates"}}, {"Games", {"rebuild"}}}};
         const int t = tab_[kSettings];
         for (const Group& group : tabs_of[t]) {
             section = group.name;
@@ -212,11 +214,11 @@ std::vector<Item> Model::items(int category) const {
                 add(setting_icon(key), o.title, o.about, Action::option, index, o.choices[size_t(o.value)].first);
             }
         }
-        if (t == 2) {
+        if (t == 1) {
             section = "Your controls";
             add(Icon::gamepad, "Gamepad", "Works with nearly any controller", Action::info, int(InfoKind::gamepad));
             add(Icon::keyboard, "Keyboard", "Arrow keys drive, Z X A S act", Action::info, int(InfoKind::keyboard));
-        } else if (t == 3) {
+        } else if (t == 2) {
             const int n = changed_count();
             section = "Start over";
             add(Icon::reset, "Reset all settings", n == 0 ? "Everything is as it came" : "Puts every setting back to its default",
@@ -1467,7 +1469,7 @@ int Model::game_for_boot(const std::string& boot_file) const {
 namespace nativetm::launcher {
 
 std::vector<std::string> Model::tabs(int category) const {
-    if (category == kSettings) return {"Picture", "Performance", "Controls", "Launcher"};
+    if (category == kSettings) return {"Picture", "Play", "Launcher"};
     if (category == kMods) return {"Twisted Metal", "Twisted Metal 2", "Twisted Metal III", "Twisted Metal 4", "Small Brawl"};
     if (category == kOnline && online_.available) {
         const int n = people_.waiting();

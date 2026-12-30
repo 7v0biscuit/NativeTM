@@ -673,10 +673,13 @@ TEST(panel_keeps_arrows_to_itself) {
     CHECK(m.panel() == Model::Panel::options);
 }
 
+static int find_item(const Model& m, int cat, Action a);
+
 TEST(info_panel_opens_and_closes) {
     Model m(false);
     m.input(Input::right);
-    m.set_tab(Model::kSettings, 2);
+    m.set_tab(Model::kSettings, 1);
+    for (int i = 0; i < find_item(m, Model::kSettings, Action::info); ++i) m.input(Input::down);
     m.input(Input::confirm);
     CHECK(m.panel() == Model::Panel::info);
     CHECK(m.panel_info() == InfoKind::gamepad);
@@ -1009,7 +1012,7 @@ TEST(reset_all_settings_asks_first) {
     const int changed = m.changed_count();
     CHECK(changed > 1);
     m.input(Input::right);  // Settings, its Launcher tab
-    m.set_tab(Model::kSettings, 3);
+    m.set_tab(Model::kSettings, 2);
     const int at = find_item(m, Model::kSettings, Action::reset_settings);
     CHECK(at >= 0);
     m.input(Input::first);
@@ -1232,7 +1235,8 @@ TEST(surprise_me_picks_a_ready_game_other_than_the_last) {
 TEST(keyboard_and_gamepad_pages_stay_open_while_trying_keys) {
     Model m(false);
     m.input(Input::right);
-    m.set_tab(Model::kSettings, 2);
+    m.set_tab(Model::kSettings, 1);
+    for (int i = 0; i < find_item(m, Model::kSettings, Action::info); ++i) m.input(Input::down);
     m.input(Input::confirm);
     CHECK(m.panel() == Model::Panel::info);
     m.input(Input::confirm);
@@ -1527,6 +1531,30 @@ TEST(a_vehicles_numbers_change_on_its_card) {
     CHECK_EQ(m.tune_row(), 1);
 }
 
+TEST(settings_tabs_match_the_in_game_menu) {
+    Model m(false);
+    const std::vector<std::string> want = {"Picture", "Play", "Launcher"};
+    CHECK(m.tabs(Model::kSettings) == want);
+    // Which tab each setting (or page) is on, by its key or action.
+    const auto on_tab = [&](int t) {
+        m.set_tab(Model::kSettings, t);
+        std::vector<std::string> keys;
+        for (const Item& it : m.items(Model::kSettings)) {
+            if (it.action == Action::option) keys.push_back(m.options()[size_t(it.arg)].key);
+            else if (it.action == Action::info) keys.push_back(it.arg == int(InfoKind::gamepad) ? "gamepad" : "keyboard");
+            else if (it.action == Action::reset_settings) keys.push_back("reset");
+        }
+        return keys;
+    };
+    const std::vector<std::string> picture = {"renderer", "fullscreen", "widescreen", "filter", "scale",
+                                              "anti-aliasing", "look", "smoothing", "vsync"};
+    const std::vector<std::string> play = {"late-input", "game-logic", "volume", "online-vehicles", "gamepad", "keyboard"};
+    const std::vector<std::string> launcher = {"motion", "updates", "rebuild", "reset"};
+    CHECK(on_tab(0) == picture);
+    CHECK(on_tab(1) == play);
+    CHECK(on_tab(2) == launcher);
+}
+
 TEST(settings_are_split_into_tabs_and_none_is_lost) {
     Model m(false);
     size_t seen = 0;
@@ -1537,7 +1565,7 @@ TEST(settings_are_split_into_tabs_and_none_is_lost) {
     }
     CHECK_EQ(int(seen), int(m.options().size()));
     m.set_tab(Model::kSettings, 99);  // stops at the last
-    CHECK_EQ(m.tab(Model::kSettings), 3);
+    CHECK_EQ(m.tab(Model::kSettings), 2);
     m.set_tab(Model::kSettings, 0);
     m.input(Input::right);
     const Model::Detail d = m.detail();

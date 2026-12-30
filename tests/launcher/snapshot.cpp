@@ -135,7 +135,7 @@ int main(int argc, char** argv) {
     const auto settings = [&](const std::string& key, int choose = -1) {
         // The picked option stays on its own tab.
         return Go([key, choose](Model& m, SceneState&) {
-            for (int t = 0; t < 4; ++t) {
+            for (int t = 0; t < 3; ++t) {
                 m.set_tab(Model::kSettings, t);
                 const std::vector<Item> list = m.items(Model::kSettings);
                 for (int i = 0; i < int(list.size()); ++i)
@@ -188,13 +188,13 @@ int main(int argc, char** argv) {
                             "late-input", "motion", "updates", "rebuild"})
         shot(std::string("set-") + key, settings(key));
     shot("settings-open", settings("scale", 7));
-    shot("reset", page(Model::kSettings, 3, 3));
-    shot("gamepad", page(Model::kSettings, 2, 0), [](Model& m, SceneState& st) {
+    shot("reset", page(Model::kSettings, 2, 3));
+    shot("gamepad", page(Model::kSettings, 1, 4), [](Model& m, SceneState& st) {
         m.input(Input::confirm);
         st.pad_hints = true;
         st.held = button::cross | button::up;
     });
-    shot("keyboard", page(Model::kSettings, 2, 1));
+    shot("keyboard", page(Model::kSettings, 1, 5));
     shot("saves", page(Model::kSaves, 0, 0));
     shot("folders", page(Model::kSaves, 0, 3));
     shot("about", page(Model::kSystem, 0, 0));
