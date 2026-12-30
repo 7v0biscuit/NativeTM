@@ -24,6 +24,7 @@ const uint32_t D3_MADR = 0x1F8010B0, D3_BCR = 0x1F8010B4, D3_CHCR = 0x1F8010B8;
 CPUContext ctx;
 std::vector<uint8_t> image;  // the raw data track
 int data_sectors = 0;
+bool gap_disc = false;       // track 2 gets a two-second gap (INDEX 00) before its music
 const int kXaSector = 30;    // a streamed-audio sector appended to the data track
 
 std::vector<uint8_t> file_data(size_t n, uint8_t seed) {
@@ -67,7 +68,8 @@ std::string make_disc(const std::string& name, const char* licence) {
     std::ofstream(d / "t2.bin", std::ios::binary).write(reinterpret_cast<const char*>(audio.data()),
                                                         std::streamsize(audio.size()));
     std::ofstream(d / "disc.cue") << "FILE \"t1.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n"
-                                     "FILE \"t2.bin\" BINARY\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n";
+                                     "FILE \"t2.bin\" BINARY\n  TRACK 02 AUDIO\n"
+                                  << (gap_disc ? "    INDEX 00 00:00:00\n    INDEX 01 00:02:00\n" : "    INDEX 01 00:00:00\n");
     return (d / "disc.cue").string();
 }
 
@@ -541,6 +543,53 @@ TEST(play_audio_track_reports_playing_and_position) {
         CHECK_EQ(int(r[0]), 0x02);  // track
         CHECK_EQ(int(r[1]), 0x01);  // index
     }
+}
+
+// Played from the gap before a track, as Twisted Metal 2 starts its music:
+// the drive reports that track, index 00 counting down to the music, then
+// index 01, with disc time (frames 00, 20, 40, 60) and track time (seconds
+// with 0x80) taking turns.
+TEST(playing_from_a_tracks_gap_reports_that_track) {
+    gap_disc = true;
+    start();
+    gap_disc = false;
+    const int music = data_sectors + 150;  // INDEX 01 of track 2
+    setloc(data_sectors + 10);
+    command(0x0E, {0x05});  // CD audio, reports
+    expect_int(3);
+    command(0x03);  // Play from there
+    expect_int(3);
+    command(0x11);  // GetlocP, still in the gap
+    std::vector<uint8_t> loc = expect_int(3);
+    if (loc.size() == 8) {
+        CHECK_EQ(int(loc[0]), 0x02);
+        CHECK_EQ(int(loc[1]), 0x00);
+    }
+    int gap_reports = 0, music_reports = 0, absolute = 0, relative = 0;
+    for (int i = 0; i < 24; ++i) {
+        if (wait_int() != 1) break;
+        std::vector<uint8_t> b = response();
+        ack();
+        if (b.size() != 8) break;
+        CHECK_EQ(int(b[1]), 0x02);  // never the data track
+        const bool rel = (b[4] & 0x80) != 0;
+        const int m = (b[3] >> 4) * 10 + (b[3] & 15), s = ((b[4] & 0x7F) >> 4) * 10 + (b[4] & 15),
+                  f = (b[5] >> 4) * 10 + (b[5] & 15), t = (m * 60 + s) * 75 + f;
+        if (rel) {
+            ++relative;
+            if (b[2] == 0x00) CHECK(t > 0 && t <= 140);  // sectors left before the music
+        } else {
+            ++absolute;
+            CHECK_EQ(f % 20, 0);
+            CHECK_EQ(int(b[2]), t - 150 < music ? 0 : 1);  // the index agrees with the position
+        }
+        if (b[2] == 0x00) ++gap_reports;
+        else ++music_reports;
+    }
+    CHECK(gap_reports >= 4);
+    CHECK(music_reports >= 4);
+    CHECK(absolute >= 4);
+    CHECK(relative >= 4);
 }
 
 int main() { return run_all_tests(); }

@@ -313,11 +313,15 @@ A game's config says how to get to its levels, under `[ranked]`:
 ```toml
 [ranked]
 levels = "Warehouse, Freeway, -, Arena"   # in the game's order; "-" is a locked one
-menu = "wait 1500, down, cross, right xlevel, cross, players left right cross until u8 0x8017BA64 == 1"
+menu = "until u8 0x8018EFCC == 255, down, cross, right xlevel, cross, players left right cross until u8 0x8018E828 == 1"
 unpacks = "yes"                           # code turns up as the game runs
 ```
 
-`src/runtime/menu_script.h` lists the steps. To try one without going online:
+`src/runtime/menu_script.h` lists the steps. Wait for a value in the game's
+memory that marks the screen (`until`) rather than for a number of frames
+where you can: how long the menus take depends on things like the disc's
+music, and a press that comes too early lands on the wrong screen. To try
+one without going online:
 `--menu "STEPS" --level N` (from 0), and `--menu-check 300` to let it take any
 cars and stop after 300 frames in the match.
 The check also says so when the level runs but `[result]` doesn't see the

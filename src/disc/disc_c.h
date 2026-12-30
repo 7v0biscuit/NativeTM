@@ -21,6 +21,9 @@ int psx_disc_track_count(const PsxDisc* disc);
 /* For tracks 1..count: the LBA of INDEX 01, and whether it is CD audio. */
 uint32_t psx_disc_track_start(const PsxDisc* disc, int track);
 int psx_disc_track_audio(const PsxDisc* disc, int track);
+/* The LBA where a track's gap (INDEX 00 or PREGAP) begins: the silence
+   before its music. Equal to its start when it has none; 0 for no track. */
+uint32_t psx_disc_track_gap(const PsxDisc* disc, int track);
 /* File mods: replaces the disc's files with those in dir, which mirrors the
    disc's folders. log (may be NULL) gets a line for each file replaced or
    skipped. Returns how many were replaced; a missing dir is no mods. */

@@ -147,11 +147,23 @@ void cdrom_reset(void) {
 }
 
 /* The track holding s_pos (1-based), or 0 before the first. */
+/* The track a sector is in: a track's gap (the silence before its music)
+   belongs to it, as the drive's subchannel says. */
 static int track_of(uint32_t lba) {
     int n = s_disc ? psx_disc_track_count(s_disc) : 0, t = 0;
     for (int i = 1; i <= n; ++i)
-        if (psx_disc_track_start(s_disc, i) <= lba) t = i;
+        if (psx_disc_track_gap(s_disc, i) <= lba) t = i;
     return t;
+}
+
+/* Where a sector is within its track: index 0 in the gap, with the time
+   counting down to the music; index 1 from the music on, counting up. */
+static void track_place(uint32_t lba, int* track, int* index, uint32_t* rel) {
+    const int t = track_of(lba);
+    const uint32_t start = t ? psx_disc_track_start(s_disc, t) : 0;
+    *track = t;
+    *index = t && lba < start ? 0 : 1;
+    *rel = *index ? lba - start : start - lba;
 }
 
 /* Stops reading or playing, and with it the sound still on its way. */
@@ -278,10 +290,11 @@ static void command(uint8_t cmd) {
             queue(DELAY_ACK, 3, s_header, 8);
             break;
         case 0x11: { /* GetlocP */
-            int t = track_of(s_pos);
-            uint32_t rel = t ? s_pos - psx_disc_track_start(s_disc, t) : s_pos;
+            int t, index;
+            uint32_t rel;
+            track_place(s_pos, &t, &index, &rel);
             uint32_t abs = s_pos + 150;
-            uint8_t b[8] = {bcd((uint32_t)t), 0x01, bcd(rel / 75 / 60), bcd(rel / 75 % 60), bcd(rel % 75),
+            uint8_t b[8] = {bcd((uint32_t)t), bcd((uint32_t)index), bcd(rel / 75 / 60), bcd(rel / 75 % 60), bcd(rel % 75),
                             bcd(abs / 75 / 60), bcd(abs / 75 % 60), bcd(abs % 75)};
             queue(DELAY_ACK, 3, b, 8);
             break;
@@ -427,10 +440,17 @@ static void play_sector(int may_interrupt) {
         spu_cd_cdda(raw);
     }
     s_pos++;
-    if ((s_mode & 0x04) && ++s_play_count % 10 == 0 && may_interrupt) { /* report */
-        int t = track_of(s_pos);
-        uint32_t rel = t ? s_pos - psx_disc_track_start(s_disc, t) : s_pos;
-        uint8_t b[8] = {stat(), bcd((uint32_t)t), 0x01, bcd(rel / 75 / 60), bcd(rel / 75 % 60), bcd(rel % 75), 0, 0};
+    /* Reports come at every tenth frame of disc time: frames 00, 20, 40 and
+       60 give the time on the disc, frames 10, 30, 50 and 70 the time in the
+       track with 0x80 on its seconds. */
+    const uint32_t abs = s_pos + 150, frame = abs % 75;
+    if ((s_mode & 0x04) && frame % 10 == 0 && may_interrupt) {
+        int t, index;
+        uint32_t rel;
+        track_place(s_pos, &t, &index, &rel);
+        const uint32_t at = frame % 20 == 0 ? abs : rel;
+        uint8_t b[8] = {stat(), bcd((uint32_t)t), bcd((uint32_t)index), bcd(at / 75 / 60),
+                        (uint8_t)(bcd(at / 75 % 60) | (frame % 20 ? 0x80 : 0)), bcd(at % 75), 0, 0};
         raise(1, b, 8);
     }
 }

@@ -44,6 +44,11 @@ uint32_t psx_disc_track_start(const PsxDisc* disc, int track) {
     return disc->image->track(track).start;
 }
 
+uint32_t psx_disc_track_gap(const PsxDisc* disc, int track) {
+    if (track < 1 || track > disc->image->track_count()) return 0;
+    return disc->image->track(track).gap;
+}
+
 int psx_disc_track_audio(const PsxDisc* disc, int track) {
     if (track < 1 || track > disc->image->track_count()) return 0;
     return disc->image->track(track).audio ? 1 : 0;

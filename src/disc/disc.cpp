@@ -173,11 +173,14 @@ std::unique_ptr<DiscImage> DiscImage::open(const std::string& path, std::string&
             const CueTrack& tr = cf.tracks[j];
             uint32_t begin = j == 0 ? 0 : static_cast<uint32_t>(tr.index0 >= 0 ? tr.index0 : tr.index1);
             flush(begin);
+            const uint32_t gap = lba;
             lba += static_cast<uint32_t>(tr.pregap);
             DiscTrack dt;
+            dt.gap = gap;
             dt.number = tr.number;
             dt.audio = tr.audio;
             dt.start = lba + (static_cast<uint32_t>(tr.index1) - begin);
+            if (j == 0 && tr.index0 < 0) dt.gap = dt.start;
             disc->tracks_.push_back(dt);
         }
         flush(file_sectors);

@@ -57,6 +57,8 @@ TEST(multi_file_cue_places_tracks_after_each_other) {
     CHECK_EQ(disc->track(1).start, 0u);
     CHECK(!disc->track(1).audio);
     CHECK_EQ(disc->track(2).start, uint32_t(n + 150));
+    CHECK_EQ(disc->track(2).gap, uint32_t(n));  // INDEX 00: the gap before the music
+    CHECK_EQ(disc->track(1).gap, 0u);
     CHECK(disc->track(2).audio);
     CHECK_EQ(disc->sector_count(), uint32_t(n + 200));
     uint8_t raw[2352];
@@ -88,6 +90,7 @@ TEST(pregap_command_adds_silence_not_in_file) {
     CHECK(disc != nullptr);
     if (!disc) return;
     CHECK_EQ(disc->track(2).start, uint32_t(n + 150));
+    CHECK_EQ(disc->track(2).gap, uint32_t(n));  // a PREGAP no file stores
     CHECK_EQ(disc->sector_count(), uint32_t(n + 150 + 10));
     uint8_t raw[2352];
     CHECK(disc->read_raw(uint32_t(n + 10), raw));  // in the gap: silence
@@ -133,6 +136,8 @@ TEST(c_interface_reads_tracks_and_sectors) {
     if (!disc) return;
     CHECK_EQ(psx_disc_track_count(disc), 2);
     CHECK_EQ(psx_disc_track_start(disc, 2), uint32_t(n));
+    CHECK_EQ(psx_disc_track_gap(disc, 2), uint32_t(n));  // no gap: where the music starts
+    CHECK_EQ(psx_disc_track_gap(disc, 9), 0u);
     CHECK_EQ(psx_disc_track_audio(disc, 2), 1);
     CHECK_EQ(psx_disc_sector_count(disc), uint32_t(n + 5));
     uint8_t raw[2352];

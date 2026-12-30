@@ -13,6 +13,7 @@ struct DiscTrack {
     int number = 0;
     bool audio = false;
     uint32_t start = 0;  // LBA of INDEX 01 (00:02:00 on the disc is LBA 0)
+    uint32_t gap = 0;    // LBA where the track's gap (INDEX 00 or PREGAP) begins; start if none
 };
 
 class DiscImage {
